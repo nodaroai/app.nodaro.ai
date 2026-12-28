@@ -4524,7 +4524,7 @@ export const ko: ChromeDict = {
   "cfgext.sceneExtendsShot": "연장할 샷",
   "cfgext.sceneNoneStartFresh": "없음(새로 시작)",
   "cfgext.sceneExtendsMissing": "경고: 참조한 샷을 이 장면에서 찾을 수 없습니다.",
-  "cfgext.sceneContinuationHint": "이어서 생성하려면 VEO 또는 Seedance 2 동영상 모델이 필요합니다. 이전 샷은 이 샷보다 앞에 있어야 합니다.",
+  "cfgext.sceneContinuationHint": "이어서 생성하려면 Seedance 2 또는 2.5 동영상 모델이 필요합니다. 이전 샷은 이 샷보다 앞에 있어야 합니다.",
   "cfgext.sceneInterpolationKeyframes": "보간 키프레임",
   "cfgext.sceneKeyframeTimestampAria": "키프레임 {n} 타임스탬프(초)",
   "cfgext.scenePhKeyframePrompt": "키프레임 비주얼 프롬프트…",

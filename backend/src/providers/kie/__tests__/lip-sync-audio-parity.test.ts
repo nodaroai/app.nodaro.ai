@@ -491,6 +491,16 @@ describe.skipIf(!hasFfmpeg)("a bucketed model: the bucket held is the bucket sen
     expect(prepared).toMatchObject({ sentSamples: Math.round(3.2 * DECODED_AUDIO_RATE_HZ), padded: false })
   }, REAL_MEDIA_TIMEOUT_MS)
 
+  // The lengths video models render: 121 frames at 24 a second, 153 at 30, and a whole second.
+  it.each([121 / 24, 153 / 30, 8])("a 2.3 s line laid on a clip of %s s is sent as the line, then silence to the clip's end", async (clipSec) => {
+    const f = join(dir, "line.mp3")
+    ffmpeg("-f", "lavfi", "-i", "sine=f=440:r=44100", "-t", "2.3", "-ac", "1", "-c:a", "libmp3lame", "-b:a", "128k", f)
+    const prepared = await prepareLipSyncAudio(serve(f), lipSyncAudioPricingOf("volcengine-lipsync")!, "Volcengine", 15, clipSec)
+    expect(prepared.measuredSec).toBeLessThan(2.4)
+    expect(prepared).toMatchObject({ padded: true, trimmed: false, sentSamples: Math.floor(clipSec * DECODED_AUDIO_RATE_HZ) })
+    expect(world.uploads).toBe(1)
+  }, REAL_MEDIA_TIMEOUT_MS)
+
   it("OmniHuman 1.5 audio past its 60 s maximum is held at the 60 s bucket and sent cut to exactly 59.5 s", async () => {
     const f = join(dir, "long.mp3")
     ffmpeg("-f", "lavfi", "-i", "sine=f=330:r=44100", "-t", "75", "-ac", "1", "-c:a", "libmp3lame", "-b:a", "96k", f)

@@ -4524,7 +4524,7 @@ export const de: ChromeDict = {
   "cfgext.sceneExtendsShot": "Verlängert Einstellung",
   "cfgext.sceneNoneStartFresh": "Keine (neu beginnen)",
   "cfgext.sceneExtendsMissing": "Warnung: Die referenzierte Einstellung wurde in dieser Szene nicht gefunden.",
-  "cfgext.sceneContinuationHint": "Eine Fortsetzung erfordert das Videomodell VEO oder Seedance 2. Die vorherige Einstellung muss vor dieser liegen.",
+  "cfgext.sceneContinuationHint": "Eine Fortsetzung erfordert ein Videomodell der Reihe Seedance 2 oder 2.5. Die vorherige Einstellung muss vor dieser liegen.",
   "cfgext.sceneInterpolationKeyframes": "Interpolations-Keyframes",
   "cfgext.sceneKeyframeTimestampAria": "Zeitpunkt von Keyframe {n} (Sekunden)",
   "cfgext.scenePhKeyframePrompt": "Visueller Prompt für den Keyframe…",

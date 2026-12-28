@@ -1,6 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
-import { MINIMAX_H3_LIP_SYNC_CREDIT_ID, buildLipSyncCreditId, isDrivingAudioLipSyncProvider, isSeedanceLipSyncProvider, lipSyncPricedLengths, seedanceLipSyncCreditId, seedanceLipSyncResolution } from "@nodaro/shared/credits"
-import { isMinimaxH3Provider } from "@nodaro/shared/models"
+import { checkLipSyncInputs, lipSyncAudioPricingOf, lipSyncModelLabel } from "../../../lib/lip-sync-inputs.js"
+import { LIP_SYNC_RUN_MEASURE_SLOT_WAIT_MS } from "../../../lib/lip-sync-download-slots.js"
+import { lipSyncNeedsPortrait } from "../../../lib/lip-sync-portrait.js"
+import { probeVideoStreamDurationSource } from "../../../providers/video/ffmpeg-utils.js"
+import { PIPELINE_LIP_SYNC_PROVIDER, pipelineLipSyncPricing, shotLipSyncAudioSec } from "../shot-lip-sync-price.js"
 import { runPipelineWorkerJob } from "./_run-worker-job.js"
 
 export interface PipelineLipSyncArgs {
@@ -9,21 +12,16 @@ export interface PipelineLipSyncArgs {
   /** Entity to attribute the lip-synced video asset to (typically the SceneNode). */
   pipelineEntityId?: string
   userId: string
-  /** Source video URL — the shot's already-animated clip. Most providers
-   *  (LatentSync / the dubbing models / Seedance 2) prefer video input. */
+  /** The shot's own clip: what a model that gives a clip a new voice takes. */
   videoUrl?: string
-  /** Source image URL — alternative to videoUrl for portrait-style providers
-   *  like Kling Avatar / OmniHuman. */
+  /** A portrait picture, for a model that animates one (Kling AI Avatar,
+   *  OmniHuman): such a model is refused a clip alone. */
   imageUrl?: string
   /** Dialogue audio URL — output of pipelineGenerateSpeech. */
   audioUrl: string
-  /** Pipeline default: Kling Avatar 2.0 — best mouth shape per backend/CLAUDE.md. */
+  /** Defaults to the film's own Lip Sync model. */
   provider?: string
   resolution?: "480p" | "720p" | "1080p"
-  /** Audio duration in seconds — the seconds a model priced by the second
-   *  (Kling Avatar, Volcengine, InfiniTalk) is charged for. Missing values fall
-   *  back to the longest audio the model takes. */
-  audioDurationSec?: number
 }
 
 export interface PipelineLipSyncResult {
@@ -40,10 +38,11 @@ export interface PipelineLipSyncResult {
  * `lipsync_enabled` is true and the shot has a `dialogue_line`. The output
  * replaces the shot's original animated clip in the per-scene combine step.
  *
- * Same pattern as pipelineGenerateImage. Credit identifier construction
- * mirrors routes/lip-sync.ts (Kling Avatar, Volcengine and InfiniTalk use
- * buildLipSyncCreditId for the speech's own second; the seedance-2 family uses
- * compound suffixes).
+ * Same pattern as pipelineGenerateImage, with the price check every Lip Sync
+ * run has (`checkLipSyncInputs`): a model priced by the length of its audio is
+ * held for the seconds measured here, before anything is held. A run that
+ * cannot be measured, or that its model cannot take, is refused there: nothing
+ * is charged and the shot stays as it is.
  */
 export async function pipelineLipSync(
   args: PipelineLipSyncArgs,
@@ -56,43 +55,44 @@ export async function pipelineLipSync(
     videoUrl,
     imageUrl,
     audioUrl,
-    provider = "kling-avatar",
+    provider = PIPELINE_LIP_SYNC_PROVIDER,
     resolution,
-    audioDurationSec,
   } = args
 
   if (!videoUrl && !imageUrl) {
     throw new Error("pipelineLipSync requires either videoUrl or imageUrl")
   }
+  const animatesPortrait = lipSyncNeedsPortrait(provider)
+  if (animatesPortrait && !imageUrl) {
+    throw new Error(`${lipSyncModelLabel(provider)} animates a portrait image, so the shot's clip alone is not enough.`)
+  }
 
-  const { modelIdentifier, resolution: sentResolution } = pipelineLipSyncPricing(provider, resolution, audioDurationSec)
+  const measured =
+    lipSyncAudioPricingOf(provider, resolution)?.kind === "bucket"
+      ? await measureShotAudio({ provider, audioUrl, clipUrl: animatesPortrait ? undefined : videoUrl, userId })
+      : undefined
+  const { modelIdentifier, resolution: sentResolution, billedSeconds } = pipelineLipSyncPricing(provider, resolution, measured?.audioDurationSec)
+  // On the job row and in its payload alike, as the route's own runs carry it:
+  // a job rebuilt from its row is still held to what was measured.
+  const sent = {
+    videoUrl,
+    imageUrl,
+    audioUrl,
+    provider,
+    resolution: sentResolution,
+    ...measured,
+    ...(billedSeconds !== undefined ? { lipSyncBilledSeconds: billedSeconds } : {}),
+  }
 
   return runPipelineWorkerJob({
     supabase,
     pipelineId,
     pipelineEntityId,
     userId,
-    inputData: {
-      videoUrl,
-      imageUrl,
-      audioUrl,
-      provider,
-      resolution: sentResolution,
-      audioDurationSec,
-      type: "lip-sync",
-    },
+    inputData: { ...sent, type: "lip-sync" },
     queueName: "videoQueue",
     jobName: "lip-sync",
-    buildPayload: (jobId, usageLogId) => ({
-      jobId,
-      imageUrl,
-      videoUrl,
-      audioUrl,
-      provider,
-      resolution: sentResolution,
-      audioDurationSec,
-      usageLogId,
-    }),
+    buildPayload: (jobId, usageLogId) => ({ jobId, ...sent, usageLogId }),
     modelIdentifier,
     assetType: "video",
     pickOutputUrl: (output) =>
@@ -102,28 +102,22 @@ export async function pipelineLipSync(
 }
 
 /**
- * The credit id a pipeline Lip Sync run reserves and the resolution it sends —
- * the route's own rule (routes/lip-sync.ts). minimax-h3 reserves the 2K-rate
- * 8s composite (the lip-sync surface never sends H3's own 768P tier, and KIE
- * renders 2K when the param is omitted). The Seedance family is priced on its
- * plain 8-second row at the resolution it sends (`seedanceLipSyncCreditId`,
- * decided 2026-11-16), and sends that resolution.
+ * The audio a model priced by its length is sent for a shot, from the line as
+ * the run itself will decode it and the shot's clip: how long it plays, and,
+ * with a clip, the length the worker follows a shorter line with silence up to.
  */
-export function pipelineLipSyncPricing(
-  provider: string,
-  resolution: string | undefined,
-  audioDurationSec: number | undefined,
-): { modelIdentifier: string; resolution: string | undefined } {
-  // An audio-to-video model (LTX 2.5 Fast) is priced on its voice as the server reads it before the hold,
-  // which this step does not do: it is not offered here (refused before anything is held).
-  if (isDrivingAudioLipSyncProvider(provider)) throw new Error(`${provider} is not available for the pipeline's lip sync step. Pick another Lip Sync model.`)
-  if (isMinimaxH3Provider(provider)) return { modelIdentifier: MINIMAX_H3_LIP_SYNC_CREDIT_ID, resolution }
-  if (isSeedanceLipSyncProvider(provider)) {
-    return { modelIdentifier: seedanceLipSyncCreditId(provider, resolution), resolution: seedanceLipSyncResolution(provider, resolution) }
-  }
-  // A model with a row for every whole second of audio (Kling Avatar, Volcengine, InfiniTalk at its size): the speech's own.
-  if (lipSyncPricedLengths(provider)[0] === 1) {
-    return { modelIdentifier: buildLipSyncCreditId(provider, audioDurationSec, resolution), resolution }
-  }
-  return { modelIdentifier: provider, resolution }
+async function measureShotAudio(args: {
+  provider: string
+  audioUrl: string
+  clipUrl: string | undefined
+  userId: string
+}): Promise<{ audioDurationSec: number; padAudioToSec?: number }> {
+  const { provider, audioUrl, clipUrl, userId } = args
+  const clipSec = clipUrl ? await probeVideoStreamDurationSource(clipUrl) : undefined
+  // A film's shots ask at once and nobody holds a connection open on them: they wait for a slot as a workflow run does.
+  const line = await checkLipSyncInputs({ provider, audioUrl, imageUrl: undefined, userId, slotWaitMs: LIP_SYNC_RUN_MEASURE_SLOT_WAIT_MS })
+  if (!line?.ok) throw new Error(line?.message ?? `${lipSyncModelLabel(provider)}: the line could not be measured.`)
+  return clipSec === undefined
+    ? { audioDurationSec: line.audioSec }
+    : { audioDurationSec: shotLipSyncAudioSec({ speechSec: line.audioSec, clipSec }), padAudioToSec: clipSec }
 }

@@ -1148,7 +1148,7 @@ const handleLipSync: HandlerFn = async function handleLipSync(job, ctx) {
     enableDynamicDuration, disableMusicTrack, enableSpeechEnhancement,
     syncMode, temperature, activeSpeaker,
     mode, separateVocal, openScenedet, alignAudio, alignAudioReverse, templStartSeconds,
-    lipSyncBilledSeconds,
+    lipSyncBilledSeconds, padAudioToSec,
     audioToVideo, referenceAudioUrls, duration,
   } = job.data as {
     jobId: string
@@ -1188,6 +1188,8 @@ const handleLipSync: HandlerFn = async function handleLipSync(job, ctx) {
     // A model priced by its audio's length: the seconds the run was held for
     // (whole seconds, or the bucket of a model priced in tiers).
     lipSyncBilledSeconds?: number
+    // A film shot's line: the length of the clip it is laid on, which shorter audio is followed by silence up to.
+    padAudioToSec?: number
     // An audio-to-video model (LTX 2.5 Fast): the server's stamp — the voice as the first reference
     // audio, and the length to send (the measured voice less the margin).
     audioToVideo?: boolean
@@ -1251,9 +1253,9 @@ const handleLipSync: HandlerFn = async function handleLipSync(job, ctx) {
   // encoded to MP3 from exactly the samples counted, cut under the model's
   // maximum when it plays past it (`prepareLipSyncAudio`, the per-second-rate
   // model's own path). A job carrying no held seconds was not priced from its
-  // audio here (queued before this rule, or a pipeline step that priced its own
-  // generated speech): it runs as it was priced. A per-second-rate model
-  // (OmniHuman 2.0) prepares its audio inside its provider, as before.
+  // audio here (queued before this rule): it runs as it was priced. A
+  // per-second-rate model (OmniHuman 2.0) prepares its audio inside its
+  // provider, as before.
   // On an install whose storage no outside provider can fetch (no publicly
   // reachable media host — the community edition's default, decided
   // 2026-11-13) our copy would be a link the provider cannot open, so every
@@ -1262,7 +1264,7 @@ const handleLipSync: HandlerFn = async function handleLipSync(job, ctx) {
   let sendAudioUrl = audioUrl
   let audioPrepared = false
   if (bucketPricing?.kind === "bucket" && lipSyncBilledSeconds !== undefined && providersCanFetchOwnMedia()) {
-    const prepared = await prepareLipSyncAudio(audioUrl, bucketPricing, lipSyncModelLabel(resolvedProvider), lipSyncBilledSeconds)
+    const prepared = await prepareLipSyncAudio(audioUrl, bucketPricing, lipSyncModelLabel(resolvedProvider), lipSyncBilledSeconds, padAudioToSec)
     sendAudioUrl = prepared.url
     audioPrepared = true
   }

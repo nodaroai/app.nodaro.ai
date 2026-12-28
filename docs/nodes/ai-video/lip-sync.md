@@ -143,7 +143,7 @@ The table states the default provider's price. A deployment can run a Seedance m
 
 ### Volcengine Lip Sync options
 
-`volcengine-lipsync` is the KIE-hosted Volcengine video-to-video dubbing model. It re-syncs an existing clip's lips to a new vocal track and is the cheapest modern dubbing option: 22 credits<!-- credits: volcengine-lipsync:1s --> for each second of the audio. Output length follows the audio (the source video is trimmed if longer, looped if shorter).
+`volcengine-lipsync` is the KIE-hosted Volcengine video-to-video dubbing model. It re-syncs an existing clip's lips to a new vocal track and is the cheapest modern dubbing option: 22 credits<!-- credits: volcengine-lipsync:1s --> for each second of the audio. Output length follows the audio (the source video is trimmed if longer, looped if shorter). The [film pipeline](../generative/generative-pipeline.md#stage-7--animate_audio_edit) gives a shot its spoken line with this model.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|

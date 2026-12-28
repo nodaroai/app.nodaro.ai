@@ -4524,7 +4524,7 @@ export const ptBR: ChromeDict = {
   "cfgext.sceneExtendsShot": "Estende a tomada",
   "cfgext.sceneNoneStartFresh": "Nenhuma (começar do zero)",
   "cfgext.sceneExtendsMissing": "Aviso: a tomada referenciada não foi encontrada nesta cena.",
-  "cfgext.sceneContinuationHint": "A continuação exige o modelo de vídeo VEO ou Seedance 2. A tomada anterior precisa vir antes desta.",
+  "cfgext.sceneContinuationHint": "A continuação exige um modelo de vídeo Seedance 2 ou 2.5. A tomada anterior precisa vir antes desta.",
   "cfgext.sceneInterpolationKeyframes": "Quadros-chave de interpolação",
   "cfgext.sceneKeyframeTimestampAria": "Tempo do quadro-chave {n} (segundos)",
   "cfgext.scenePhKeyframePrompt": "Prompt visual do quadro-chave…",

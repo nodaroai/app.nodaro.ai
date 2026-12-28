@@ -4524,7 +4524,7 @@ export const es: ChromeDict = {
   "cfgext.sceneExtendsShot": "Extiende la toma",
   "cfgext.sceneNoneStartFresh": "Ninguna (empezar de cero)",
   "cfgext.sceneExtendsMissing": "Aviso: no se encontró en esta escena la toma referenciada.",
-  "cfgext.sceneContinuationHint": "La continuación requiere el modelo de video VEO o Seedance 2. La toma anterior debe ir antes que esta.",
+  "cfgext.sceneContinuationHint": "La continuación requiere un modelo de video Seedance 2 o 2.5. La toma anterior debe ir antes que esta.",
   "cfgext.sceneInterpolationKeyframes": "Fotogramas clave de interpolación",
   "cfgext.sceneKeyframeTimestampAria": "Tiempo del fotograma clave {n} (segundos)",
   "cfgext.scenePhKeyframePrompt": "Prompt visual del fotograma clave…",

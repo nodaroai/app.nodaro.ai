@@ -32,7 +32,9 @@
  *     cannot restart — and billed the minimum. The provider bills whole
  *     seconds rounded up: a clip padded past 4 s was billed 5 (staging,
  *     2026-11-12), while exactly 4.000 s, as WAV and as our MP3, was accepted
- *     and billed 4. A bucketed model's audio is never padded; past its maximum
+ *     and billed 4. A bucketed model's audio is padded only for a job that
+ *     asks for it (`padAudioToSec`: a film shot's line, which the clip it is
+ *     laid on must not be cut to), never past the seconds held; past its maximum
  *     less `LIP_SYNC_TRIM_MARGIN_SEC` it is trimmed to that (the trim the
  *     KIE lane always made, now on every lane), priced at the maximum's bucket;
  *     held in the bucket below the one it falls in (it runs at most
@@ -112,7 +114,7 @@ export interface PreparedLipSyncAudio {
   readonly measuredSec: number
   /** …in sample frames of the decoded PCM (`DECODED_AUDIO_RATE_HZ`): what the price check counted for the same bytes. */
   readonly measuredSamples: number
-  /** The seconds the downloaded audio bills (`lipSyncHeldSecondsOf`), at most what the run was held for. */
+  /** The seconds the audio bills (`lipSyncHeldSecondsOf`; padded as its job asked, those of the padded copy), at most what the run was held for. */
   readonly billedSeconds: number
   /**
    * The seconds the provider bills for it — a rate model's own rounding,
@@ -123,9 +125,9 @@ export interface PreparedLipSyncAudio {
   readonly providerBilledSeconds: number
   /** Our encode's decoded length, in seconds — what the model is sent. */
   readonly sentSec: number
-  /** …in sample frames: `measuredSamples` exactly, the padded minimum, or the trimmed maximum. */
+  /** …in sample frames: `measuredSamples` exactly, the padded length, or the trimmed maximum. */
   readonly sentSamples: number
-  /** Whether it was padded to the minimum. */
+  /** Whether it was padded: a rate model's to its minimum, a bucketed model's as its job asked. */
   readonly padded: boolean
   /** Whether it was trimmed: a bucketed model's under its maximum, a rate model's a hair past its maximum to it. */
   readonly trimmed: boolean
@@ -183,12 +185,17 @@ async function decodeSource(path: string, pcmPath: string, capSec: number, label
  * the route's or the workflow run's measurement, carried on the job as
  * `lipSyncBilledSeconds`). Refusals that depend only on the file are
  * `DeterministicJobError`s: the job fails and is refunded now.
+ *
+ * `padAudioToSec` (a bucketed model only): the length shorter audio is followed
+ * by silence up to, because what a dubbing model returns lasts as long as the
+ * audio it is sent.
  */
 export async function prepareLipSyncAudio(
   audioUrl: string,
   pricing: LipSyncAudioPricing,
   label: string,
   heldBilledSeconds: number | undefined,
+  padAudioToSec?: number,
 ): Promise<PreparedLipSyncAudio> {
   const exact = pricing.kind === "rate" && pricing.rate.centiseconds
   if (heldBilledSeconds === undefined || !Number.isFinite(heldBilledSeconds) || (exact ? Math.round(heldBilledSeconds * 100) / 100 !== heldBilledSeconds : !Number.isInteger(heldBilledSeconds)) || heldBilledSeconds <= 0) {
@@ -215,16 +222,17 @@ export async function prepareLipSyncAudio(
       )
     // A rate model takes nothing past its maximum; a bucketed model's longer audio is priced at it and trimmed.
     if (source.overCap && pricing.kind === "rate") throw changed(`over ${capSec} seconds`)
-    const billedSeconds = lipSyncHeldSecondsOf(pricing, source)
     const measuredSec = source.overCap ? capSec : source.seconds
+    const padded = paddedLength(pricing, source, Math.min(padAudioToSec ?? 0, heldBilledSeconds))
+    const billedSeconds = lipSyncHeldSecondsOf(pricing, padded ?? source)
     if (billedSeconds === undefined || (exact ? billedSeconds !== heldBilledSeconds : billedSeconds > heldBilledSeconds)) {
       throw changed(source.overCap ? `over ${capSec} seconds` : `${Number(measuredSec.toFixed(2))} seconds`)
     }
 
     // Always our own MP3, from exactly the samples the price counted: a rate
-    // model's padded past its minimum when shorter, a bucketed model's cut
-    // under its maximum when it plays past that.
-    const shape = sendShape(pricing, source, billedSeconds)
+    // model's padded past its minimum when shorter, a bucketed model's padded
+    // as its job asks, or cut under its maximum when it plays past that.
+    const shape = padded ? { padToSec: padded.seconds } : sendShape(pricing, source, billedSeconds)
     const sendPath = join(workDir, "prepared.mp3")
     await runFfmpeg(lipSyncAudioEncodeArgs(pcmPath, sendPath, shape.padToSec, shape.trimToSec), ENCODE_TIMEOUT_MS, { peakMemoryMiB: audioPeakMemoryMiB() })
     // The source and its PCM are done with: only our MP3 is read from here on.
@@ -256,11 +264,11 @@ export async function prepareLipSyncAudio(
     }
     // A provider input: the running job's scratch folder, emptied when the job ends.
     const url = await uploadJobScratchFile(sendPath, "lip-sync-prepared", "mp3", "audio/mpeg")
-    const padded = shape.padToSec !== undefined
+    const isPadded = shape.padToSec !== undefined
     const trimmed = shape.trimToSec !== undefined
     console.log(
       `[${pricing.kind === "rate" ? "KIE.ai" : "lip-sync"}] ${label} audio stored (${source.overCap ? `over ${capSec}` : measuredSec.toFixed(3)}s decoded, ` +
-        `billed ${billedSeconds}s of ${heldBilledSeconds}s held; sent ${sent.seconds.toFixed(3)}s as MP3${padded ? ", padded" : ""}${trimmed ? ", trimmed" : ""})`,
+        `billed ${billedSeconds}s of ${heldBilledSeconds}s held; sent ${sent.seconds.toFixed(3)}s as MP3${isPadded ? ", padded" : ""}${trimmed ? ", trimmed" : ""})`,
     )
     return {
       url,
@@ -271,12 +279,24 @@ export async function prepareLipSyncAudio(
       providerBilledSeconds: pricing.kind === "rate" && !source.overCap ? lipSyncBilledSeconds(pricing.rate, Math.min(source.seconds, pricing.rate.maxSeconds)) : billedSeconds,
       sentSec: sent.seconds,
       sentSamples: sent.samples,
-      padded,
+      padded: isPadded,
       trimmed,
     }
   } finally {
     if (workDir) await cleanupWorkDir(workDir)
   }
+}
+
+/**
+ * The length a bucketed model's audio is padded to for a job that asks for
+ * `padToSec` of it, in whole samples (what the encode can make exactly).
+ * Undefined when nothing is to be padded: no such length asked, audio that
+ * already plays as long, or a rate model, whose one padding is its minimum's.
+ */
+function paddedLength(pricing: LipSyncAudioPricing, source: DecodedAudioLength, padToSec: number): Extract<DecodedAudioLength, { overCap: false }> | undefined {
+  if (pricing.kind === "rate" || source.overCap) return undefined
+  const samples = Math.floor(Math.min(padToSec, pricing.maxSeconds - LIP_SYNC_TRIM_MARGIN_SEC) * DECODED_AUDIO_RATE_HZ)
+  return samples > source.samples ? { overCap: false, samples, seconds: samples / DECODED_AUDIO_RATE_HZ } : undefined
 }
 
 /**

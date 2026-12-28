@@ -256,7 +256,18 @@ Drives the SceneNode's built-in 5-step internal pipeline per scene (§6.9.3): an
 
 **Mode-aware behavior** (read from `pipelines.config.shot_generation_mode`):
 - **`"sequential"` (default for continuity-aware scenes)** — scenes processed 1-at-a-time; shots within a scene flow last_frame → start_frame across consecutive shots (Continuity Method 1); Image Critic runs the Stage 7b-pre `continuity_break` gate before each animate (§5.13.4).
-- **`"parallel"` (auto/fast mode)** — scenes processed 3-at-a-time; shots within a scene fan out via `settledWithLimit`; no last_frame chain, no Stage 7b-pre.
+- **`"parallel"` (auto/fast mode)** — scenes processed 3-at-a-time; shots within a scene fan out via `settledWithLimit`; no last_frame chain, no Stage 7b-pre. A scene that continues its shots ([Method 3](#method-3--video-extension-video_continuation)) is made shot by shot in this mode too.
+
+**Spoken lines** — how a shot gets its `dialogue_line` depends on the scene's video model:
+- **A model that speaks** (VEO 3.1 Lite, Kling 2.6, Kling 3.0) says the line as it makes the clip, which is then given the character's voice when the character has one.
+- **A Seedance 2 or Seedance 2.5 model** is given the line in the character's voice with the shot, and moves the lips to it.
+- **Any other model** makes the shot first, and so does a Seedance model for a character with no voice. With `config.lipsync_enabled` on, the finished clip and the spoken line then go to [Volcengine Lip Sync](../ai-video/lip-sync.md#volcengine-lip-sync-options), which moves the lips and keeps the rest of the picture. With it off, such a shot stays without its line. Through the API the setting is on unless you send `false`. A film started from this node or from the film page has it off, and so has one started with the MCP `start_pipeline` tool unless you turn it on.
+
+Each line is said by the character the script gives it to. A character has a voice when the script marks them as speaking (`cast[].has_dialogue`). A line you add to a shot on top of the script's is said by the first character listed in the scene.
+
+The shots of a scene with a spoken line are joined with each shot's own sound, so a voice stays with the lips that say it. In a scene without one, the sound of each shot blends into the next at the cut.
+
+A lip-synced shot keeps its length: a line that ends before the clip is followed by silence. A line longer than the clip makes the shot as long as the line, and the clip plays again to fill it. The shot's sound is then its spoken line. Each such shot is charged the model's own [Lip Sync price](../ai-video/lip-sync.md#credit-cost) for the length of the audio it is sent, the longer of the line and the clip, which Nodaro measures before it holds anything. When a lip sync is refused or fails, its credits come back and the shot stays as it was made. The film waits up to 30 minutes for one: a lip sync that takes longer is left out of it, and is still charged if it finishes. Lip syncs are kept with the finished scene, as its clips are: a scene that is made again, for example because you regenerate one of its shots, makes them again and is charged for them again.
 
 **Continuity Methods 1 + 4 (shipped in 1C.1):**
 - **Method 1** — `pipeline_entities.last_frame_asset_id` written after each animate; `start_frame_url = sceneN.last_frame_asset_id` for shot N+1 in sequential mode.
@@ -272,30 +283,36 @@ Emits the new `pipeline:completed` SSE event with `finalOutputUrl`. The pipeline
 
 ## Continuity Methods 3, 8, and 10 (Phase 1C.3)
 
-These three methods are configured per shot in `ShotSpec` and are selected by the Scene Director or set manually in the per-shot editor.
+A scene carries these three methods: its `shot_input_mode` names one, and its shots have the matching field of `ShotSpec`. They apply to a film that starts with its scenes already planned, where a scene has the mode set. A film started from a story does not use them (see [How a scene's input mode is chosen](#how-a-scenes-input-mode-is-chosen)), and neither the editor nor the API sets them on a film's scene.
 
 ### Method 3 — Video extension (`video_continuation`)
 
-Extends the previous shot's rendered video rather than generating a fresh clip from a keyframe. The shot's `extends_shot_id` must point to another shot in the same scene whose video model supports extension.
+Makes a shot from an earlier shot's rendered video rather than from its own keyframe. In a scene whose `shot_input_mode` is `video_continuation`, a shot's `extends_shot_id` names the shot it goes on from: one that comes before it in the same scene, on a video model that supports extension. A shot that names none starts fresh, from its own keyframe, as in any other scene; the first shot of the scene always does. Each clip has to exist before the next shot can be made from it, so the scene is made shot by shot whatever the generation mode is.
 
 **Supported providers:**
 
 | Model | How it works |
 |-------|-------------|
-| VEO 3.1 | Not offered at the moment. VEO continues a clip through the provider's extend endpoint, whose Fast and Quality tiers the provider retired on 2026-12-09; VEO Extend now runs on its Lite tier, but a scene's continuation on it has not been checked yet, so a VEO scene is planned with keyframes instead. A plan that still asks a VEO shot to extend another is stopped by the Shot List Critic. |
-| Seedance 2, Seedance 2 Fast | Workaround — passes the prior clip as `reference_video_urls`, the prior shot's last frame as `first_frame_url`, and appends "continue seamlessly from the previous clip" to the prompt. Visually plausible but not frame-perfect. |
+| VEO 3.1 | Not offered at the moment. VEO continues a clip through the provider's extend endpoint, whose Fast and Quality tiers the provider retired on 2026-12-09; VEO Extend now runs on its Lite tier, but a scene's continuation on it has not been checked yet. A scene that asks a VEO shot to extend another stops before anything of it is made. |
+| Seedance 2, Seedance 2 Fast, Seedance 2 Mini, Seedance 2.5, Seedance 2.5 Flash | Workaround — passes the prior clip as `reference_video_urls`, the prior shot's last frame as `first_frame_url`, and appends "continue seamlessly from the previous clip" to the prompt. Visually plausible but not frame-perfect. A line the shot speaks goes with it, in the character's voice. |
 
-**Eligibility:** The prior shot's `video_model` must have `supportsVideoExtension: true` in `VIDEO_MODEL_CAPS`. The Shot List Critic validates this before Stage 7 runs and will reject an invalid `extends_shot_id`.
+**Eligibility:** Stage 7 checks a scene before it makes anything of it: one with a shot that names no earlier shot of the scene, or whose video model takes no clip, stops there, and none of its shots is charged. The prior clip is measured before the shot's credits are held, and one the model does not take is refused (Seedance 2.5 and 2.5 Flash take a clip of 2 to 30 seconds).
 
-**ShotSpec field:** `extends_shot_id` (string, optional) — the `id` of the shot to extend.
+**ShotSpec field:** `extends_shot_id` (string, optional) — the `id` of the earlier shot to extend. Empty: the shot starts fresh, from its own keyframe.
 
-**Pricing:** No additional pricing row. On Seedance 2, Seedance 2 Fast and Seedance 2 Mini the shot is charged like any run with a reference video: the prior clip's seconds plus its own, at the model's reference-video rate (see [Generate Video → Credit pricing](../ai-video/generate-video.md#credit-pricing)). A shot is at most 8 seconds, and it never costs more than this:
+**Making one shot again:** a shot that extends another is made from that shot's clip as it is now, so a clip you made again is the one the next shot goes on from. The frame that clip ends on is cut for it as an [Extract Frame](../processing-video/extract-frame.md) run, 11 credits<!-- credits: extract-frame --> on top of the shot. A shot that is refused, for its clip, its model or your balance, is refused before that and costs nothing.
 
-| Model | Most a shot of up to 4 s costs | Most a shot of 5 to 8 s costs |
+**Pricing:** No additional pricing row. The shot is charged like any run with a reference video: the prior clip's seconds plus its own, at the model's reference-video rate, held before it starts and settled to what was delivered (see [Generate Video → Credit pricing](../ai-video/generate-video.md#credit-pricing)). A shot made from its own keyframe costs what it costs in any other scene. At 720p, the size these shots are made at:
+
+| Model | A 5 s shot after a 5 s shot | An 8 s shot after an 8 s shot |
 |-------|---:|---:|
-| Seedance 2 | 275<!-- credits: seedance-2:4s:720p-ref --> | 550<!-- credits: seedance-2:8s:720p-ref --> |
-| Seedance 2 Fast | 220<!-- credits: (seedance-2-fast:4s:720p-ref@0 + 200) --> | 440<!-- credits: (seedance-2-fast:8s:720p-ref@0 + 400) --> |
-| Seedance 2 Mini | 143<!-- credits: (seedance-2-mini:4s:720p-ref@0 + 130) --> | 275<!-- credits: (seedance-2-mini:8s:720p-ref@0 + 250) --> |
+| Seedance 2 | 688<!-- credits: seedance-2:8s:720p-ref@1.25 --> | 1100<!-- credits: seedance-2:8s:720p-ref@2 --> |
+| Seedance 2 Fast | 413<!-- credits: seedance-2-fast:720p-ref:per-2000s@0.005 --> | 660<!-- credits: seedance-2-fast:720p-ref:per-2000s@0.008 --> |
+| Seedance 2 Mini | 138<!-- credits: seedance-2-mini:720p-ref:per-2000s@0.005 --> | 220<!-- credits: seedance-2-mini:720p-ref:per-2000s@0.008 --> |
+| Seedance 2.5 | 1045<!-- credits: seedance-2-5:8s:720p-ref@1.25 --> | 1672<!-- credits: seedance-2-5:8s:720p-ref@2 --> |
+| Seedance 2.5 Flash | 702<!-- credits: seedance-2-5-flash:8s:720p-ref@1.25 --> | 1122<!-- credits: seedance-2-5-flash:8s:720p-ref@2 --> |
+
+These models make at least 4 seconds, so a shorter shot is charged as 4, and the shot after it for a clip of 4. When the prior clip is longer than the shot, the shot is held as if it were as long as that clip, and the difference comes back once it is made.
 
 ---
 
@@ -337,15 +354,16 @@ Optional `parameters` (e.g., `{ degrees: 360 }` for orbit) are woven into the ph
 
 ---
 
-### Scene Director auto-pick heuristic (updated in Phase 1C.3)
+### How a scene's input mode is chosen
 
-The Scene Director now includes Methods 3, 8, and 10 in its auto-pick logic. Three new rows have been added to the internal heuristic table:
+In a film started from a story, Stage 5 sets the input mode of every scene before the Scene Director plans its shots, from the video model you picked for the film:
 
-| Scenario | Auto-suggested method |
-|----------|-----------------------|
-| Shot narrative explicitly continues action from the prior shot (same subject, same motion) | Method 3 — Video extension (if `supportsVideoExtension` is true for the chosen model; falls back to Method 1 otherwise) |
-| Shot requires a slow-motion or stylized motion effect | Method 8 — Frame interpolation (auto mode falls back to `first_frame` if providers unavailable) |
-| Shot narrative calls for a specific cinematic camera move | Method 10 — Camera path (text-prompt fallback always active) |
+| Video model | `shot_input_mode` |
+|-------------|-------------------|
+| Seedance 2 or Seedance 2.5 | `ref_images`: the character and location pictures go to the video model with the shot |
+| Any other, or no model picked | `first_frame`: each shot starts on its own keyframe |
+
+The Scene Director then plans the shots for that mode. It does not switch a scene to Method 3, 8 or 10.
 
 ### Shot List Critic eligibility validation (Phase 1C.3)
 
@@ -367,11 +385,11 @@ After every scene's `composite_video_url` is populated (sub-step 7e from 1C.1), 
 
 - **7d' Dialogue duration recheck** (manual + guided only) — verifies actual ElevenLabs audio durations against the shot-list estimate. Rebalances scene timing to keep within ±10% of the target. If rebalance fails for any scene, the stage pauses with `current_sub_gate='dialogue_recheck'` and the panel surfaces a rebalance approval banner. Auto mode logs warnings and proceeds.
 - **7e' Silent-cut review** (manual + guided only) — assembles a preview merge using current cut decisions but **no music** and surfaces it for user approval before the music spend. Pauses with `current_sub_gate='silent_cut_preview'`. Auto mode skips.
-- **7f Music** — Suno generates a track at `target_duration_seconds + 5s` using the Showrunner's music plan. New service wrapper `pipeline-generate-music.ts`.
-- **7g Music post-processing** — trim to exact target duration with 0.8s fade-out, extract beat grid via FFmpeg silencedetect onset detection (aubio swap is a follow-up). New helper `pipeline-extract-beat-grid.ts`.
+- **7f Music** — Suno generates a track for the film's length, `target_duration_seconds`, using the Showrunner's music plan. A spoken line longer than its shot makes the film longer than that: the music then lasts as long as the finished scenes do. New service wrapper `pipeline-generate-music.ts`.
+- **7g Music post-processing** — trim to that length with 0.8s fade-out, extract beat grid via FFmpeg silencedetect onset detection (aubio swap is a follow-up). New helper `pipeline-extract-beat-grid.ts`.
 - **7g' Shot duration realignment** — when actual BPM deviates >2 BPM from planned, shift shot durations by ≤±1 beat to land cleanly. Bounded so total scene duration stays within ±0.3s of target.
 - **7h Editor LLM** (Sonnet vision) — per-shot cut decisions across 4 transition types (`hard_cut` / `dissolve` / `match_cut` / `overlap`) honoring `dialogue_no_cut_zone` and beat-snap heuristics. Verdicts persisted to the new `editor_decisions` table (migration 135).
-- **7j Final merge** — FFmpeg merge using Editor cut decisions + music overlay + 0.8s fade-out. Per-shot cut decisions within a scene are honored at scene boundaries (full per-shot in-scene trim is a follow-up). Persists `pipelines.final_output_asset_id`.
+- **7j Final merge** — FFmpeg merge using Editor cut decisions + music overlay + 0.8s fade-out. In a film with a spoken line, the scenes' own sound (their lines, and what a video model made with its clip) stays in the film under the music, and blends with the picture where two scenes dissolve or overlap. In any other film it is heard only when all its scenes are joined by cuts. Per-shot cut decisions within a scene are honored at scene boundaries (full per-shot in-scene trim is a follow-up). Persists `pipelines.final_output_asset_id`.
 
 **FreeCut export option**: when `pipelines.config.freecut_export_enabled === true && mode === 'manual'`, sub-step 7j skips the FFmpeg auto-merge and instead generates a Nodaro-flat-timeline-v1 JSON file (uploaded to R2) referencing every scene composite, per-shot trim points, transition metadata, and the music URL. FCPXML serialization over the same in-memory timeline is a planned follow-up — most NLE software can ingest via XML/EDL converters.
 

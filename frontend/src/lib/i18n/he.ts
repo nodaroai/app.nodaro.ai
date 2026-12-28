@@ -4630,7 +4630,7 @@ export const he: ChromeDict = {
   "cfgext.sceneExtendsShot": "ממשיך את השוט",
   "cfgext.sceneNoneStartFresh": "ללא (התחלה מחדש)",
   "cfgext.sceneExtendsMissing": "אזהרה: השוט שצוין לא נמצא בסצנה הזו.",
-  "cfgext.sceneContinuationHint": "המשכיות דורשת מודל וידאו VEO או Seedance 2. השוט הקודם חייב להופיע לפני זה.",
+  "cfgext.sceneContinuationHint": "המשכיות דורשת מודל וידאו Seedance 2 או 2.5. השוט הקודם חייב להופיע לפני זה.",
   "cfgext.sceneInterpolationKeyframes": "פריימי מפתח לאינטרפולציה",
   "cfgext.sceneKeyframeTimestampAria": "חותמת הזמן של פריים מפתח {n} (שניות)",
   "cfgext.scenePhKeyframePrompt": "פרומפט חזותי לפריים המפתח…",

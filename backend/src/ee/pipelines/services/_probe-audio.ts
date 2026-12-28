@@ -14,8 +14,9 @@ import { probeMediaDuration } from "../../../providers/video/ffmpeg-utils.js"
  * Used by `pipelineGenerateSpeech` (per-shot dialogue) and
  * `pipelineGenerateNarration` (pipeline-level narration). The TTS workers
  * persist only `audioUrl` to `jobs.output_data` — callers that need the real
- * duration (lip-sync per-second tiering, Editor LLM `dialogue_no_cut_zone`,
- * final-merge narration fit-check) probe here.
+ * duration (Editor LLM `dialogue_no_cut_zone`, final-merge narration
+ * fit-check) probe here. No price is read from it: a lip-sync run is held on
+ * the decoded length (`checkLipSyncInputs`).
  */
 export async function probeAudioDuration(
   audioUrl: string,

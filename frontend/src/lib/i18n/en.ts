@@ -4658,7 +4658,7 @@ export const en = {
   "cfgext.sceneExtendsShot": "Extends shot",
   "cfgext.sceneNoneStartFresh": "None (start fresh)",
   "cfgext.sceneExtendsMissing": "Warning: referenced shot not found in this scene.",
-  "cfgext.sceneContinuationHint": "Continuation requires VEO or Seedance 2 video model. Prior shot must come before this one.",
+  "cfgext.sceneContinuationHint": "Continuation requires a Seedance 2 or 2.5 video model. Prior shot must come before this one.",
   "cfgext.sceneInterpolationKeyframes": "Interpolation keyframes",
   "cfgext.sceneKeyframeTimestampAria": "Keyframe {n} timestamp (seconds)",
   "cfgext.scenePhKeyframePrompt": "Keyframe visual prompt…",

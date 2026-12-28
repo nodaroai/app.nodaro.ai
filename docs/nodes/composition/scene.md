@@ -35,14 +35,14 @@ Per `@nodaro/shared/scene-node-types`:
 
 | Field | Type | Notes |
 |-------|------|-------|
-| `shot_input_mode` | enum | Gates which `video_model` values are valid via `modelsForInputMode()`. Options: `text_only`, `first_frame`, `first_last_frame`, `extends_shot`, `bridge_image`, `camera_path`. |
+| `shot_input_mode` | enum | Gates which `video_model` values are valid via `modelsForInputMode()`. Options: `text`, `first_frame`, `first_last_frame`, `ref_images`, `multi_shot`, `video_continuation`, `frame_interpolation`, `camera_path`. In a film started from a story it is `ref_images` or `first_frame`, by the film's video model ([how it is chosen](../generative/generative-pipeline.md#how-a-scenes-input-mode-is-chosen)). |
 | `video_model` | string | The video provider key (e.g. `kling`, `veo3_lite`, `seedance-2`) — constrained by `shot_input_mode` via `VIDEO_MODEL_CAPS`. |
 | `shots[].camera` | object | `shot_type` / `angle` / `motion` |
 | `shots[].duration_seconds` | number | Per-shot duration; sum is the scene duration ±10% |
 | `shots[].shot_intent` | object | Provider-neutral hints (`needs_multishot_reference` / `is_loopable` / `needs_music_suppression` / `is_match_cut`) — mapped to provider directives by `provider-directive-defaults.ts`. |
 | `shots[].visual_keyframe_prompt` | string | Image prompt for the shot's start keyframe |
 | `shots[].end_keyframe_prompt` | string? | v4.1 Method 2 — required when `shot_input_mode='first_last_frame'` |
-| `shots[].extends_shot_id` | string? | v4.1 Method 3 — video-continuation source shot |
+| `shots[].extends_shot_id` | string? | v4.1 Method 3 — video-continuation source shot, an earlier one of the scene; empty makes the shot from its own keyframe. The shot is charged for the source clip's seconds too ([pricing](../generative/generative-pipeline.md#method-3--video-extension-video_continuation)) |
 | `shots[].bridge_image_prompt` | string? | v4.1 Method 5 — i2i edit on prior `last_frame` |
 | `shots[].camera_path_directive` | object? | v4.1 Method 10 — parametric 3D camera path |
 | `scene_anchor_keyframe` | AssetRef? | v4.1 Method 6 — master keyframe (set in Phase 1C) |

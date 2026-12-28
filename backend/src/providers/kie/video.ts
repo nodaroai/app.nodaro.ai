@@ -4686,8 +4686,8 @@ export class KieVideoProvider
     // rounding: the hair past a whole second the run forgives is the
     // platform's), never the flat display anchor. Kling AI Avatar's and
     // InfiniTalk's audio arrives already prepared: the seconds the run is held
-    // for, or, from a pipeline step that priced its own speech, that speech's
-    // measured length. InfiniTalk's anchor is its larger size, so a length
+    // for, or, on a job that names none (queued before they were carried), the
+    // length it states. InfiniTalk's anchor is its larger size, so a length
     // nobody measured is listed at the longest audio it takes, at the size sent.
     const perSecond = input.resolution === "480p" ? modelConfig.lowResolutionCreditsPerAudioSecond ?? modelConfig.kieCreditsPerAudioSecond : modelConfig.kieCreditsPerAudioSecond
     const sentSeconds = prepared?.providerBilledSeconds ?? lipSyncListedSeconds(provider, options?.billedSeconds, audioDurationSec)

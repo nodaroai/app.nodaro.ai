@@ -856,6 +856,47 @@ describe("runSceneInternalPipeline", () => {
     expect(combineArgs.videoUrls[1]).toBe("https://r2/vid-shot_02.mp4")
   })
 
+  it("a lip-sync step that is refused or fails leaves the shot with its own clip, and the scene is made", async () => {
+    ;(pipelineAnimateShot as ReturnType<typeof vi.fn>).mockImplementation(
+      async (args: { shot: ShotSpec }) => defaultAnimateSuccess(args.shot.shot_id),
+    )
+    ;(pipelineGenerateSpeech as ReturnType<typeof vi.fn>).mockResolvedValue({
+      jobId: "s",
+      assetId: "audio-asset",
+      assetUrl: "https://r2/audio.mp3",
+      creditsSpent: 4,
+      audioDurationSec: 4.2,
+    })
+    ;(pipelineLipSync as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("This model is currently disabled"))
+    ;(pipelineCombineVideos as ReturnType<typeof vi.fn>).mockResolvedValue({
+      jobId: "c",
+      assetId: "composite-asset",
+      assetUrl: "https://r2/composite.mp4",
+      creditsSpent: 0,
+    })
+
+    const sceneData = makeSceneNodeData(2, {
+      shots: [
+        makeShot("shot_01", { dialogue_line: "Line one." }),
+        makeShot("shot_02", { dialogue_line: null }),
+      ],
+    })
+
+    const result = await runSceneInternalPipeline(
+      makeCtx(),
+      makeSceneEntity({ scene_node_data: sceneData }),
+      { mode: "parallel", lipSyncEnabled: true, runImageCritic: false },
+    )
+
+    expect(pipelineLipSync).toHaveBeenCalledTimes(1)
+    expect(result.ok).toBe(true)
+    const combineArgs = (pipelineCombineVideos as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as {
+      videoUrls: string[]
+    }
+    expect(combineArgs.videoUrls).toEqual(["https://r2/vid-shot_01.mp4", "https://r2/vid-shot_02.mp4"])
+    expect(result.per_shot_results?.[0]).toMatchObject({ has_dialogue: true, actual_audio_duration_sec: 4.2, video_url: "https://r2/vid-shot_01.mp4" })
+  })
+
   it("dialogue: forwards character voice_match.voice_id to pipelineGenerateSpeech (partial fix)", async () => {
     ;(pipelineAnimateShot as ReturnType<typeof vi.fn>).mockImplementation(
       async (args: { shot: ShotSpec }) => defaultAnimateSuccess(args.shot.shot_id),
@@ -919,7 +960,7 @@ describe("runSceneInternalPipeline", () => {
     expect(args?.text).toBe("I will not yield.")
   })
 
-  it("dialogue: forwards actual audio duration to lip-sync and onto per-shot results (bug_003 fix)", async () => {
+  it("dialogue: the lip-sync step gets the shot's clip and its line; the line's real length goes onto the per-shot results", async () => {
     ;(pipelineAnimateShot as ReturnType<typeof vi.fn>).mockImplementation(
       async (args: { shot: ShotSpec }) => defaultAnimateSuccess(args.shot.shot_id),
     )
@@ -928,7 +969,6 @@ describe("runSceneInternalPipeline", () => {
       url: "https://r2/lf.png",
     })
     // Speech returns real probed duration (2.3s); shot's planning duration is 5s.
-    // Pre-bug_003, lip-sync received 5s; post-fix it must receive 2.3s.
     ;(pipelineGenerateSpeech as ReturnType<typeof vi.fn>).mockResolvedValue({
       jobId: "speech-1",
       assetId: "audio-asset",
@@ -960,11 +1000,11 @@ describe("runSceneInternalPipeline", () => {
     )
 
     expect(result.ok).toBe(true)
-    // bug_003: lip-sync must receive the real audio duration (2.3s), not the
-    // shot's planning duration (5s).
-    expect(pipelineLipSync).toHaveBeenCalledTimes(1)
-    const lsArgs = (pipelineLipSync as ReturnType<typeof vi.fn>).mock.calls[0]?.[0]
-    expect(lsArgs?.audioDurationSec).toBe(2.3)
+    // No length and no model: the step measures the line and the clip itself,
+    // and picks the film's own model.
+    expect((pipelineLipSync as ReturnType<typeof vi.fn>).mock.calls).toEqual([
+      [{ supabase: expect.anything(), pipelineId: "p1", pipelineEntityId: "scene-1", userId: "u1", videoUrl: "https://r2/vid-shot_01.mp4", audioUrl: "https://r2/audio.mp3" }],
+    ])
     // Per-shot result carries has_dialogue + actual_audio_duration_sec so
     // Stage 7 can persist them onto ShotSpec for the Editor LLM.
     const shot0 = result.per_shot_results?.[0]
@@ -1006,7 +1046,7 @@ describe("runSceneInternalPipeline", () => {
     expect(shot0?.actual_audio_duration_sec).toBeUndefined()
   })
 
-  it("dialogue: forwards audioDurationSec=null when ffprobe fails — lip-sync falls through", async () => {
+  it("dialogue: a line whose length could not be read is lip-synced all the same — the step measures it itself", async () => {
     ;(pipelineAnimateShot as ReturnType<typeof vi.fn>).mockImplementation(
       async (args: { shot: ShotSpec }) => defaultAnimateSuccess(args.shot.shot_id),
     )
@@ -1046,10 +1086,8 @@ describe("runSceneInternalPipeline", () => {
     )
 
     expect(result.ok).toBe(true)
-    // Lip-sync receives undefined (NOT null, NOT shot duration) — the wrapper's
-    // bucket lookup falls back to worst-case 5-min pricing per spec.
-    const lsArgs = (pipelineLipSync as ReturnType<typeof vi.fn>).mock.calls[0]?.[0]
-    expect(lsArgs?.audioDurationSec).toBeUndefined()
+    expect(pipelineLipSync).toHaveBeenCalledTimes(1)
+    expect((pipelineLipSync as ReturnType<typeof vi.fn>).mock.calls[0]?.[0]).toMatchObject({ audioUrl: "https://r2/audio.mp3" })
     const shot0 = result.per_shot_results?.[0]
     expect(shot0?.has_dialogue).toBe(true)
     expect(shot0?.actual_audio_duration_sec).toBeNull()

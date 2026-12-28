@@ -3,6 +3,7 @@ import { buildVideoCreditModelIdentifier } from "@nodaro/shared/credits"
 import { canonicalVideoProvider, isSeedance2Provider, requestSendsFramesWithReferences } from "@nodaro/shared/models"
 import type { SceneNodeData, ShotSpec } from "@nodaro/shared/pipeline"
 import { appendToVideoPrompt } from "../../../lib/video-prompt-ceiling.js"
+import { continuedShotId } from "../shot-continuation.js"
 import { runPipelineWorkerJob } from "./_run-worker-job.js"
 import { pipelineExtendVideo } from "./pipeline-extend-video.js"
 import { replicateInterpolateFrames } from "../../../providers/replicate/video.js"
@@ -32,21 +33,22 @@ export interface PipelineAnimateShotArgs {
   /** Phase 1C.3 Method 3 — KIE taskId of the prior shot's VEO clip. Resolved
    *  by the dispatcher (scene-internal-pipeline) by mapping
    *  `shot.extends_shot_id` to the cached `jobs.output_data.kieTaskId` for
-   *  the previously animated shot in the same scene. Required when
-   *  `shot_input_mode === 'video_continuation'` AND `video_model` is a VEO
+   *  the previously animated shot in the same scene. Required when the shot
+   *  continues an earlier one (`continuedShotId`) AND `video_model` is a VEO
    *  variant. The Seedance 2 path ignores this. */
   priorClipKieTaskId?: string
   /** Phase 1C.3 Method 3 (Seedance 2 path) — R2 URL of the prior shot's
    *  clip. Used as `reference_video_urls=[priorClipUrl]` on the Seedance 2
-   *  i2v call. Required when `shot_input_mode === 'video_continuation'` AND
-   *  `video_model` is `seedance-2` / `seedance-2-fast`. */
+   *  i2v call. Required when the shot continues an earlier one AND
+   *  `video_model` is one of the Seedance 2 family. */
   priorClipUrl?: string
   /** Phase 1C.3 Method 3 (Seedance 2 path) — R2 URL of the prior shot's
    *  extracted last frame (Continuity Method 1). Used as `first_frame_url`
-   *  on the Seedance 2 i2v call. Required when `shot_input_mode ===
-   *  'video_continuation'` AND `video_model` is `seedance-2` /
-   *  `seedance-2-fast`. */
-  priorLastFrameUrl?: string
+   *  on the Seedance 2 i2v call. Required when the shot continues an earlier
+   *  one AND `video_model` is one of the Seedance 2 family. What cuts it from
+   *  the clip, where it is still to be cut: called only once the shot can be
+   *  made and paid for (`pipelineExtendVideo`). */
+  priorLastFrameUrl?: string | (() => Promise<string>)
   /** Phase 1C.3 Method 8 — sparse-keyframe URLs persisted by Stage 6 for the
    *  shot's `interpolation_keyframes`. Stage 6 stashes them in shot
    *  metadata as `interpolation_keyframe_urls`. Required when
@@ -70,8 +72,8 @@ export interface PipelineAnimateShotArgs {
    *  model's reference audio so it lip-syncs the dialogue in-model. The caller
    *  pre-synthesises the voice and passes it here ONLY for `audio_driven` scene
    *  models; the worker forwards it to the Seedance-2 `reference_audio_urls`
-   *  param. Absent for every other shot. Only the standard i2v/t2v dispatch
-   *  honors it. */
+   *  param. Absent for every other shot. The standard i2v/t2v dispatch honors
+   *  it, and so does a Seedance 2 shot that continues an earlier one (Method 3). */
   referenceAudioUrls?: ReadonlyArray<string>
 }
 
@@ -97,8 +99,9 @@ export interface PipelineAnimateShotResult {
  *   - "first_frame" / "ref_images" / "multi_shot" → image-to-video worker
  *   - "text" → text-to-video worker
  *   - "first_last_frame" → throw "mode_unsupported_until_1c3" (still deferred)
- *   - "video_continuation" → Method 3 (VEO Extend via pipelineExtendVideo;
- *     Seedance 2 surfaces `provider_not_available:seedance-2-extend`)
+ *   - "video_continuation" → Method 3 (pipelineExtendVideo: the Seedance 2
+ *     family takes the earlier shot's clip as a reference video, VEO goes
+ *     through VEO Extend). A shot that names no earlier one is a first_frame shot
  *   - "frame_interpolation" → Method 8. Auto mode falls back to first_frame
  *     with a warning; manual mode calls `replicateInterpolateFrames` (which
  *     throws `provider_not_available:<model>` until a hosted provider lands)
@@ -154,10 +157,13 @@ export async function pipelineAnimateShot(
 
   // ─── Method 3 — video_continuation ───────────────────────────────────────
   if (mode === "video_continuation") {
-    if (!shot.extends_shot_id) {
-      throw new Error(
-        `pipelineAnimateShot: video_continuation requires shot.extends_shot_id`,
-      )
+    // The first shot of the scene has nothing to go on from, and a later one may
+    // start fresh: made from its own keyframe, as in a first_frame scene.
+    if (!continuedShotId(sceneNodeData, shot)) {
+      return await pipelineAnimateShot({
+        ...args,
+        sceneNodeData: { ...sceneNodeData, shot_input_mode: "first_frame" },
+      })
     }
     // Branch by model: VEO uses its native /extend-video endpoint (needs the
     // prior clip's KIE taskId); Seedance 2 uses i2v + reference_video_urls
@@ -175,6 +181,7 @@ export async function pipelineAnimateShot(
         userId,
         priorClipUrl,
         priorLastFrameUrl,
+        referenceAudioUrls,
         prompt: shot.action || motionPrompt || prompt,
         model: videoModel,
         duration,

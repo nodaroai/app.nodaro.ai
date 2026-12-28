@@ -10,7 +10,9 @@ import { pipelineEvents } from "../events.js"
 import { transitionStageEntityNodesAndEmit } from "../depends-on.js"
 import { settledWithLimit } from "../../../lib/settled-with-limit.js"
 import { runSceneInternalPipeline } from "../scene-internal-pipeline.js"
+import type { PlannedLine } from "../shot-speech.js"
 import {
+  loadShowrunnerPlan,
   STAGE_7_SUB_STEPS,
   type SubStepContext,
   type SubStepSceneRow,
@@ -153,6 +155,7 @@ export async function runAnimateAudioEditStage(
   // settles WITHOUT mutating the input rows in place. Mirrors the
   // return-fresh-array convention `persistCutDecisions` already follows.
   const updatedByScene = new Map<string, Record<string, unknown>>()
+  const linesByScene = await loadPlannedLines(supabase, pipelineId, scenes)
   const tasks = scenes.map((scene) => async () => {
     const sceneEntity = scene as {
       id: string
@@ -163,6 +166,7 @@ export async function runAnimateAudioEditStage(
       mode,
       lipSyncEnabled,
       runImageCritic,
+      plannedLines: linesByScene.get(sceneNumber(sceneEntity)) ?? [],
     })
 
     if (result.ok && result.composite_video_url && result.updated_metadata) {
@@ -409,6 +413,38 @@ export function collectFailedShots(
     }
   }
   return out
+}
+
+/** A scene's number in the plan: on the row since scenes carry it, before that in its key alone. */
+function sceneNumber(scene: SubStepSceneRow): number {
+  return (scene.metadata?.scene_index as number | undefined) ?? parseInt(scene.entity_key.replace("scene_", ""), 10)
+}
+
+/**
+ * The lines the plan gives each scene, by the scene's number. Read once, and
+ * only for a film with a line still to be spoken. A plan that cannot be read
+ * stops nothing: every line is then the first character's of its scene.
+ */
+async function loadPlannedLines(
+  supabase: SupabaseClient,
+  pipelineId: string,
+  scenes: ReadonlyArray<SubStepSceneRow>,
+): Promise<ReadonlyMap<number, ReadonlyArray<PlannedLine>>> {
+  const speaks = scenes.some((scene) => {
+    const data = scene.metadata?.scene_node_data as SceneNodeData | undefined
+    return !data?.composite_video_url && !!data?.shots?.some((shot) => !!shot.dialogue_line)
+  })
+  if (!speaks) return new Map()
+  try {
+    const plan = await loadShowrunnerPlan(supabase, pipelineId)
+    return new Map((plan?.scenes ?? []).map((scene) => [scene.scene_index, scene.dialogue ?? []]))
+  } catch (err) {
+    console.warn(
+      `[stage:animate_audio_edit] the plan of pipeline=${pipelineId} could not be read for its scenes' lines:`,
+      err instanceof Error ? err.message : err,
+    )
+    return new Map()
+  }
 }
 
 /**

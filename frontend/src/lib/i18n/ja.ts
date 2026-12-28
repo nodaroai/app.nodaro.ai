@@ -4628,7 +4628,7 @@ export const ja: ChromeDict = {
   "cfgext.sceneExtendsShot": "延長元のショット",
   "cfgext.sceneNoneStartFresh": "なし（新規に開始）",
   "cfgext.sceneExtendsMissing": "警告：参照先のショットがこのシーンに見つかりません。",
-  "cfgext.sceneContinuationHint": "続きの生成には、VEO または Seedance 2 の動画モデルが必要です。延長元のショットは、このショットより前にある必要があります。",
+  "cfgext.sceneContinuationHint": "続きの生成には、Seedance 2 または 2.5 の動画モデルが必要です。延長元のショットは、このショットより前にある必要があります。",
   "cfgext.sceneInterpolationKeyframes": "補間用キーフレーム",
   "cfgext.sceneKeyframeTimestampAria": "キーフレーム {n} のタイムスタンプ（秒）",
   "cfgext.scenePhKeyframePrompt": "キーフレームのビジュアルプロンプト…",

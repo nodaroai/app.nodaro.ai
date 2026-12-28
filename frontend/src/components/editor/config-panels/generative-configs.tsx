@@ -201,7 +201,7 @@ export function GenerativePipelineConfig({ data, onUpdate }: ConfigProps<Generat
     setRunning(true)
     setErr(null)
     try {
-      // Build the `config` payload only with model fields the user actually
+      // The models in the `config` payload are only those the user actually
       // set — empty-string sentinels (the "Auto" option) become absent keys so
       // the backend resolver falls through to its own defaults. Empty
       // `stage_models` is also omitted to keep the row clean.
@@ -225,7 +225,9 @@ export function GenerativePipelineConfig({ data, onUpdate }: ConfigProps<Generat
         language: "en",
         mode: data.mode ?? "manual",
         video_critic_frame_count: data.video_critic_frame_count ?? "first_last",
-        ...(Object.keys(modelConfig).length > 0 ? { config: modelConfig } : {}),
+        // Lip sync is charged by the spoken line, and this panel neither offers
+        // it nor shows its price: a film started here has none.
+        config: { ...modelConfig, lipsync_enabled: false },
       })
       onUpdate({ pipeline_id: id, status: "queued" })
     } catch (e) {
