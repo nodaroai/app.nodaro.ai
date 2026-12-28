@@ -32,6 +32,13 @@
  * `missingTables` answers every read and write as Postgres does a table that
  * does not exist yet (42P01), the way staging meets a newer migration's table.
  *
+ * An update that filters with `or` and returns rows is answered as PostgREST up
+ * to 14.3 answers it, the version the self-host compose file runs included: the
+ * `or` filters are read a second time, on the rows as the update leaves them. A
+ * column they read that is not among the returned ones is 42703, with nothing
+ * written; a row that no longer passes them is written and left out of the
+ * answer. Newer versions do neither, so code that passes here runs on both.
+ *
  * Reads nothing from disk: it is a plain module.
  */
 
@@ -59,6 +66,8 @@ export interface MemoryDb {
 }
 
 type Filter = (row: Row) => boolean
+/** One `or(…)` of a chain: its predicate, and the columns it reads. */
+type OrFilter = { readonly holds: Filter; readonly columns: readonly string[] }
 type Result = { data: unknown; error: { code?: string; message: string } | null; count?: number | null }
 
 const isNull = (value: unknown) => value === null || value === undefined
@@ -173,6 +182,17 @@ export function orFilter(text: string): (row: Row) => boolean {
   return logicTree(text, true)
 }
 
+/** The column a filter or a select names, without the JSON key it reads in it (`column->>key`). */
+const columnOf = (name: string): string => name.split("->")[0]!
+
+/** The columns a logic tree's terms read, nested ones included. */
+function logicTreeColumns(text: string): string[] {
+  return splitTopLevel(text).flatMap((term) => {
+    const nested = term.match(/^(?:and|or)\((.*)\)$/s)
+    return nested ? logicTreeColumns(nested[1]!) : [columnOf(term.slice(0, term.indexOf(".")))]
+  })
+}
+
 /** `text` split on the commas outside parentheses and double quotes. */
 function splitTopLevel(text: string): string[] {
   const out: string[] = []
@@ -207,28 +227,33 @@ function listValue(value: unknown): string[] {
   return text.slice(1, -1).split(",").map((v) => v.trim()).filter((v) => v.length > 0)
 }
 
-function projector(columns: string | undefined): ((row: Row) => Row) | null {
+/** A select's columns as `[name in the answer, column]`; null when it asks for all of them. */
+function selected(columns: string | undefined): Array<[string, string]> | null {
   if (columns === undefined) return null
   const names = columns.split(",").map((c) => c.trim()).filter((c) => c.length > 0)
   if (names.length === 0 || names.includes("*")) return null
   if (names.some((n) => n.includes("("))) throw new Error(`memory-tables: embedded columns are not supported: ${columns}`)
   // `alias:column`; a JSON key read with no alias is answered under the key's own name.
-  const picked = names.map((n) => (n.includes(":") ? [n.slice(0, n.indexOf(":")), n.slice(n.indexOf(":") + 1)] : [n.slice(n.lastIndexOf(">") + 1), n]) as [string, string])
-  return (row) => Object.fromEntries(picked.map(([name, column]) => [name, cell(row, column) ?? null]))
+  return names.map((n) => (n.includes(":") ? [n.slice(0, n.indexOf(":")), n.slice(n.indexOf(":") + 1)] : [n.slice(n.lastIndexOf(">") + 1), n]) as [string, string])
 }
 
 function chain(db: MemoryDb, name: string) {
   const filters: Filter[] = []
+  const ors: OrFilter[] = []
   const sorts: Array<[string, boolean]> = []
   let cap: number | null = null
   let patch: Row | null = null
   let inserted: Row | null = null
   let counted = false
   let head = false
-  let project: ((row: Row) => Row) | null = null
+  let returning = false
+  let picked: ReturnType<typeof selected> = null
 
   const rows = (): Row[] => (db.tables[name] ??= [])
-  const shown = (list: Row[]) => (project ? list.map(project) : list)
+  const shown = (list: Row[]) => {
+    const columns = picked
+    return columns ? list.map((row) => Object.fromEntries(columns.map(([as, column]) => [as, cell(row, column) ?? null]))) : list
+  }
 
   const runWrite = (): Result => {
     const hook = db.beforeWrite?.[name]
@@ -248,6 +273,11 @@ function chain(db: MemoryDb, name: string) {
       db.tables[name] = [...rows(), inserted]
       return { data: shown([inserted]), error: null }
     }
+    if (returning && picked) {
+      const returned = picked.map(([, column]) => columnOf(column))
+      const lacking = ors.flatMap((or) => or.columns).find((column) => !returned.includes(column))
+      if (lacking !== undefined) return { data: null, error: { code: "42703", message: `column ${name}.${lacking} does not exist` } }
+    }
     const before = rows()
     const hit = new Set(before.filter((r) => filters.every((f) => f(r))))
     const stamp = db.onUpdate?.[name]?.() ?? {}
@@ -258,7 +288,8 @@ function chain(db: MemoryDb, name: string) {
       if (refused) return { data: null, error: refused }
     }
     db.tables[name] = after
-    return { data: shown(after.filter((_, i) => hit.has(before[i]!))), error: null }
+    const written = after.filter((_, i) => hit.has(before[i]!))
+    return { data: shown(returning ? written.filter((r) => ors.every((or) => or.holds(r))) : written), error: null }
   }
 
   const run = (): Result => {
@@ -298,7 +329,8 @@ function chain(db: MemoryDb, name: string) {
     select: (columns?: string, opts?: { count?: string; head?: boolean }) => {
       counted = Boolean(opts?.count)
       head = Boolean(opts?.head)
-      project = projector(columns)
+      returning = true
+      picked = selected(columns)
       return q
     },
     insert: (row: Row) => ((inserted = { ...(db.defaults?.[name]?.(row) ?? {}), ...row }), q),
@@ -324,7 +356,12 @@ function chain(db: MemoryDb, name: string) {
       return (q.not as (c: string, op: string, v: unknown) => unknown)(c, "in", v)
     },
     in: (c: string, vs: readonly unknown[]) => (filters.push((r) => !isNull(r[c]) && vs.includes(r[c])), q),
-    or: (text: string) => (filters.push(logicTree(text, true)), q),
+    or: (text: string) => {
+      const holds = logicTree(text, true)
+      filters.push(holds)
+      ors.push({ holds, columns: logicTreeColumns(text) })
+      return q
+    },
     overlaps: (c: string, vs: unknown) => {
       // As postgrest-js sends an array: its elements joined with commas, unquoted.
       const list = arrayValue(Array.isArray(vs) ? `{${vs.join(",")}}` : vs)

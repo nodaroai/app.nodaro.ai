@@ -21,7 +21,7 @@
  *     and the analysis child id if any. A use-case wrapper's hidden run is
  *     cancelled with it.
  */
-import { finishesWhenStopped, stopsAtSegmentBoundary, unstartedSegmentJob, withUnsentFilters, STOP_RULE_COLUMNS, STOP_RULE_COLUMNS_BEFORE_MIGRATION } from "./stop-rule.js"
+import { finishesWhenStopped, stopsAtSegmentBoundary, unstartedSegmentJob, withUnsentFilters, STOP_RULE_COLUMNS, STOP_RULE_COLUMNS_BEFORE_MIGRATION, UNSENT_FILTER_COLUMNS } from "./stop-rule.js"
 import { cancelDeadTextCalls } from "./cancel-dead-text-call.js"
 import { isMissingColumnError } from "./postgrest-errors.js"
 import { supabase } from "./supabase.js"
@@ -519,7 +519,7 @@ export async function cancelOwnedJob(jobId: string, userId: string): Promise<Can
   // above is not flipped, and the re-read below answers in_flight for it.
   flip = withUnsentFilters(flip, sendMarker)
   if (unstartedSegmentJob(video)) flip = flip.in("status", ["queued", "pending"])
-  const { data: flipped, error: updateError } = await flip.select("id")
+  const { data: flipped, error: updateError } = await flip.select(`id, ${UNSENT_FILTER_COLUMNS}`)
   if (updateError) throw updateError
   if (!flipped || flipped.length === 0) {
     // Zero rows is now two different facts. Re-read once: a row that got PARKED

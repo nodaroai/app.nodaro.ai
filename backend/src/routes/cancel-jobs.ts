@@ -1,4 +1,4 @@
-import { followedLane, finishesWhenStopped, stopsAtSegmentBoundary, withUnsentFilters, VIDEO_SEGMENT_STOP_JOB_TYPES, STOP_RULE_COLUMNS, type StopRuleRow } from "../lib/stop-rule.js"
+import { followedLane, finishesWhenStopped, stopsAtSegmentBoundary, withUnsentFilters, VIDEO_SEGMENT_STOP_JOB_TYPES, STOP_RULE_COLUMNS, UNSENT_FILTER_COLUMNS, type StopRuleRow } from "../lib/stop-rule.js"
 import { stopRuleSelect, videoRouteSchemaReady } from "../lib/video-route-schema.js"
 import type { FastifyInstance } from "fastify"
 import { z } from "zod"
@@ -172,7 +172,7 @@ export async function cancelJobsRoutes(app: FastifyInstance) {
           .in("id", jobIds)
           .in("status", ["pending", "queued", "processing"]),
         await videoRouteSchemaReady(),
-      ).select("id")
+      ).select(`id, ${UNSENT_FILTER_COLUMNS}`)
 
       if (updateError) {
         return sendInternalError(reply, req, updateError, "Failed to cancel jobs")

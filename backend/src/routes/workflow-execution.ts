@@ -8,7 +8,7 @@ import { executionOutcome } from "@nodaro/shared/workflow"
  */
 
 import { stopRuleSelect, videoRouteSchemaReady } from "../lib/video-route-schema.js"
-import { STOP_RULE_COLUMNS, finishesWhenStopped, stopsAtSegmentBoundary, withUnsentFilters, type StopRuleRow } from "../lib/stop-rule.js"
+import { STOP_RULE_COLUMNS, UNSENT_FILTER_COLUMNS, finishesWhenStopped, stopsAtSegmentBoundary, withUnsentFilters, type StopRuleRow } from "../lib/stop-rule.js"
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { z } from "zod"
 import { assertCanvasExecutionAllowed, SequenceExecutionRequiredError } from "@nodaro/shared/pipeline"
@@ -1593,7 +1593,7 @@ export async function workflowExecutionRoutes(app: FastifyInstance) {
           .in("status", ["pending", "queued", "processing", "running"]),
         await videoRouteSchemaReady(),
       )
-      const { data: cancelledRows } = await single.select("id")
+      const { data: cancelledRows } = await single.select(`id, ${UNSENT_FILTER_COLUMNS}`)
 
       if (cancelledRows && cancelledRows.length > 0) {
         // Out of its concurrency lane (a waiting job must not stay at the head
@@ -1724,7 +1724,7 @@ export async function workflowExecutionRoutes(app: FastifyInstance) {
               .in("id", jobIds)
               .in("status", ["pending", "queued", "processing"]),
             await videoRouteSchemaReady(),
-          ).select("id")
+          ).select(`id, ${UNSENT_FILTER_COLUMNS}`)
           // Only what WE flipped is refunded.
           const refundable = ((flippedRows ?? []) as Array<{ id: string }>).map((r) => r.id)
           // Its queued children leave their lanes again, now that they are

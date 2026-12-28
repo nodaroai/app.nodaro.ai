@@ -54,14 +54,14 @@ vi.mock("../../../lib/supabase.js", () => {
    * The cancel's CAS (`cancelJobAndThrow`) as the database runs it: every
    * filter it chains (eq, not, in, and the stop rule's is / or) is replayed
    * over the job's row as the polls read it, so a job whose paid call went out
-   * is not flipped.
+   * is not flipped, and the columns it asks back are its own.
    */
-  async function flipJob(patch: Record<string, unknown>, calls: Array<[string, unknown[]]>) {
+  async function flipJob(patch: Record<string, unknown>, calls: Array<[string, unknown[]]>, columns: string) {
     type Replay = Record<string, (...args: unknown[]) => Replay>
     const { memorySupabase } = await import("../../../test/memory-tables.js")
     let replay = (memorySupabase({ tables: { jobs: [{ id: JOB_ID, status: "processing", ...jobRecord }] } }).from("jobs") as unknown as Replay).update!(patch)
     for (const [method, args] of calls) replay = replay[method]!(...args)
-    const { data } = await (replay.select!("id") as unknown as PromiseLike<{ data: unknown[] | null }>)
+    const { data } = await (replay.select!(columns) as unknown as PromiseLike<{ data: unknown[] | null }>)
     return { data: (data ?? []).length > 0 ? [{ id: JOB_ID }] : [], error: null }
   }
   function jobsBuilder() {
@@ -88,7 +88,7 @@ vi.mock("../../../lib/supabase.js", () => {
     // CAS, replayed over the job's row) yields the flipped rows; anything else yields nothing.
     b.then = (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) =>
       Promise.resolve(
-        op === "update" && patch?.status === "cancelled" ? flipJob(patch, calls)
+        op === "update" && patch?.status === "cancelled" ? flipJob(patch, calls, selectedColumns)
           : op === "update" ? { data: [{ id: JOB_ID, user_id: "user-1", provider_task_id: null }], error: null } : { data: null, error: null },
       ).then(res, rej)
     return b

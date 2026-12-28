@@ -34,12 +34,12 @@ vi.mock("@/lib/config.js", () => ({
 
 vi.mock("@/lib/supabase.js", () => {
   type Replay = Record<string, (...args: unknown[]) => Replay>
-  /** The cancel's write as the database runs it: every filter it chains (eq, not, in, and the stop rule's is / or) over the row. */
-  async function writes(row: Record<string, unknown>, patch: Record<string, unknown>, calls: Array<[string, unknown[]]>): Promise<boolean> {
+  /** The cancel's write as the database runs it: every filter it chains (eq, not, in, and the stop rule's is / or) over the row, and the columns it asks back. */
+  async function writes(row: Record<string, unknown>, patch: Record<string, unknown>, calls: Array<[string, unknown[]]>, columns: unknown): Promise<boolean> {
     const { memorySupabase } = await import("../../../test/memory-tables.js")
     let replay = (memorySupabase({ tables: { jobs: [{ ...row }] } }).from("jobs") as unknown as Replay).update!(patch)
     for (const [method, args] of calls) replay = replay[method]!(...args)
-    const { data } = await (replay.select!("id") as unknown as PromiseLike<{ data: unknown[] | null }>)
+    const { data } = await (replay.select!(columns) as unknown as PromiseLike<{ data: unknown[] | null }>)
     return (data ?? []).length > 0
   }
   function builder(table: string) {
@@ -48,7 +48,8 @@ vi.mock("@/lib/supabase.js", () => {
     const filters: Record<string, unknown> = {}
     const calls: Array<[string, unknown[]]> = []
     const b: Record<string, unknown> = {}
-    b.select = () => b
+    let columns: unknown
+    b.select = (asked: unknown) => { columns = asked; return b }
     b.update = (p: Record<string, unknown>) => { op = "update"; patch = p; return b }
     b.insert = () => { op = "insert"; return b }
     b.eq = (column: string, value: unknown) => { filters[column] = value; calls.push(["eq", [column, value]]); return b }
@@ -58,7 +59,7 @@ vi.mock("@/lib/supabase.js", () => {
       if (table === "jobs") {
         const row = h.jobs.get(String(filters.id))
         if (op === "update") {
-          if (!row || !(await writes(row, patch, calls))) return { data: [], error: null }
+          if (!row || !(await writes(row, patch, calls, columns))) return { data: [], error: null }
           Object.assign(row, patch)
           return { data: [{ id: filters.id, user_id: "user-1", provider_task_id: null, provider_kind: null, model_identifier: null, credits: 45 }], error: null }
         }

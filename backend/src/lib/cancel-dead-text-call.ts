@@ -45,7 +45,7 @@
  */
 import { DEAD_RUN_CANCELLED_MESSAGE, DEAD_RUN_RETURNED_MESSAGE } from "@nodaro/render-rules"
 import { supabase } from "./supabase.js"
-import { withUnsentFilters } from "./stop-rule.js"
+import { UNSENT_FILTER_COLUMNS, withUnsentFilters } from "./stop-rule.js"
 import { HEARTBEAT_SYNC_KIND, STALE_THRESHOLD_MS, callStampIsStale } from "./reconcile/types.js"
 
 /** A live job as a cancel read it: its id, and the two columns that say when its call last gave a sign of life. */
@@ -97,7 +97,7 @@ export async function cancelDeadTextCalls(rows: readonly CancelledCallRow[], use
 
 /** The one write that decides: cancels each of `ids` that is dead as it stands now, and says so on the row. */
 async function cancelWhileDead(ids: readonly string[], userId: string, nowMs: number): Promise<Array<{ id: string; attempts: number }>> {
-  const { FAILABLE_STATUSES, NOTHING_BILLED_FILTER } = await import("./job-failure.js")
+  const { FAILABLE_STATUSES, NOTHING_BILLED_COLUMNS, NOTHING_BILLED_FILTER } = await import("./job-failure.js")
   const { METERED_BILLED_MARKER, meteredSweepMarker } = await import("./reconcile/metered-sweep-attempts.js")
   const { videoRouteSchemaReady } = await import("./video-route-schema.js")
   const lastBeatBefore = new Date(nowMs - STALE_THRESHOLD_MS[HEARTBEAT_SYNC_KIND]).toISOString()
@@ -120,7 +120,8 @@ async function cancelWhileDead(ids: readonly string[], userId: string, nowMs: nu
       // write leaves it as dead as it was; one that confirmed it billed does not.
       .or(`reconcile_last_error.is.null,reconcile_last_error.not.like.${METERED_BILLED_MARKER.trimEnd()}*`),
     await videoRouteSchemaReady(),
-  ).select("id, reconcile_attempts")
+    // Every column the three `or` filters read is returned too (UNSENT_FILTER_COLUMNS says why).
+  ).select(`id, reconcile_attempts, reconcile_last_error, ${NOTHING_BILLED_COLUMNS}, ${UNSENT_FILTER_COLUMNS}`)
   if (error) {
     console.error(`[cancel-dead-call] could not cancel ${ids.join(",")} as stopped responding — cancelled by the usual rule: ${error.message}`)
     return []

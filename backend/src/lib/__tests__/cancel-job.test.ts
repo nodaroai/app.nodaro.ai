@@ -127,8 +127,9 @@ type ReplayChain = Record<string, (...args: unknown[]) => ReplayChain>
  * The CAS flip as the database runs it: every filter the cancel chains after
  * update() — eq, in, and the stop rule's is / or (`withUnsentFilters`) — is
  * replayed over the row as it stands when the flip lands, so a row whose call
- * went out (a task, a call kind billed whole, a send mark) is not flipped. A
- * row that passes answers `flipped` (`[]` stands for a terminal writer that won).
+ * went out (a task, a call kind billed whole, a send mark) is not flipped, and
+ * the columns it asks back are the cancel's own. A row that passes answers
+ * `flipped` (`[]` stands for a terminal writer that won); a refused write, its error.
  */
 function casFlip(
   patch: Record<string, unknown>,
@@ -147,12 +148,12 @@ function casFlip(
       return chain
     }
   }
-  chain.select = async () => {
+  chain.select = async (columns: unknown) => {
     if (!row) return { data: [], error: null }
     let replay = (memorySupabase({ tables: { jobs: [{ ...row }] } }).from("jobs") as unknown as ReplayChain).update!(patch)
     for (const [method, args] of calls) replay = replay[method]!(...args)
-    const { data } = await (replay.select!("id") as unknown as PromiseLike<{ data: unknown[] | null }>)
-    return { data: (data ?? []).length > 0 ? flipped : [], error: null }
+    const { data, error } = await (replay.select!(columns) as unknown as PromiseLike<{ data: unknown[] | null; error: unknown }>)
+    return error ? { data: null, error } : { data: (data ?? []).length > 0 ? flipped : [], error: null }
   }
   return chain
 }

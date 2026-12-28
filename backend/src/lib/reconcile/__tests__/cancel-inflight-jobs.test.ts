@@ -23,7 +23,7 @@ const mocks = vi.hoisted(() => {
   })
   const selectMock = vi.fn(() => selectChain({}))
   // update chain: from("jobs").update(...).eq("id").in("status"), the stop
-  // rule's filters (is / or) and a render's pinned stamp, then select("id").
+  // rule's filters (is / or) and a render's pinned stamp, then select(columns).
   // The filters are REPLAYED over the rows as they stand when the flip lands (a
   // row with no status reads as `processing`), so a row whose paid call went
   // out is not flipped, as in the database. `flipCalls` keeps each flip's filters.
@@ -42,13 +42,13 @@ const mocks = vi.hoisted(() => {
         return chain
       }
     }
-    chain.select = async () => {
+    chain.select = async (columns: unknown) => {
       const { memorySupabase } = await import("../../../test/memory-tables.js")
       const table = rows.map((r) => ({ status: "processing", ...ROW_DEFAULTS, ...r }))
       let replay = (memorySupabase({ tables: { jobs: table } }).from("jobs") as unknown as Replay).update!(arg)
       for (const [method, args] of calls) replay = replay[method]!(...args)
-      const { data } = await (replay.select!("id") as unknown as PromiseLike<{ data: unknown[] | null }>)
-      return { data: (data ?? []).length > 0 ? [{ id: "flipped" }] : [], error: null }
+      const { data, error } = await (replay.select!(columns) as unknown as PromiseLike<{ data: unknown[] | null; error: unknown }>)
+      return error ? { data: null, error } : { data: (data ?? []).length > 0 ? [{ id: "flipped" }] : [], error: null }
     }
     return chain
   })

@@ -261,20 +261,21 @@ interface JobsFlip { calls: Array<[string, unknown[]]>; ids: string[] }
  * (eq, in, and the stop rule's is / or) is REPLAYED over `rows()` — the rows
  * as they stand when the flip lands; a listed row is live (`pending`) and the
  * caller's unless it says otherwise — so a row whose paid call went out, or
- * that is no longer live, is not flipped. `select` answers the ids it took;
- * awaiting the chain itself answers nothing. `onFlip` sees each flip.
+ * that is no longer live, is not flipped. `select` asks for the route's own
+ * columns and answers the ids it took, or a refused write's error; awaiting the
+ * chain itself answers nothing. `onFlip` sees each flip.
  */
 function replayedJobsUpdate(rows: () => Array<Record<string, unknown>>, onFlip?: (flip: JobsFlip) => void) {
   return (patch: Record<string, unknown>) => {
     const calls: Array<[string, unknown[]]> = []
-    const run = async () => {
+    const run = async (columns?: unknown) => {
       const table = rows().map((r) => ({ status: "pending", user_id: TEST_USER_ID, ...r }))
       let replay = (memorySupabase({ tables: { jobs: table } }).from("jobs") as unknown as ReplayChain).update!(patch)
       for (const [method, args] of calls) replay = replay[method]!(...args)
-      const { data } = await (replay.select!("id") as unknown as PromiseLike<{ data: Array<{ id: string }> | null }>)
+      const { data, error } = await ((columns === undefined ? replay : replay.select!(columns)) as unknown as PromiseLike<{ data: Array<{ id: string }> | null; error: unknown }>)
       const ids = (data ?? []).map((r) => r.id)
       onFlip?.({ calls, ids })
-      return ids
+      return { ids, error }
     }
     const chain: Record<string, unknown> = {}
     for (const method of ["eq", "in", "is", "or", "not"]) {
@@ -283,7 +284,10 @@ function replayedJobsUpdate(rows: () => Array<Record<string, unknown>>, onFlip?:
         return chain
       }
     }
-    chain.select = async () => ({ data: (await run()).map((id) => ({ id })), error: null })
+    chain.select = async (columns: unknown) => {
+      const { ids, error } = await run(columns)
+      return error ? { data: null, error } : { data: ids.map((id) => ({ id })), error: null }
+    }
     chain.then = (ok: (v: unknown) => unknown, ko?: (e: unknown) => unknown) => run().then(() => ({ data: null, error: null })).then(ok, ko)
     return chain
   }

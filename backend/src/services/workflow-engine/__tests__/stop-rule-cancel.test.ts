@@ -34,8 +34,9 @@ vi.mock("../../../lib/supabase.js", () => ({
       const filters: string[] = []
       const calls: Array<[string, unknown[]]> = []
       let patch: Record<string, unknown> | null = null
+      let columns: unknown
       const chain: Record<string, unknown> = {}
-      chain.select = () => chain
+      chain.select = (asked: unknown) => ((columns = asked), chain)
       chain.update = (p: Record<string, unknown>) => ((patch = p), chain)
       for (const method of ["eq", "in", "not", "is", "or"]) {
         chain[method] = (...args: unknown[]) => {
@@ -64,7 +65,8 @@ vi.mock("../../../lib/supabase.js", () => ({
           const { memorySupabase } = await import("../../../test/memory-tables.js")
           let replay = (memorySupabase({ tables: { jobs: [{ id: "j-1", ...h.row }] } }).from("jobs") as unknown as Replay).update!(write)
           for (const [method, args] of calls) replay = replay[method]!(...args)
-          const { data } = await (replay.select!("id") as unknown as PromiseLike<{ data: unknown[] | null }>)
+          const { data, error } = await (replay.select!(columns) as unknown as PromiseLike<{ data: unknown[] | null; error: unknown }>)
+          if (error) return { data: null, error }
           const won = (data ?? []).length > 0
           if (won) h.row = { ...h.row, ...write }
           return { data: won ? [{ id: "j-1" }] : [], error: null }

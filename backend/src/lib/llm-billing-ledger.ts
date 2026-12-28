@@ -247,7 +247,8 @@ export async function writeLlmPreCallMarker(jobId: string, chargeId: string): Pr
       .eq("id", jobId)
       .in("status", [...PRE_CALL_LIVE_STATUSES])
       .or(`${LLM_BILLING_LEDGER_COLUMN}.is.null,${LLM_BILLING_LEDGER_COLUMN}->>preCall.eq.true`)
-      .select("id")
+      // The column the `or` reads comes back too: the marker just written still passes it (UNSENT_FILTER_COLUMNS, stop-rule.ts, says why).
+      .select(`id, ${LLM_BILLING_LEDGER_COLUMN}`)
     if (error) {
       console.warn(`[llm-billing] job ${jobId}: could not mark it pre-call: ${error.message}`)
       return false

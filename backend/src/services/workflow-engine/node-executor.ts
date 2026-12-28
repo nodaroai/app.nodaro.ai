@@ -5,7 +5,7 @@ import { routedWorkflowVideoAddonBase } from "../../lib/loop-trim-addon.js"
 import { stopRuleSelect, videoRouteSchemaReady } from "../../lib/video-route-schema.js"
 import { ALTERNATE_ROUTE_JOB_TYPES } from "../../lib/alternate-route-request.js"
 import { projectDubbingCreditOverride, stampDubbingDuration } from "../../lib/dubbing-pricing.js"
-import { STOP_RULE_COLUMNS, finishesWhenStopped, stopsAtSegmentBoundary, unstartedSegmentJob, withUnsentFilters, stoppedFinishingError, type StopRuleRow } from "../../lib/stop-rule.js"
+import { STOP_RULE_COLUMNS, UNSENT_FILTER_COLUMNS, finishesWhenStopped, stopsAtSegmentBoundary, unstartedSegmentJob, withUnsentFilters, stoppedFinishingError, type StopRuleRow } from "../../lib/stop-rule.js"
 import { bindRowlessRouteToken, rowlessRunTokenFor } from "../../lib/video-route-decision.js"
 import { isRouteCannotTakeRequestError } from "../../lib/video-route-refusal.js"
 import { routeOnlyHoldRefusal } from "../../lib/route-only-gate.js"
@@ -3810,7 +3810,7 @@ export async function cancelJobAndThrow(
   const { data: flipped } = await flip
     // Real columns only: a returned column the table lacks fails the whole
     // UPDATE (it is one statement), which left the job running and unrefunded.
-    .select("id, setHoldCreditId:input_data->>setHoldCreditId")
+    .select(`id, setHoldCreditId:input_data->>setHoldCreditId, ${UNSENT_FILTER_COLUMNS}`)
 
   if (flipped && flipped.length > 0) {
     // A cancelled SET job leaves no picture behind (no extra read for any other job).

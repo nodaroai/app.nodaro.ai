@@ -202,7 +202,7 @@ async function markJobCancelled(jobId: string, userId: string): Promise<"cancell
   // take its parked entry off the queue. It falls through to `cancelOwnedJob`
   // too, which withdraws it from its lane, removes the entry by its stored
   // BullMQ id and refunds it.
-  const { withUnsentFilters } = await import("../stop-rule.js")
+  const { UNSENT_FILTER_COLUMNS, withUnsentFilters } = await import("../stop-rule.js")
   const { videoRouteSchemaReady } = await import("../video-route-schema.js")
   const { data: flipped } = await withUnsentFilters(
     supabase
@@ -212,7 +212,7 @@ async function markJobCancelled(jobId: string, userId: string): Promise<"cancell
       .in("status", ["pending", "processing"])
       .or("provider.is.null,provider.neq.use-case"),
     await videoRouteSchemaReady(),
-  ).select("id, input_data")
+  ).select(`id, input_data, provider, ${UNSENT_FILTER_COLUMNS}`)
   if (flipped && flipped.length > 0) {
     // The conversation node waiting on this job stops showing it running (flows/hydrate.ts).
     void import("./flows/hydrate.js").then((m) => m.hydrateFlowNodeForJob(jobId)).catch(() => undefined)
