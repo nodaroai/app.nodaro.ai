@@ -694,6 +694,7 @@ export {
   usecaseMediaKindOf,
   usecaseRenameInnerIds,
   withUseCaseMembers,
+  type UseCaseChain,
   type UseCaseExpandOptions,
   type UseCaseExpandedEdge,
   type UseCaseExpandedNode,

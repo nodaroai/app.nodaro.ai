@@ -39,13 +39,15 @@ import { holdsFirstRunJson, listOutputBehind, writesJsonAlone } from "./run-batc
 import type { RunEngineReading } from "./run-engine-reading"
 import { savedListRows, savedStringList } from "./saved-string-list"
 import { bypassTeleports, isTeleportNodeType, teleportOrigins, type TeleportOrigin } from "./teleport-bypass"
+import type { UseCaseChain } from "./use-case-expand"
 import { usecaseResultIsText } from "./use-case-registry"
 import { hasText, isItemsPip, isOpen, itemOf, MADE_WORDS, modeOf, picked, picksOne, pricedAtLeast, pricedCount, readable, rowCount, runsEachItem, valueAt, valueCount, withoutBlanks, type MadeRows, type Rows } from "./video-start-rows"
 import { withSettingsWired } from "./wired-settings"
 
-/** A graph node as this rule reads it: a Group's members name it in `parentId`. */
+/** A graph node as this rule reads it: a Group's members name it in `parentId`, the steps an estimate reads a use-case node as name that one in `partOf`. */
 export interface VideoStartGraphNode extends EstimateGraphNode {
   readonly parentId?: string | null
+  readonly partOf?: UseCaseChain
 }
 
 /**
@@ -94,7 +96,7 @@ export interface StartGraph {
   readonly nodeOf: (nodeId: string) => VideoStartGraphNode | undefined
   /** The wires into a node. A live Teleport pair is the wire behind it, so one that still leaves a Teleport leaves a frozen pair. */
   readonly wiresInto: (nodeId: string) => readonly FanOutGraphEdge[]
-  /** The wire a drawn one is read as: the one behind the live Teleport pair it leaves, else itself. */
+  /** The wire a drawn one is read as: the one behind the live Teleport pair it leaves, or a use-case node's own in place of its step's, else itself. */
   readonly wireOf: (drawn: FanOutGraphEdge) => FanOutGraphEdge
   /** The node, and its pip, that feeds a frozen pair. */
   readonly behindPair: (nodeId: string) => TeleportOrigin | null
@@ -109,6 +111,8 @@ export interface StartGraph {
   readonly rowsIn: (list: VideoStartGraphNode) => number
   /** Whether a node does not run for want of a clip: it cuts those of a clips plan that keeps none, or is behind one that does. */
   readonly isStopped: (nodeId: string) => boolean
+  /** The use-case node that a node is a step of. */
+  readonly useCaseOf: (nodeId: string) => VideoStartGraphNode | undefined
 }
 
 /** One output of a node. */
@@ -275,14 +279,25 @@ export function startGraphOf(
   rerunIds: ReadonlySet<string>,
   readers: VideoStartReaders,
 ): StartGraph {
-  const nodeById = new Map(nodes.map((n) => [n.id, n] as const))
+  // The steps an estimate reads a use-case node as are inside it: the wires onto and out of them are that node's, as it is drawn.
+  const chainOf = new Map(nodes.flatMap((n) => (n.partOf ? [[n.id, n.partOf] as const] : [])))
+  const chains = [...new Set(chainOf.values())]
+  const drawnNodes: readonly VideoStartGraphNode[] = chains.length === 0 ? nodes : [...nodes, ...chains.map(({ node }) => node)]
+  const nodeById = new Map(drawnNodes.map((n) => [n.id, n] as const))
   const nodeOf = (nodeId: string) => nodeById.get(nodeId)
-  const edges = bypassTeleports(nodes, drawnEdges)
-  const wiresInto = grouped(edges, (e) => e.target)
+  const edges = bypassTeleports(nodes, chains.length === 0 ? drawnEdges : [...drawnEdges, ...chains.flatMap(({ wires }) => wires)])
+  const isInside = ({ source, target }: FanOutGraphEdge) => chainOf.get(source) === chainOf.get(target)
+  const leavingNode = (wire: FanOutGraphEdge): FanOutGraphEdge => {
+    const chain = isInside(wire) ? undefined : chainOf.get(wire.source)
+    const output = chain?.outputs.find(({ step, stepPip }) => step === wire.source && stepPip === (wire.sourceHandle ?? null))
+    return chain && output ? { ...wire, source: chain.node.id, sourceHandle: output.pip } : wire
+  }
+  const wires = chains.length === 0 ? edges : edges.filter((wire) => !chainOf.has(wire.target) || isInside(wire)).map(leavingNode)
+  const wiresInto = grouped(wires, (e) => e.target)
   const behindDrawn = once(() => new Map(edges === drawnEdges ? [] : drawnEdges.map((drawn, i) => [drawn, edges[i]!] as const)), new Map<FanOutGraphEdge, FanOutGraphEdge>())
-  const childrenOf = grouped(nodes, (n) => n.parentId)
-  const behindPair = teleportOrigins((id) => nodeOf(id)?.type, edges)
-  const running = runningNodeIdsOf(nodes, rerunIds)
+  const childrenOf = grouped(drawnNodes, (n) => n.parentId)
+  const behindPair = teleportOrigins((id) => nodeOf(id)?.type, wires)
+  const running = runningNodeIdsOf(drawnNodes, chains.length === 0 ? rerunIds : new Set([...rerunIds].flatMap((id) => [id, chainOf.get(id)?.node.id ?? id])))
   const { engine } = readers
   const outputs = new Map<string, HandedOn>()
   /** The outputs `readBehind` has come by, and those of them that wait for what is behind them. */
@@ -297,7 +312,7 @@ export function startGraphOf(
     return table
   }
   const keyOf = (nodeId: string, pip: string | null | undefined) => JSON.stringify([nodeId, pip ?? ""])
-  const wiresOnInput = grouped(edges, (e) => (nodeOf(e.target)?.type === "list" ? keyOf(e.target, e.targetHandle) : undefined))
+  const wiresOnInput = grouped(wires, (e) => (nodeOf(e.target)?.type === "list" ? keyOf(e.target, e.targetHandle) : undefined))
 
   const isMade = (source: VideoStartGraphNode): boolean => running.has(source.id) && readers.makesOutput(source.type ?? "")
 
@@ -545,7 +560,7 @@ export function startGraphOf(
     const found = new Set<string>()
     const plans = nodes.filter((n) => n.type === "edit-plan" && !isMade(n))
     if (plans.length === 0) return found
-    const wiresFrom = grouped(edges, (e) => e.source)
+    const wiresFrom = grouped(wires, (e) => e.source)
     const eachFrom = (node: VideoStartGraphNode) => wiresFrom(node.id).filter((wire) => runsEachItem(wire, node))
     const keepsNone = (wire: FanOutGraphEdge) => {
       const clips = outputOf(wire.source, wire.sourceHandle).list("runs") ?? []
@@ -566,7 +581,7 @@ export function startGraphOf(
     engine,
     nodeOf,
     wiresInto,
-    wireOf: (drawn) => behindDrawn().get(drawn) ?? drawn,
+    wireOf: (drawn) => leavingNode(behindDrawn().get(drawn) ?? drawn),
     behindPair,
     outputOf,
     readsFrom,
@@ -574,6 +589,7 @@ export function startGraphOf(
     typedTexts,
     rowsIn,
     isStopped: (nodeId) => stopped().has(nodeId),
+    useCaseOf: (nodeId) => chainOf.get(nodeId)?.node,
   }
   return graph
 }

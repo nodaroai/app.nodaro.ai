@@ -8,7 +8,9 @@
  * that holds the most of them (`node-run-lists.ts`), each as often as its Repeat
  * says, or once without a list. A node that ran several times hands on a value
  * of each run (`video-start-outputs.ts`), so the count goes on through the steps
- * after it. A node behind a clips plan that keeps no clip does not run.
+ * after it. A node behind a clips plan that keeps no clip does not run. The
+ * steps an estimate reads a use-case node as (`use-case-expand.ts`) all run in
+ * each run of that node, and what a wire brings from it is the node's own.
  *
  * A graph is read once, and each of its outputs once, when a node after it is
  * first asked about. Several models on one node are priced apart
@@ -16,7 +18,7 @@
  */
 import type { FanOutGraphEdge } from "./clip-fan-out"
 import { listsRunning, listWireOf, nodeRunsBy, outputsListed, runListsOf, type NodeRuns } from "./node-run-lists"
-import type { StartGraph } from "./video-start-outputs"
+import type { StartGraph, VideoStartGraphNode } from "./video-start-outputs"
 import { modeOf, picked, pricedCount, type Rows } from "./video-start-rows"
 
 export interface RunCounter {
@@ -48,6 +50,13 @@ function bundledOn(graph: StartGraph, { source, sourceHandle }: FanOutGraphEdge)
   return graph.outputOf(source, sourceHandle).list("row") ?? []
 }
 
+/** How often a node's own lists run it. */
+function runsByLists(graph: StartGraph, node: VideoStartGraphNode): NodeRuns {
+  if (graph.isStopped(node.id)) return { count: 0, open: false }
+  graph.readBehind(outputsListed(graph, node))
+  return pricedRuns(nodeRunsBy(listsRunning(graph, node), node))
+}
+
 /** `graphOf`: the graph, read when it is first asked for. */
 export function runCounterOf(graphOf: () => StartGraph): RunCounter {
   return {
@@ -55,14 +64,18 @@ export function runCounterOf(graphOf: () => StartGraph): RunCounter {
       const graph = graphOf()
       const node = nodeId === undefined ? undefined : graph.nodeOf(nodeId)
       if (!node) return undefined
-      if (graph.isStopped(node.id)) return { count: 0, open: false }
-      graph.readBehind(outputsListed(graph, node))
-      return pricedRuns(nodeRunsBy(listsRunning(graph, node), node))
+      const [own, useCase] = [runsByLists(graph, node), graph.useCaseOf(node.id)]
+      if (!useCase) return own
+      const each = runsByLists(graph, useCase)
+      return { count: own.count * each.count, open: own.open || each.open }
     },
     itemsOnWire: (drawn) => {
       if (modeOf(drawn) !== "all") return 1
       const graph = graphOf()
       const wire = graph.wireOf(drawn)
+      // A run of a use-case node takes one item, whichever of its steps reads it.
+      const useCase = graph.useCaseOf(wire.target)
+      if (useCase && graph.useCaseOf(wire.source) !== useCase) return 1
       graph.readBehind([wire])
       return Math.max(1, pricedCount(picked(bundledOn(graph, wire), wire)))
     },
