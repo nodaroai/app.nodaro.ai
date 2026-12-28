@@ -387,7 +387,6 @@
   "a node of type sort-list on Selected",
   "a node of type split-text on Selected",
   "a picture stored in Modify Image, beside a reference",
-  "a script's Images on Prompt, a scene of it without words",
   "addresses of pages in a column of words into a node of type web-scrape",
   "addresses of pages in a column of words into a node of type site-capture",
   "links of pictures in a column of words on the Prompt of Generate Video",

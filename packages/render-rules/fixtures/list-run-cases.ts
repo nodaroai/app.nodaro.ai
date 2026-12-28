@@ -107,7 +107,7 @@ export const listed = (type: string, ...items: readonly string[]): Record<string
     : type === "selector" ? { pickedResults: items, restResults: [] }
     : { [type === "split-text" ? "splitResults" : "listResults"]: items, __listResults: items }
 const scenes = (...prompts: readonly string[]): Record<string, unknown> => ({
-  generatedScript: { scenes: prompts.map((imagePrompt, index) => ({ imagePrompt, imageUrl: address(`scene-${index + 1}`) })) },
+  generatedScript: { scenes: prompts.map((imagePrompt, index) => ({ imagePrompt, generatedImages: [{ url: address(`scene-${index + 1}`) }] })) },
 })
 const parts = (...urls: readonly string[]): Record<string, unknown> => ({ generatedVideoUrls: urls, generatedVideoUrl: urls[0], __listResults: urls })
 const layers = (...urls: readonly string[]): Record<string, unknown> => ({ generatedResults: [{ url: U }], generatedImageUrl: U, generatedLayerUrls: urls })
@@ -367,7 +367,8 @@ const TEXTS_AND_LINKS: readonly ListRunCase[] = [
     [{ prompt: "owl 1", startFrame: address("scene-1") }, { prompt: "owl 2", startFrame: address("scene-2") }]),
   about("a script's Images on Start Frame, on Item 2", [node("script", "generate-script", scenes("owl 1", "owl 2")), video()], [wire("script.images", `${RUN}.startFrame`, item("2"))],
     [{ prompt: "owl 2", startFrame: address("scene-2") }]),
-  about("a script's Images on Prompt, a scene of it without words", [script, video()], [wire("script.images", `${RUN}.prompt`)], each(["owl 1", "owl 3"], (says) => ({ prompt: says }))),
+  about("a script's Images on Prompt, a scene of it without words", [script, video()], [wire("script.images", `${RUN}.prompt`)],
+    [1, 3].map((scene) => ({ prompt: `owl ${scene}`, images: [address(`scene-${scene}`)] }))),
   about("a script's Images into a List's column, and that column on Prompt", [node("script", "generate-script", scenes("owl 1", "owl 2")), words("L"), video()],
     [wire("script.images", "L.W_in"), wire("L.W", `${RUN}.prompt`)], each(["owl 1", "owl 2"], (says) => ({ prompt: says }))),
   about("a Text that names the script whose Images are wired into it", [node("script", "generate-script", scenes("owl 1", "owl 2")), text("says", "a {script} photo"), video()],
@@ -488,7 +489,7 @@ const OWN_PLACES: readonly ListRunCase[] = PLACES.flatMap(([named, nodes, edges,
 const TEN = Array.from({ length: 10 }, (_, place) => address(`p${place + 1}`))
 const NAMES = Array.from({ length: 20 }, (_, place) => `L${place}`)
 const pictured = (isBare: readonly boolean[]): ListRunNode => node("script", "generate-script", {
-  generatedScript: { scenes: isBare.map((bare, index) => ({ imagePrompt: `owl ${index + 1}`, ...(!bare && { imageUrl: address(`scene-${index + 1}`) }) })) },
+  generatedScript: { scenes: isBare.map((bare, index) => ({ imagePrompt: `owl ${index + 1}`, ...(!bare && { generatedImages: [{ url: address(`scene-${index + 1}`) }] }) })) },
 })
 const FURTHER: readonly ListRunCase[] = [
   about("a script's Images on Start Frame, a scene of it without a picture", [pictured([false, true, false]), video()], [wire("script.images", `${RUN}.startFrame`)],
