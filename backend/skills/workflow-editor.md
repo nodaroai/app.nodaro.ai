@@ -219,6 +219,7 @@ Call `get_node_skill(<type>)` for the full schema of any node type:
 - `silence-detect` — Silence Detect
 - `site-capture` — Site Capture
 - `slideshow` — Slideshow
+- `social-calendar` — Calendar
 - `social-media-format` — Social Media Format
 - `social-search` — Social Search
 - `sort-list` — Sort List

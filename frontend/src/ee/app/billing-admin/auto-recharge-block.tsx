@@ -59,7 +59,7 @@ export function AutoRechargeBlock({ stripeConfigured }: { stripeConfigured: bool
   const status = balance.data?.autoRecharge ?? null
   // The range and the rate this deployment sells at. A recharge that is on keeps an amount saved under an earlier minimum.
   const { data: plans } = useBillingPlans({ when: true })
-  const terms = loadTermsOf(plans)
+  const terms = loadTermsOf(plans, true)
   const typedAmount = /^\d+$/.test(amount.trim()) ? parseWhole(amount) : null
   const savedAmount = config.data?.enabled ? config.data.amountUsd : null
   // While the list is not here the server holds the range.

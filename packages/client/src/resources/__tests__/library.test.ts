@@ -93,10 +93,11 @@ describe("library favorites", () => {
     const row: LibraryAsset = { ...PAGE.data[0], favorited: true }
     const fetchMock = vi.fn().mockReturnValueOnce(mockOk({ data: [row], nextCursor: null }))
     const c = createClient({ baseUrl: "https://api.example.com", auth: new StaticTokenAuth("t"), fetch: fetchMock })
-    const res = await c.library.list({ favorited: true, type: "image", source: "sdk", cursor: "c1" })
+    const res = await c.library.list({ favorited: true, type: "image", source: "sdk", madeIn: "studio", cursor: "c1" })
     const url = new URL(fetchMock.mock.calls[0][0] as string)
     expect(url.pathname).toBe("/v1/library")
     expect(url.searchParams.get("favorited")).toBe("true")
+    expect(url.searchParams.get("madeIn")).toBe("studio")
     expect(url.searchParams.get("type")).toBe("image")
     expect(url.searchParams.get("source")).toBe("sdk")
     expect(url.searchParams.get("cursor")).toBe("c1")

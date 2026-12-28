@@ -239,7 +239,10 @@ const UNOWNED_REF_FIELDS: Record<string, readonly string[]> = {
   "telegram-account-trigger": ["accountId", "chatIds", "chatTitles", "senderIds"],
   // Telegram Reply: the exporter's account and their bot.
   "telegram-account-send": ["accountId", "connectionId"],
-  ...Object.fromEntries([...SOCIAL_POST_NODE_TYPES].map((type) => [type, ["connectionId"]])),
+  // Calendar: the exporter's accounts, their clock, and the posts a run made for
+  // them. And their choice to schedule without approval: a copy waits.
+  "social-calendar": ["accounts", "timeZone", "calendarPosts", "mode"],
+  ...Object.fromEntries([...SOCIAL_POST_NODE_TYPES].map((type) => [type, ["connectionId", "movedAccountId"]])),
 }
 
 /** Clear owner-bound references (credential / connection ids). Returns new node objects; inputs are not mutated. */

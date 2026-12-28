@@ -3,6 +3,8 @@ import type { FastifyInstance } from "fastify"
 import { z } from "zod"
 import { rejectProgrammaticAuth } from "../lib/api-auth-mode.js"
 import { supabase } from "../lib/supabase.js"
+import { socialCalendarReady } from "../lib/social-calendar-column.js"
+import { NOT_READY } from "../services/social/schedule-post.js"
 import { deletedNothing, sendNotFound } from "../lib/scoped-delete.js"
 import { sendInternalError } from "../lib/http-errors.js"
 import { safeUrlSchema } from "../lib/url-validator.js"
@@ -19,6 +21,18 @@ import {
 // No social scope exists — block OAuth apps from managing the owner's connections
 // (sever links / inject a bot credential). Personal-token SDK + JWT still allowed.
 const SOCIAL_NO_OAUTH_MSG = "Social account management is not available to OAuth apps."
+
+/** An account's usual hours, in the owner's own local time (0 = Sunday). */
+const postingHoursSchema = z.object({
+  postingHours: z
+    .array(
+      z.object({
+        days: z.array(z.number().int().min(0).max(6)).min(1).max(7),
+        time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+      }),
+    )
+    .max(24),
+})
 
 export async function socialAuthRoutes(app: FastifyInstance) {
   // GET /v1/social/providers — registry metadata + per-deployment availability.
@@ -235,7 +249,7 @@ export async function socialAuthRoutes(app: FastifyInstance) {
       // reconnect_needed is what surfaces the "Reconnect" chip — providers whose
       // tokens can't self-heal (capabilities.refresh === "reconnect") get marked
       // by executePublish(). Dropping it from this list silently blinds the UI.
-      .select("id, platform, platform_user_id, platform_username, platform_avatar_url, display_name, created_at, updated_at, token_expires_at, scopes, reconnect_needed")
+      .select("id, platform, platform_user_id, platform_username, platform_avatar_url, display_name, created_at, updated_at, token_expires_at, scopes, reconnect_needed, is_default" + (socialCalendarReady() ? ", posting_hours" : ""))
       .eq("user_id", userId)
 
     if (error) return reply.status(500).send({ error: { code: "internal_error" } })
@@ -292,7 +306,35 @@ export async function socialAuthRoutes(app: FastifyInstance) {
     return reply.send({ data: { id, isDefault: true } })
   })
 
-  // DELETE /v1/social/connections/:id — disconnect a specific connection
+  // PUT /v1/social/connections/:id/posting-hours — the account's usual hours
+  app.put("/v1/social/connections/:id/posting-hours", async (req, reply) => {
+    const userId = req.userId
+    if (!userId) return reply.status(401).send({ error: { code: "unauthorized" } })
+    if (rejectProgrammaticAuth(req, reply, SOCIAL_NO_OAUTH_MSG, { allowPersonalToken: true })) return
+
+    const parsed = postingHoursSchema.safeParse(req.body)
+    if (!parsed.success) {
+      return reply.status(400).send({ error: { code: "validation_error", message: parsed.error.message } })
+    }
+    if (!socialCalendarReady()) {
+      return reply.status(NOT_READY.status).send({ error: { code: NOT_READY.code, message: NOT_READY.message } })
+    }
+
+    const { id } = req.params as { id: string }
+    const { postingHours } = parsed.data
+    const { data, error } = await supabase
+      .from("social_connections")
+      .update({ posting_hours: postingHours.length > 0 ? postingHours : null })
+      .eq("user_id", userId)
+      .eq("id", id)
+      .select("id")
+    if (error) return sendInternalError(reply, req, error, "Failed to save the hours")
+    if (!data?.length) return sendNotFound(reply, "Connection not found")
+    return { data: { id, postingHours } }
+  })
+
+  // DELETE /v1/social/connections/:id — disconnect a specific connection.
+  // Its posts stay (migration 999018): a waiting one becomes a draft.
   app.delete("/v1/social/connections/:id", async (req, reply) => {
     const userId = req.userId
     if (!userId) return reply.status(401).send({ error: { code: "unauthorized" } })

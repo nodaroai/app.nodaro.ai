@@ -843,6 +843,7 @@ export {
   type SpeakerMapRunBody,
   type SpeakerMapRunProblem,
 } from "./speaker-map-run-inputs"
+export * from "./social-calendar-run"
 // Camera Switch's `speakerMap` input: how a wire is recorded, and when a run is refused (both engines).
 export {
   CAMERA_SWITCH_SPEAKER_MAP_HANDLE,

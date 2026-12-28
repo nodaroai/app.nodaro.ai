@@ -357,6 +357,7 @@ const PUBLIC_ROUTES: { method?: string; path: string; prefix?: boolean; pattern?
   // them, and the facts the page states — the same for every caller, no
   // per-user data. Exact path, GET only.
   { method: "GET", path: "/v1/billing/pricing-page" },
+  { method: "POST", path: "/v1/billing/pricing-step" },
   // The accessibility statement's report form (Cloud only; ee route): someone
   // who cannot use the site cannot be asked to sign in to report it. Exact
   // path, POST only; rate-limited per network in the route.

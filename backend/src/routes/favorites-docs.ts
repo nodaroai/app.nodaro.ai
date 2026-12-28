@@ -3,6 +3,7 @@ import { z } from "zod"
 import { openApiRegistry } from "../lib/openapi-registry.js"
 import { FAVORITE_KINDS } from "../lib/favorites-cursor.js"
 import { JOB_SOURCES } from "../lib/job-source.js"
+import { LIBRARY_APPS } from "../lib/library-made-in.js"
 
 const CatalogFavorite = z
   .object({
@@ -187,7 +188,7 @@ openApiRegistry.registerPath({
   path: "/v1/library",
   description:
     "Your media library, newest first: the files you saved to it and the shared items (`owned=true`: every file you own). " +
-    "Filter by `type`, `source`, a filename search (`q`) and `favorited` — all together, with the cursor.",
+    "Filter by `type`, `source`, `madeIn`, a filename search (`q`) and `favorited` — all together, with the cursor.",
   security: [{ bearerAuth: [] }],
   request: {
     query: z.object({
@@ -197,6 +198,7 @@ openApiRegistry.registerPath({
       cursor: z.string().uuid().optional().describe("The previous page's `nextCursor`."),
       owned: z.enum(["true", "false"]).optional(),
       source: z.enum(JOB_SOURCES).optional(),
+      madeIn: z.enum(LIBRARY_APPS).optional().describe("Only the files made in a project of this app: `flow` or `studio`. An upload, or a file made outside a project, is in neither."),
       favorited: z
         .enum(["true", "false"])
         .optional()

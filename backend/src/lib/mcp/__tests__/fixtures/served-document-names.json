@@ -144,6 +144,7 @@
  "get_node_skill silence-detect": "tools: list_models | models: -",
  "get_node_skill site-capture": "tools: list_models | models: -",
  "get_node_skill slideshow": "tools: list_models slideshow | models: -",
+  "get_node_skill social-calendar": "tools: list_models | models: -",
  "get_node_skill social-media-format": "tools: list_models | models: -",
  "get_node_skill social-search": "tools: list_models | models: -",
  "get_node_skill sort-list": "tools: list_models | models: -",

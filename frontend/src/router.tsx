@@ -123,6 +123,7 @@ const AdminFreeGrants = lazy(() => import("@/ee/app/(admin)/admin/free-grants/pa
 const AdminBlocks = lazy(() => import("@/ee/app/(admin)/admin/blocks/page"))
 const AdminPaymentChecks = lazy(() => import("@/ee/app/(admin)/admin/payment-checks/page"))
 const AdminPickerGaps = lazy(() => import("@/ee/app/(admin)/admin/picker-gaps/page"))
+const AdminAgentSuggestions = lazy(() => import("@/ee/app/(admin)/admin/agent-suggestions/page"))
 const AdminCopilotGaps = lazy(() => import("@/ee/app/(admin)/admin/copilot-gaps/page"))
 const AdminKieCredits = lazy(() => import("@/ee/app/(admin)/admin/kie-credits/page"))
 const AdminHostedDeployments = lazy(() => import("@/ee/app/(admin)/admin/hosted-deployments/page"))
@@ -206,6 +207,7 @@ const adminRoutes: RouteObject[] = hasAdmin() ? [
       { path: "credit-anomalies", element: <SuspenseWrapper><AdminCreditAnomalies /></SuspenseWrapper> },
       { path: "free-grants", element: <SuspenseWrapper><AdminFreeGrants /></SuspenseWrapper> },
       { path: "picker-gaps", element: <SuspenseWrapper><AdminPickerGaps /></SuspenseWrapper> },
+      { path: "agent-suggestions", element: <SuspenseWrapper><AdminAgentSuggestions /></SuspenseWrapper> },
       { path: "copilot-gaps", element: <SuspenseWrapper><AdminCopilotGaps /></SuspenseWrapper> },
       { path: "kie-credits", element: <SuspenseWrapper><AdminKieCredits /></SuspenseWrapper> },
       { path: "hosted-deployments", element: <SuspenseWrapper><AdminHostedDeployments /></SuspenseWrapper> },

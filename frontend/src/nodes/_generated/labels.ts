@@ -10,6 +10,7 @@ import { labels as unit_long_image } from "../long-image/labels.generated" // un
 import { labels as unit_remove_audio } from "../remove-audio/labels.generated" // unit:remove-audio
 import { labels as unit_segment_objects } from "../segment-objects/labels.generated" // unit:segment-objects
 import { labels as unit_shot_cuts } from "../shot-cuts/labels.generated" // unit:shot-cuts
+import { labels as unit_social_calendar } from "../social-calendar/labels.generated" // unit:social-calendar
 import { labels as unit_speaker_layout } from "../speaker-layout/labels.generated" // unit:speaker-layout
 import { labels as unit_speaker_map } from "../speaker-map/labels.generated" // unit:speaker-map
 import { labels as unit_split_into_layers } from "../split-into-layers/labels.generated" // unit:split-into-layers
@@ -26,6 +27,7 @@ export const UNIT_LABELS: Readonly<Record<string, UnitLabels>> = Object.assign(O
   "remove-audio": unit_remove_audio, // unit:remove-audio
   "segment-objects": unit_segment_objects, // unit:segment-objects
   "shot-cuts": unit_shot_cuts, // unit:shot-cuts
+  "social-calendar": unit_social_calendar, // unit:social-calendar
   "speaker-layout": unit_speaker_layout, // unit:speaker-layout
   "speaker-map": unit_speaker_map, // unit:speaker-map
   "split-into-layers": unit_split_into_layers, // unit:split-into-layers

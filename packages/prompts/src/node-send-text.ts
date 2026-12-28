@@ -13,7 +13,7 @@ import { computeLlmChatFields, computeNodePrompt, computeScriptTopic } from "./r
  * with no wire at all is the author's choice and still runs, as before. ONE
  * list, read by the orchestrator's skip rule (`empty-input-skips.ts`).
  */
-export const WIRED_OUTPUT_NODE_TYPES: ReadonlySet<string> = new Set(["webhook-output", ...SOCIAL_POST_NODE_TYPES])
+export const WIRED_OUTPUT_NODE_TYPES: ReadonlySet<string> = new Set(["webhook-output", "social-calendar", ...SOCIAL_POST_NODE_TYPES])
 
 /**
  * Node types that send TEXT to a model or a voice and fail on an empty one —

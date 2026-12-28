@@ -1,0 +1,48 @@
+{
+  "$schema": "../../../../tools/units/unit.schema.json",
+  "schemaVersion": 1,
+  "type": "social-calendar",
+  "label": "Calendar",
+  "category": "output",
+  "position": {
+    "after": "publish-social"
+  },
+  "picker": {
+    "family": "publish-one-click",
+    "after": "publish-social",
+    "keywords": ["calendar", "schedule", "scheduled", "plan", "post later", "draft", "approve", "social", "publish", "youtube", "tiktok", "instagram", "linkedin", "facebook"]
+  },
+  "handles": {
+    "inputs": [
+      { "id": "videos", "label": "Videos", "accepts": ["video"], "many": true },
+      { "id": "image", "label": "Picture", "accepts": ["image"] },
+      { "id": "text", "label": "Text", "accepts": ["text"], "field": "prompt" }
+    ],
+    "outputs": [
+      { "id": "posts", "label": "Posts", "kind": "look", "from": "calendarPosts" }
+    ]
+  },
+  "defaultData": {
+    "label": "Calendar",
+    "mode": "wait",
+    "accounts": [],
+    "prompt": "",
+    "fieldMappings": {}
+  },
+  "execution": {
+    "kind": "worker",
+    "queue": "video"
+  },
+  "capabilities": ["panel:generate-button", "finalize:own-writer", "lane:local"],
+  "registry": {
+    "description": "Put finished videos, a picture or a text on your posting calendar: one post per connected account, each at its own time. Posts wait for your approval unless you choose to schedule them.",
+    "outputType": "data"
+  },
+  "contract": {
+    "jsonPips": { "posts": "other" }
+  },
+  "docs": {
+    "page": "docs/nodes/output/social-calendar.md",
+    "useCase": "Have a flow that makes a video every week put it on the calendar of each of your accounts, ready for you to approve"
+  }
+}

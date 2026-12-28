@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto"
 import { LISTED_PER_MINUTE_COLUMN, PER_MINUTE_SORT_COLUMN, perMinuteOf, selectWithPerMinute, writeWithPerMinute } from "../lib/listing-per-minute-columns.js"
 import { typicalEpisodeCredits } from "@nodaro/render-rules"
 import { withListedReferenceTaskTypes } from "@nodaro/shared/nodes"
+import type { GenericNode } from "@nodaro/shared/types"
+import { stripUnownedRefs } from "@nodaro/shared/workflow"
 import type { FastifyInstance } from "fastify"
 import { z } from "zod"
 import { supabase } from "../lib/supabase.js"
@@ -51,6 +53,11 @@ import { withOfferedServerNodeModels } from "../lib/new-node-models.js"
 // previous taxonomy read as their new home (normalizeTemplateCategory) and a
 // filter matches them too (templateCategoryStoredValues) until migration 423
 // has rewritten them.
+
+
+/** A template's nodes without the accounts and posts of its author's posting calendar. Every other node ships as published. */
+const stripCalendarOwner = (nodes: GenericNode[]): GenericNode[] =>
+  nodes.flatMap((node) => (node.type === "social-calendar" ? stripUnownedRefs([node]) : [node]))
 
 const VALID_COMPLEXITIES = ["simple", "intermediate", "advanced"] as const
 
@@ -670,7 +677,8 @@ export async function workflowTemplatesRoutes(app: FastifyInstance) {
       }
     }
     // A stored reference task type no model the node runs lists never ships (withListedReferenceTaskTypes).
-    const snapshotNodes = withListedReferenceTaskTypes(published.nodes)
+    // Nor do the accounts and posts of its author's posting calendar.
+    const snapshotNodes = stripCalendarOwner(withListedReferenceTaskTypes(published.nodes) as unknown as GenericNode[]) as unknown as typeof published.nodes
     const keptResults = published.kept ?? { included: false, reason: includeRunResults && !holdsUgcVideo ? ("no_ugc_video" as const) : ("not_requested" as const) }
     const estimatedCredits = listing.preview + listing.final
     // Per minute of the episode (decided 2026-10-07): 0 when the price does not follow a recording's length.
@@ -1124,7 +1132,8 @@ export async function workflowTemplatesRoutes(app: FastifyInstance) {
         name: workflowName,
         // A stored reference task type no model the node runs lists is removed (withListedReferenceTaskTypes):
         // a template published before the rule can still carry one.
-        nodes: withListedReferenceTaskTypes(snapshotNodes),
+        // One published before its author's accounts were left out can still carry them.
+        nodes: stripCalendarOwner(withListedReferenceTaskTypes(snapshotNodes) as unknown as GenericNode[]),
         edges: template.snapshot_edges || [],
         settings: template.snapshot_settings || {},
         template_id: template.id,

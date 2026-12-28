@@ -114,6 +114,7 @@ export const LOAD_RATE_METADATA: Readonly<Record<string, string>> = STRIPE_PRODU
  * switch can be paid after it, and it named that curve's credits.
  */
 export function creditsForLoadSession(amountUsd: number, metadata: Readonly<Record<string, string>> | null | undefined): number {
+  if (metadata?.loadRate === "subscriber-v1") return subscriberLoad(amountUsd)
   return creditsOn(metadata?.loadRate === undefined ? PACKS_BEFORE_STARTER : LOAD_RATE_ANCHORS, amountUsd)
 }
 
@@ -138,4 +139,10 @@ export function creditsForPaid(amount: number, paidIn: string | null | undefined
   if (paid === LOAD_CURRENCY) return creditsForLoadSession(amount, metadata)
   if (paid !== "usd") throw new LoadCurrencyError(paid)
   return creditsOn(metadata?.loadRate === undefined ? PACKS_BEFORE_STARTER : packsWith(STRIPE_PRODUCTS), amount, ...DOLLAR_BOUNDS)
+}
+
+/** One-time subscriber loads only. A previously opened checkout stays on its own curve. */
+export const SUBSCRIBER_PACK = { usd: 10, credits: 3000 } as const
+export function subscriberLoad(amount: number): number {
+  return creditsOn([SUBSCRIBER_PACK, ...LOAD_RATE_ANCHORS], amount, SUBSCRIBER_PACK.usd)
 }

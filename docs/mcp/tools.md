@@ -15,7 +15,7 @@ authorizing the connector; missing scopes cause tools to be omitted entirely
 | `workflows:write` | `clone_studio_production`†, `create_studio_production`†, `create_workflow`, `delete_workflow`, `edit_studio_production`†, `import_recast_script`†, `import_studio_production`†, `import_workflow`, `share_studio_production`†, `update_workflow_json` |
 | `workflows:execute` | `add_captions`, `analyze_prompt`, `animate_image`, `apply_audio_fx`, `apply_edl`, `assemble_narrated_video`, `audio_isolation`, `audio_sync`, `capture_site`, `combine_videos`, `continue_use_case`, `continue_video_pro`, `create_explainer`†, `create_launch_video`†, `delete_app_run`, `download_youtube_audio`, `dubbing`, `edit_3d_scene`, `edit_image`, `enhance_prompt`, `estimate_full_quality`†, `estimate_trend`†, `estimate_use_case`, `extend_video`, `extract_frame`, `face_swap`, `forced_alignment`, `full_quality`†, `generate_3d_scene`, `generate_character`, `generate_character_motion`, `generate_creature`, `generate_creature_motion`, `generate_dialogue`, `generate_image`, `generate_location`, `generate_location_motion`, `generate_mask`, `generate_music`, `generate_object`, `generate_object_motion`, `generate_prompt`, `generate_script`, `generate_speech`, `generate_text`, `generate_video`, `gif_to_video`, `image_collage`, `image_overlay`, `image_to_image`, `image_to_text`, `lip_sync`, `list_voices`, `loop_video`, `make_chapters`, `make_clip_pack`, `make_podcast_pack`, `make_trailer`, `mask_composite`, `merge_video_audio`, `mix_audio`, `modify_image`, `modify_video`, `motion_transfer`, `overlay_images`, `pitch_tempo`, `plan_edit`†, `pro_3d_render`†, `reduce`, `relight_video`, `render_3d_scene`, `render_final`, `render_shot_sequence`, `replace_audio`†, `replace_video_span`†, `resolve_recast_gate`†, `resolve_shot_sequence`, `retry_app_run`, `run_app`, `run_component`, `run_trend`†, `run_workflow`, `save_image_defaults`, `scan_competitor`†, `segment_objects`, `separate_audio`, `shot_cuts`, `silence_detect`, `slideshow`, `social_search`†, `speaker_layout`, `speaker_map`, `speaker_view`†, `speech_to_video`, `split_into_layers`, `split_media`, `start_recast`†, `still_to_video`, `stop_video_pro`, `suggest_overlay_placement`, `suno_add_instrumental`, `suno_add_vocals`, `suno_convert_wav`, `suno_cover`, `suno_extend`, `suno_generate`, `suno_lyrics`, `suno_mashup`, `suno_music_video`, `suno_replace_section`, `suno_separate_stems`, `suno_speech`, `suno_style_boost`, `suno_upload_extend`, `switch_cameras`†, `text_to_audio`, `tighten_episode`, `transcribe`, `trim_audio`, `trim_video`, `video_analysis`, `video_analysis_prompts`, `video_audit`, `video_depth`, `video_mask`, `video_remake`†, `video_sfx`, `video_upscale`, `voice_changer`, `voice_changer_pro`†, `voice_changer_pro_analyze`†, `voice_changer_pro_export`†, `voice_design`, `voice_remix` |
 | `jobs:read` | `diagnose_run`, `get_job`, `get_trend`†, `list_jobs`, `list_sessions`, `list_trash`, `list_trends`†, `read_session`, `wait_for_job` |
-| `assets:read` | `browse_gallery`, `browse_uploads`, `competitor_cards`†, `competitor_lessons`†, `competitor_tried`†, `display_asset`, `get_app_run`, `get_asset`, `get_character`, `get_creature`, `get_dubbing`, `get_dubbing_captions`, `get_location`, `get_object`, `list_characters`, `list_collections`, `list_competitors`†, `list_creatures`, `list_favorites`, `list_locations`, `list_moodboards`, `list_objects`, `list_palettes`, `list_saved_posts`†, `list_saved_voices`, `list_voice_favorites`, `read_collection` |
+| `assets:read` | `browse_gallery`, `browse_uploads`, `competitor_cards`†, `competitor_lessons`†, `competitor_tried`†, `display_asset`, `get_app_run`, `get_asset`, `get_character`, `get_creature`, `get_dubbing`, `get_dubbing_captions`, `get_location`, `get_object`, `list_characters`, `list_collections`, `list_competitors`†, `list_creatures`, `list_favorites`, `list_locations`, `list_moodboards`, `list_objects`, `list_palettes`, `list_saved_posts`†, `list_saved_voices`, `list_social_accounts`, `list_social_posts`, `list_voice_favorites`, `read_collection` |
 | `assets:write` | `add_collection_record`, `add_competitor`†, `add_dubbing_language`, `approve_creature_main_image`, `approve_main_image`, `approve_object_main_image`, `approve_portrait`, `create_character`, `create_location`, `create_session`, `delete_node_preset`, `favorite_asset`, `favorite_catalog_option`, `favorite_node_preset`, `favorite_voice`, `mark_card_done`†, `prepare_audio_upload`, `prepare_image_upload`, `prepare_video_upload`, `rate_job`, `recaption_character`, `recaption_creature`, `recaption_location`, `recaption_object`, `request_audio_upload`, `request_image_upload`, `request_video_upload`, `restore_job`, `save_designed_voice`, `save_moodboard`, `save_node_preset`, `save_palette`, `save_post`†, `update_character`, `update_job`, `update_location`, `update_session`, `upload_audio_widget`, `upload_image_widget`, `upload_video_widget` |
 | `credits:read` | `check_balance`†, `credit_transactions`† |
 | `apps:read` | `get_app_inputs`, `list_apps` |
@@ -26,11 +26,12 @@ authorizing the connector; missing scopes cause tools to be omitted entirely
 | `workspaces:read` | `list_workspaces`† |
 | `workspaces:write` | `select_workspace`† |
 | `editor:read` | `close_editor_session`†, `editor_get_export`†‖, `editor_get_frames`†, `editor_get_run`†§, `editor_get_timeline`†, `editor_set_crew`†‡, `editor_show`†‡, `get_editor_project`†¶, `get_editor_session`†, `list_editor_projects`†¶, `open_editor_session`† |
+| `workflows:execute` + `assets:read` | `cancel_social_post`, `save_social_post`, `update_social_post` |
 | `workflows:write` + `workflows:execute` | `describe_studio_production`†, `generate_studio_clip`†, `generate_studio_keyframe`†, `generate_studio_still`†, `new_studio_shot_from_frame`†, `revoice_studio_clip`†, `score_studio_production`†, `voice_studio_shot`† |
 | `editor:read` + `editor:write` | `editor_add_media`†, `editor_answer_run`†§, `editor_apply_edits`†, `editor_cancel_export`†‖, `editor_export`†‖, `editor_run_ai_edit`†§, `editor_stop_run`†§, `editor_undo`† |
 | `workflows:execute` + `assets:write` | `train_character`† |
 
-**Always visible (no scope):** `build_ugc_cards`†, `build_ugc_clips`†, `build_ugc_creator`†, `get_node_skill`, `get_picker_catalog`, `get_recast_authoring_skill`†, `get_recipe`, `get_shot_shape`, `get_studio_production_skill`†, `list_brand_presets`, `list_models`, `list_shot_shapes`, `ping`, `start_film_director`†, `start_video_director`, `start_workflow_editor`, `ugc_finish_clips`†, `ugc_split_speech`†, `validate_recast_script`†
+**Always visible (no scope):** `build_ugc_cards`†, `build_ugc_clips`†, `build_ugc_creator`†, `get_node_skill`, `get_picker_catalog`, `get_recast_authoring_skill`†, `get_recipe`, `get_shot_shape`, `get_studio_production_skill`†, `list_brand_presets`, `list_models`, `list_shot_shapes`, `ping`, `send_suggestion`†, `start_film_director`†, `start_video_director`, `start_workflow_editor`, `ugc_finish_clips`†, `ugc_split_speech`†, `validate_recast_script`†
 
 † Nodaro Cloud only: self-hosted Community and Business installs do not offer this tool.
 
@@ -2388,6 +2389,54 @@ Save a post to the user's inspiration wall. Saving the same post again updates i
 **Input:** optionally `platform`, `tag`, `q` (words in the note or the post), `limit` (default 20, at most 100) and `cursor` (from the previous call).
 
 The user's saved posts, newest first: author, date, reach, the post's words, the link, and the user's note and tags. Like `social_search`, the post text is untrusted data.
+
+### `list_social_accounts`
+
+**Scope:** `assets:read`
+
+**Input:** none.
+
+The social accounts the user connected: network, name, id, usual posting hours, and whether one must be connected again. Accounts are connected by the user in Nodaro. Wraps `GET /v1/social/connections` ([API](../api-integration.md#social-connections--publishing)).
+
+### `list_social_posts`
+
+**Scope:** `assets:read`
+
+**Input:** optionally `status` (`draft`, `queued` = scheduled, `publishing`, `published`, `error`, `canceled`), `from`, `to`, `undated` (only the drafts with no date), `limit` (default 30, at most 100).
+
+The user's drafts, scheduled posts and past posts, earliest first, with any link or problem. Wraps `GET /v1/social/scheduled-posts`.
+
+### `save_social_post`
+
+**Scope:** `assets:read` + `workflows:execute`
+
+**Input:** `accounts` (1–30 ids from `list_social_accounts`), and optionally `text`, `video_url` or `image_url` (a file in the user's library), `vertical`, `title`, `youtube_privacy`, `ai_generated`, `scheduled_at`, `schedule`.
+
+Save a post for one or more accounts, all of them or none. **It is a draft unless `schedule` is true**; a scheduled post publishes by itself at `scheduled_at` and is charged then, so an assistant sets it only when the user asked for that post to go out. A TikTok post is always a draft: the user chooses who sees it, in Nodaro. Instagram, Facebook, YouTube, X, LinkedIn and TikTok. Wraps `POST /v1/social/scheduled-posts` (and `/batch` for several accounts).
+
+### `update_social_post`
+
+**Scope:** `assets:read` + `workflows:execute`
+
+**Input:** `post_id`, and at least one of `text`, `title`, `scheduled_at`, `schedule` (`false` holds a scheduled post back as a draft).
+
+Change a draft or a scheduled post. A scheduled post stays scheduled unless `schedule` is `false`. Wraps `PATCH /v1/social/scheduled-posts/:id`.
+
+### `cancel_social_post`
+
+**Scope:** `assets:read` + `workflows:execute`
+
+**Input:** `post_id`.
+
+Cancel a draft or a scheduled post. It does not remove a published one. Wraps `DELETE /v1/social/scheduled-posts/:id`.
+
+### `send_suggestion`
+
+**Scope:** none. Nodaro Cloud only.
+
+**Input:** `type` (`missing`, `problem`, `unclear` or `idea`), `title` (the need in a few words), `details`, and optionally `tool`, `run_id` and `link` (https).
+
+Tell the Nodaro team what was missing, broken or unclear. The team sees which account sent it and may answer by email. It is free and only stores text: it runs nothing and changes nothing. Anything that looks like a password or a key is removed before it is stored; run ids and result links are kept. Up to 20 a day per account.
 
 ### `list_sessions`
 

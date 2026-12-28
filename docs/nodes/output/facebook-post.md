@@ -10,6 +10,7 @@ The Facebook Post node publishes content from your workflow directly to a connec
 |-------|------|---------|-------------|
 | Action | enum | `"post-image"` | Publishing action. Options: `post-text`, `post-image`, `post-video`, `post-story`. |
 | Caption | string | `""` | Post text content. Maximum 63,206 characters. |
+| Label as AI-generated | toggle | on | `post-video` only. A vertical 9:16 video of 3 to 90 seconds is posted as a reel with Facebook's AI label. Facebook offers no such label for photos and other videos, so those are posted without it. |
 | Connection | selector | none | Connected Facebook account (configured in Integrations). |
 
 ### Content Specifications

@@ -7227,6 +7227,8 @@ account's runs. The shape, with placeholders for the figures:
 | `503` | `stripe_not_configured` | The deployment takes no card payments. |
 | `503` | `plan_prices_unavailable` | The prices could not be read; retry shortly. Once read, the last prices keep being served for up to an hour while they cannot be read again. |
 
+During a pricing experiment the plans and one-time credit packs can vary by visitor or account. Read them again after sign-in and before a new purchase. Never reuse another account’s answer. The optional subscriber pack has no fixed Stripe price ID. Use a custom load at its displayed amount. For an eligible subscriber, calculate intermediate amounts by linear interpolation between the returned pack amounts and credit grants. Auto-recharge keeps the regular minimum and rates. An already opened payment retains its quoted credits.
+
 Buying stays in the app (the first-party routes in [§12](#12-credits-cloud-edition)):
 to sell a plan, send the user to the Nodaro app's pricing page.
 
@@ -13435,7 +13437,7 @@ for the formulas). Off Cloud, the four `voice-changer-pro*` routes are absent (4
 
 ### Social connections & publishing
 
-Connect flows are popup-based and meant for the web app; publishing is available to personal tokens (OAuth apps are deliberately blocked from managing connections).
+Connect flows are popup-based and meant for the web app; publishing is available to personal tokens (OAuth apps are deliberately blocked from managing connections). The SDK has the accounts and the calendar as [`client.social`](./sdk-reference.md#clientsocial), the CLI as `nodaro social`, and an MCP client has the [social tools](./mcp/tools.md#list_social_accounts).
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -13444,14 +13446,16 @@ Connect flows are popup-based and meant for the web app; publishing is available
 | `GET` | `/v1/social/callback/:platform` | OAuth redirect target (public). For Facebook/Instagram logins managing multiple Pages/accounts, responds with an **account picker** page instead of silently connecting the first account. |
 | `POST` | `/v1/social/connect/finalize` | Completes an account-picker selection (`{ token, accountId }`; the one-time token authorizes the call — public route, popup-internal). |
 | `GET` | `/v1/social/connections` | List the caller's connected accounts. |
-| `DELETE` | `/v1/social/connections/:id` | Disconnect an account. |
+| `DELETE` | `/v1/social/connections/:id` | Disconnect an account. Its published posts stay in the list with the account's name; its scheduled posts become drafts, and return to the account if you connect it again. |
+| `PUT` | `/v1/social/connections/:id/posting-hours` | Save the account's usual hours (`{ postingHours: [{ days: [0-6], time: "HH:MM" }] }`, 0 = Sunday, in your own local time; an empty list clears them). They are a suggestion for whoever schedules: nothing is published because of them. |
 | `GET` | `/v1/social/connections/:id/creator-info` | What a connected TikTok account may post right now: `{ creatorInfo: { nickname, username, avatarUrl?, privacyOptions[], commentDisabled, duetDisabled, stitchDisabled, maxVideoDurationSec? } }`. `400 cannot_post` or `400 reconnect_needed` says why it cannot post, `503 network_busy` is safe to retry, and `400 not_supported` answers for other networks. |
 | `POST` | `/v1/social/telegram/connect` | Connect Telegram by pasting a bot token (`{ botToken }`). |
 | `POST` | `/v1/social/connect/custom` | Connect a `custom_fields` network (`{ platform, fields }`) — Bluesky, Dev.to, Hashnode, Medium, WordPress, Lemmy. Field specs come from `GET /v1/social/providers` (`customFields`); the credential is validated against the network before saving. |
 | `POST` | `/v1/social/publish` | Publish now (`{ platform, action, connectionId?, caption?, mediaUrl? \| mediaItems?, … }`) → job. 11 credits<!-- credits: social-publish -->. Retry semantics differ by failure: `503 publish_retryable` means nothing was posted and the identical request is safe to re-send, under the same `Idempotency-Key` or none, while `500 publish_failed` means the outcome is unknown — re-sending it can duplicate the post (under the same key it posts nothing: it is answered with the failed job). `400 publish_failed` carries the network's own error, or names what the post lacks: look at the account before you send it again, under a new key. A TikTok post needs `tiktok: { privacy, allowComment?, allowDuet?, allowStitch?, discloseContent?, yourBrand?, brandedContent?, aiGenerated? }`, where `privacy` is `public`, `friends`, `followers` or `private` (one of the account's `privacyOptions`); the rest is off unless sent, except `aiGenerated`, which is on unless `false`. On Nodaro Cloud a TikTok post needs a paid plan, and a video made on the free plan (it carries a Nodaro mark) is refused with `400 publish_failed`. A YouTube or X post takes `aiGenerated` (on unless `false`; on X only with a picture or a video), and a YouTube one also `madeForKids` (off unless `true`) and `categoryId` (YouTube's number, `22` unless sent). `processing: true` in the answer means TikTok took the video and is still processing it: do not send it again. |
-| `POST` | `/v1/social/scheduled-posts` | Schedule a publish (`{ connectionId, action, scheduledAt, caption?, media?: [{type, r2Key \| url}], … }`). Media must be assets hosted on this deployment (stable refs — resolved to fresh URLs at publish time; foreign URLs are rejected). 11 credits<!-- credits: social-publish -->, charged at publish. |
-| `GET` | `/v1/social/scheduled-posts?from=&to=&status=` | List the caller's scheduled posts (calendar range). |
-| `PATCH` | `/v1/social/scheduled-posts/:id` | Edit while still `queued`/`draft` (`409 not_editable` once publishing). |
+| `POST` | `/v1/social/scheduled-posts` | Schedule a publish (`{ connectionId, action, scheduledAt, caption?, media?: [{type, r2Key \| url}], … }`). Media must be assets hosted on this deployment (stable refs — resolved to fresh URLs at publish time; foreign URLs are rejected). 11 credits<!-- credits: social-publish -->, charged at publish. `status: "draft"` saves it without publishing: a draft may leave out `scheduledAt`, the media and a network's required choices, and never goes out by itself. A file must be your own. |
+| `POST` | `/v1/social/scheduled-posts/batch` | Save up to 30 posts together, one per account (`{ posts: [...] }`, each as above) → `{ groupId, scheduledPosts }`. All are saved or none; an error names the post by its `index`. |
+| `GET` | `/v1/social/scheduled-posts?from=&to=&status=&undated=&limit=` | List the caller's scheduled posts (calendar range; `limit` up to 1000, default 200). `undated=true` lists only the drafts without a date. |
+| `PATCH` | `/v1/social/scheduled-posts/:id` | Edit while still `queued`/`draft` (`409 not_editable` once publishing). `status: "queued"` schedules a draft and checks it in full; `status: "draft"` holds a scheduled post back; `scheduledAt: null` clears a draft's date. |
 | `DELETE` | `/v1/social/scheduled-posts/:id` | Cancel a queued post (soft — history retained). |
 
 ### Audio primitives

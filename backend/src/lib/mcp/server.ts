@@ -48,6 +48,8 @@ import { registerSavedVoices } from "./tools/saved-voices.js"
 import { registerFavoriteTools } from "./tools/favorites.js"
 import { registerDubbingTools } from "./tools/dubbing.js"
 import { registerCollectionTools } from "./tools/collections.js"
+import { registerSocialPostTools } from "./tools/social-posts.js"
+import { registerSuggestionTools } from "./tools/suggestions.js"
 import { registerSessionTools } from "./tools/sessions.js"
 import { registerTrashTools } from "./tools/trash.js"
 import { registerPaletteMoodboardTools } from "./tools/palettes-moodboards.js"
@@ -209,7 +211,7 @@ export async function resolveMcpSession(
 }
 
 export const MCP_INSTRUCTIONS =
-  "For video questions, style inspiration or recreation, load the video-understanding recipe with get_recipe when listed. Reuse existing analysis. Answer questions and write original work yourself. For faithful video-to-prompt requests use the dedicated writer when available. Ask only missing relevant choices together and confirm costs before paid calls."
+  "For video questions, style inspiration or recreation, load the video-understanding recipe with get_recipe when listed. Reuse existing analysis. Answer questions and write original work yourself. For faithful video-to-prompt requests use the dedicated writer when available. Ask only missing relevant choices together and confirm costs before paid calls. If something here is missing, broken or unclear, tell the team with send_suggestion when listed."
 
 /** A server with no tool registered yet, as every MCP server starts. */
 export function createMcpServer(): McpServer {
@@ -367,6 +369,9 @@ export function registerMcpTools(server: McpServer, session: McpSession, opts: M
     registerEditorRunTools({ server, session, fastify: opts.fastify })
     registerEditorProjectTools({ server, session, fastify: opts.fastify })
     registerEditorExportTools({ server, session, fastify: opts.fastify })
+    // What an agent lacked, for the team (send_suggestion): Cloud-only, where a
+    // team reads them. No scope, so an agent already connected has it.
+    registerSuggestionTools({ server, session, fastify: opts.fastify })
   }
   registerReduce({ server, session, fastify: opts.fastify })
   registerPromptHelper({ server, session, fastify: opts.fastify })
@@ -391,6 +396,9 @@ export function registerMcpTools(server: McpServer, session: McpSession, opts: M
   // `/v1/collections*` routes are core and the caps come from the plan on
   // Nodaro Cloud; gated by assets:read / assets:write like the saved posts.
   registerCollectionTools({ server, session, fastify: opts.fastify })
+  // Social accounts and the calendar (list / save / change / cancel): every
+  // edition.
+  registerSocialPostTools({ server, session, fastify: opts.fastify })
   // Generation sessions (list / read / create / update): every edition — the
   // `/v1/sessions*` routes are core; jobs:read / assets:write like REST.
   registerSessionTools({ server, session, fastify: opts.fastify })

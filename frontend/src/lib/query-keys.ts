@@ -483,6 +483,7 @@ export const queryKeys = {
     lanesUser: (userId: string) => ["admin", "lanes", "user", userId] as const,
     lanesHistory: (view: string, days: number) => ["admin", "lanes", "history", view, days] as const,
     lanesConfig: () => ["admin", "lanes", "config"] as const,
+    agentSuggestions: () => ["admin", "agent-suggestions"] as const,
     copilotGapsOverview: (days: number) =>
       ["admin", "copilot-gaps", "overview", days] as const,
     copilotGapsDay: (day: string) =>

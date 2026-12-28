@@ -45,7 +45,8 @@ class AccountBlockedError extends Error {}
 interface ScheduledPostRow {
   id: string
   user_id: string
-  connection_id: string
+  /** Null once its account was disconnected (migration 999018). */
+  connection_id: string | null
   platform: string
   action: string
   payload: Record<string, unknown>
@@ -126,8 +127,16 @@ export async function processScheduledPost(job: Job<SocialPublishJobData>, token
   // Row gone or no longer publishable (canceled/edited/published elsewhere) — drop silently.
   if (!row || !["queued", "publishing"].includes(row.status)) return
 
+  // Its account is gone. Without an id the publisher would fall back to the
+  // person's DEFAULT account, so this must never reach it.
+  const connectionId = row.connection_id
+  if (!connectionId) {
+    await updateRow(row.id, { status: "error", last_error: "account_disconnected" })
+    throw new UnrecoverableError("The account was disconnected.")
+  }
+
   // Per-connection serialization: one in-flight publish per connection.
-  const lockToken = await acquireConnectionLock(row.connection_id)
+  const lockToken = await acquireConnectionLock(connectionId)
   if (!lockToken) {
     await job.moveToDelayed(Date.now() + 15_000, token)
     throw new DelayedError()
@@ -176,7 +185,7 @@ export async function processScheduledPost(job: Job<SocialPublishJobData>, token
     const result = await executePublish({
       userId: row.user_id,
       platform: row.platform,
-      connectionId: row.connection_id,
+      connectionId,
       request,
       extraMetadata,
       jobId,
@@ -245,7 +254,7 @@ export async function processScheduledPost(job: Job<SocialPublishJobData>, token
     await updateRow(row.id, { status: "queued", last_error: message, platform_post_id: null })
     throw err
   } finally {
-    await releaseConnectionLock(row.connection_id, lockToken)
+    await releaseConnectionLock(connectionId, lockToken)
   }
 }
 
