@@ -26,6 +26,8 @@ export interface WiredImageGraph {
   readonly edges: readonly FanOutGraphEdge[]
   /** The nodes the priced run makes again. Undefined for the node's own Run, in the browser. */
   readonly rerunIds?: ReadonlySet<string>
+  /** How many items a wire brings one run (`RunCounter`), counted for the same run. */
+  readonly itemsOnWire: (wire: FanOutGraphEdge) => number
 }
 
 type NodeData = Readonly<Record<string, unknown>>
@@ -50,7 +52,7 @@ const objectPictures = (data: NodeData): number =>
  */
 export function entityPicturesOf(
   node: EstimateGraphNode,
-  { nodes, edges, rerunIds }: WiredImageGraph,
+  { nodes, edges, rerunIds }: Omit<WiredImageGraph, "itemsOnWire">,
 ): (wire: FanOutGraphEdge, source: EstimateGraphNode) => { readonly pictures: number; readonly isCharacter: boolean } | undefined {
   if (node.type === "reference-board") return () => undefined
   const { prompt: typed, extraRefs } = dataOf(node)

@@ -24,7 +24,6 @@ import type { EstimateGraphNode } from "./apply-edl-estimate"
 import type { FanOutGraphEdge } from "./clip-fan-out"
 import { drivingLinkMedium } from "./driving-item"
 import { nodesOf, wiresInto } from "./graph-index"
-import { fanInClipCount } from "./node-fan-out"
 import { outputMedium } from "./output-medium"
 import { promptWiresLeftOut } from "./prompt-wires"
 import { savedListRows } from "./saved-string-list"
@@ -48,7 +47,6 @@ const TAKES_THE_SOURCES_PLACE: ReadonlySet<string> = new Set([
 /** The nodes that hand on what is wired to them: a picture in the browser's run, not in every one of the server's. */
 const PASSES_ON: ReadonlySet<string> = new Set(["router", "preview"])
 const SCRAPERS: ReadonlySet<string> = new Set(["meta-ads-scrape", "instagram-scrape", "site-capture"])
-const NO_NODES: ReadonlySet<string> = new Set()
 
 type NodeData = Readonly<Record<string, unknown>>
 const dataOf = (node: EstimateGraphNode): NodeData => (node.data as NodeData | null | undefined) ?? {}
@@ -148,7 +146,7 @@ function brought(wire: FanOutGraphEdge, source: EstimateGraphNode, edits: boolea
   }
   if (edits && !isReferences && TAKES_THE_SOURCES_PLACE.has(type)) return MAIN
   const isUnitList = UNIT_LIST_OUTPUTS.some((unit) => unit.type === type && unit.pip === pip)
-  return { references: isUnitList ? fanInClipCount(wire, graph.nodes, graph.edges, graph.rerunIds ?? NO_NODES) : 1 }
+  return { references: isUnitList ? graph.itemsOnWire(wire) : 1 }
 }
 
 /** Whether a wire runs the node on each picture of a list. A script's scenes run it on their words, and bring each run all their pictures. */

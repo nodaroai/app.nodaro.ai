@@ -1,18 +1,21 @@
 // @registry-lookup asks of the one node behind a wire whether its type is run (EXECUTABLE_TYPES.has)
 /**
  * What a Generate Video run starts from (a frame, reference images or text) and
- * how many times its lists run it, over what the nodes hold on the canvas:
- * `graphRunsOf` (`@nodaro/render-rules`), the rule the server's estimate reads.
- * Every quote and every default size the editor shows for the node reads it here.
+ * how often a run executes any node (`@/lib/run-counts`), over what the nodes
+ * hold on the canvas: `graphRunsOf` (`@nodaro/render-rules`), the rule the
+ * server's estimate reads. Every quote and every default size the editor shows
+ * for a Generate Video reads it here.
  */
-import { BROWSER_READING, graphRunsOf, isTeleportNodeType, SERVER_READING, type GraphRuns, type NodeRuns, type VideoRuns, type VideoRunStart, type VideoStartGraphNode, type VideoStartReaders } from "@nodaro/render-rules"
+import { BROWSER_READING, graphRunsOf, isTeleportNodeType, SERVER_READING, type GraphRuns, type VideoRuns, type VideoRunStart, type VideoStartGraphNode, type VideoStartReaders } from "@nodaro/render-rules"
 import { isListOutputHandle } from "@nodaro/shared/nodes"
 import { TELEGRAM_ACCOUNT_TRIGGER_NODE_TYPE, TELEGRAM_TRIGGER_NODE_TYPE } from "@nodaro/shared/workflow"
-import { unitSourceJsonOf } from "@/lib/edit-plan-saved-output"
+import { editPlanOutputOf, unitSourceJsonOf } from "@/lib/edit-plan-saved-output"
+import { pricedGraph, type PricedGraph } from "@/lib/priced-graph"
+import { registerRunCounter } from "@/lib/run-counts"
 import { RUN_WAITS_FOR_INPUT } from "@/lib/run-engine"
 import { extractNodeOutput } from "./execution-graph"
 import { heldNodeList } from "./node-input-resolver"
-import { NO_RERUNS, registerNodeRunsReader, RUN_READS_SAVED_CELLS, runsInBrowser } from "./priced-run"
+import { NO_RERUNS, RUN_READS_SAVED_CELLS, runsInBrowser } from "./priced-run"
 import { EXECUTABLE_TYPES } from "./types"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
 
@@ -60,24 +63,22 @@ function readersOf(onServer: boolean): VideoStartReaders {
     },
     filledBeforeRun: (source) => isMarked(source, RUN_WAITS_FOR_INPUT),
     clearsCells: (list) => !isMarked(list, RUN_READS_SAVED_CELLS),
+    planOutputOf: editPlanOutputOf,
   }
 }
 
-interface GraphReader {
-  readonly nodes: readonly WorkflowNode[]
-  readonly edges: readonly WorkflowEdge[] | undefined
-  readonly rerunIds: ReadonlySet<string>
-  readonly runs: GraphRuns
-}
-
-/** The reader of the graph asked about last: the nodes of one canvas share its index, built once per change. */
-let lastReader: GraphReader | undefined
+/** What each graph was read as, by the nodes a run of it executes: read once per change of the canvas, and not again while its nodes only move. */
+const known = new WeakMap<PricedGraph, WeakMap<ReadonlySet<string>, GraphRuns>>()
 
 function runsIn(nodes: readonly WorkflowNode[], edges: readonly WorkflowEdge[] | undefined, rerunIds: ReadonlySet<string>): GraphRuns {
-  if (!lastReader || lastReader.nodes !== nodes || lastReader.edges !== edges || lastReader.rerunIds !== rerunIds) {
-    lastReader = { nodes, edges, rerunIds, runs: graphRunsOf(nodes, edges, rerunIds, readersOf(!runsInBrowser(rerunIds))) }
-  }
-  return lastReader.runs
+  const read = () => graphRunsOf(nodes, edges, rerunIds, readersOf(!runsInBrowser(rerunIds)))
+  if (!edges) return read()
+  const graph = pricedGraph(nodes, edges)
+  const byRun = known.get(graph) ?? new WeakMap<ReadonlySet<string>, GraphRuns>()
+  known.set(graph, byRun)
+  const runs = byRun.get(rerunIds) ?? read()
+  byRun.set(rerunIds, runs)
+  return runs
 }
 
 /**
@@ -94,8 +95,7 @@ export function videoRuns(
   return runsIn(nodes, edges, rerunIds).videoRuns(nodeId)
 }
 
-// `types.ts` counts a node's runs, and may not import this module: it sits in the editor's import cycle.
-registerNodeRunsReader((nodeId, nodes, edges, rerunIds): NodeRuns | undefined => runsIn(nodes, edges, rerunIds).nodeRuns(nodeId))
+registerRunCounter(runsIn)
 
 /** What the runs of this node start from (`videoRuns`): the dearest of their starts. */
 export function videoRunStart(

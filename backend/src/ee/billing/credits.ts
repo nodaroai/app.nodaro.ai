@@ -8114,7 +8114,7 @@ function estimateNodeCredits(
   const gateNodes = listingGateNodes(nodes)
   const gateEdges = edges && listingGateEdges(edges)
   // An image node and its graph: its pictures (Kling Image 4.0: its input items) are counted as its run sends them.
-  const imageGraph = gateEdges && node.id ? { nodeId: node.id, nodes: gateNodes, edges: gateEdges, rerunIds } : undefined
+  const imageGraph = gateEdges && node.id ? { nodeId: node.id, nodes: gateNodes, edges: gateEdges, rerunIds, itemsOnWire: wires.itemsOnWire } : undefined
   const videoRuns = node.type === "generate-video" ? wires.videoRuns(node.id) : undefined
   const modelId = getNodeModelIdentifier(priced, {
     renderCreditId: renderEstimateCreditId(priced, gateNodes, gateEdges, rerunIds),

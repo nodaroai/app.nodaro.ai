@@ -1,7 +1,7 @@
 /**
  * The editor's estimate of a Combine Videos after a fan-out (List → Trim on
  * Each → Combine on Bundle) counts every clip the join receives, as the
- * server's estimate does (`fanInClipCount`, backend
+ * server's estimate does (`itemsOnWire`, backend
  * run-forwarded-length.test.ts holds the server and the run's charge to the
  * same graph): three 4 s trims are 3 units + 1 for the third input, not one
  * clip's single unit.
@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest"
 import { combineVideosRunFields, videoUtilityUnitsOf } from "@nodaro/render-rules"
 import { VIDEO_UTIL_PRICING } from "@nodaro/shared/credits"
 import { estimateVideoUtilityBaseCredits } from "../video-utility-estimate"
+import "@/components/editor/workflow-editor/video-run-start"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
 
 const node = (id: string, type: string, data: Record<string, unknown>) => ({ id, type, position: { x: 0, y: 0 }, data }) as unknown as WorkflowNode

@@ -16,6 +16,7 @@ vi.mock("@/components/editor/config-panels/helpers", () => ({
 
 import { FAN_OUT_EACH_TYPES } from "@nodaro/shared/nodes"
 import { EACH_WIRE_FAN_OUT, getCostMultiplier, getFanOutMultiplier, getPricingUnits, NO_RERUNS, PRODUCER_FAN_OUT } from "../types"
+import "../video-run-start"
 import { estimateRunCreditLines, estimateRunCredits, sumRunCreditLines } from "../estimate-run-credits"
 import type { WorkflowNode, WorkflowEdge } from "@/types/nodes"
 
@@ -147,16 +148,16 @@ describe("fan-out — inherited down a clips chain, and ONLY a clips chain", () 
     expect(getFanOutMultiplier(cap, [p, ae, cap], edges, all)).toBe(1)
   })
 
-  // Deliberately NOT general. A Selector / list transform runs ONCE over its whole
-  // list, and other "each" chains were never inherited: those graphs must price
-  // exactly what they priced before this change.
-  it("leaves every other graph's multiplier unchanged", () => {
+  // A node that ran once per item hands on a result of each run, so an Each wire
+  // after it runs the next one as often: the video used to count once (1) while
+  // the run made four. A Selector runs ONCE over its whole list and hands one item on.
+  it("counts through any step that ran several times, and once after a Selector", () => {
     const list = n("l", "list", { items: "a\nb\nc\nd" })
     const img = n("img", "generate-image")
     const i2v = n("v", "image-to-video")
     const viaEach = [e("l", "img", "prompt"), e("img", "v", "image", "each")]
     expect(getFanOutMultiplier(img, [list, img, i2v], viaEach, ids(list, img, i2v))).toBe(4)
-    expect(getFanOutMultiplier(i2v, [list, img, i2v], viaEach, ids(list, img, i2v))).toBe(1)
+    expect(getFanOutMultiplier(i2v, [list, img, i2v], viaEach, ids(list, img, i2v))).toBe(4)
 
     const sel = n("s", "selector")
     const afterSelector = [e("l", "s", "in"), e("s", "img", "prompt")]
@@ -188,8 +189,8 @@ describe("fan-out — Content Ideas", () => {
   it("NOT running: the saved briefs are what iterate — exactly", () => {
     expect(getFanOutMultiplier(script, [ideas({ count: 5, ideaBriefs: ["a", " ", "b", "c"] }), script], edges, NO_RERUNS)).toBe(3)
   })
-  it("NOT running with nothing saved yet (a fresh template): the count", () => {
-    expect(getFanOutMultiplier(script, [ideas({ count: 4 }), script], edges, NO_RERUNS)).toBe(4)
+  it("NOT running with nothing saved yet: once, as the script's own Run finds no idea to iterate (it used to count 4)", () => {
+    expect(getFanOutMultiplier(script, [ideas({ count: 4 }), script], edges, NO_RERUNS)).toBe(1)
   })
   it("honours the edge: a selector keeps fewer; a non-each edge runs once", () => {
     const first2 = [{ ...e("ci", "s", "prompt"), data: { selectorMode: "range", rangeFrom: "1", rangeTo: "2" } } as WorkflowEdge]
@@ -464,8 +465,8 @@ describe("a node unit's list output on an Each wire", () => {
     const s = split({ maxLayers: 5 })
     expect(getFanOutMultiplier(up, [s, up], [wire("layers")], ids(s, up))).toBe(5)
     expect(getFanOutMultiplier(up, [s, up], [wire("layers", "each")], ids(s, up))).toBe(5)
-    // Not re-run but holding no layers yet: still the most a run makes.
-    expect(getFanOutMultiplier(up, [s, up], [wire("layers")], ids(up))).toBe(5)
+    // Not re-run and holding no layers: nothing to iterate, so the run makes one (it used to count 5).
+    expect(getFanOutMultiplier(up, [s, up], [wire("layers")], ids(up))).toBe(1)
   })
 
   it("a node with no Max layers saved counts the manifest's default", () => {
@@ -503,8 +504,8 @@ describe("a node unit's list output on an Each wire", () => {
     expect(getFanOutMultiplier(s, [pictures, s, up], [intoSplit, wire("layers")], ids(pictures, s, up))).toBe(3)
     expect(getFanOutMultiplier(up, [pictures, s, up], [intoSplit, wire("layers")], ids(pictures, s, up))).toBe(12)
     expect(getFanOutMultiplier(up, [pictures, s, up], [intoSplit, wire("layers", "each")], ids(pictures, s, up))).toBe(12)
-    // Not re-run but holding no layers yet: still every run's most.
-    expect(getFanOutMultiplier(up, [pictures, s, up], [intoSplit, wire("layers")], ids(up))).toBe(12)
+    // Not re-run and holding no layers: one run (it used to count 12).
+    expect(getFanOutMultiplier(up, [pictures, s, up], [intoSplit, wire("layers")], ids(up))).toBe(1)
     // Re-run: every run's most again, whatever it holds.
     const ran = split({ maxLayers: 4, generatedLayerUrls: ["a1", "a2", "c1", "c2", "c3"], __listResults: ["a", "b", "c"] })
     expect(getFanOutMultiplier(up, [pictures, ran, up], [intoSplit, wire("layers")], ids(pictures, ran, up))).toBe(12)
@@ -582,8 +583,8 @@ describe("a node unit's list output sized by a setting on an Each wire", () => {
     const s = seg({ objects: ["the mug", "the lamp", "the cat"] })
     expect(getFanOutMultiplier(up, [s, up], [wire("objects")], ids(s, up))).toBe(3)
     expect(getFanOutMultiplier(up, [s, up], [wire("objects", "each")], ids(s, up))).toBe(3)
-    // Not re-run but holding no cutouts yet: still the names.
-    expect(getFanOutMultiplier(up, [s, up], [wire("objects")], ids(up))).toBe(3)
+    // Not re-run and holding no cutouts: one run (it used to count the names, 3).
+    expect(getFanOutMultiplier(up, [s, up], [wire("objects")], ids(up))).toBe(1)
   })
 
   it("no names (a marked image alone): the most one run makes, what the node holds for", () => {

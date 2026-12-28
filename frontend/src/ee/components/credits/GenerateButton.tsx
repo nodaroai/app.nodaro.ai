@@ -25,7 +25,8 @@ interface GenerateButtonProps {
    *  or to supply a multi-provider sum). */
   creditOverride?: number
   /** Multiplier applied on top of the resolved credit cost — used for
-   *  repeatCount and other "this many runs per press" semantics. */
+   *  repeatCount and other "this many runs per press" semantics. 0 (nothing is
+   *  left to run on) shows no price, as on the node's own Run button. */
   multiplier?: number
 }
 
@@ -44,7 +45,7 @@ export function GenerateButton({
   const t = useT()
   const { data: lookedUp } = useModelCreditCost(modelIdentifier)
   const baseCost = creditOverride ?? lookedUp
-  const totalCost = baseCost != null ? baseCost * Math.max(multiplier, 1) : undefined
+  const totalCost = baseCost != null ? baseCost * Math.max(multiplier, 0) : undefined
   const { data: balance } = useUserCredits(userId)
 
   const creditsActive = hasCredits()

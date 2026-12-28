@@ -942,8 +942,8 @@ export function ConfigPanel() {
   const _hdrAddonId = displayNode ? hdrAddonCreditIdOf(displayNode, nodes, _pricedEdges) : undefined
   const _hdrAddonCredits = useModelCredits(_hdrAddonId, 0)
   const _hdrClipCredits = useModelCredits(_hdrAddonId && displayNode ? getModelIdentifier(displayNode, _pricedEdges, nodes) : undefined, 0)
-  // One press runs the node once per item of a wired list, times its repeats: the
-  // node's own Run button multiplies by the same count.
+  // One press runs the node once per item of the list that drives it, times its
+  // repeats: the node's own Run button multiplies by the same count.
   const _runMultiplier = (displayNode ? nodeRunCount(displayNode, nodes, edges) : 1)
     * (_unitRateId !== undefined && _unitQuote === undefined ? Math.ceil(_units) : 1)
 

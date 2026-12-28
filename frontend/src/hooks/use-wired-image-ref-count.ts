@@ -10,9 +10,16 @@ import { useMemo } from "react"
 import { wiredImageCount, type ImageRunGraph } from "@nodaro/render-rules"
 import { isKlingImage4 } from "@nodaro/shared/model-catalog"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
-import { oncePerNode, pricedGraph } from "@/lib/priced-graph"
+import { oncePerNode, pricedGraph, type PricedGraph } from "@/lib/priced-graph"
+import { itemsOnWireOf } from "@/lib/run-counts"
+import { NO_RERUNS } from "@/lib/run-engine"
+// It hands `itemsOnWireOf` its reader when it loads.
+import "@/components/editor/workflow-editor/video-run-start"
 
-const imagesWired = oncePerNode((node, { nodes, edges }) => wiredImageCount(node, { nodes, edges }))
+/** The graph as the node's own Run reads it, with the items each of its wires brings. */
+const ownRunOf = ({ nodes, edges }: PricedGraph) => ({ nodes, edges, itemsOnWire: itemsOnWireOf(nodes, edges, NO_RERUNS) })
+
+const imagesWired = oncePerNode((node, graph) => wiredImageCount(node, ownRunOf(graph)))
 
 export function useWiredImageRefCount(nodeId: string): number {
   return useWorkflowStore((s) => {
@@ -30,5 +37,5 @@ export function useWiredImageRefCount(nodeId: string): number {
 export function useImageInputGraph(nodeId: string, provider: string | undefined): ImageRunGraph | undefined {
   const counts = isKlingImage4(provider)
   const graph = useWorkflowStore((s) => (counts ? pricedGraph(s.nodes, s.edges) : undefined))
-  return useMemo(() => graph && { nodeId, nodes: graph.nodes, edges: graph.edges }, [nodeId, graph])
+  return useMemo(() => graph && { nodeId, ...ownRunOf(graph) }, [nodeId, graph])
 }
