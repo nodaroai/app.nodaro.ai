@@ -21,6 +21,7 @@ export const UNIT_LIST_OUTPUTS: ReadonlyArray<{ readonly type: string; readonly 
 export const UNIT_FIRST_RUN_JSON: ReadonlyArray<{ readonly type: string; readonly pip: string; readonly alone?: true }> = [
   { type: "speaker-map", pip: "json", alone: true }, // unit:speaker-map
   { type: "speaker-map", pip: "edl", alone: true }, // unit:speaker-map
+  { type: "social-calendar", pip: "posts", alone: true }, // unit:social-calendar
   { type: "shot-cuts", pip: "json", alone: true }, // unit:shot-cuts
   { type: "shot-cuts", pip: "firstFrames", alone: true }, // unit:shot-cuts
   { type: "shot-cuts", pip: "lastFrames", alone: true }, // unit:shot-cuts
