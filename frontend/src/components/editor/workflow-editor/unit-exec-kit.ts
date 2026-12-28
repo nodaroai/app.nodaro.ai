@@ -25,7 +25,6 @@ export interface UnitExecKitDeps {
   readonly node: WorkflowNode
   readonly ctx: ExecutionContext
   readonly inputs: FrontendResolvedInputs
-  readonly overrideMediaUrl: string | undefined
   /** The run is one item of a run once per upstream item (executeNodeForList, which writes the batch when every item settled); absent = a single run. */
   readonly listIteration?: boolean
   /**
@@ -50,7 +49,6 @@ export function createUnitExecKit(deps: UnitExecKitDeps): UnitExecKit {
   const label = (node.data as { label?: string } | undefined)?.label
   return {
     inputs: deps.inputs,
-    overrideMediaUrl: deps.overrideMediaUrl,
     userId: ctx.userId,
     runProcessingNode: (start, resultField, jobLabel) => {
       // A unit whose media take carries side outputs (a list, JSON beside it):

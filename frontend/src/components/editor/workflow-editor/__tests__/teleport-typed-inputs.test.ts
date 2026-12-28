@@ -67,7 +67,13 @@ describe("resolveNodeInputs through a Teleport pair (frontend engine)", () => {
       ])
 
       expect(Object.keys(direct).length).toBeGreaterThan(0)
-      expect(teleported).toEqual(direct)
+      // Each file is kept with the wire and the node it is drawn from: here with the Receive's.
+      const drawnFrom = (inputs: typeof direct, source: string) => ({
+        ...inputs,
+        ...(inputs.wiredPictures && { wiredPictures: inputs.wiredPictures.map((picture) => ({ ...picture, sourceId: source, wireId: `${source}->c` })) }),
+        ...(inputs.wiredMedia && { wiredMedia: inputs.wiredMedia.map((file) => ({ ...file, sourceId: source })) }),
+      })
+      expect(teleported).toEqual(drawnFrom(direct, "r"))
     })
   }
 })

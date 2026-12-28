@@ -76,7 +76,9 @@ describe("entity-subject seam: a unit declaring the capability", () => {
 
   it("routes exactly like a legacy subject target (lip-sync) — identity forwarding included", () => {
     for (const entity of ENTITIES) for (const handle of handlesOf(entity)) {
-      expect(resolveEntityInto(FIXTURE_SUBJECT, entity, handle)).toEqual(resolveEntityInto("lip-sync", entity, handle))
+      // `wiredMedia` serves lip-sync's own picker of a source, which the unit has not.
+      const { wiredMedia: _, ...legacy } = resolveEntityInto("lip-sync", entity, handle)
+      expect(resolveEntityInto(FIXTURE_SUBJECT, entity, handle)).toEqual(legacy)
     }
   })
 })

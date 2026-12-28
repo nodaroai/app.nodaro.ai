@@ -89,11 +89,15 @@ describe.each(["bytedance-lite", "bytedance-pro"])("%s, no resolution set: the q
   })
 })
 
-it("an end frame alone is refused before anything is sent, so the quote it shows is never charged", async () => {
+// As in a workflow's run: a model that cannot end on a picture alone starts from it.
+it("an end frame alone starts the clip on a model that needs a start frame", async () => {
   const source = SOURCES.find((c) => c.name === "an upload with its file")!
   const video = videoNode("bytedance-pro")
-  await expect(runIds(video, [...source.nodes.map(nodeOf), video], edgesOf(source, "endFrame"))).rejects.toThrow("No start frame image")
-  expect(sent).toEqual([])
+  const nodes = [...source.nodes.map(nodeOf), video]
+  const edges = edgesOf(source, "endFrame")
+  expect(await runIds(video, nodes, edges)).toEqual([getModelIdentifier(video, edges, nodes)])
+  expect(sent).toMatchObject([{ nodeType: "image-to-video", startFrameUrl: source.nodes[0]!.data.url }])
+  expect(sent[0]).not.toHaveProperty("endFrameUrl", source.nodes[0]!.data.url)
 })
 
 describe("whatever the canvas lets onto a frame or a reference image", () => {

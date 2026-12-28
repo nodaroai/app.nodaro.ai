@@ -470,7 +470,7 @@ describe("the executor kit", () => {
     const node = { id: "n1", type: "fixture-echo", position: { x: 0, y: 0 }, data: { label: "My Echo" } } as never
     const ctx = { userId: "u1" } as never
     const kit = createUnitExecKit({
-      node, ctx, inputs: { videoUrl: "https://r/in.mp4" } as never, overrideMediaUrl: undefined,
+      node, ctx, inputs: { videoUrl: "https://r/in.mp4" } as never,
       poll, pollJson: vi.fn(), setUserPromptTemplate: vi.fn(), getNodeData: () => ({ label: "My Echo" }), updateNodeData,
     })
     const start = async () => ({ jobId: "j1" })

@@ -25,10 +25,6 @@ const KNOWN: Readonly<Record<string, { readonly count: number; readonly why: str
     count: 2,
     why: "a writer node may be the retired `ai-writer` type, which saved workflows still carry and which has no row in NodeDataByType",
   },
-  "src/components/editor/workflow-editor/node-input-resolver.ts": {
-    count: 1,
-    why: "resolveLoopColumnValues takes a loose `{ id, data: Record }` its callers copy out of the node; typing it means retyping them",
-  },
   "src/components/editor/workflow-editor/types.ts": {
     count: 2,
     why: "estimateNodeCredits takes a loose `{ type?, data?: Record }` (saved and agent graphs), not a typed node",

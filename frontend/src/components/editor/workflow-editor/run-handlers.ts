@@ -1068,7 +1068,7 @@ export async function handleRunSingleNode(
   // A Continue is one run of the node, the run it names: never fanned out (the
   // executor refuses it on a list-driven node, before anything is sent).
   const execution = opts?.usecaseContinue
-    ? executeNode(node, ctx, undefined, undefined, undefined, undefined, undefined, undefined, { usecaseContinue: opts.usecaseContinue })
+    ? executeNode(node, ctx, undefined, undefined, undefined, undefined, undefined, { usecaseContinue: opts.usecaseContinue })
     : expanded
       ? executeNodeForList(node, expanded.items, ctx, expanded)
       : executeNode(node, ctx);

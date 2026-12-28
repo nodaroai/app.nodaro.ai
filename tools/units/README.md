@@ -392,12 +392,12 @@ URLs) beside the media keys every media node writes; both engines are held to
   in `@nodaro/shared` (`defaultEdgeOutputMode`), which the canvas edge also
   reads (`sourceListPip`: list-like, "Selected" hidden) — runs the next node
   once per item; item / item:N pick one; a Bundle hands every item, each
-  routed as its own image wire into any target (never one ", "-joined string;
-  the editor expands it into one `item:<i>` wire per item,
-  `expandUnitListBundles`) — except a target that keeps its own Bundle
-  branch on both engines: a fan-in input folds the whole list, a carousel
-  post makes each item a media item, and a UGC node's handle takes each item
-  on that handle (the last is its value). The list operators read every item
+  placed as an uploaded image on that wire would be, into any target (never one
+  ", "-joined string; both engines read the wire with `readWire` and place its
+  values with `placeWire`, `@nodaro/render-rules`) — except a target that keeps
+  its own Bundle branch: a fan-in input folds the whole list, a carousel
+  post makes each item a media item, and a UGC node's handle takes one value
+  (the first). The list operators read every item
   (`collectItemsForEdge`); a look pip lists its own JSON entries, never the
   take batch. `listRule` (optional, list outputs only) names the unit's own
   run rule that says how many items one run makes, given the node's

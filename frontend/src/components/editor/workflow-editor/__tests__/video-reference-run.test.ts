@@ -34,6 +34,8 @@ import { imageRunModels } from "@/lib/image-video-reference-text"
 
 const CLIP = "https://media.example.test/clip.mp4"
 const PHOTO = "https://media.example.test/photo.png"
+/** The photo a Modify Image run edits, kept with the wire it came by. */
+const EDITED = { imageUrl: PHOTO, wiredPictures: [{ wireId: "e", sourceId: "photo", targetHandle: "image", url: PHOTO }] }
 
 const ctx = {
   userId: "u1",
@@ -109,7 +111,7 @@ describe("Generate Image Run with a wired video", () => {
 
 describe("Modify Image Run with a wired video", () => {
   it("a mask beside it is refused before anything is sent", async () => {
-    await run("modify-image", { provider: "nano-banana-3", maskUrl: "https://media.example.test/mask.png" }, { imageUrl: PHOTO, referenceVideoUrls: [CLIP] })
+    await run("modify-image", { provider: "nano-banana-3", maskUrl: "https://media.example.test/mask.png" }, { ...EDITED, referenceVideoUrls: [CLIP] })
     expect(sonner.error).toHaveBeenCalledWith(
       'Node "Still": Nano Banana 3 cannot use a video together with a mask. Remove the mask or the video — nothing was charged.',
     )
@@ -118,7 +120,7 @@ describe("Modify Image Run with a wired video", () => {
   })
 
   it("an edit model that takes no video is refused", async () => {
-    await run("modify-image", { provider: "gpt-image-2-6-flare-i2i" }, { imageUrl: PHOTO, referenceVideoUrls: [CLIP] })
+    await run("modify-image", { provider: "gpt-image-2-6-flare-i2i" }, { ...EDITED, referenceVideoUrls: [CLIP] })
     expect(sonner.error.mock.calls[0]![0]).toContain("takes no video reference")
     expect(api.imageToImage).not.toHaveBeenCalled()
     expect(api.modifyImage).not.toHaveBeenCalled()

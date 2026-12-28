@@ -13,9 +13,9 @@ import { overlayVariantIdFromHandle } from "@nodaro/shared/media";
 import { featuredMetaAdOutputs, featuredInstagramOutputs, isTelegramAccountTriggerNamedHandle, telegramAccountTriggerOutputs, isSocialSearchPickFrozen, socialPostsFrom, socialPostsDigest, telegramPostsFrom } from "@nodaro/shared/social";
 import { resolveVideoLinkOutput } from "@nodaro/shared/video";
 import type { Transcript } from "@nodaro/shared/edl";
-import { savedRenderOutput, isRenderNodeType, isRenderDataHandle, renderTranscriptOutputOf, RENDER_JSON_HANDLE, siteCaptureNodeOutputs } from "@nodaro/shared/nodes";
+import { loneMediaUrlKind, savedRenderOutput, isRenderNodeType, isRenderDataHandle, renderTranscriptOutputOf, RENDER_JSON_HANDLE, siteCaptureNodeOutputs } from "@nodaro/shared/nodes";
 import { UGC_NODE_TYPES, ugcPipValue } from "@nodaro/shared/ugc";
-import { drawnSourceId, firstListCell, savedDesignedVoiceId, savedStringList, splitMediaPickedPart } from "@nodaro/render-rules";
+import { drawnSourceId, firstListCell, outputMedium, sceneOutput, savedDesignedVoiceId, savedStringList, splitMediaPickedPart } from "@nodaro/render-rules";
 import { getParameterPromptHint } from "@nodaro/prompts/picker-catalogs"
 import { isUseCaseNodeType } from "@nodaro/render-rules"
 import type {
@@ -771,20 +771,8 @@ export function extractNodeOutput(node: WorkflowNode, sourceHandle?: string): st
   if (type === "creature") return entityActiveImageUrl(data);
   if (type === "location") return entityActiveImageUrl(data);
   if (type === "scene") {
-    // Phase 1B.2 pipeline-managed SceneNode — outputs are populated by the
-    // pipeline orchestrator in Phase 1C, not the workflow worker. Source
-    // handles: `video` (composite_video.url), `last_frame` (last_frame.url),
-    // `audio_track` (scene_audio_track.url). Defaults to `video` when no
-    // handle is specified. Returns undefined when the pipeline hasn't yet
-    // produced output (1B.2 ships with all fields null).
-    const asAssetRef = (v: unknown): string | undefined => {
-      if (!v || typeof v !== "object") return undefined;
-      const url = (v as { url?: unknown }).url;
-      return typeof url === "string" ? url : undefined;
-    };
-    if (sourceHandle === "last_frame") return asAssetRef(data.last_frame);
-    if (sourceHandle === "audio_track") return asAssetRef(data.scene_audio_track);
-    return asAssetRef(data.composite_video);
+    // A Scene of a production, by the pip its wire leaves from; nothing before the production made it.
+    return sceneOutput(data, sourceHandle);
   }
   if (type === "forced-alignment") {
     const alignment = data.alignmentResults as Array<{ word: string; start: number; end: number }> | undefined;
@@ -1266,6 +1254,8 @@ export function collectMediaAssets(
   node: WorkflowNode,
   allEdges: WorkflowEdge[],
   allNodes: WorkflowNode[],
+  /** What a wire brings this run, for a run that a list makes: its own file, of the kind of the wire's output. */
+  onWire?: (edge: WorkflowEdge) => string | undefined,
 ): Array<{
   id: string;
   type: "image" | "video" | "audio";
@@ -1287,9 +1277,12 @@ export function collectMediaAssets(
   for (const edge of incomingEdges) {
     const sourceNode = allNodes.find((n) => n.id === edge.source);
     if (!sourceNode) continue;
-    const output = extractNodeOutput(sourceNode);
+    const output = onWire ? onWire(edge) : extractNodeOutput(sourceNode);
     if (!output) continue;
-    const srcType = sourceNode.type ?? "";
+    // What the wire's output is counts, or, in a column of words, what its link says.
+    const kinds = onWire ? [outputMedium({ type: sourceNode.type ?? "", data: sourceNode.data as Record<string, unknown> }, edge.sourceHandle), loneMediaUrlKind(output)] : [];
+    const kind = kinds.find((one) => one === "image" || one === "video" || one === "audio");
+    const srcType = kind ? `upload-${kind}` : sourceNode.type ?? "";
     const srcData = sourceNode.data as Record<string, unknown>;
     const label = srcData.label as string | undefined;
     // Extract thumbnail: for images use the output URL itself, for videos check generatedResults or thumbnailUrl
@@ -1431,4 +1424,5 @@ export function collectAncestorRefs(
 
 // The `src/lib` readers that may not import this module (it sits in the
 // editor's import cycle) read a node's output through this registration.
-registerNodeOutputReader(extractNodeOutput);
+registerNodeOutputReader(extractNodeOutput, (node, graph = runGraph()) =>
+  node.type === "group" ? computeGroupBuckets(node, [...graph.nodes]) : computeCollectBuckets(node, [...graph.nodes], [...graph.edges]));

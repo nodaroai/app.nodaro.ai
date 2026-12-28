@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect } from "vitest"
 import { resolveScene3DReferences, checkScene3DReferenceLimit } from "../references"
+import type { WorkflowEdge } from "@/types/nodes"
 import { SCENE3D_LIMITS } from "@nodaro/shared/scene3d"
 
 const isVideoUrl = (url: string) => /\.(mp4|mov|webm)$/i.test(url)
@@ -10,15 +11,18 @@ const OUTPUTS: Record<string, string> = {
   vid1: "https://cdn.example.com/b.mp4",
   txt1: "just some text",
 }
-const outputOf = (id: string) => OUTPUTS[id]
+// A reference is read off its wire: the item or the row the wire names, not only the node it leaves.
+const outputOf = ({ source }: WorkflowEdge) => OUTPUTS[source]
+let wires = 0
+const wire = (source: string, target: string, targetHandle: string): WorkflowEdge => ({ id: `wire-${++wires}`, source, target, targetHandle })
 
 describe("resolveScene3DReferences", () => {
   const edges = [
-    { source: "img1", target: "scene", targetHandle: "references" },
-    { source: "vid1", target: "scene", targetHandle: "references" },
-    { source: "txt1", target: "scene", targetHandle: "references" },
-    { source: "img1", target: "other", targetHandle: "references" },
-    { source: "vid1", target: "scene", targetHandle: "scene" },
+    wire("img1", "scene", "references"),
+    wire("vid1", "scene", "references"),
+    wire("txt1", "scene", "references"),
+    wire("img1", "other", "references"),
+    wire("vid1", "scene", "scene"),
   ]
 
   it("keeps only resolvable media wired to THIS node's references handle", () => {
@@ -66,7 +70,7 @@ describe("resolveScene3DReferences", () => {
   it("de-duplicates a source wired twice", () => {
     const refs = resolveScene3DReferences({
       nodeId: "scene",
-      edges: [...edges, { source: "img1", target: "scene", targetHandle: "references" }],
+      edges: [...edges, wire("img1", "scene", "references")],
       outputOf,
       isVideoUrl,
     })

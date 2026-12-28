@@ -144,7 +144,7 @@ inputValues[loopNodeId] = {
 **Execution flow:**
 
 1. **Detect** — In `node-executor.ts`, before executing a node, call `getListInputForNode()`. If items[] returned and edge outputMode is "each", enter fan-out loop.
-2. **Iterate** — For each item: build payload with `overridePrompt` (text) or `overrideMediaUrl` (URL-like), execute via same node-executor path. Sequential within node. Check `ctx.cancelled` before each iteration.
+2. **Iterate** — For each item: build payload with every input read at that item's row — a file lands on the input its wire is connected to — and with `overridePrompt` where the item is text for the prompt, execute via same node-executor path. Sequential within node. Check `ctx.cancelled` before each iteration.
 3. **Collect** — Store results in existing `nodeStates[nodeId].output.listResults[]`. Set `output.text` / `output.url` to first result for backwards compatibility.
 4. **Downstream** — Already implemented: `input-resolver.ts` resolves from `listResults` based on edge outputMode:
    - `"each"` → downstream also fans out, **zipped by index** (item[i] → downstream iteration[i], producing N results not N×N)

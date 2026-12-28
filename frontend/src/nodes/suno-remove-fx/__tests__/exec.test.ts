@@ -14,7 +14,6 @@ const node = (data: Record<string, unknown> = {}) =>
 function kit(over: Partial<UnitExecKit> = {}): UnitExecKit {
   return {
     inputs: {},
-    overrideMediaUrl: undefined,
     userId: "user-1",
     runProcessingNode: vi.fn(async (start: () => Promise<{ jobId: string }>) => { await start(); return "https://r2.test/dry.mp3" }),
     nodeRunError: vi.fn((key: string) => `Node "Remove FX": ${key}`),
@@ -38,8 +37,8 @@ describe("Remove FX executor", () => {
     expect(k.runProcessingNode).toHaveBeenCalledWith(expect.any(Function), "generatedAudioUrl", "Remove FX")
   })
 
-  it("a list fan-out's media URL wins over the wired audio; with neither, the node's own audio", async () => {
-    await executor.execute(node(), kit({ inputs: { audioUrl: "https://media.test/wired.mp3" }, overrideMediaUrl: "https://media.test/item.mp3" }))
+  it("the audio its input brings this run, a list's item included; without one, the node's own audio", async () => {
+    await executor.execute(node(), kit({ inputs: { audioUrl: "https://media.test/item.mp3" } }))
     expect(m.sunoRemoveFxApi).toHaveBeenLastCalledWith("https://media.test/item.mp3", "user-1")
     await executor.execute(node({ audioUrl: "https://media.test/own.mp3" }), kit())
     expect(m.sunoRemoveFxApi).toHaveBeenLastCalledWith("https://media.test/own.mp3", "user-1")

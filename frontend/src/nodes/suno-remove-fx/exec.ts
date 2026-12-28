@@ -9,7 +9,7 @@ import { definition } from "./definition.generated"
 export const executor: UnitExecutor = {
   execute(node, kit: UnitExecKit) {
     const own = typeof node.data.audioUrl === "string" && node.data.audioUrl.trim() !== "" ? node.data.audioUrl : undefined
-    const audioUrl = kit.overrideMediaUrl ?? kit.inputs.audioUrl ?? own
+    const audioUrl = kit.inputs.audioUrl ?? own
     if (!audioUrl) {
       const message = kit.nodeRunError("sunoRemoveFx.noAudio")
       toast.error(message)

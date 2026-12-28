@@ -36,8 +36,6 @@ export type UnitConfigPanel<Data> = ComponentType<ConfigProps<Data> & { readonly
 export interface UnitExecKit {
   /** The node's resolved inputs (wired values, field mappings applied). */
   readonly inputs: FrontendResolvedInputs
-  /** A list fan-out's per-iteration media URL, which wins over a wired one. */
-  readonly overrideMediaUrl: string | undefined
   readonly userId: string | undefined
   /**
    * Start a server job (`start` calls the unit's api.ts) and poll it into the

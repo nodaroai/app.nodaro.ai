@@ -6,7 +6,7 @@ import type {
 import { patchNodeData, withNodeData, withNodeFields } from "@/lib/workflow-node";
 import { executeNode } from "./execute-node";
 import type { ExecutionContext } from "./types";
-import { REPEAT_PLACEHOLDER, decodeProviderItem, settledWithLimit, fanOutTextFeedsPrompt, fanOutUrlItemIsText, isFanOutUrlItem, type FanOutPlan } from "@nodaro/shared/workflow"
+import { REPEAT_PLACEHOLDER, decodeProviderItem, settledWithLimit, fanOutTextFeedsPrompt, isFanOutUrlItem, type FanOutPlan } from "@nodaro/shared/workflow"
 import { FAN_OUT_ALL_OR_NOTHING_TYPES, isRenderNodeType, type FanOutItemMeta } from "@nodaro/shared/nodes"
 import { setSuppressToasts, RUN_START_RESET } from "./poll-job";
 import { UGC_NEWER_TAKE_WINS_TYPE, ugcCanvasRunMark } from "@/lib/ugc-run-patch";
@@ -14,7 +14,7 @@ import { unitSideBatchFields } from "@/lib/json-run-result";
 import { caughtErrorWords } from "@/lib/failed-job-error";
 import { browserRenderRowSentStamps } from "./apply-edl-stamps";
 import { fanOutRowStamps } from "./fan-out-row-stamps";
-import { USE_CASE_LIST_DRIVEN, isUseCaseNodeType, usecaseFanOutRefusalOf } from "@nodaro/render-rules";
+import { USE_CASE_LIST_DRIVEN, isUseCaseNodeType, linkLandsAs, usecaseFanOutRefusalOf } from "@nodaro/render-rules";
 import { usecaseLabelVars, usecaseListDrivenKey } from "@/lib/use-case-request-body";
 import { toast } from "sonner";
 import { walletOfferLink, walletReasonText, walletRefusalOf } from "@/lib/wallet-refusal-copy";
@@ -60,11 +60,24 @@ function walletToastCarrierOf(settled: ReadonlyArray<PromiseSettledResult<unknow
 }
 
 /**
+ * The results on the rows of the list that made them, blank where a row made no run:
+ * the list that a node behind takes beside another column of the same list. Written
+ * only where a row was left out, and never of repeats, whose runs share a row.
+ */
+function resultsByRow(results: readonly string[], rows: readonly number[] | undefined): { __alignedListResults?: string[] } {
+  if (!rows || new Set(rows).size !== rows.length || rows.every((row, run) => row === run)) return {};
+  const byRow: string[] = new Array(Math.max(...rows) + 1).fill("");
+  for (const [run, row] of rows.entries()) byRow[row] = results[run] ?? "";
+  return { __alignedListResults: byRow };
+}
+
+/**
  * Execute a node once for each item in the list. Results are accumulated
  * and stored as __listResults on the node for later clone expansion.
  *
  * `fanOut` is the rest of the plan (`planFanOut`): the ROW every iteration
- * reads its inputs on, and the handle the driving list is wired to. A text list
+ * reads its inputs on, the wires whose lists make the runs, and the handle the
+ * driving one is on. A text list
  * that drives through a handle the resolver routes elsewhere (`negative`,
  * `system-prompt`) is NOT a prompt — the per-row resolution already delivered
  * it to its own input, and passing it as the prompt override too generated
@@ -75,7 +88,7 @@ export async function executeNodeForList(
   node: WorkflowNode,
   items: string[],
   ctx: ExecutionContext,
-  fanOut?: Pick<FanOutPlan, "rows" | "targetHandle">,
+  fanOut?: Pick<FanOutPlan, "rows" | "targetHandle" | "wireIds">,
 ): Promise<void> {
   // A use-case node whose own result is a list (one run per recording is
   // already a list), or one with review on (no Render final names one of its
@@ -120,6 +133,7 @@ export async function executeNodeForList(
     __listTotal: items.length,
     __listCompleted: 0,
     __listResults: [],
+    ...(priorData?.__alignedListResults !== undefined ? { __alignedListResults: undefined } : {}),
     // Each iteration writes its own row (`writeListResultMeta`); a new batch starts empty.
     __listResultMeta: [],
     // A render's row stamps are written with the batch; none from an earlier one.
@@ -151,10 +165,11 @@ export async function executeNodeForList(
     const providerOverride = decodeProviderItem(item);
     // An empty driving cell (a row another column keeps alive) overrides nothing.
     const isRepeat = providerOverride !== undefined || item === REPEAT_PLACEHOLDER || item.trim().length === 0;
-    // A link driving a lane where the link IS the item (Save to Collection's
-    // `in`) stays the item — the same rule the server's override applies.
-    const isUrl = !isRepeat && isFanOutUrlItem(item) && !(fanOut && fanOutUrlItemIsText(node.type, fanOut.targetHandle));
-    const isPrompt = !isRepeat && !isUrl && (!fanOut || fanOutTextFeedsPrompt(node.type, fanOut.targetHandle));
+    // The run's words. An item that is a file where its list is wired is no words:
+    // the resolver places it, on that input. The same rule as the server's override.
+    const lane = { type: String(node.type), handle: fanOut ? fanOut.targetHandle : "prompt" };
+    const isFile = !isRepeat && isFanOutUrlItem(item) && linkLandsAs(item, lane, true).file !== undefined;
+    const isPrompt = !isRepeat && !isFile && (!fanOut || fanOutTextFeedsPrompt(node.type, fanOut.targetHandle));
     const listRowIndex = fanOut?.rows[i];
 
     // For provider-fanout iterations, swap data.provider for this run only.
@@ -170,14 +185,13 @@ export async function executeNodeForList(
     // Without a row (repeat-only / provider-only runs, direct callers) the call
     // is exactly what it has always been.
     const prompt = isPrompt ? item : undefined;
-    const mediaUrl = isUrl ? item : undefined;
     const iterationCtx: ExecutionContext = proTakes ? {
       ...ctx,
       onMediaTake: (nodeId, take) => { if (nodeId === node.id) proTakes[i] = take; },
     } : ctx;
     const result = await (listRowIndex === undefined
-      ? executeNode(iterationNode, iterationCtx, prompt, mediaUrl, i, runId)
-      : executeNode(iterationNode, iterationCtx, prompt, mediaUrl, i, runId, undefined, listRowIndex));
+      ? executeNode(iterationNode, iterationCtx, prompt, i, runId)
+      : executeNode(iterationNode, iterationCtx, prompt, i, runId, undefined, listRowIndex, undefined, fanOut?.wireIds));
 
     completedCount++;
     useWorkflowStore.getState().updateNodeData(node.id, {
@@ -268,6 +282,7 @@ export async function executeNodeForList(
       __listTotal: items.length,
       __listCompleted: completedCount + failedCount,
       __listResults: results,
+      ...resultsByRow(results, fanOut?.rows),
       // A render's row stamps, row-aligned with __listResults (`fanOutRowStamps`).
       __listResultStamps: stampsRows ? fanOutRowStamps(node.type, results, landedRows, rowSent, cancelledRows) : undefined,
       // The items a deployment's wallet declined say why on their holes (written only when one did).

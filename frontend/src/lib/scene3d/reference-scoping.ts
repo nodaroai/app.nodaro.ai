@@ -193,6 +193,8 @@ export function collectScene3DLayoutReferences(
   nodes: readonly WorkflowNode[],
   edges: readonly WorkflowEdge[],
   leadingImageUrls?: readonly string[],
+  /** What a wire brings this run; without it, what its source shows. */
+  onWire?: (edge: WorkflowEdge) => string | undefined,
 ): Scene3DLayoutReference[] {
   const out: Scene3DLayoutReference[] = []
   const seen = new Set<string>()
@@ -201,7 +203,7 @@ export function collectScene3DLayoutReferences(
     if (modality !== "video" && modality !== "image") continue
     const render = scene3DRenderBehind(source, nodes, edges)
     if (!render) continue
-    const url = extractNodeOutput(source, edge.sourceHandle ?? undefined)
+    const url = onWire ? onWire(edge) : extractNodeOutput(source, edge.sourceHandle ?? undefined)
     if (!url || !/^https?:\/\//.test(url)) continue
     const carries: Scene3DLayoutReferenceCarrier = modality === "video" ? "clip" : "still"
     const list = carries === "clip" ? inputs.referenceVideoUrls : (leadingImageUrls ?? inputs.referenceImageUrls)

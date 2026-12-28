@@ -1,18 +1,21 @@
 import type { PreviewItem, PreviewNodeData, WorkflowEdge, WorkflowNode } from "@/types/nodes"
 import { buildPreviewItemKey, getPreviewItemKey } from "@/lib/preview-items"
-import { detectPreviewItemType, extractNodeOutput } from "./execution-graph"
+import { detectPreviewItemType } from "./execution-graph"
+import type { ListGraph } from "@/lib/output-list"
+import { valueOnWire } from "@/lib/wire-in-run"
 
 export function buildPreviewFingerprint(
   nodeId: string,
   nodes: WorkflowNode[],
   edges: WorkflowEdge[],
 ): string {
+  const graph: ListGraph = { nodes, edges, seen: new Map() }
   const incomingEdges = edges.filter((edge) => edge.target === nodeId)
   return incomingEdges.map((edge) => {
     const sourceNode = nodes.find((node) => node.id === edge.source)
     const sourceHandle = edge.sourceHandle ?? undefined
     const itemKey = buildPreviewItemKey(edge.source, sourceHandle)
-    const output = sourceNode ? extractNodeOutput(sourceNode, sourceHandle) ?? "" : ""
+    const output = sourceNode ? valueOnWire(edge, graph, undefined) ?? "" : ""
     return `${itemKey}:${output}`
   }).join("||")
 }
@@ -32,6 +35,7 @@ export function collectPreviewItems(
   }
   const prevOrder = prevData.itemOrder ?? []
 
+  const graph: ListGraph = { nodes, edges, seen: new Map() }
   const incomingEdges = edges.filter((edge) => edge.target === nodeId)
   const freshItems: PreviewItem[] = []
 
@@ -40,7 +44,7 @@ export function collectPreviewItems(
     if (!sourceNode) continue
 
     const sourceHandle = edge.sourceHandle ?? undefined
-    const raw = extractNodeOutput(sourceNode, sourceHandle)
+    const raw = valueOnWire(edge, graph, undefined)
     const trimmed = raw?.trim()
     if (!trimmed) continue
 
