@@ -1,0 +1,99 @@
+/**
+ * What a run's request carries, read off the request itself, and where it
+ * differs from what a case expects. The server's payloads and the editor's
+ * request bodies name the parts alike, so one reading serves the tests of both.
+ */
+import type { CaseSent, ListRunCase } from "./list-run-cases"
+
+type Body = Readonly<Record<string, unknown>>
+
+/** One run as a test of either engine reports it: its request, or what a step without one makes, or why there is none. */
+export interface RunReported {
+  readonly body?: Body
+  readonly makes?: unknown
+  readonly refused?: string
+}
+
+/** The kinds of video whose `imageUrl` is the frame they start from. */
+const STARTS_FROM_ITS_IMAGE = new Set(["generate-video", "image-to-video"])
+/** Which part of `CaseSent` a request keeps under each of its names. */
+const PART_OF: Readonly<Record<string, keyof CaseSent>> = {
+  imageUrl: "image", startFrameUrl: "startFrame", endFrameUrl: "endFrame", maskUrl: "mask", maskVideoUrl: "mask",
+  referenceImageUrl: "images", referenceImageUrls: "images", imageUrls: "images",
+  videoUrl: "clip", foregroundUrl: "clip", referenceVideoUrls: "clips", videoUrls: "clips",
+  audioUrl: "sound", referenceAudioUrls: "sounds", uploadUrlList: "sounds", audioTracks: "sounds", audioUrls: "sounds",
+}
+/** Values that repeat what stands elsewhere in the request, or that say who sends it. */
+const LEFT_OUT = new Set(["resultCompositionKey", "userPrompt", "userId", "jobId", "nodeId", "usageLogId"])
+
+/** Every value of a request with its path (`layers.0.imageUrl`). */
+export function valuesOf(value: unknown, path = ""): Array<readonly [path: string, value: unknown]> {
+  if (typeof value !== "object" || value === null) return value === undefined || value === null || value === "" ? [] : [[path, value]]
+  return Object.entries(value).filter(([key]) => !LEFT_OUT.has(key)).flatMap(([key, held]) => valuesOf(held, path === "" ? key : `${path}.${key}`))
+}
+const isAddress = (value: unknown): value is string => typeof value === "string" && /^(?:https?:\/\/|data:|blob:)/.test(value)
+/** An input that takes a file and got words. */
+const TAKES_A_FILE = /(?:^|\.)(?:\w*Url|\w*Urls\.\d+|uploadUrlList\.\d+)$/
+
+/** The files of a request by the part each is, and those it keeps under other names. */
+function filesOf(type: string, body: Body): { parts: Partial<Record<keyof CaseSent, string[]>>; others: Record<string, unknown> } {
+  const parts: Partial<Record<keyof CaseSent, string[]>> = {}
+  const others: Record<string, unknown> = {}
+  for (const [path, value] of valuesOf(body)) {
+    const [name = ""] = path.split(".")
+    const named = PART_OF[name]
+    if (!isAddress(value) && !(typeof value === "string" && TAKES_A_FILE.test(path))) continue
+    if (name === "prompt" || name === "text") continue
+    if (!named) {
+      others[path] = value
+      continue
+    }
+    const part = named === "image" && STARTS_FROM_ITS_IMAGE.has(type) ? "startFrame" : named
+    parts[part] = [...(parts[part] ?? []), String(value)]
+  }
+  return { parts, others }
+}
+
+const FILE_PARTS = ["startFrame", "endFrame", "image", "mask", "images", "clip", "clips", "sound", "sounds"] as const
+const asList = (value: string | readonly string[] | undefined): readonly string[] => (value === undefined ? [] : typeof value === "string" ? [value] : value)
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
+const at = (body: Body, path: string): unknown => path.split(".").reduce<unknown>((held, key) => (held as Record<string, unknown> | undefined)?.[key], body)
+
+/** What a step that makes a list or a text of its own handed on. */
+export function madeListOf(makes: unknown): readonly string[] {
+  const made = (makes ?? {}) as Record<string, unknown>
+  for (const key of ["combinedText", "splitResults", "pickedResults", "listResults", "__listResults"]) {
+    const held = made[key]
+    if (typeof held === "string") return held === "" ? [] : [held]
+    if (Array.isArray(held)) return held as string[]
+  }
+  return []
+}
+
+/** Where one run differs from what it is to send, in words; empty when it does not. */
+export function runDiffers(type: string, expected: CaseSent, run: RunReported): string[] {
+  if (expected.list) return same(madeListOf(run.makes), expected.list) ? [] : [`hands on ${JSON.stringify(run.refused ?? madeListOf(run.makes))}, not ${JSON.stringify(expected.list)}`]
+  if (!run.body) return [`sends nothing${run.refused ? `: ${run.refused}` : ""}`]
+  const body = run.body
+  const { parts, others } = filesOf(type, body)
+  const named = expected.fields ?? {}
+  return [
+    ...(["prompt", "negative"] as const).flatMap((part) => {
+      const says = body[part === "negative" ? "negativePrompt" : "prompt"]
+      return expected[part] === undefined || says === expected[part] ? [] : [`${part}: ${JSON.stringify(says)}, not ${JSON.stringify(expected[part])}`]
+    }),
+    ...FILE_PARTS.flatMap((part) => (same(parts[part] ?? [], asList(expected[part])) ? [] : [`${part}: ${JSON.stringify(parts[part] ?? [])}, not ${JSON.stringify(asList(expected[part]))}`])),
+    ...Object.entries(named).flatMap(([path, value]) => (same(at(body, path), value) ? [] : [`${path}: ${JSON.stringify(at(body, path))}, not ${JSON.stringify(value)}`])),
+    ...Object.entries(others).filter(([path]) => !(path in named)).map(([path, value]) => `${path}: ${JSON.stringify(value)}, which it is not to have`),
+  ]
+}
+
+/** Where the runs of a case differ from what they are to be. */
+export function runsDiffer(expected: ListRunCase, runs: readonly RunReported[]): string[] {
+  const type = expected.nodes.find(({ id }) => id === expected.node)!.type
+  if (runs.length !== expected.runs.length) return [`${runs.length} runs, not ${expected.runs.length}`]
+  return expected.runs.flatMap((sent, k) => {
+    if (expected.refused?.includes(k)) return runs[k]!.body ? [`run ${k + 1} is sent`] : []
+    return runDiffers(type, sent, runs[k]!).map((difference) => `run ${k + 1}, ${difference}`)
+  })
+}

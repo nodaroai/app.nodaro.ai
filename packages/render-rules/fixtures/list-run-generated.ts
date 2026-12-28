@@ -1,0 +1,176 @@
+/**
+ * Canvases built for every input of every node type, instead of written down:
+ * one value on the input, a list of values on it, and what a wire can be set to.
+ * They are compared with each other (run i of a list is the single run with
+ * value i) and between the two engines, so none of them names a request.
+ */
+import { A, address, B, batch, C, clip, field, listed, node, RUN, sound, table, text, upload, wire, type ListRunNode, type ListRunWire } from "./list-run-cases"
+
+export type InputKind = "image" | "video" | "audio" | "text"
+
+/** The inputs of every node type, as each engine's own registry declares them. */
+export type InputsByType = Readonly<Record<string, readonly string[]>>
+
+export interface GeneratedCanvas {
+  readonly nodes: readonly ListRunNode[]
+  readonly edges: readonly ListRunWire[]
+}
+
+export interface InputCase {
+  readonly type: string
+  readonly input: string
+  readonly kind: InputKind
+  /** The files on the node's other inputs: one on every input for a file, or on the first of them alone (what most nodes need to run). */
+  readonly beside: "every" | "first"
+}
+
+export const nameOf = ({ type, input, kind, beside }: InputCase): string => `${type}, ${kind} on ${input}, beside ${beside} other file`
+
+const ENDING: Readonly<Record<InputKind, string>> = { image: "png", video: "mp4", audio: "mp3", text: "" }
+const COLUMN: Readonly<Record<InputKind, string>> = { image: "image-url", video: "video-url", audio: "audio-url", text: "text" }
+/** Value `name` of a kind: a file's address, or words. */
+export const valueOf = (kind: InputKind, name: string): string => (kind === "text" ? `owl ${name}` : address(name, ENDING[kind]))
+
+/** Inputs any kind of value reaches: what lands depends on what is wired. */
+const TAKES_ANY = new Set(["in", "prompt", "assets", "look", "references"])
+/** What an input is for, by its name; undefined for one that takes neither a file nor words of a person (a plan, a transcript, a setting). */
+function kindOf(input: string): InputKind | undefined {
+  if (/video|clip|sources|introCard/i.test(input)) return "video"
+  if (/audio|music|voice/i.test(input)) return "audio"
+  if (/image|frame|mask|photo|product|face|overlay|screenshot|reference|background|marked/i.test(input)) return "image"
+  if (/^(?:field-.*|text|script|negative|system-prompt|qrText|story_prompt|link)$/.test(input)) return "text"
+  return undefined
+}
+const kindsOf = (input: string): readonly InputKind[] => {
+  if (TAKES_ANY.has(input)) return ["image", "video", "audio", "text"]
+  const kind = kindOf(input)
+  return kind ? [kind] : []
+}
+
+/** Every input of every node type with every kind of value it takes. */
+export const inputCases = (inputs: InputsByType): InputCase[] =>
+  Object.entries(inputs).flatMap(([type, names]) =>
+    names.flatMap((input) => kindsOf(input).flatMap((kind) => (["every", "first"] as const).map((beside) => ({ type, input, kind, beside })))))
+
+/** A line per node type: `input/kind:` and a name for its runs beside every other file, then beside the first. */
+export function namedByInput(inputs: InputsByType, nameIt: (of: InputCase) => string | undefined): Record<string, string> {
+  const lines: Record<string, string> = {}
+  for (const of of inputCases(inputs)) {
+    const name = nameIt(of)
+    if (name === undefined) continue
+    const line = lines[of.type]
+    lines[of.type] = of.beside === "first" ? `${line},${name}` : `${line ? `${line} ` : ""}${of.input}/${of.kind}:${name}`
+  }
+  return lines
+}
+
+/** The settings a node is given beside its prompt: a model that takes what is wired, where the node starts with one. */
+const SETTINGS: Readonly<Record<string, Record<string, unknown>>> = {
+  "generate-image": { provider: "nano-banana-3" },
+  "modify-image": { provider: "nano-banana-3" },
+  "generate-video": { provider: "seedance-2" },
+  "generate-video-pro": { provider: "seedance-2" },
+}
+
+/** The node, with files on its other inputs that are for one, as `beside` says. */
+function nodeWithTheRest({ type, input, beside }: InputCase, inputs: InputsByType): GeneratedCanvas {
+  const others = (inputs[type] ?? []).filter((name) => name !== input && !TAKES_ANY.has(name)).flatMap((name) => {
+    const kind = kindOf(name)
+    return kind && kind !== "text" ? [{ name, kind, id: `for ${name}` }] : []
+  })
+  const rest = beside === "first" ? others.slice(0, 1) : others
+  return {
+    nodes: [...rest.map(({ kind, id, name }) => sourceOf(kind, id, valueOf(kind, `own-${name}`))), node(RUN, type, { prompt: "a typed fox", ...SETTINGS[type] })],
+    edges: rest.map(({ id, name, kind }) => ({ ...wire("x", "x"), id: `${id} -> ${name}`, source: id, sourceHandle: PIP[kind], target: RUN, targetHandle: name })),
+  }
+}
+const PIP: Readonly<Record<InputKind, string>> = { image: "image", video: "video", audio: "audio", text: "prompt" }
+const sourceOf = (kind: InputKind, id: string, value: string): ListRunNode => (kind === "image" ? upload : kind === "video" ? clip : kind === "audio" ? sound : text)(id, value)
+
+const onInput = (of: InputCase, inputs: InputsByType, source: readonly ListRunNode[], edges: ReadonlyArray<Pick<ListRunWire, "source" | "sourceHandle" | "data">>): GeneratedCanvas => {
+  const rest = nodeWithTheRest(of, inputs)
+  return {
+    nodes: [...source, ...rest.nodes],
+    edges: [...rest.edges, ...edges.map((edge, index) => ({ ...edge, id: `asked ${index}`, target: RUN, targetHandle: of.input }))],
+  }
+}
+
+/** One value on the input, from an upload or a Text; none for "". */
+export const single = (of: InputCase, inputs: InputsByType, value: string): GeneratedCanvas =>
+  onInput(of, inputs, value === "" ? [] : [sourceOf(of.kind, "one", value)], value === "" ? [] : [{ source: "one", sourceHandle: PIP[of.kind] }])
+
+/** Several values on the input, each from a source of its own. */
+export const separate = (of: InputCase, inputs: InputsByType, values: readonly string[]): GeneratedCanvas =>
+  onInput(of, inputs, values.map((value, index) => sourceOf(of.kind, `one ${index}`, value)), values.map((_, index) => ({ source: `one ${index}`, sourceHandle: PIP[of.kind] })))
+
+/** A List of the values on the input, set as `data` says. A column of row names keeps a row whose value is blank. */
+export const ofList = (of: InputCase, inputs: InputsByType, values: readonly string[], data?: Record<string, unknown>): GeneratedCanvas =>
+  onInput(of, inputs, [table("values", { names: ["text", values.map((_, row) => `row ${row + 1}`)], value: [COLUMN[of.kind], values] })], [{ source: "values", sourceHandle: "value", ...(data && { data }) }])
+
+/** The same canvas with every wire onto the input going through a pair of Teleports, frozen or live. */
+export function throughTeleports(canvas: GeneratedCanvas, isFrozen: boolean): GeneratedCanvas {
+  const asked = canvas.edges.filter(({ id }) => id.startsWith("asked"))
+  const halves = asked.flatMap((_, index) => ["send", "receive"].map((half) => node(`${half} ${index}`, `teleport-${half}`, { channel: `ch ${index}`, ...(isFrozen && { skipped: true }) })))
+  return {
+    nodes: [...canvas.nodes, ...halves],
+    edges: [...canvas.edges.filter((edge) => !asked.includes(edge)), ...asked.flatMap((edge, index): ListRunWire[] => [
+      { id: `into ${index}`, source: edge.source, sourceHandle: edge.sourceHandle, target: `send ${index}`, targetHandle: "in" },
+      { id: `across ${index}`, source: `send ${index}`, sourceHandle: "out", target: `receive ${index}`, targetHandle: "in" },
+      { ...edge, source: `receive ${index}`, sourceHandle: "out" },
+    ])],
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Steps that take what is wired to them together
+// ---------------------------------------------------------------------------
+
+/** Every kind of source, by the pip the wire leaves from. */
+const GATHERED: ReadonlyArray<readonly [named: string, nodes: readonly ListRunNode[], from: string]> = [
+  ["a List", [table("from", { P: ["image-url", [A, B, C]], W: ["text", ["one owl", "", "three owls"]] })], "from.W"],
+  ["a List's first column", [table("from", { W: ["text", ["one owl", "", "three owls"]] })], "from.W"],
+  ["a Text", [text("from", "one owl,two owls")], "from.prompt"],
+  ["a batch of images", [node("from", "generate-image", batch(A, "", C))], "from.image"],
+  ["one image", [node("from", "generate-image", { generatedImageUrl: A, generatedResults: [{ url: A }] })], "from.image"],
+  ["images of three runs", [node("from", "generate-image", { generatedImageUrl: A, generatedResults: [{ url: A }, { url: B }, { url: C }] })], "from.image"],
+  ["an Extract Field", [node("from", "extract-field", field("one owl", "", "three owls"))], "from.text"],
+  ["Generate Text's words", [node("from", "llm-chat", { generatedText: "one owl\n===NEXT===\ntwo owls" })], "from.text"],
+  ["Generate Text's items", [node("from", "llm-chat", { generatedText: "one owl\n===NEXT===\ntwo owls" })], "from.items"],
+  ["Generate Text's JSON", [node("from", "llm-chat", { generatedText: "[{\"name\":\"owl\"},{\"name\":\"fox\"}]" })], "from.text"],
+  ["a script's Images", [node("from", "generate-script", { generatedScript: { scenes: [{ imagePrompt: "one owl" }, { imagePrompt: "two owls" }] } })], "from.images"],
+  ["a Split Text", [node("from", "split-text", listed("split-text", "one owl", "two owls"))], "from.text"],
+  ["a Filter", [node("from", "filter-list", listed("filter-list", "one owl", "two owls"))], "from.out"],
+  ["a Selector", [node("from", "selector", listed("selector", "one owl", "two owls"))], "from.picked"],
+  ["a Group of texts", [node("from", "group"), text("t1", "one owl", "from"), text("t2", "two owls", "from")], "from.out-text"],
+  ["scraped records", [node("from", "web-scrape", { generatedJson: [{ name: "owl" }, { name: "fox" }], generatedText: "[{\"name\":\"owl\"},{\"name\":\"fox\"}]" })], "from.json"],
+]
+/** What a wire can be set to. */
+const SET: ReadonlyArray<readonly [named: string, data: Record<string, unknown> | undefined]> = [
+  ["unset", undefined],
+  ["each", { outputMode: "each" }],
+  ["selected", { outputMode: "last" }],
+  ["item-2", { outputMode: "item", itemIndex: "2" }],
+  ["bundle", { outputMode: "all" }],
+  ["range-2-3", { outputMode: "each", selectorMode: "range", rangeFrom: "2", rangeTo: "3" }],
+  ["rows-1,3", { outputMode: "each", selectorMode: "list", listExpression: "1,3" }],
+]
+export const GATHERING_STEPS = ["combine-text", "split-text", "extract-field", "filter-list", "sort-list", "merge-lists", "deduplicate", "selector"] as const
+
+/** Every kind of source into every step that takes a list together, by every way to set the wire. */
+export const gatheringCases = (): Array<GeneratedCanvas & { readonly line: string; readonly name: string }> =>
+  GATHERING_STEPS.flatMap((type) => GATHERED.flatMap(([named, nodes, from]) => SET.map(([set, data]) => ({
+    line: `${named} into ${type}`,
+    name: set,
+    nodes: [...nodes, node(RUN, type, type === "extract-field" ? { field: "", outputType: "list" } : { separator: "comma" })],
+    edges: [wire(from, `${RUN}.${type === "combine-text" || type === "split-text" ? "text" : "in"}`, data)],
+  }))))
+
+/** Those canvases, a line per source and step: how often the step runs, and a short name for what it makes. */
+export function gatheredBy(runsOf: (canvas: GeneratedCanvas) => readonly unknown[], nameIt: (runs: readonly unknown[]) => string): Record<string, string> {
+  const lines: Record<string, string> = {}
+  for (const canvas of gatheringCases()) {
+    const runs = runsOf(canvas)
+    lines[canvas.line] = `${lines[canvas.line] ? `${lines[canvas.line]} ` : ""}${canvas.name}:${runs.length}x${nameIt(runs)}`
+  }
+  return lines
+}
