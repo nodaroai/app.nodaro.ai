@@ -40,6 +40,7 @@ function walk(dir: string, out: string[] = []): string[] {
  *  a model costs, change the markup/margin settings, raise a storage cap, or
  *  promote an account (the master key to all of the above). */
 const MONEY_MARKERS: ReadonlyArray<{ re: RegExp; what: string }> = [
+  { re: /from\("pricing_rollouts"\)\s*\.insert\(/, what: "changes sellable subscription prices and subscriber load terms" },
   { re: /adminAdjustCredits/, what: "grants credits" },
   { re: /tierColumns\(/, what: "writes a tier (resets subscription_credits)" },
   { re: /from\("model_pricing"\)/, what: "writes model pricing" },
