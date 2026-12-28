@@ -1854,12 +1854,11 @@ export async function computeMotionTransferRateCreditOverride(
 }
 
 /**
- * Video to Video on HappyHorse Edit, and on Wan 2.7 VideoEdit past its flat
- * row, is priced at its four-second row × the units `stampVideoToVideoClipInput`
- * stamped from the clip's length, rounded up once, marked up once at the row —
- * what the route's guard holds for the same clip. Undefined for every other job
- * and model, and for a Wan 2.7 VideoEdit run charged its flat row (its stamped
- * row prices it).
+ * Video to Video on HappyHorse Edit is priced at its four-second row × the
+ * units `stampVideoToVideoClipInput` stamped from the clip's length, rounded up
+ * once, marked up once at the row — what the route's guard holds for the same
+ * clip. Undefined for every other job and model, and for a Wan 2.7 VideoEdit
+ * run: the stamped row of its seconds prices it.
  */
 export async function computeVideoToVideoClipCreditOverride(
   jobName: string,

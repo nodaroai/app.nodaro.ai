@@ -14,7 +14,7 @@ import { videoRetakePricingUnits } from "@/lib/video-retake-estimate";
 import { videoProQuoteKey } from "@/lib/video-pro-quote";
 import { audioSyncCreditId, audioSyncWiredSourceCount } from "@/lib/audio-sync";
 import { wiredSocialPostsVideoSec } from "@/lib/video-analysis-handles";
-import { AUDIO_ISOLATION_RATE_ID, VOICE_CHANGER_RATE_ID, V2V_CLIP_RATE_IDS, WAN_VIDEOEDIT_FLOOR_CREDIT_ID, v2vSeededRowCredits, buildVideoAnalysisCreditId, bucketSecondsFromCreditId, smartAnalysisBase, VIDEO_ANALYSIS_BUCKET_CREDITS, buildVideoAuditCreditId, VIDEO_AUDIT_BUCKET_CREDITS, buildVideoCreditModelIdentifier, contentRecipeCreditId, contentIdeasCreditId } from "@nodaro/shared/credits"
+import { AUDIO_ISOLATION_RATE_ID, VOICE_CHANGER_RATE_ID, buildVideoAnalysisCreditId, bucketSecondsFromCreditId, smartAnalysisBase, VIDEO_ANALYSIS_BUCKET_CREDITS, buildVideoAuditCreditId, VIDEO_AUDIT_BUCKET_CREDITS, buildVideoCreditModelIdentifier, contentRecipeCreditId, contentIdeasCreditId } from "@nodaro/shared/credits"
 import type { SelectorFields } from "@nodaro/shared/workflow"
 import { buildScraperCreditId, isScraperActor, SCRAPER_CREDIT_COSTS, META_ADS_SCRAPE_CREDIT_COSTS, metaAdsScrapeCreditIdFromNode, INSTAGRAM_SCRAPE_CREDIT_COSTS, instagramScrapeCreditIdFromNode, SOCIAL_SEARCH_CREDIT_COSTS, socialSearchCreditIdFromNode } from "@nodaro/shared/social"
 import { resolveVideoAnalysisModel } from "@nodaro/shared/llm-models"
@@ -113,17 +113,32 @@ export const NODE_CREDIT_COSTS: Record<string, number> = composeRecord("NODE_CRE
   "wan-animate-replace:580p": 330,
   "wan-animate-replace:720p": 410,
   "wan-animate-move:720p": 410,
-  // Video to Video on HappyHorse Edit and Wan 2.7 VideoEdit: the RATE of four
-  // seconds of clip; every estimate multiplies it by the billed seconds ÷ 4
-  // (PRICING_UNIT_ESTIMATORS). Wan 2.7 VideoEdit is never charged below its
-  // flat row, listed here so a cold-cache estimate can tell which one a run
-  // pays (`videoToVideoClipPrice`). Pinned to STATIC_CREDIT_COSTS by
+  // Video to Video on HappyHorse Edit: the RATE of four seconds of clip; every
+  // estimate multiplies it by the billed seconds ÷ 4 (PRICING_UNIT_ESTIMATORS).
+  // Pinned to STATIC_CREDIT_COSTS by
   // backend/src/lib/__tests__/frontend-credit-fallback-parity.test.ts.
   "happyhorse-edit:720p:per-4s": 560,
   "happyhorse-edit:1080p:per-4s": 960,
-  "wan-videoedit:720p:per-4s": 160,
-  "wan-videoedit:1080p:per-4s": 240,
-  "wan-videoedit": 320,
+  // Video to Video on Wan 2.7 VideoEdit: the whole price of each second count at
+  // each size (`wanVideoEditCreditId`), pinned by the same test.
+  "wan-videoedit:2s:720p": 80,
+  "wan-videoedit:3s:720p": 120,
+  "wan-videoedit:4s:720p": 160,
+  "wan-videoedit:5s:720p": 200,
+  "wan-videoedit:6s:720p": 240,
+  "wan-videoedit:7s:720p": 280,
+  "wan-videoedit:8s:720p": 320,
+  "wan-videoedit:9s:720p": 360,
+  "wan-videoedit:10s:720p": 400,
+  "wan-videoedit:2s:1080p": 120,
+  "wan-videoedit:3s:1080p": 180,
+  "wan-videoedit:4s:1080p": 240,
+  "wan-videoedit:5s:1080p": 300,
+  "wan-videoedit:6s:1080p": 360,
+  "wan-videoedit:7s:1080p": 420,
+  "wan-videoedit:8s:1080p": 480,
+  "wan-videoedit:9s:1080p": 540,
+  "wan-videoedit:10s:1080p": 600,
   // Audio Isolation: the RATE of ten seconds of audio; every estimate
   // multiplies it by the started ten seconds (PRICING_UNIT_ESTIMATORS). Pinned
   // to STATIC_CREDIT_COSTS by
@@ -609,19 +624,6 @@ export function videoAuditAnalysisWired(
 }
 
 /**
- * The rows the editor compares when Wan 2.7 VideoEdit is charged the larger of
- * its flat row and its size's rate (`videoToVideoClipPrice`): the live charged
- * prices when ALL of its rows are cached, else the seeded rows
- * (`v2vSeededRowCredits`) — never one of each, which would compare a marked-up
- * price with a base one.
- */
-export function videoToVideoClipRowOf(id: string): number | undefined {
-  const rows = [WAN_VIDEOEDIT_FLOOR_CREDIT_ID, ...V2V_CLIP_RATE_IDS.filter((r) => r.startsWith(`${WAN_VIDEOEDIT_FLOOR_CREDIT_ID}:`))]
-  if (rows.every((r) => getCachedCredits(r) !== undefined)) return getCachedCredits(id) ?? v2vSeededRowCredits(id)
-  return v2vSeededRowCredits(id)
-}
-
-/**
  * Estimate credit cost for a single node, reading node data for variable-cost nodes.
  *
  * `edges` is optional graph context — only edge-priced node types read it
@@ -684,14 +686,14 @@ export function estimateNodeCredits(
   }
   if (nodeType === "video-to-video" && node.data) {
     // HappyHorse Edit / Wan 2.7 VideoEdit: the row of the clip's length as the
-    // graph gives it, else the model's longest clip (decided 2026-11-18). A
-    // rate row is the price of ONE unit (four seconds): every estimate
-    // multiplies it by the units (PRICING_UNIT_ESTIMATORS).
+    // graph gives it, else the model's longest clip (decided 2026-11-18).
+    // HappyHorse Edit's row is the price of ONE unit (four seconds): every
+    // estimate multiplies it by the units (PRICING_UNIT_ESTIMATORS). Wan 2.7
+    // VideoEdit's is the whole price of its seconds (units 1).
     const quote = videoToVideoQuote(
       { ...storedNode, id: storedNode.id ?? "" } as WorkflowNode,
       (nodes ?? []) as WorkflowNode[],
       (edges ?? []) as WorkflowEdge[],
-      videoToVideoClipRowOf,
       reruns,
     )
     if (quote) return getCachedCredits(quote.creditId) ?? NODE_CREDIT_COSTS[quote.creditId] ?? NODE_CREDIT_COSTS["video-to-video"] ?? 0
@@ -1126,11 +1128,11 @@ const PRICING_UNIT_ESTIMATORS: Readonly<
   // model and size: 1 (its tier row is the whole price).
   // The editor's price cache decides a Wan Animate floor, as getModelIdentifier's id does.
   "motion-transfer": (node, allNodes, edges, rerunIds) => motionTransferPricingUnits(node, allNodes, edges, rerunIds, getCachedCredits),
-  // Video to Video on HappyHorse Edit / Wan 2.7 VideoEdit: the rate's units
-  // for the clip the graph gives (billed seconds ÷ 4), else for the model's
-  // longest clip, shown as an estimate (the server reads the clip before it
-  // holds anything). 1 for Wan 2.7 VideoEdit at its flat row and every other model.
-  "video-to-video": (node, allNodes, edges, rerunIds) => videoToVideoQuote(node, allNodes, edges, videoToVideoClipRowOf, rerunIds)?.units ?? 1,
+  // Video to Video on HappyHorse Edit: the rate's units for the clip the graph
+  // gives (billed seconds ÷ 4), else for the model's longest clip, shown as an
+  // estimate (the server reads the clip before it holds anything). 1 for Wan
+  // 2.7 VideoEdit, whose row prices its seconds, and for every other model.
+  "video-to-video": (node, allNodes, edges, rerunIds) => videoToVideoQuote(node, allNodes, edges, rerunIds)?.units ?? 1,
   // Audio Isolation: one unit of its ten-second row per started ten seconds of
   // the audio the graph gives, else the 30-minute cap's 180, shown as an
   // estimate (the server reads the audio before it holds anything).

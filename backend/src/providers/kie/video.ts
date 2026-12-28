@@ -25,7 +25,7 @@ import type {
 } from "../provider.interface.js"
 import { snapToNearestDuration, FRAME_MODE_ADAPTIVE_ONLY_ASPECT, supportsAutoVideoDuration, listedSeedanceTaskType, seedanceTaskTypeFitsMedia, type DeclaredSeedanceTaskType, isSeedance2Provider, isMinimaxH3Provider, normalizeMinimaxH3Resolution, isGeminiOmniProvider, geminiOmniRenderResolution, isHappyWanProvider, editSourceProblem, speaksWan3Request, normalizeWan3Resolution, isViduQ4Provider, normalizeViduQ4Resolution, isKling4RunnerProvider, isGrokVideo15Provider, videoStartFrameOnlyResolution, videoStartFrameOnlyMessage, isVeoProvider, videoProviderReferenceSyntax, applyVideoNegativePrompt, applyVideoAudioToggle, DEFAULT_VIDEO_PROVIDER, SEEDANCE_2_REF_LIMITS, VIDEO_REF_LIMITS_BY_PROVIDER, videoReferenceRunDurationSec } from "@nodaro/shared/models"
 import { VIDEO_DURATION_AUTO, isAutoVideoDuration, getModel, isSeedanceDraftCapable, SEEDANCE_DRAFT_RESOLUTION, isVideoAutoAspectToken, videoAutoAspectRunsAt } from "@nodaro/shared/model-catalog"
-import { getLipSyncMaxAudioSeconds, infinitalkResolution, motionTransferResolution, speechToVideoRun, type SpeechToVideoResolution } from "@nodaro/shared/credits"
+import { getLipSyncMaxAudioSeconds, infinitalkResolution, motionTransferResolution, speechToVideoRun, wanVideoEditAskedSeconds, type SpeechToVideoResolution } from "@nodaro/shared/credits"
 import { videoCharacterClipsBilledAsReferenceVideo, videoCharacterRefProblem, videoCharacterVoiceCap } from "@nodaro/shared/video"
 import { resolveSeedance2Inputs, resolveGeminiOmniI2vInputs, resolveVeoI2vInputs, placeFramesAfterReferences } from "@nodaro/prompts/assembly"
 import { wanRun, type WanRun, grokImagineResolution, hailuoRender, isHailuoSizedProvider, kling3RenderMode, isSeedanceV1Provider, isWan27VideoProvider, normalizeWan27VideoResolution, isGeminiOmniPerSecondProvider, isPixverseV6MaxProvider, isLtx25Provider, isMagi2Provider, isMuseVideo2Provider, pricedOutputDurationSec, type Ltx25Provider, QUEUED_VIDEO_TO_VIDEO_JOB_PROVIDER, geminiOmniBillsSourceClip, geminiOmniEditSec } from "@nodaro/shared/models"
@@ -4229,9 +4229,8 @@ export class KieVideoProvider
       }
       if (nativeNegativePrompt) input.negative_prompt = nativeNegativePrompt
       if (options?.aspectRatio) input.aspect_ratio = options.aspectRatio
-      // duration: 0 = auto-detect, 2-10 = target seconds
-      const durStr = options?.videoEditDuration ?? "0"
-      input.duration = Number(durStr)
+      // 0 = the whole clip, 2-10 = target seconds: read as the run was priced.
+      input.duration = wanVideoEditAskedSeconds(options?.videoEditDuration)
       if (options?.audioSetting) input.audio_setting = options.audioSetting
       if (options?.promptExtend !== undefined) input.prompt_extend = options.promptExtend
       if (options?.seed !== undefined && options.seed >= 0) input.seed = options.seed

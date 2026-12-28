@@ -38,7 +38,6 @@ import {
   motionTransferEstimateSeconds,
   motionTransferBaseCharge,
   isClipPricedV2vProvider,
-  v2vSeededRowCredits,
   videoToVideoEstimatePrice,
   videoToVideoSentResolution,
   AUDIO_ISOLATION_RATE_ID,
@@ -3169,13 +3168,18 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "wan-flash:5s:1080p": 80, "wan-flash:10s:1080p": 150,
   "wan-flash:5s:720p:audio": 100, "wan-flash:10s:720p:audio": 200,
   "wan-flash:5s:1080p:audio": 150, "wan-flash:10s:1080p:audio": 300,
-  // Wan 2.7 VideoEdit (decided 2026-11-18, `videoToVideoClipPrice`): charged
-  // per second of the clip it delivers at the per-4s row (the price of FOUR
-  // seconds) of the size it renders, but never below the flat row — a run is
-  // charged the larger of the two. Seeded by migrations 677 and 999017 (720p).
-  "wan-videoedit": 320,
+  // Wan 2.7 VideoEdit (`wanVideoEditCreditId`) — ONE ROW PER SECOND of the clip
+  // it delivers, 2-10s, at the size it renders (1080p unless the run asks for
+  // 720p). Generated with migration 999100 — never edit one value by hand. The
+  // bare id (5s 1080p) and the per-4s rows (four seconds) are the ids of
+  // earlier runs: none is charged them now.
+  "wan-videoedit": 300,
   "wan-videoedit:720p:per-4s": 160,
   "wan-videoedit:1080p:per-4s": 240,
+  "wan-videoedit:2s:720p": 80, "wan-videoedit:3s:720p": 120, "wan-videoedit:4s:720p": 160, "wan-videoedit:5s:720p": 200, "wan-videoedit:6s:720p": 240,
+  "wan-videoedit:7s:720p": 280, "wan-videoedit:8s:720p": 320, "wan-videoedit:9s:720p": 360, "wan-videoedit:10s:720p": 400,
+  "wan-videoedit:2s:1080p": 120, "wan-videoedit:3s:1080p": 180, "wan-videoedit:4s:1080p": 240, "wan-videoedit:5s:1080p": 300, "wan-videoedit:6s:1080p": 360,
+  "wan-videoedit:7s:1080p": 420, "wan-videoedit:8s:1080p": 480, "wan-videoedit:9s:1080p": 540, "wan-videoedit:10s:1080p": 600,
   "wan-t2v": 270,                // (T2V 5s 1080p default)
   "wan-t2v:5s:720p": 180, "wan-t2v:10s:720p": 350, "wan-t2v:15s:720p": 530,
   "wan-t2v:5s:1080p": 270, "wan-t2v:10s:1080p": 530, "wan-t2v:15s:1080p": 790,
@@ -7604,7 +7608,7 @@ function sumEstimatedNodes(
   const gateNodes = listingGateNodes(nodes)
   const gateEdges = listingGateEdges(edges ?? [])
   const wires = runWireReadersOf(nodes, edges, rerunIds, undefined, undefined, prices.givenPictureIds)
-  const unitsOf = (n: EstimateNode) => graphPricingUnits(n, nodes, edges, rerunIds, wires.measuredSec, undefined, (id) => prices.base(id))
+  const unitsOf = (n: EstimateNode) => graphPricingUnits(n, nodes, edges, rerunIds, wires.measuredSec)
   return nodes.reduce((sum, node) => {
     if (!include(node)) return sum
     const counted = nodeFanOut({ id: node.id ?? "", type: node.type, data: node.data }, gateNodes, gateEdges, rerunIds)
@@ -8113,10 +8117,8 @@ function estimateNodeCredits(
     videoDepthSec: node.type === "video-depth" ? videoDepthClipSecOf(node, nodes, edges, measuredFor("video-depth"), prices) : undefined,
     // Motion Transfer: its `video` wire (the driving video) by the measured walk, with its slack.
     motionTransferSec: node.type === "motion-transfer" ? motionTransferVideoSecOf(node, edges, measuredFor("motion-transfer")) : undefined,
-    // Video to Video on HappyHorse Edit / Wan 2.7 VideoEdit: its `video` wire by the wire-length walk, with its slack;
-    // Wan 2.7 VideoEdit's flat row against its rate read from the price table's base rows.
+    // Video to Video on HappyHorse Edit / Wan 2.7 VideoEdit: its `video` wire by the wire-length walk, with its slack.
     videoToVideoSec: node.type === "video-to-video" ? videoToVideoClipSecOf(node, edges, measuredFor("video-to-video")) : undefined,
-    rowCredits: (id) => prices.base(id),
     pitchTempoSec: node.type === "pitch-tempo" ? pitchTempoInputSecOf(node, edges, measuredFor("pitch-tempo")) : undefined,
     // AI Avatar in audio mode: the audio its run plays (`aiAvatarAudioSourceId`, the server's engine) by the measured walk, with its slack.
     aiAvatarAudioSec: node.type === "ai-avatar" ? aiAvatarAudioSecOf(priced, nodes, edges, wires.measuredSec) : undefined,
@@ -9220,7 +9222,7 @@ function sumListingParts(
     const read = runWireReadersOf(lengthNodes, kept, rerunIds, openValueNodeIds, replacedMediaIds, prices.givenPictureIds)
     const wires: RunWireReaders = start ? { ...read, videoRuns: (id) => ({ ...read.videoRuns(id)!, start }) } : read
     // The listing's own measured walk (a generated voice by its script, as Pitch & Tempo and Dubbing read it).
-    const unitsOf = (n: EstimateNode) => graphPricingUnits(n, lengthNodes, kept, rerunIds, utilityWireSec, replacedMediaIds, (id) => prices.base(id))
+    const unitsOf = (n: EstimateNode) => graphPricingUnits(n, lengthNodes, kept, rerunIds, utilityWireSec, replacedMediaIds)
     // Several providers on one node: each its run reads, at its own price
     // (`providersOfRun`), as the run estimate and the editor's estimate sum them.
     return (node: EstimateNode, runs: number): number => oneRunCredits(node, runs, nodes, kept, prices, speechTextCaps, unitsOf, wires, rerunIds)
@@ -9292,8 +9294,6 @@ export function graphPricingUnits(
   measuredSec: MeasuredWireSecOf = measuredWireLengthOf(nodes, edges, rerunIds),
   /** Sources whose recording the app user replaces (a listing's): a Topaz upscale reads no size or rate from their sample. */
   replacedMediaIds: ReadonlySet<string> = new Set(),
-  /** Base rows of the caller's price table (Wan 2.7 VideoEdit's flat row against its rate); the seeded rows when absent. */
-  rowCreditsOf?: (id: string) => number | undefined,
 ): number {
   // Speaker Frames: the blocks of the edit wired in when it is known now; a
   // length not known before the run, 180 min on each camera the run will
@@ -9357,16 +9357,17 @@ export function graphPricingUnits(
     const sec = motionTransferVideoSecOf(node, edges, (sourceId) => measuredSec(sourceId, "motion-transfer"))
     return motionTransferEstimateSeconds(provider, data.characterOrientation, sec) / rate.rateSeconds
   }
-  // Video to Video on HappyHorse Edit / Wan 2.7 VideoEdit: its rate row × the
-  // billed seconds ÷ 4, at the length its `video` wire gives as the wire-length
-  // walk reads it, else the model's longest clip — the rule getNodeModelIdentifier
-  // read for the id (1 when Wan 2.7 VideoEdit is charged its flat row).
+  // Video to Video on HappyHorse Edit / Wan 2.7 VideoEdit, at the length its
+  // `video` wire gives as the wire-length walk reads it, else the model's
+  // longest clip — the rule getNodeModelIdentifier read for the id. HappyHorse
+  // Edit: its rate row × the billed seconds ÷ 4. Wan 2.7 VideoEdit: the row of
+  // its seconds, once.
   if (node.type === "video-to-video") {
     const data = withWiredSettings(node, nodes, edges ?? []).data ?? {}
     const provider = data.provider
     if (isClipPricedV2vProvider(provider)) {
       const sec = videoToVideoClipSecOf(node, edges, (sourceId) => measuredSec(sourceId, measuredInputStepId("video-to-video", provider)))
-      return videoToVideoEstimatePrice(provider, videoToVideoSentResolution(provider, data.v2vResolution), data.videoEditDuration, sec, rowCreditsOf ?? v2vSeededRowCredits).units ?? 1
+      return videoToVideoEstimatePrice(provider, videoToVideoSentResolution(provider, data.v2vResolution), data.videoEditDuration, sec).units ?? 1
     }
   }
   // Audio Isolation: one per-10-second unit per started ten seconds of the
@@ -10436,8 +10437,6 @@ export function getNodeModelIdentifier(
     motionTransferSec?: number
     /** Video to Video on a clip-priced model: its clip's length a run estimate knows (undefined = not known: the model's longest clip). */
     videoToVideoSec?: number
-    /** A row's price in the caller's table (Wan 2.7 VideoEdit's flat row against its rate); the seeded rows when absent. */
-    rowCredits?: (id: string) => number | undefined
     /** Pitch & Tempo: the input's length a run estimate knows (undefined = the one-minute id). */
     pitchTempoSec?: number
     /** Transcribe on Nemotron 3.5 Transcribe: the file's length a run estimate knows (undefined = the 60-minute id). */
@@ -10947,7 +10946,7 @@ export function getNodeModelIdentifier(
   // length the run reads), else the model's longest clip; a rate row is
   // multiplied by its units (graphPricingUnits).
   if (nodeType === "video-to-video" && isClipPricedV2vProvider(provider)) {
-    return videoToVideoEstimatePrice(provider, videoToVideoSentResolution(provider, data.v2vResolution), data.videoEditDuration, graph.videoToVideoSec, graph.rowCredits ?? v2vSeededRowCredits).creditId
+    return videoToVideoEstimatePrice(provider, videoToVideoSentResolution(provider, data.v2vResolution), data.videoEditDuration, graph.videoToVideoSec).creditId
   }
 
   // Video to Video on Wan 2.6 / Wan 2.6 Flash: the row of the run the node's settings send.

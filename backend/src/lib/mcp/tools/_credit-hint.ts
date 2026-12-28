@@ -28,7 +28,7 @@ import { drivingAudioCreditId, isDrivingAudioLipSyncProvider } from "@nodaro/sha
 import { hasCredits } from "../../../lib/config.js"
 import { STATIC_CREDIT_COSTS } from "../../../ee/billing/credits.js"
 import { statedPrices } from "../../../ee/billing/stated-prices.js"
-import { AUDIO_ISOLATION_RATE_ID, LIP_SYNC_UNMEASURED_ESTIMATE_SECONDS, VOICE_CHANGER_RATE_ID, isPerSecondLipSyncProvider, isSeedanceLipSyncProvider, lipSyncPricedLengths, lipSyncAudioRateOf, motionTransferRateOf, referenceAudioLipSyncCreditId, seedanceLipSyncCreditId, videoToVideoClipRateOf, WAN_VIDEOEDIT_FLOOR_CREDIT_ID } from "@nodaro/shared/credits"
+import { AUDIO_ISOLATION_RATE_ID, LIP_SYNC_UNMEASURED_ESTIMATE_SECONDS, VOICE_CHANGER_RATE_ID, isPerSecondLipSyncProvider, isSeedanceLipSyncProvider, lipSyncPricedLengths, lipSyncAudioRateOf, motionTransferRateOf, referenceAudioLipSyncCreditId, seedanceLipSyncCreditId, videoToVideoClipRateOf, wanVideoEditCreditId } from "@nodaro/shared/credits"
 import { LLM_FEATURE_DEFAULTS, getLlmModel, llmDefaultsFeature, llmPriceKey, type LlmFeature } from "@nodaro/shared/llm-models"
 import type { MeteredLlmFeature } from "../../../ee/billing/llm-typical-usage.js"
 import { amountAbbreviation, amountWord, statedAmount, unitFields } from "../amounts.js"
@@ -152,19 +152,17 @@ export function motionTransferPriceHint(): string {
  * Video to Video's price sentence for the models priced by their clip's
  * length: HappyHorse Edit at 720p and Wan 2.7 VideoEdit at 1080p (the size
  * each renders when none is named), the whole run's charged price for a
- * 10-second clip, and Wan 2.7 VideoEdit's least charge (its flat row).
- * Off-cloud, the `list_models` pointer.
+ * 10-second clip. Off-cloud, the `list_models` pointer.
  */
 export function videoToVideoClipPriceHint(): string {
   if (!hasCredits()) return OFF_CLOUD
   const hh = videoToVideoClipRateOf("happyhorse-edit", "720p")
-  const wan = videoToVideoClipRateOf("wan-videoedit", "1080p")
-  if (!hh || !wan) throw new Error("Video to Video has no clip rate")
+  if (!hh) throw new Error("HappyHorse Edit has no clip rate")
   const cr = amountAbbreviation()
   const hhUnits = 10 / hh.rateSeconds
-  const wanUnits = 10 / wan.rateSeconds
+  const wan = wanVideoEditCreditId(10, "1080p")
   return `per 10 s: happyhorse-edit 720p ${stated(rateCreditsOf(hh.rateId, hhUnits), `${hh.rateId}@${hhUnits}`)} ${cr}, ` +
-    `wan-videoedit 1080p ${stated(rateCreditsOf(wan.rateId, wanUnits), `${wan.rateId}@${wanUnits}`)}, min ${stated(creditsOf(WAN_VIDEOEDIT_FLOOR_CREDIT_ID), WAN_VIDEOEDIT_FLOOR_CREDIT_ID)}`
+    `wan-videoedit 1080p ${stated(creditsOf(wan), wan)}`
 }
 
 /**

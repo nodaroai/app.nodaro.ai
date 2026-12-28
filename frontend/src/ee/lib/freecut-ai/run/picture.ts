@@ -10,6 +10,7 @@
  * before anything is charged. The render starts as soon as the plan is clear
  * (`startPicture`) and is laid on the Picture agent's turn (`placePicture`).
  */
+import { wanVideoEditCreditId } from "@nodaro/shared/credits"
 import { trimVideoApi, videoToVideo } from "@/lib/api"
 import { keptRanges, type PictureChange, type SecondsRange, type TimelineView } from "../edit-plan"
 import { readTimelineView, timelineFrameOf } from "../edit-plan"
@@ -22,6 +23,12 @@ import type { LatePicture } from "./types"
 export const PICTURE_MODEL = "wan-videoedit"
 /** The longest shot the model edits. */
 export const PICTURE_MAX_SECONDS = 10
+/**
+ * The most one changed shot's video job can be held for: the model charges each
+ * second of the shot it edits, and the shot is sent without a size, so at
+ * 1080p. A shorter shot is held for less.
+ */
+export const PICTURE_CREDIT_ID = wanVideoEditCreditId(PICTURE_MAX_SECONDS, undefined)
 const PICTURE_MIN_SECONDS = 2
 const TRIM_TIMEOUT_MS = 4 * 60_000
 const EDIT_TIMEOUT_MS = 12 * 60_000

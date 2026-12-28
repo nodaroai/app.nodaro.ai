@@ -3206,7 +3206,7 @@ export const WAN_27_VIDEO_DEFAULT_RESOLUTION = "1080p"
  * The resolution a Wan 2.7 video run (image-to-video, text-to-video, VideoEdit)
  * renders at: 720p when it asks for it (any case), else 1080p, the model's own
  * default. The runner always sends what this returns and the credit identifier
- * (the clip rate, for VideoEdit) reads it, so render == billed.
+ * reads it, so render == billed.
  */
 export function normalizeWan27VideoResolution(resolution: unknown): "720p" | "1080p" {
   return typeof resolution === "string" && resolution.trim().toLowerCase() === "720p" ? "720p" : WAN_27_VIDEO_DEFAULT_RESOLUTION

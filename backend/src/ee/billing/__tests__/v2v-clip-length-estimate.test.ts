@@ -24,18 +24,22 @@ describe("the server's run estimate of a clip-priced Video to Video", () => {
     expect(estimate({ provider: "happyhorse-edit", v2vResolution: "480p" }, 3)).toBe(420)
   })
 
-  it("Wan 2.7 VideoEdit: the larger of its flat row and its rate", () => {
-    expect(estimate({ provider: "wan-videoedit" }, 5)).toBe(320)
-    expect(estimate({ provider: "wan-videoedit" }, 6)).toBe(360)
-    expect(estimate({ provider: "wan-videoedit", videoEditDuration: "5" }, 10)).toBe(320)
-    // 720p has its own rate, past the flat row from 9 s.
-    expect(estimate({ provider: "wan-videoedit", v2vResolution: "720p" }, 8)).toBe(320)
-    expect(estimate({ provider: "wan-videoedit", v2vResolution: "720p" }, 9)).toBe(360)
-    expect(estimate({ provider: "wan-videoedit", v2vResolution: "720p" }, 10)).toBe(400)
+  it("Wan 2.7 VideoEdit: every second of the clip it delivers, at the size it renders, with no minimum", () => {
+    for (let sec = 2; sec <= 10; sec++) {
+      expect(estimate({ provider: "wan-videoedit" }, sec), `${sec} s`).toBe(60 * sec)
+      expect(estimate({ provider: "wan-videoedit", v2vResolution: "1080p" }, sec), `${sec} s at 1080p`).toBe(60 * sec)
+      expect(estimate({ provider: "wan-videoedit", v2vResolution: "720p" }, sec), `${sec} s at 720p`).toBe(40 * sec)
+    }
+    // A started second is a whole one; a hair past one is not. A shorter output asked for is what is delivered.
+    expect(estimate({ provider: "wan-videoedit" }, 4.2)).toBe(300)
+    expect(estimate({ provider: "wan-videoedit" }, 5.04)).toBe(300)
+    expect(estimate({ provider: "wan-videoedit", videoEditDuration: "5" }, 10)).toBe(300)
+    expect(estimate({ provider: "wan-videoedit", videoEditDuration: "5" }, 3)).toBe(180)
   })
 
   it("a clip the graph does not know: the model's longest", () => {
     expect(estimate({ provider: "happyhorse-edit" })).toBe(8400)
     expect(estimate({ provider: "wan-videoedit" })).toBe(600)
+    expect(estimate({ provider: "wan-videoedit", v2vResolution: "720p" })).toBe(400)
   })
 })

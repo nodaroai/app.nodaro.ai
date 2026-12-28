@@ -135,7 +135,7 @@ import {
   VOICE_CHANGER_RATE_ID,
   motionTransferResolution,
   isClipPricedV2vProvider,
-  videoToVideoClipRateOf,
+  videoToVideoEstimatePrice,
   videoToVideoSentResolution,
   lipSyncAudioRateOf,
   referenceAudioLipSyncCreditId,
@@ -164,6 +164,7 @@ import {
   sunoMaxProblem,
   infinitalkCreditId,
   speechToVideoRun,
+  wanVideoEditAskedSeconds,
 } from "@nodaro/shared/credits"
 import {
   TELEGRAM_ACCOUNT_SEND_NODE_TYPE,
@@ -4636,13 +4637,13 @@ function buildPayloadOf(
       // HappyHorse Edit and Wan 2.7 VideoEdit are priced by the length of their
       // clip (decided 2026-11-18): the run reads the clip before it reserves
       // (`stampVideoToVideoClipInput`, node-executor) and reserves the row that
-      // length chose. Until then the id is the model's rate row.
+      // length chose. Until then the id is the longest clip's, as an estimate reads it.
       // HappyHorse Edit sends the size it is priced at: 720p unless 1080p is named.
       const v2vResolution = videoToVideoSentResolution(v2vProvider, data.v2vResolution)
       // Wan 2.6 and Wan 2.6 Flash are priced by the length, resolution and audio they are sent with.
       const v2vWan = wanRun(v2vProvider, "video-to-video", { duration: data.v2vDuration, resolution: v2vResolution, audio: data.audio })
       const v2vModelId = isClipPricedV2vProvider(v2vProvider)
-        ? videoToVideoClipRateOf(v2vProvider, v2vResolution)!.rateId
+        ? videoToVideoEstimatePrice(v2vProvider, v2vResolution, data.videoEditDuration, undefined).creditId
         : v2vWan?.creditId ?? v2vProvider
       return {
         jobName: "video-to-video",
@@ -4661,7 +4662,7 @@ function buildPayloadOf(
           seed: data.seed as number | undefined,
           referenceImageUrl: v2vReferenceImageUrl,
           negativePrompt: v2vNegative,
-          videoEditDuration: data.videoEditDuration as string | undefined,
+          videoEditDuration: data.videoEditDuration == null ? undefined : String(wanVideoEditAskedSeconds(data.videoEditDuration)),
           audioSetting: data.audioSetting as string | undefined,
           promptExtend: data.promptExtend as boolean | undefined,
           usageLogId,

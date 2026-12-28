@@ -59,7 +59,7 @@ import { addCaptionsEngineHere } from "@/lib/caption-engine"
 import { referenceSheetCreditId } from "@nodaro/shared/entities"
 import { editPlanReserveCreditId, asEditPlanMode, asEditPlanTier } from "@nodaro/shared/edl"
 import { isRenderNodeType, transcribeNodeReturnsWords, withWiredSettings } from "@nodaro/shared/nodes"
-import { videoAuditAnalysisWired, videoToVideoClipRowOf } from "@/components/editor/workflow-editor/types"
+import { videoAuditAnalysisWired } from "@/components/editor/workflow-editor/types"
 import { aiAvatarQuoteCreditId, switchXQuoteCreditId, EXTEND_VIDEO_DEFAULT_PROVIDER, geminiOmniExtendEstimateSource, geminiOmniExtendResolution, isGeminiOmniExtendProvider, LIP_SYNC_DEFAULT_PROVIDER, isSeedanceExtendPricedBySecondsSent, isUseCaseNodeType, nodaroImageUpscaleCreditId, nodaroVideoUpscaleModeCreditId, nodaroVideoUpscaleModeTierOf, renderEstimateCreditId, seedanceExtendRateCreditId, seedanceFinalizeResolutionOfNode, TOPAZ_VIDEO_UNIT_CREDIT_ID, usecaseFeeCreditId } from "@nodaro/render-rules"
 import { sendsPricedReferenceVideo } from "@/lib/seedance-ref-quote"
 import { runsInBrowser } from "@/components/editor/workflow-editor/priced-run"
@@ -904,10 +904,10 @@ export function getModelIdentifier(
 
   // Video to Video on HappyHorse Edit / Wan 2.7 VideoEdit (decided 2026-11-18):
   // the row of its clip's length as the graph gives it, else the model's
-  // longest clip — a rate row every estimate multiplies by the units
-  // (PRICING_UNIT_ESTIMATORS), or Wan 2.7 VideoEdit's flat row while it is the larger.
+  // longest clip — HappyHorse Edit's rate row, which every estimate multiplies
+  // by the units (PRICING_UNIT_ESTIMATORS), or Wan 2.7 VideoEdit's row of those seconds.
   if (nodeType === "video-to-video") {
-    const clip = videoToVideoQuote(node, nodes ?? [], edges ?? [], videoToVideoClipRowOf, reruns)
+    const clip = videoToVideoQuote(node, nodes ?? [], edges ?? [], reruns)
     if (clip) return clip.creditId
   }
 

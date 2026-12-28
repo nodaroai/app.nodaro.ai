@@ -179,6 +179,8 @@ export {
   WAN_VIDEOEDIT_MIN_SEC,
   WAN_VIDEOEDIT_MAX_SEC,
   WAN_VIDEOEDIT_FLOOR_CREDIT_ID,
+  wanVideoEditCreditId,
+  wanVideoEditAskedSeconds,
   V2V_CLIP_RATES,
   V2V_CLIP_RATE_IDS,
   isClipPricedV2vProvider,

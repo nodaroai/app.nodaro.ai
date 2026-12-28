@@ -255,7 +255,7 @@ export interface ProviderOptions {
   // Wan 2.7 VideoEdit params
   audioSetting?: "auto" | "origin" // How to handle source audio
   promptExtend?: boolean           // AI-enhanced prompt expansion
-  videoEditDuration?: string       // "0" = auto, "5", "10" (seconds)
+  videoEditDuration?: string       // "0" = the whole clip, "5", "10" (seconds); read by `wanVideoEditAskedSeconds`
   videoToVideoBilledSeconds?: number // The seconds of clip the run is priced for, as the server read them. Never sent: the recorded cost's estimate reads it.
 }
 

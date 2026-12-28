@@ -310,7 +310,8 @@ import {
   ltxExtendDurationSec,
   catalogExtendResolution,
   grokExtendSeconds,
-  speechToVideoRun
+  speechToVideoRun,
+  wanVideoEditAskedSeconds
 } from "@nodaro/shared/credits";
 import {
   ttsSupportsStitching,
@@ -3284,7 +3285,7 @@ function executeNodeCore(
         referenceImageUrl: v2vReferenceImageUrl,
         // Wan video edit (wan-videoedit) params
         negativePrompt: v2vNegativePrompt,
-        videoEditDuration: v2vData.videoEditDuration == null ? undefined : String(v2vData.videoEditDuration),
+        videoEditDuration: v2vData.videoEditDuration == null ? undefined : String(wanVideoEditAskedSeconds(v2vData.videoEditDuration)),
         audioSetting: v2vData.audioSetting,
         promptExtend: v2vData.promptExtend,
       },
