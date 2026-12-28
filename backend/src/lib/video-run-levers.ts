@@ -7,6 +7,7 @@ import {
   canonicalVideoProvider,
   isSeedanceVideoEditProvider,
   isTailExtendProvider,
+  kling3SettingsAsRun,
   listedSeedanceTaskType,
   resolveVideoModeForInputs,
   resolveVideoProviderForMode,
@@ -49,13 +50,15 @@ export function seedanceDraftField(provider: string | undefined, draft: unknown)
  * not known, which keeps a ratio its model renders only from one.
  */
 export function videoGenerationRunNorm(provider: string, data: Readonly<Record<string, unknown>>, pictured?: boolean): VideoRequestNorm {
-  const problem = kling45Problem(provider, data)
+  // `kling3Sound` is the older name of `sound`, under which the run sends it.
+  const problem = kling45Problem(provider, { ...data, sound: data.sound ?? data.kling3Sound })
   if (problem) throw new Error(problem)
   return resolveVideoRequestNorm({
     provider,
     aspectRatio: (data.aspectRatio as string | undefined) ?? uiAspectRatioFill(provider),
     resolution: (data.resolution as string | undefined) ?? uiResolutionFill(provider),
-    duration: data.duration as number | string | undefined,
+    // A Kling 3.0 multi-shot run renders its shots' total (`kling3SettingsAsRun`).
+    duration: kling3SettingsAsRun(provider, data).duration as number | string | undefined,
     draft: data.draft === true,
     // The frame rate (LTX 2.5; nothing for a model without the setting): the
     // same reading the routes and the KIE runner take, so the length its cap
@@ -95,9 +98,11 @@ export function videoGenerationRunLevers(
   data: Readonly<Record<string, unknown>>,
   norm: VideoRequestNorm = videoGenerationRunNorm(provider, data),
 ): Record<string, unknown> {
+  // The clip a Kling 3.0 multi-shot run renders: its shots' total, with sound.
+  const clip = kling3SettingsAsRun(provider, data)
   return {
-    duration: norm.duration ?? data.duration,
-    sound: data.sound ?? data.kling3Sound,
+    duration: norm.duration ?? clip.duration,
+    sound: clip.sound ?? data.kling3Sound,
     generateAudio: data.generateAudio,
     // Seedance 2 / MiniMax H3 config pickers render defaults in the UI without
     // persisting them to data until the user explicitly picks: the fills make
@@ -180,6 +185,23 @@ export function lipSyncRunResolution(provider: string, resolution: unknown): unk
   return isSeedanceLipSyncProvider(provider) ? seedanceLipSyncResolution(provider, resolution) : resolution
 }
 
+/**
+ * A node as the model its run renders on: a Generate Video that names none runs
+ * the default model at the length paired with it (`applyDefaultVideoSelection`),
+ * an older Image to Video or Text to Video its own default, and a node saved on
+ * a replaced model the one it runs as now. Any other node as it is. For the
+ * estimates, which read the node before the payload builder fills it.
+ */
+export function videoNodeAsRun<N extends { readonly type: string; readonly data?: Record<string, unknown> }>(node: N): N {
+  const data = node.data ?? {}
+  if (node.type === "generate-video" && !data.provider) {
+    return { ...node, data: { ...data, ...applyDefaultVideoSelection({ duration: data.duration as number | string | undefined }) } }
+  }
+  const named = data.provider ?? (node.type === "image-to-video" || node.type === "text-to-video" ? LEGACY_VIDEO_NODE_DEFAULT_PROVIDER : undefined)
+  const runsAs = canonicalVideoProvider(named)
+  return runsAs === data.provider ? node : { ...node, data: { ...data, provider: runsAs } }
+}
+
 /** The frames a run seats, from what is wired into the node (an estimate's structural reading). */
 export interface VideoRunFrames {
   readonly hasStartFrame: boolean
@@ -215,13 +237,14 @@ export interface VideoNodeRun {
 export function videoNodeRunOf(nodeType: string, data: Readonly<Record<string, unknown>>, frames: VideoRunFrames): VideoNodeRun | undefined {
   switch (nodeType) {
     case "generate-video": {
-      const selected = applyDefaultVideoSelection({ provider: data.provider as string | undefined, duration: data.duration as number | string | undefined }).provider
+      // A node naming no model runs the default one at its paired length.
+      const { provider: selected, duration } = applyDefaultVideoSelection({ provider: data.provider as string | undefined, duration: data.duration as number | string | undefined })
       if (selected === "ltx-2.3-pro" || selected === "ltx-2.3-fast") return undefined
       // A lone end frame moves to the start, except on a model that takes one alone (payload-builder's swap).
       const keepsLoneEnd = videoProviderTakesLoneEndFrame(selected)
       const startFrame = frames.hasStartFrame || (!keepsLoneEnd && frames.hasEndFrame)
       const mode = resolveVideoModeForInputs(selected, { hasStartFrame: startFrame || (keepsLoneEnd && frames.hasEndFrame), hasImageRefs: frames.hasImageRefs })
-      return generationRun(mode, resolveVideoProviderForMode(selected, mode), data, startFrame, frames.hasEndFrame && (frames.hasStartFrame || keepsLoneEnd), frames.sendsPicture)
+      return generationRun(mode, resolveVideoProviderForMode(selected, mode), { ...data, duration }, startFrame, frames.hasEndFrame && (frames.hasStartFrame || keepsLoneEnd), frames.sendsPicture)
     }
     case "image-to-video":
       return generationRun("image-to-video", (data.provider as string | undefined) ?? LEGACY_VIDEO_NODE_DEFAULT_PROVIDER, data, frames.hasStartFrame, frames.hasEndFrame, frames.sendsPicture)

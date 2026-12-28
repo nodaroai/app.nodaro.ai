@@ -24,7 +24,7 @@ const DELIBERATELY_GENERIC: ReadonlyMap<string, string> = new Map([
   ["hailuo-2.3-pro", "pre-H3 tier without the multimodal surface"],
   ["hailuo-standard", "pre-H3 tier without the multimodal surface"],
   // Legacy/simple tiers with no vendor guidance beyond the platform default.
-  ["minimax", "legacy 5s tier, no vendor guide"],
+  ["minimax", "legacy 6s tier, no vendor guide"],
   ["seedance", "legacy Seedance 1.x, superseded"],
   ["ltx-2.3-fast", "no vendor prompt guide published"],
   ["ltx-2.3-pro", "no vendor prompt guide published"],

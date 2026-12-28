@@ -444,17 +444,21 @@ export interface FinalizeInput {
    *  "worker"); the reconcile cron passes "cron"; the stall re-pick's inline
    *  reconcile passes "worker" so it can re-claim its predecessor's claim. */
   claimant?: FinalizeClaimant
-  /** Loop-trim add-on credits to take OFF the commit (audit P0.3, review F7).
-   *  TWO callers: reconcile recovery, which delivers the RAW i2v clip without
-   *  the smart-loop-cut, and the i2v worker itself when the post-process threw.
-   *  Applied AFTER markJobCompleted wins (committing reserved − addon via
-   *  refundLoopTrimAddon) — never before, so a failed finalize leaves the log
+  /** Loop-trim add-on credits (BASE, as priced) to take OFF the commit (audit
+   *  P0.3, review F7). Reconcile recovery, which delivers the RAW i2v clip
+   *  without the smart-loop-cut, and the video workers when the post-process
+   *  threw. Applied AFTER markJobCompleted wins (committing the hold without the
+   *  addon via refundLoopTrimAddon) — never before, so a failed finalize leaves the log
    *  `reserved`: the exhaustion refund stays effective, and so does every
    *  result-gate refund (block / reject / hold expiry / cancel), all of which
    *  only touch `reserved` logs. Also parked in `held_completion_fields` so
    *  `approveHeldJob` can replay the same settlement. Ignored for orchestrated jobs
    *  (base-only reservation — the addon was never charged). */
   loopTrimAddonRefundCredits?: number
+  /** The voice add-on (BASE credits, as priced) of a voiced run whose clip was
+   *  delivered without its character voice, to take OFF the commit exactly as
+   *  `loopTrimAddonRefundCredits` is, in the same commit. */
+  voicedAudioAddonRefundCredits?: number
   /** The charge the handler measured for this job, in BASE (pre-markup)
    *  credits — a Seedance reference-video run priced from the clip the
    *  provider actually delivered (`measureSeedance2RefVideoBaseCredits`). The
@@ -463,7 +467,7 @@ export interface FinalizeInput {
    *  measured price instead of the reserved tier: count-based, marked up once,
    *  never above the reservation, `extraNonProviderCredits` on top. Parked in
    *  `held_completion_fields` so approve replays the same settlement. Takes
-   *  precedence over `loopTrimAddonRefundCredits` — the measured charge already
+   *  precedence over the add-on refunds above — the measured charge already
    *  excludes an add-on that was not delivered. A function is handed what the
    *  extra image sets stored and dropped, so the charge counts only the images
    *  really stored (a split image settles on its base plus its stored layers). */
@@ -793,6 +797,8 @@ export async function finalizeJobWithMedia(
     extraNonProviderCredits: input.extraNonProviderCredits,
     meteredCost: result.cost,
     loopTrimAddonRefundCredits: input.loopTrimAddonRefundCredits,
+    // Named only when there is one: a held row is approved by whichever release is live.
+    ...((input.voicedAudioAddonRefundCredits ?? 0) > 0 && { voicedAudioAddonRefundCredits: input.voicedAudioAddonRefundCredits }),
     // A handler's own measure wins; a GPT Image 2.6 Auto run settles on KIE's
     // bill; a set that returned fewer images than it asked, on those it stored.
     meteredBaseCredits: meteredBaseCredits
@@ -833,11 +839,11 @@ export async function finalizeJobWithMedia(
     "finalize",
     // The settlement inputs that are not jobs columns, so approve can replay
     // the metered true-up instead of committing a ceiling (Q2) — and, when the
-    // smart-loop-cut failed, the add-on that must come OFF that commit (F7).
-    // The worker deliberately no longer settles the add-on itself, so this is
-    // the only carrier: without it the held row has no record of the add-on at
-    // all and approve can only replay a FULL commit, overcharging the user for
-    // a trim that never happened.
+    // smart-loop-cut or a voiced run's voice failed, the add-on that must come
+    // OFF that commit (F7). The worker deliberately no longer settles the
+    // add-on itself, so this is the only carrier: without it the held row has
+    // no record of the add-on at all and approve can only replay a FULL commit,
+    // overcharging the user for a step that never happened.
     commitReplay,
   )
   if (outcome !== "completed") {
@@ -888,12 +894,12 @@ export async function finalizeJobWithMedia(
   await discardUndelivered(ledger.urls(), ["completed"])
 
   // 5. Commit credits (idempotent: CAS on usage_logs.status='reserved' inside
-  //    both branches; null usageLogId is a graceful no-op). When a loop-trim
-  //    addon must come off (reconcile-recovered raw i2v clip, single-node
-  //    reservation only), commit at (reserved − addon) via refundLoopTrimAddon
-  //    INSTEAD of the plain commit — deliberately here, AFTER the CAS win,
-  //    so a failed finalize never strands the log outside `reserved` (which
-  //    silently defeated the exhaustion refund — audit P0.3).
+  //    both branches; null usageLogId is a graceful no-op). When an addon that
+  //    was not delivered must come off (a loop trim, a voiced run's voice;
+  //    single-node reservation only), commit the hold without it via
+  //    refundLoopTrimAddon INSTEAD of the plain commit — deliberately here,
+  //    AFTER the CAS win, so a failed finalize never strands the log outside
+  //    `reserved` (which silently defeated the exhaustion refund — audit P0.3).
   //    A metered charge (`meteredBaseCredits`) takes the plain commit instead:
   //    it already prices exactly what was delivered, add-on included only when
   //    it was — and `heldCommitArgs` is the one mapping approve replays too.

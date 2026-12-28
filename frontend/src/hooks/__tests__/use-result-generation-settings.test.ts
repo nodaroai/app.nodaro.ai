@@ -10,7 +10,10 @@ import {
   useResultJobOutput,
   type ResultGenerationSettings,
 } from "@/hooks/use-result-generation-settings"
+import { getModelIdentifier } from "@/components/editor/config-panels/helpers"
+import { applyVideoAudioToggle } from "@nodaro/shared/models"
 import type { Job } from "@/lib/api"
+import { workflowNode } from "@/test-utils/typed-mocks"
 
 const mockGetJobStatus = vi.fn()
 vi.mock("@/lib/api", () => ({
@@ -146,6 +149,88 @@ describe("selectSettings — video fields", () => {
   })
 })
 
+describe("Apply settings — a Kling result's size, sound and length", () => {
+  const applied = (input: Record<string, unknown>) =>
+    buildAppliedConfigPatch(selectSettings({ input_data: input } as unknown as Job), { includePrompt: false })
+  const SHOTS = [{ prompt: "a", duration: 5 }, { prompt: "b", duration: 6 }]
+
+  // What a run recorded, and the price of the clip it made. A job says a size
+  // and a sound only when its node had them set.
+  const RESULTS: Array<[string, Record<string, unknown>, string]> = [
+    ["an untouched Kling 3.0 node", { provider: "kling-3.0", aspectRatio: "16:9", duration: 5 }, "kling-3.0:5s:1080p:audio"],
+    ["a silent 720p Kling 3.0 node", { provider: "kling-3.0", duration: 3, mode: "std", sound: false }, "kling-3.0:3s:720p"],
+    ["a Kling 3.0 node sized by its resolution", { provider: "kling-3.0", duration: 8, resolution: "720P" }, "kling-3.0:8s:720p:audio"],
+    ["a Kling 3.0 node with multi-shot on and no shots", { provider: "kling-3.0", duration: 4, sound: false, multiShot: true, shots: [] }, "kling-3.0:4s:1080p:audio"],
+    ["a Kling 3.0 run that recorded no length", { provider: "kling-3.0" }, "kling-3.0:5s:1080p:audio"],
+    ["an untouched Kling 2.6 node", { provider: "kling", aspectRatio: "16:9", duration: 5 }, "kling:5s"],
+    ["a Kling 2.6 node with sound", { provider: "kling", duration: 10, sound: true }, "kling:10s:audio"],
+  ]
+  const NODES: Array<Record<string, unknown>> = [
+    { provider: "kling-3.0", duration: 10, mode: "4K", sound: false },
+    { provider: "kling-3.0", duration: 10, kling3Mode: "4K", kling3Sound: false, resolution: "1080P" },
+    { provider: "kling-3.0", duration: 5, multiShot: true, shots: SHOTS },
+    { provider: "kling", duration: 5, sound: true },
+    { provider: "kling", duration: 5, kling3Sound: true },
+    { provider: "seedance-2-5", duration: 5, resolution: "480p" },
+  ]
+  it.each(RESULTS)("the result of %s: a node it is applied to runs that clip again, whatever the node was set to", (_name, input, creditId) => {
+    for (const before of NODES) {
+      const node = workflowNode("v", "generate-video", { ...before, ...applied(input) })
+      expect(getModelIdentifier(node, [], [node]), JSON.stringify(before)).toBe(creditId)
+    }
+  })
+
+  it("Kling 3.0: the size it rendered comes back in the setting a run reads first, the older names emptied", () => {
+    expect(applied({ provider: "kling-3.0", mode: "std", resolution: "1080P", sound: false })).toStrictEqual({
+      providers: undefined, provider: "kling-3.0", duration: 5, mode: "std", kling3Mode: undefined, resolution: "720P", sound: false, kling3Sound: undefined, multiShot: false, referenceTaskType: undefined,
+    })
+    // 4K is a mode only: the resolution stays the one recorded.
+    expect(applied({ provider: "kling-3.0", mode: "4K", resolution: "1080P" })).toMatchObject({ mode: "4K", resolution: "1080P" })
+    expect(applied({ provider: "kling-3.0", resolution: "720P" })).toMatchObject({ mode: "std", resolution: "720P" })
+  })
+
+  it("a multi-shot result: the length its shots add up to, with sound; the node's own multi-shot settings are left alone", () => {
+    const patch = applied({ provider: "kling-3.0", duration: 4, sound: false, multiShot: true, shots: SHOTS })
+    expect(patch).toMatchObject({ mode: "pro", duration: 11, sound: true })
+    expect(["multiShot" in patch, "shots" in patch]).toEqual([false, false])
+  })
+
+  it("a Kling 3.0 result that was not multi-shot turns multi-shot off, and the node keeps its shots", () => {
+    const patch = applied({ provider: "kling-3.0", duration: 5 })
+    expect([patch.multiShot, "shots" in patch]).toEqual([false, false])
+  })
+
+  it("Kling 2.6: its sound comes back; another model's `sound` and `mode` are left alone", () => {
+    expect(applied({ provider: "kling", sound: true })).toMatchObject({ sound: true, kling3Sound: undefined })
+    const other = applied({ provider: "kling-turbo", mode: "std", sound: true, multiShot: true, resolution: "1080p" })
+    expect([other.resolution, "mode" in other, "sound" in other, "multiShot" in other]).toEqual(["1080p", false, false, false])
+  })
+})
+
+describe("Apply settings — the sound of a model that has it unless it is turned off", () => {
+  type Sound = { sound?: boolean; kling3Sound?: boolean; generateAudio?: boolean }
+  /** The switch the model is sent: undefined leaves its own default, on. */
+  const runsWithSound = (provider: string, { sound, kling3Sound, generateAudio }: Sound) => {
+    const body: Record<string, unknown> = {}
+    applyVideoAudioToggle(body, provider, { sound: sound ?? kling3Sound, generateAudio })
+    return Object.values(body)[0] !== false
+  }
+  const RECORDED: Sound[] = [{ generateAudio: true }, { generateAudio: false }, { sound: true }, { sound: false }, { generateAudio: true, sound: false }, { generateAudio: false, sound: true }, {}]
+  const LEFT: Sound[] = [{}, { sound: true }, { sound: false }, { kling3Sound: true }, { kling3Sound: false }, { generateAudio: true }, { generateAudio: false }]
+
+  it.each(["seedance-2-fast", "seedance-2-5", "wan-3", "happywan-prime", "vidu-q4", "magi-2", "pixverse-v7", "kling-4-5-preview", "kling-3-omni", "pixverse-v6-max"])("%s: the node makes the sound the result was made with, whatever it was set to", (provider) => {
+    const wrong: string[] = []
+    for (const recorded of RECORDED) for (const left of LEFT) {
+      const settings = selectSettings({ input_data: { provider, ...recorded } } as unknown as Job)
+      const node: Sound = { ...left, ...buildAppliedConfigPatch(settings, { includePrompt: false }) }
+      const ran = runsWithSound(provider, recorded)
+      if (runsWithSound(provider, node) !== ran) wrong.push(`${JSON.stringify(recorded)} onto ${JSON.stringify(left)}`)
+      if (settings.generateAudio !== undefined && settings.generateAudio !== ran) wrong.push(`${JSON.stringify(recorded)} is shown as ${settings.generateAudio}`)
+    }
+    expect(wrong).toEqual([])
+  })
+})
+
 describe("Apply settings — Seedance 2.5 reference task type", () => {
   // Applying a past video result reproduces that run: the task type it
   // declared comes back with the ratio and length it ran at, and a run of a
@@ -154,19 +239,22 @@ describe("Apply settings — Seedance 2.5 reference task type", () => {
   const applied = (input: Record<string, unknown>) =>
     buildAppliedConfigPatch(selectSettings({ input_data: input } as unknown as Job), { includePrompt: false })
 
+  /** These runs asked for no sound and had the model's own: the node is left asking for none, under any name. */
+  const ASKED_NO_SOUND = { providers: undefined, generateAudio: undefined, sound: undefined, kling3Sound: undefined }
+
   it("a declared Edit comes back with the ratio and length it ran at", () => {
     expect(applied({ provider: "seedance-2-5", aspectRatio: "adaptive", resolution: "720p", duration: -1, referenceTaskType: "edit" })).toStrictEqual({
-      providers: undefined, provider: "seedance-2-5", aspectRatio: "adaptive", resolution: "720p", duration: -1, referenceTaskType: "edit",
+      ...ASKED_NO_SOUND, provider: "seedance-2-5", aspectRatio: "adaptive", resolution: "720p", duration: -1, referenceTaskType: "edit",
     })
     expect(applied({ provider: "seedance-2-5", aspectRatio: "adaptive", duration: 8, referenceTaskType: "extend" })).toStrictEqual({
-      providers: undefined, provider: "seedance-2-5", aspectRatio: "adaptive", duration: 8, referenceTaskType: "extend",
+      ...ASKED_NO_SOUND, provider: "seedance-2-5", aspectRatio: "adaptive", duration: 8, referenceTaskType: "extend",
     })
   })
 
   it("a run of a model that takes it and declared none sets the node back to Auto (the key removed)", () => {
     for (const recorded of [undefined, "auto", "Edit"]) {
       const patch = applied({ provider: "seedance-2-5", aspectRatio: "16:9", duration: 5, referenceTaskType: recorded })
-      expect(patch, String(recorded)).toStrictEqual({ providers: undefined, provider: "seedance-2-5", aspectRatio: "16:9", duration: 5, referenceTaskType: undefined })
+      expect(patch, String(recorded)).toStrictEqual({ ...ASKED_NO_SOUND, provider: "seedance-2-5", aspectRatio: "16:9", duration: 5, referenceTaskType: undefined })
       expect(patch).toHaveProperty("referenceTaskType")
     }
   })
@@ -180,6 +268,8 @@ describe("Apply settings — Seedance 2.5 reference task type", () => {
     const kling = applied({ provider: "kling-3.0", aspectRatio: "16:9", duration: 5, referenceTaskType: "edit" })
     expect(kling).toStrictEqual({
       providers: undefined, provider: "kling-3.0", aspectRatio: "16:9", duration: 5, referenceTaskType: undefined,
+      // The model's own size and sound, which this run rendered.
+      mode: "pro", kling3Mode: undefined, resolution: "1080P", sound: true, kling3Sound: undefined, multiShot: false,
     })
     expect(kling).toHaveProperty("referenceTaskType")
   })
@@ -194,14 +284,14 @@ describe("Apply settings — Seedance 2.5 reference task type", () => {
     // ran at, and none sets the node back to Auto (the key removed). The
     // draft flag itself is never re-applied.
     expect(applied({ provider: "seedance-2-5", aspectRatio: "adaptive", resolution: "480p", duration: -1, draft: true, referenceTaskType: "edit" })).toStrictEqual({
-      providers: undefined, provider: "seedance-2-5", aspectRatio: "adaptive", resolution: "480p", duration: -1, referenceTaskType: "edit",
+      ...ASKED_NO_SOUND, provider: "seedance-2-5", aspectRatio: "adaptive", resolution: "480p", duration: -1, referenceTaskType: "edit",
     })
     expect(applied({ provider: "seedance-2-5", aspectRatio: "adaptive", resolution: "480p", duration: 8, draft: true, referenceTaskType: "extend" })).toStrictEqual({
-      providers: undefined, provider: "seedance-2-5", aspectRatio: "adaptive", resolution: "480p", duration: 8, referenceTaskType: "extend",
+      ...ASKED_NO_SOUND, provider: "seedance-2-5", aspectRatio: "adaptive", resolution: "480p", duration: 8, referenceTaskType: "extend",
     })
     for (const recorded of [undefined, "auto"]) {
       const patch = applied({ provider: "seedance-2-5", aspectRatio: "16:9", resolution: "480p", duration: 5, draft: true, referenceTaskType: recorded })
-      expect(patch, String(recorded)).toStrictEqual({ providers: undefined, provider: "seedance-2-5", aspectRatio: "16:9", resolution: "480p", duration: 5, referenceTaskType: undefined })
+      expect(patch, String(recorded)).toStrictEqual({ ...ASKED_NO_SOUND, provider: "seedance-2-5", aspectRatio: "16:9", resolution: "480p", duration: 5, referenceTaskType: undefined })
       expect(patch).toHaveProperty("referenceTaskType")
     }
   })

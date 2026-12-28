@@ -14,11 +14,12 @@
  * the migration is complete.
  */
 
-import { GROK_EXTEND_PROVIDER, MAX_VIDEO_PROMPT_CHARS_BY_PROVIDER, PIXVERSE_V6_EXTEND_PROVIDER, requestImageLimit } from "@nodaro/shared/models"
+import { GROK_EXTEND_PROVIDER, MAX_VIDEO_PROMPT_CHARS_BY_PROVIDER, PIXVERSE_V6_EXTEND_PROVIDER, requestImageLimit, videoDefaultResolution } from "@nodaro/shared/models"
 import { FLUX_3_KLEIN_DEFAULT_RESOLUTION, KLING_IMAGE_4_DEFAULT_RESOLUTION, SEEDREAM_5_5_DEFAULT_RESOLUTION, type Flux3KleinResolution, type KlingImage4Resolution, type Seedream55Resolution } from "@nodaro/shared/model-catalog"
 import { confirmedByRun, ENABLE_SAFETY_CHECKER_LEVER, NSFW_CHECKER_LEVER, NSFW_CHECKER_SENT_FALSE_LEVER, type SafetyLever, MODERATION_LEVER } from "../safety-levers.js"
 import { GEMINI_TTS_WIRE_MODELS } from "./gemini-tts-models.js"
 import type { ImageInputLimits } from "./image-input-limits.js"
+import { KLING_AVATAR_KIE_TENTHS_PER_SEC } from "./kling-cost.js"
 
 /** 1 KIE credit = $0.005 USD */
 export const KIE_CREDIT_USD = 0.005
@@ -1560,10 +1561,13 @@ export const KIE_IMAGE_MODELS: Record<string, KieModelConfig> = {
 // Verified against docs.kie.ai - 2024
 //
 // The Seedance entries' `cost` (2.0, 2.0 Fast, 2.0 Mini, 2.5, 2.5 Flash, in
-// both maps) is a floor of two seconds at 720p with no reference video, not a
-// run's cost. These models bill per second; the charge is the per-second
-// composite (credits.ts), never this figure. It is only the provider cost an
-// adapter reports when the task record names no credits, and:
+// both maps) is a floor, not a run's cost: two seconds at 720p with no
+// reference video, and on 2.0 Fast and 2.0 Mini, whose shortest 480p clip costs
+// less than that, a round figure below the cheapest run
+// (ee/billing/__tests__/seedance-2-pricing.test.ts). These models bill per
+// second; the charge is the per-second composite (credits.ts), never this
+// figure. It is only the provider cost an adapter reports when the task record
+// names no credits, and:
 //  - Seedance 2.5 and 2.5 Flash: the worker replaces it with the figure for the
 //    seconds it measured (`withMeasuredRenderCost`, video-ai.ts), and the row's
 //    display cost follows (lib/job-cost-columns.ts). An unmeasured run keeps it.
@@ -1584,7 +1588,7 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
     cost: 0.285,  // (6s, 1080p)
     imageParam: "image_url",  // single URL (NOT array!)
     extraParams: { prompt_optimizer: false },
-    allowedDurations: [5],  // Hailuo produces ~5 second videos
+    allowedDurations: [5],  // the length its request names; the clip it renders is 6 s
     supportsEndFrame: true,
     endFrameParam: "end_image_url",  // Optional end frame parameter
   },
@@ -1608,9 +1612,8 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
   // Kling family - VERIFIED: docs.kie.ai/market/kling/image-to-video
   "kling": {
     model: "kling-2.6/image-to-video",
-    credits: 55,
-    cost: 0.275,  // (5s, no audio default)
-    // NOTE: 5s+audio=110, 10s=110, 10s+audio=220 — variable pricing by duration/audio
+    credits: 63,
+    cost: 0.315,  // (5s, no audio default) — a run's own length and sound: kling-cost.ts
     imageParam: "image_urls",  // array format (maxItems: 1, no end frame support)
     extraParams: { sound: false, duration: "5" },
     allowedDurations: [5, 10],  // Kling supports 5 or 10 second videos
@@ -1619,9 +1622,8 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
   // VERIFIED: docs.kie.ai/market/kling/v2-5-turbo-image-to-video-pro
   "kling-turbo": {
     model: "kling/v2-5-turbo-image-to-video-pro",
-    credits: 42,
-    cost: 0.21,  // (5s default)
-    // NOTE: 10s = — variable pricing by duration
+    credits: 63,
+    cost: 0.315,  // (5s default) — a run's own length: kling-cost.ts
     imageParam: "image_url",  // single URL for start frame
     extraParams: { duration: "5", cfg_scale: 0.5 },
     allowedDurations: [5, 10],  // Kling Turbo supports 5 or 10 second videos
@@ -1645,13 +1647,13 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
   // Grok - VERIFIED: docs.kie.ai/market/grok-imagine/image-to-video
   // That page lists `resolution` among the accepted input params (and
   // MODEL_CATALOG["grok-i2v"].resolutions exposes it as a user lever), hence
-  // acceptsResolution. No value is pinned: with no user choice the request
-  // carries no `resolution` key, exactly as before the lever guard existed.
+  // acceptsResolution. The runner always names the size it is priced at
+  // (grokImagineResolution): 480p, KIE's own default, when the run names none.
   "grok-i2v": {
     model: "grok-imagine/image-to-video",
     safetyLevers: [NSFW_CHECKER_LEVER],
-    credits: 20,
-    cost: 0.10,  // (6s, 720p default)
+    credits: 14.4,
+    cost: 0.072,  // the default render: 6s 480p (grok-imagine-cost.ts has the rates)
     imageParam: "image_urls",  // array format
     maxRefImages: 7,           // up to 7 images total (primary + refs)
     acceptsResolution: true,
@@ -1695,7 +1697,7 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
     cost: 0.41,  // a FLOOR, not 8 s: 2 s @720p with no reference video (41 KIE cr/s × 2). See the Seedance note above KIE_VIDEO_MODELS
     imageParam: "first_frame_url",
     extraParams: {
-      resolution: "720p",
+      resolution: videoDefaultResolution("seedance-2"),
       aspect_ratio: "adaptive",
       duration: 8,
       generate_audio: true,
@@ -1708,15 +1710,15 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
   },
 
   // Seedance 2.0 Fast — docs.kie.ai/market/bytedance/seedance-2-fast
-  // Per-second pricing: 480p no-ref 15.5 cr/s, 480p ref 8 cr/s, 720p no-ref 33 cr/s, 720p ref 20 cr/s
+  // Billed per second, by resolution and reference video. Per-second composites in credits.ts are authoritative.
   "seedance-2-fast": {
     model: "bytedance/seedance-2-fast",
     safetyLevers: [NSFW_CHECKER_SENT_FALSE_LEVER],
-    credits: 66,
-    cost: 0.33,  // a FLOOR, not 8 s: 2 s @720p with no reference video (33 KIE cr/s × 2). See the Seedance note above KIE_VIDEO_MODELS
+    credits: 40,
+    cost: 0.2,  // a FLOOR, not 8 s: below the cheapest run. See the Seedance note above KIE_VIDEO_MODELS
     imageParam: "first_frame_url",
     extraParams: {
-      resolution: "720p",
+      resolution: videoDefaultResolution("seedance-2-fast"),
       aspect_ratio: "adaptive",
       duration: 8,
       generate_audio: true,
@@ -1729,16 +1731,16 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
   },
 
   // Seedance 2.0 Mini — docs.kie.ai/market/bytedance/seedance-2-mini
-  // Budget tier, 480p/720p only. Per-second pricing: 480p no-ref 9.5 cr/s, 480p ref 6 cr/s,
-  // 720p no-ref 20.5 cr/s, 720p ref 12.5 cr/s. Per-second composites in credits.ts are authoritative.
+  // Budget tier, 480p/720p only. Billed per second, by resolution and reference video.
+  // Per-second composites in credits.ts are authoritative.
   "seedance-2-mini": {
     model: "bytedance/seedance-2-mini",
     safetyLevers: [NSFW_CHECKER_SENT_FALSE_LEVER],
-    credits: 41,
-    cost: 0.205,  // a FLOOR, not 8 s: 2 s @720p with no reference video (20.5 KIE cr/s × 2). See the Seedance note above KIE_VIDEO_MODELS
+    credits: 14,
+    cost: 0.07,  // a FLOOR, not 8 s: below the cheapest run. See the Seedance note above KIE_VIDEO_MODELS
     imageParam: "first_frame_url",
     extraParams: {
-      resolution: "720p",
+      resolution: videoDefaultResolution("seedance-2-mini"),
       aspect_ratio: "adaptive",
       duration: 8,
       generate_audio: true,
@@ -1782,7 +1784,7 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
     imageParam: "first_frame_url",
     omitSeed: true,
     extraParams: {
-      resolution: "720p",
+      resolution: videoDefaultResolution("seedance-2-5"),
       aspect_ratio: "adaptive",
       duration: 8,
       generate_audio: true,
@@ -1814,7 +1816,7 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
     imageParam: "first_frame_url",
     omitSeed: true,
     extraParams: {
-      resolution: "720p",
+      resolution: videoDefaultResolution("seedance-2-5-flash"),
       aspect_ratio: "adaptive",
       duration: 8,
       generate_audio: true,
@@ -1851,7 +1853,7 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
     safetyLevers: [NSFW_CHECKER_LEVER],
     credits: 70,
     cost: 0.35,  // (5s, 720p default)
-    // NOTE: 1080p=104.5, 10s-720p=140, 10s-1080p=209.5, 15s-720p=210, 15s-1080p=315
+    // By length and resolution: wan-cost.ts.
     imageParam: "image_urls",  // Array format (max 1)
     extraParams: { resolution: "720p" },
     allowedDurations: [5, 10, 15],
@@ -1874,13 +1876,14 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
   // See: docs.kie.ai/market/wan/2-7-image-to-video.md
   // KIE params: first_frame_url (string) + last_frame_url (string) for end frame
   // docs.kie.ai/market/wan/2-7-image-to-video.md lists `resolution` among the
-  // accepted input params, hence acceptsResolution. No value is pinned — an
-  // intent-less request sends no `resolution` key, exactly as before.
+  // accepted input params, hence acceptsResolution. The runner always sends one
+  // (wan-2-7-video.ts): 1080p, KIE's own default, unless the run asks for 720p.
+  // `credits` / `cost` are that default render's (5s 1080p); a run records its bill.
   "wan-2.7-i2v": {
     model: "wan/2-7-image-to-video",
     safetyLevers: [NSFW_CHECKER_LEVER],
-    credits: 75,
-    cost: 0.375,  // (5s 720p)
+    credits: 120,
+    cost: 0.6,  // (5s 1080p)
     imageParam: "first_frame_url",  // single string; end frame goes to last_frame_url
     supportsEndFrame: true,
     acceptsResolution: true,
@@ -1925,8 +1928,8 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
   "hailuo-2.3-pro": {
     model: "hailuo/2-3-image-to-video-pro",
     safetyLevers: [NSFW_CHECKER_LEVER],
-    credits: 80,
-    cost: 0.40,  // (10s actual from audit)
+    credits: 45,
+    cost: 0.225,  // (6s, 768p default)
     imageParam: "image_url",  // Single URL string
     extraParams: { resolution: "768P" },
     allowedDurations: [6, 10],
@@ -1963,8 +1966,8 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
   "bytedance-lite": {
     model: "bytedance/v1-lite-image-to-video",
     safetyLevers: [NSFW_CHECKER_LEVER, ENABLE_SAFETY_CHECKER_LEVER],
-    credits: 22.5,
-    cost: 0.1125,  // (actual from audit)
+    credits: 10,
+    cost: 0.05,  // default render (5s 480p); a run records its own (seedance-v1.ts)
     imageParam: "image_url",  // Single URL string
     extraParams: { resolution: "480p" },
     allowedDurations: [5, 10],
@@ -1976,8 +1979,8 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
   "bytedance-pro": {
     model: "bytedance/v1-pro-image-to-video",
     safetyLevers: [NSFW_CHECKER_LEVER, ENABLE_SAFETY_CHECKER_LEVER],
-    credits: 70,
-    cost: 0.35,  // (actual from audit)
+    credits: 23.1,
+    cost: 0.1155,  // default render (5s 480p); a run records its own (seedance-v1.ts)
     imageParam: "image_url",  // Single URL string
     extraParams: { resolution: "480p" },
     allowedDurations: [5, 10],
@@ -1988,8 +1991,8 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
   "bytedance-pro-fast": {
     model: "bytedance/v1-pro-fast-image-to-video",
     safetyLevers: [NSFW_CHECKER_LEVER],
-    credits: 36,
-    cost: 0.18,  // (actual from audit)
+    credits: 20.52,
+    cost: 0.1026,  // default render (5s 720p); a run records its own (seedance-v1.ts)
     imageParam: "image_url",  // Single URL string
     extraParams: { resolution: "720p" },
     allowedDurations: [5, 10],
@@ -2025,8 +2028,8 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
   // See: docs.kie.ai (gemini-omni-video)
   "gemini-omni-video": {
     model: "gemini-omni-video",
-    credits: 90,               // KIE credits for the cheapest tier (audit display)
-    cost: 0.45,                // USD display fallback only — real cost via STATIC composites
+    credits: 72,               // KIE credits for the default 8s 720p render (audit display)
+    cost: 0.36,                // USD display fallback only — real cost from the per-second rate
     allowedDurations: [4, 6, 8, 10],
   },
 
@@ -2320,7 +2323,7 @@ export const KIE_VIDEO_MODELS: Record<string, KieModelConfig> = {
     allowedDurations: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45],
   },
 
-  // Gemini Omni Flash 1.1 — the faster/cheaper Omni tier. Same multimodal
+  // Gemini Omni Flash 1.1 — the faster Omni tier. Same multimodal
   // request shape as gemini-omni-video (runGeminiOmni builds `image_urls` +
   // `video_list` itself, so no imageParam), but note the KIE id carries the
   // `google/` prefix where the pro sibling's is the bare `gemini-omni-video`.
@@ -2358,7 +2361,7 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
     credits: 57,
     cost: 0.285,  // (6s, 1080p)
     extraParams: { prompt_optimizer: false },
-    allowedDurations: [5],  // Hailuo produces ~5 second videos
+    allowedDurations: [5],  // the length its request names; the clip it renders is 6 s
   },
 
   // VEO 3.1 Lite T2V - Uses SPECIAL API endpoint: /api/v1/veo/generate
@@ -2374,16 +2377,15 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
   // Kling family - VERIFIED: docs.kie.ai/market/kling/text-to-video
   "kling": {
     model: "kling-2.6/text-to-video",
-    credits: 55,
-    cost: 0.275,  // (5s, no audio default)
-    // NOTE: 5s+audio=110, 10s=110, 10s+audio=220
+    credits: 63,
+    cost: 0.315,  // (5s, no audio default) — a run's own length and sound: kling-cost.ts
     extraParams: { sound: false, aspect_ratio: "16:9", duration: "5" },
     allowedDurations: [5, 10],  // Kling supports 5 or 10 second videos
   },
   "kling-turbo": {
     model: "kling/v2-5-turbo-text-to-video-pro",
-    credits: 42,
-    cost: 0.21,  // (5s default)
+    credits: 63,
+    cost: 0.315,  // (5s default) — a run's own length: kling-cost.ts
     extraParams: { duration: "5", cfg_scale: 0.5 },
     allowedDurations: [5, 10],  // Kling Turbo supports 5 or 10 second videos
   },
@@ -2392,8 +2394,8 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
   "grok": {
     model: "grok-imagine/text-to-video",
     safetyLevers: [NSFW_CHECKER_LEVER],
-    credits: 20,
-    cost: 0.10,  // (6s, 720p default)
+    credits: 27,
+    cost: 0.135,  // the default render: 6s 720p (grok-imagine-cost.ts has the rates)
     extraParams: { aspect_ratio: "16:9", mode: "normal", duration: "6", resolution: "720p" },
     allowedDurations: [6, 10],  // Grok supports 6 or 10 second videos
   },
@@ -2416,7 +2418,7 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
     credits: 82,
     cost: 0.41,  // a FLOOR, not 8 s: 2 s @720p with no reference video (41 KIE cr/s × 2). See the Seedance note above KIE_VIDEO_MODELS
     extraParams: {
-      resolution: "720p",
+      resolution: videoDefaultResolution("seedance-2"),
       aspect_ratio: "adaptive",
       duration: 8,
       generate_audio: true,
@@ -2430,10 +2432,10 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
   "seedance-2-fast": {
     model: "bytedance/seedance-2-fast",
     safetyLevers: [NSFW_CHECKER_SENT_FALSE_LEVER],
-    credits: 66,
-    cost: 0.33,  // a FLOOR, not 8 s: 2 s @720p with no reference video (33 KIE cr/s × 2). See the Seedance note above KIE_VIDEO_MODELS
+    credits: 40,
+    cost: 0.2,  // a FLOOR, not 8 s: below the cheapest run. See the Seedance note above KIE_VIDEO_MODELS
     extraParams: {
-      resolution: "720p",
+      resolution: videoDefaultResolution("seedance-2-fast"),
       aspect_ratio: "adaptive",
       duration: 8,
       generate_audio: true,
@@ -2447,10 +2449,10 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
   "seedance-2-mini": {
     model: "bytedance/seedance-2-mini",
     safetyLevers: [NSFW_CHECKER_SENT_FALSE_LEVER],
-    credits: 41,
-    cost: 0.205,  // a FLOOR, not 8 s: 2 s @720p with no reference video (20.5 KIE cr/s × 2). See the Seedance note above KIE_VIDEO_MODELS
+    credits: 14,
+    cost: 0.07,  // a FLOOR, not 8 s: below the cheapest run. See the Seedance note above KIE_VIDEO_MODELS
     extraParams: {
-      resolution: "720p",
+      resolution: videoDefaultResolution("seedance-2-mini"),
       aspect_ratio: "adaptive",
       duration: 8,
       generate_audio: true,
@@ -2473,7 +2475,7 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
     cost: 0.63,  // a FLOOR, not 8 s: 2 s @720p with no reference video (63 KIE cr/s × 2). See the Seedance note above KIE_VIDEO_MODELS
     omitSeed: true,
     extraParams: {
-      resolution: "720p",
+      resolution: videoDefaultResolution("seedance-2-5"),
       aspect_ratio: "adaptive",
       duration: 8,
       generate_audio: true,
@@ -2493,7 +2495,7 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
     cost: 0.41,  // a FLOOR, not 8 s: 2 s @720p with no reference video (41 KIE cr/s × 2). See the Seedance note above KIE_VIDEO_MODELS
     omitSeed: true,
     extraParams: {
-      resolution: "720p",
+      resolution: videoDefaultResolution("seedance-2-5-flash"),
       aspect_ratio: "adaptive",
       duration: 8,
       generate_audio: true,
@@ -2519,9 +2521,8 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
   "wan": {
     model: "wan/2-6-text-to-video",
     safetyLevers: [NSFW_CHECKER_LEVER],
-    credits: 104.5,
-    cost: 0.5225,  // (5s, 1080p default)
-    // NOTE: 720p=70, 10s-720p=140, 10s-1080p=209.5, 15s-720p=210, 15s-1080p=315
+    credits: 105,
+    cost: 0.525,  // (5s, 1080p default); by length and resolution: wan-cost.ts
     extraParams: { resolution: "1080p" },
     allowedDurations: [5, 10, 15],
   },
@@ -2541,7 +2542,7 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
     model: "bytedance/v1-lite-text-to-video",
     safetyLevers: [NSFW_CHECKER_LEVER, ENABLE_SAFETY_CHECKER_LEVER],
     credits: 22.5,
-    cost: 0.1125,  // (actual from audit)
+    cost: 0.1125,  // default render (5s 720p); a run records its own (seedance-v1.ts)
     extraParams: { aspect_ratio: "16:9", resolution: "720p" },
     allowedDurations: [5, 10],
   },
@@ -2550,8 +2551,8 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
   "bytedance-pro": {
     model: "bytedance/v1-pro-text-to-video",
     safetyLevers: [NSFW_CHECKER_LEVER, ENABLE_SAFETY_CHECKER_LEVER],
-    credits: 70,
-    cost: 0.35,  // (actual from audit)
+    credits: 51.3,
+    cost: 0.2565,  // default render (5s 720p); a run records its own (seedance-v1.ts)
     extraParams: { aspect_ratio: "16:9", resolution: "720p" },
     allowedDurations: [5, 10],
   },
@@ -2562,7 +2563,7 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
     safetyLevers: [NSFW_CHECKER_LEVER],
     credits: 80,
     cost: 0.40,  // (5s, 720p default)
-    // NOTE: 480p=40, 580p=60
+    // By resolution: wan-cost.ts (480p is half).
     extraParams: { aspect_ratio: "16:9", resolution: "720p" },
     allowedDurations: [5],
   },
@@ -2579,8 +2580,8 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
   // Gemini Omni Video T2V — multimodal text-to-video via standard market endpoint.
   "gemini-omni-video": {
     model: "gemini-omni-video",
-    credits: 90,               // KIE credits for the cheapest tier (audit display)
-    cost: 0.45,                // USD display fallback only — real cost via STATIC composites
+    credits: 72,               // KIE credits for the default 8s 720p render (audit display)
+    cost: 0.36,                // USD display fallback only — real cost from the per-second rate
     allowedDurations: [4, 6, 8, 10],
   },
 
@@ -2769,13 +2770,13 @@ export const KIE_TEXT_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
   // Wan 2.7 T2V — 2–15s, 720p/1080p
   // See: docs.kie.ai/market/wan/2-7-text-to-video.md
   // docs.kie.ai/market/wan/2-7-text-to-video.md lists `resolution` among the
-  // accepted input params — same schema fact as the wan-2.7-i2v sibling, and
-  // likewise no pinned value.
+  // accepted input params — same schema fact as the wan-2.7-i2v sibling, sent
+  // the same way.
   "wan-2.7-t2v": {
     model: "wan/2-7-text-to-video",
     safetyLevers: [NSFW_CHECKER_LEVER],
-    credits: 75,
-    cost: 0.375,  // (5s 720p)
+    credits: 120,
+    cost: 0.6,  // (5s 1080p)
     aspectRatioParam: "ratio",  // KIE uses "ratio" not "aspect_ratio" for this model
     acceptsResolution: true,
     allowedDurations: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
@@ -2810,8 +2811,8 @@ export const KIE_VIDEO_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
   "wan": {
     model: "wan/2-6-video-to-video",
     safetyLevers: [NSFW_CHECKER_LEVER],
-    credits: 70,
-    cost: 0.35,  // (5s, 720p default)
+    credits: 105,
+    cost: 0.525,  // (5s, 1080p default); by length and resolution: wan-cost.ts
     imageParam: "video_urls",  // Array format: ["video_url"]
     extraParams: {},
   },
@@ -2825,8 +2826,8 @@ export const KIE_VIDEO_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
   "wan-flash": {
     model: "wan/2-6-flash-video-to-video",
     safetyLevers: [NSFW_CHECKER_LEVER],
-    credits: 40,
-    cost: 0.20,  // Estimated — flash variant ~57% of standard
+    credits: 30,
+    cost: 0.15,  // (5s, 1080p default, no audio); by length, resolution and audio: wan-cost.ts
     imageParam: "video_urls",
     extraParams: {},
   },
@@ -2966,24 +2967,26 @@ export const KIE_LIP_SYNC_MODELS: Record<string, KieModelConfig> = {
   // Kling AI Avatar
   "kling-avatar": {
     model: "kling/ai-avatar-standard",
-    credits: 112,
-    cost: 0.56,  // 8 cr/sec * ~14s = (720p)
+    credits: 151.5,
+    cost: 0.7575,  // 15 s of audio (720p)
+    kieCreditsPerAudioSecond: KLING_AVATAR_KIE_TENTHS_PER_SEC["kling-avatar"] / 10,
     imageParam: "image_url",
     extraParams: {},
   },
   "kling-avatar-pro": {
     model: "kling/ai-avatar-pro",
-    credits: 224,
-    cost: 1.12,  // 16 cr/sec * ~14s = (1080p)
+    credits: 303,
+    cost: 1.515,  // 15 s of audio (1080p)
+    kieCreditsPerAudioSecond: KLING_AVATAR_KIE_TENTHS_PER_SEC["kling-avatar-pro"] / 10,
     imageParam: "image_url",
     extraParams: {},
   },
 
-  // Infinitalk (up to 15 sec audio, 3–/sec by resolution)
+  // Infinitalk (up to 15 sec audio, 3–12 cr/sec by resolution)
   "infinitalk": {
     model: "infinitalk/from-audio",
-    credits: 168,
-    cost: 0.84,  // 12 cr/sec * ~14s = (720p max)
+    credits: 180,
+    cost: 0.9,  // 12 cr/sec * 15s (720p max)
     imageParam: "image_url",
     extraParams: { resolution: "720p" },
   },
@@ -3199,9 +3202,8 @@ export const KIE_SPEECH_TO_VIDEO_MODELS: Record<string, KieModelConfig> = {
   "wan-s2v": {
     model: "wan/2-2-a14b-speech-to-video-turbo",
     safetyLevers: [NSFW_CHECKER_LEVER],
-    credits: 12,
-    cost: 0.06,  // (480p default)
-    // NOTE: 580p, 720p
+    credits: 60,
+    cost: 0.3,  // the default run: 12 cr/sec * 5s at 480p (580p 18, 720p 24 cr/sec)
     imageParam: "image_url",
     extraParams: { resolution: "480p" },
   },

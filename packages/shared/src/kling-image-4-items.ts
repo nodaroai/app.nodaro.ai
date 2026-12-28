@@ -11,9 +11,9 @@ import {
   GPT_IMAGE_2_6_MOODBOARD_MAX_IMAGES,
 } from "./gpt-image-2-6.js"
 import { KLING_IMAGE_4_SUBJECT_MAX_VIEWS, KLING_IMAGE_4_SUBJECT_MIN_VIEWS, isKlingImage4I2i } from "./kling-image-4.js"
-import { nodeRefTokens, referenceModalityForHandle } from "./node-refs.js"
-import { wiredCharacterNamesOf, wiredCharacterSlug } from "./wired-character-names.js"
-import { resolveEffectiveSourceType } from "./entity-image-handle.js"
+import { nodeRefTokens, referenceModalityForHandle, sheetPanelsOnWire } from "./node-refs.js"
+import { aliasRetiredCharacterMentions, wiredCharacterNamesOf, wiredCharacterSlug } from "./wired-character-names.js"
+import { ENTITY_IMAGE_HANDLE_TYPES, resolveEffectiveSourceType } from "./entity-image-handle.js"
 import { entityImageUrl } from "./entity-image-url.js"
 import { characterMentionableAssetArrays } from "./character-variant-assets.js"
 import { characterMentionSlug, findCharacterMentionTokens } from "./character-mention-slug.js"
@@ -69,6 +69,21 @@ function knownPrompt(data: Record<string, unknown>, nodeId: string, edges: reado
 }
 
 /**
+ * Whether an edit is known to send one picture of each node wired in, as it does
+ * once its wired media were put in an order (`connectedMediaOrder`). Not said of
+ * one that is also given a mask, an entity or a character attached by hand: each
+ * may send more than is counted for it, and an estimate is never below the run.
+ */
+function sendsOnePictureOfEach(model: string, data: Record<string, unknown>, wires: readonly ImageInputGraphEdge[], byId: ReadonlyMap<string, ImageInputGraphNode>): boolean {
+  const listed = (v: unknown): readonly unknown[] => (Array.isArray(v) ? v : [])
+  return isKlingImage4I2i(model)
+    && listed(data.connectedMediaOrder).length > 0
+    && listed(data.characterDefinitionIds).length === 0
+    && !listed(data.extraRefs).some((r) => !!(r as { characterSlug?: unknown } | null)?.characterSlug)
+    && !wires.some((e) => e.targetHandle === "mask" || ENTITY_IMAGE_HANDLE_TYPES.has(resolveEffectiveSourceType(byId.get(e.source)?.type ?? undefined, e.sourceHandle) ?? ""))
+}
+
+/**
  * The input items a Kling Image 4.0 node will send, for an estimate: every
  * image its data lists and every wire brings, each counted once (a repeat by
  * its url, a source wired twice by its output), and each character's images
@@ -96,7 +111,10 @@ export function klingImage4EstimatedItems(
   const names = wiredCharacterNamesOf(nodeId, nodes, edges)
   const prompt = knownPrompt(data, nodeId, edges)
   const slugs = [...names.values()].map((n) => n.slug).filter((s): s is string => !!s)
-  const tokens = prompt !== undefined ? findCharacterMentionTokens(prompt, slugs) : undefined
+  const tokens = prompt !== undefined ? findCharacterMentionTokens(aliasRetiredCharacterMentions(prompt, names), slugs) : undefined
+  const oneOfEach = sendsOnePictureOfEach(model, data, edges.filter((e) => e.target === nodeId), byId)
+  // A Reference Sheet's panels are one image each; the picture of the sheet itself goes in their place when each node sends one.
+  const panelsOn = (e: ImageInputGraphEdge) => (oneOfEach && entityImageUrl(byId.get(e.source)?.data) ? undefined : sheetPanelsOnWire(e, nodes))
   let imageWires = 0
   for (const e of edges) {
     if (e.target !== nodeId) continue
@@ -104,8 +122,11 @@ export function klingImage4EstimatedItems(
     const isRef = referenceModalityForHandle(handle) === "image"
     if (handle === "image") {
       imageWires += 1
-      // The first `image` wire is the source, which an edit counts itself.
-      if (imageWires === 1) continue
+      // The first `image` wire is the source, which an edit counts itself: of a Reference Sheet's panels, the first.
+      if (imageWires === 1) {
+        for (const url of panelsOn(e)?.slice(1) ?? []) add(`url:${url}`)
+        continue
+      }
     } else if (!isRef && handle !== "assets") continue
     const plain = `wire:${e.source}:${e.sourceHandle ?? ""}`
     const n = byId.get(e.source)
@@ -133,13 +154,13 @@ export function klingImage4EstimatedItems(
         add(portraitKey, subject)
       } else {
         for (const t of mine) {
-          const key = t.variantSlug ? views.get(t.variantSlug) : portraitKey
-          if (key) add(key, subject)
+          // A third part that names no view gives the portrait a role (`@maya:1:clothes`).
+          add((t.variantSlug ? views.get(t.variantSlug) : undefined) ?? portraitKey, subject)
         }
       }
       continue
     }
-    add(plain)
+    for (const key of panelsOn(e)?.map((url) => `url:${url}`) ?? [plain]) add(key)
   }
   const urls = (v: unknown): string[] => (Array.isArray(v) ? v.filter((u): u is string => typeof u === "string" && u.length > 0) : [])
   const one = (v: unknown): string[] => (typeof v === "string" && v.length > 0 ? [v] : [])
@@ -147,7 +168,7 @@ export function klingImage4EstimatedItems(
   // entries, or the older single `referenceImageUrl`); a list of plain strings
   // (written by an older client) is counted too, so the estimate is never low.
   const manual = manualReferenceImages(data).map((r) => r.url).filter((u): u is string => typeof u === "string" && u.length > 0)
-  for (const url of [...manual, ...urls(data.referenceImageUrls), ...one(data.baseImageUrl), ...one(data.sourceImageUrl)]) {
+  for (const url of [...manual, ...urls(data.referenceImageUrls), ...urls(data.extractedReferenceUrls), ...one(data.baseImageUrl), ...one(data.sourceImageUrl)]) {
     add(`url:${url}`)
   }
   if (Array.isArray(data.extraRefs)) {

@@ -13,8 +13,7 @@ import { abortNodeRun } from "@/lib/node-run-abort"
 import { RUN_BUTTON_CLASS } from "@/lib/run-button-style"
 import { NodeSettingsButton } from "./node-settings-button"
 import { shouldConfirmDiscard, suppressDiscardConfirm } from "@/lib/run-confirm-pref"
-import { getListInputForNode } from "@/components/editor/workflow-editor/node-input-resolver"
-import { REPEATABLE_NODE_TYPES, getEffectiveRepeatCount } from "@nodaro/shared/workflow"
+import { nodeRunCount } from "@/components/editor/workflow-editor/node-run-count"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -89,33 +88,27 @@ export function RunNodeButton({ nodeId, credits, creditsFrom, creditsEstimate, i
         // "running" — not only once the caller's `isRunning` prop turns true.
         nodeStatus: d?.executionStatus as string | undefined,
         nodeType: node?.type,
-        // Credit math reads the whole `data` (getEffectiveRepeatCount +
-        // getListInputForNode), so fingerprint it wholesale to guarantee no
-        // missed field; `undefined` (node gone) keeps the memo from running.
+        // Credit math reads the whole `data` (nodeRunCount), so fingerprint
+        // it wholesale to guarantee no missed field; `undefined` (node gone)
+        // keeps the memo from running.
         nodeFingerprint: node ? JSON.stringify(d ?? {}) : undefined,
         edgeFingerprint: fp,
       }
     }),
   )
 
-  const { fanOutCount, repeatCount } = useMemo(() => {
-    if (nodeFingerprint === undefined || !credits || credits <= 0) return { fanOutCount: 1, repeatCount: 1 }
+  const runCount = useMemo(() => {
+    if (nodeFingerprint === undefined || !credits || credits <= 0) return 1
     // Fan-out genuinely needs the full graph (it walks upstream list sources),
     // so read live arrays at compute time. The memo re-runs (via the dep array)
     // when THIS node's data changes (provider/model swaps drive credit display)
     // or its edges change (edgeFingerprint).
     const { nodes, edges } = useWorkflowStore.getState()
     const node = nodes.find((n) => n.id === nodeId)
-    if (!node) return { fanOutCount: 1, repeatCount: 1 }
-    const listItems = getListInputForNode(node as WorkflowNode, nodes as WorkflowNode[], edges as WorkflowEdge[])
-    const fanOut = listItems ? listItems.length : 1
-    const repeats = REPEATABLE_NODE_TYPES.has(nodeType ?? "")
-      ? getEffectiveRepeatCount(node.data as Record<string, unknown>)
-      : 1
-    return { fanOutCount: fanOut, repeatCount: repeats }
+    return node ? nodeRunCount(node as WorkflowNode, nodes as WorkflowNode[], edges as WorkflowEdge[]) : 1
   }, [nodeId, nodeType, nodeFingerprint, credits, edgeFingerprint])
 
-  const totalCredits = (credits ?? 0) * fanOutCount * repeatCount
+  const totalCredits = (credits ?? 0) * runCount
 
   // Confirm dialog state. `confirmAction` holds the pending discard action;
   // the dialog is open iff it's non-null. `dontAskAgain` mirrors the checkbox.

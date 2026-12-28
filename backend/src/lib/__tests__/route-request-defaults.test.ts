@@ -18,6 +18,8 @@ import { buildPixverseV7Request } from "../../providers/kie/pixverse-v7.js"
 import { buildMuseVideo2Request, museVideo2DurationSec } from "../../providers/kie/muse-video-2.js"
 import { museVideo2RoutedBody } from "../../providers/kie/routed-bodies.js"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
+import { getVideoAudioCapability, videoAudioIntent } from "@nodaro/shared/models"
+import { kling45NeedsRoute } from "../kling45-inputs.js"
 import { KIE_TEXT_TO_VIDEO_MODELS, KIE_VIDEO_MODELS, RESOLUTION_CONSUMING_PARAM_ADAPTERS } from "../../providers/kie/models.js"
 
 /**
@@ -88,6 +90,17 @@ describe("what a routable model's request asks when a setting is unset", () => {
     expect(routeRequestSettings({ model: "seedance-2-5", referenceTaskType: "edit", aspectRatio: "16:9" }).aspectRatio).toBe("adaptive")
     expect(routeRequestSettings({ model: "seedance-2-5", voiced: true, generateAudio: true }).generateAudio).toBe(false)
     expect(routeRequestSettings({ model: "kling-4", pricedSec: 5 })).toEqual({ durationSec: 5, generateAudio: false })
+  })
+})
+
+describe("the sound a request asks for", () => {
+  const SOUND = [{ sound: true }, { sound: false }, { generateAudio: true }, { generateAudio: false }, { sound: true, generateAudio: false }, { sound: false, generateAudio: true }]
+  it.each(ROUTABLE_VIDEO_MODELS.filter((m) => getVideoAudioCapability(m).field !== undefined))("%s: the one its default provider is sent, whichever field says it", (model) => {
+    for (const request of SOUND) expect(routeRequestSettings({ model, ...request }).generateAudio, JSON.stringify(request)).toBe(videoAudioIntent(model, request))
+  })
+
+  it("Kling 4.5 Preview is judged silent exactly where its run asks for no sound", () => {
+    for (const request of [{}, ...SOUND]) expect(kling45NeedsRoute(request), JSON.stringify(request)).toBe(videoAudioIntent("kling-4-5-preview", request) === false)
   })
 })
 

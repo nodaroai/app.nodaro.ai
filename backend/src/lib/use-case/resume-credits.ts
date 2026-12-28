@@ -30,7 +30,7 @@
 import { CONTINUATION_SUPERSEDED, withRunOverrides, withWiredSettings } from "@nodaro/shared/nodes"
 import { PARAMETER_NODE_TYPES } from "@nodaro/shared/catalogs"
 import { planFanOut } from "@nodaro/shared/workflow"
-import { bypassTeleports, isUseCaseNodeType, type UseCaseNodeType } from "@nodaro/render-rules"
+import { bypassTeleports, isUseCaseNodeType, withNamedHandles, type UseCaseNodeType } from "@nodaro/render-rules"
 import { hasCredits } from "../config.js"
 import { continuationSeeds, continuationInputOverrides, type ContinuationSource } from "../../services/workflow-engine/run-continuation.js"
 import { failedAttemptJobIdOf } from "../../services/workflow-engine/failed-attempt.js"
@@ -113,7 +113,8 @@ export async function resumedUseCaseCredits(input: {
     })
     if (candidates.length === 0) return out
 
-    const edges = input.edges.map((e, i) => ({ id: `e${i}`, ...e })) as SimpleEdge[]
+    // A handle that is no name names none, as the run reads it.
+    const edges = withNamedHandles(input.edges).map((e, i) => ({ id: `e${i}`, ...e })) as SimpleEdge[]
     const byId = new Map(nodes.map((n) => [n.id, n] as const))
     // Wires as the run reads them (a Teleport pair hands on what entered it).
     const wires = bypassTeleports(nodes, edges)

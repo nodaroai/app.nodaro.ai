@@ -566,7 +566,7 @@ describe("CreditsService", () => {
       mockTable("tier_config", { daily_credit_limit: null, monthly_credits: 530, features: {} })
       const result = await CreditsService.checkCreditsWithProfile(userId, paidProfile, "speech-to-video")
       expect(result.allowed).toBe(true)
-      expect(result.required).toBe(30)
+      expect(result.required).toBe(150)
     })
 
     it("falls back to static cost for speech-to-video:580p (base)", async () => {
@@ -574,7 +574,7 @@ describe("CreditsService", () => {
       mockTable("tier_config", { daily_credit_limit: null, monthly_credits: 530, features: {} })
       const result = await CreditsService.checkCreditsWithProfile(userId, paidProfile, "speech-to-video:580p")
       expect(result.allowed).toBe(true)
-      expect(result.required).toBe(50)
+      expect(result.required).toBe(230)
     })
 
     it("falls back to static cost for speech-to-video:720p (base)", async () => {
@@ -582,7 +582,7 @@ describe("CreditsService", () => {
       mockTable("tier_config", { daily_credit_limit: null, monthly_credits: 530, features: {} })
       const result = await CreditsService.checkCreditsWithProfile(userId, paidProfile, "speech-to-video:720p")
       expect(result.allowed).toBe(true)
-      expect(result.required).toBe(60)
+      expect(result.required).toBe(300)
     })
 
     it("uses subscription_tier when tier is missing", async () => {
@@ -1017,16 +1017,35 @@ describe("CreditsService", () => {
       ])).toBe(190)
     })
 
-    it("resolves T2V grok (override to grok-i2v)", () => {
+    it("resolves T2V grok (override to grok-i2v), at the 6 s 720p it renders when it names neither", () => {
       expect(CreditsService.estimateWorkflowBaseCredits([
         { type: "text-to-video", data: { provider: "grok" } },
-      ])).toBe(50)
+      ])).toBe(70)
     })
 
     it("resolves T2V wan (override to wan-t2v)", () => {
       expect(CreditsService.estimateWorkflowBaseCredits([
         { type: "text-to-video", data: { provider: "wan" } },
       ])).toBe(270) // base (wan-t2v)
+    })
+
+    it("prices Wan 2.6 and Wan Turbo at the length, size and audio their run is sent, a Generate Video node by the picture wired into it", () => {
+      const priced = (type: string, data: Record<string, unknown>, handle?: string) => CreditsService.estimateWorkflowBaseCredits(
+        [{ id: "i", type: "upload-image", data: { url: "https://m.test/a.png" } }, { id: "v", type, data }],
+        handle ? [{ source: "i", target: "v", targetHandle: handle }] : [],
+      )
+      expect(priced("image-to-video", { provider: "wan-i2v", duration: 10, resolution: "1080p" })).toBe(530)
+      expect(priced("image-to-video", { provider: "wan-turbo", resolution: "720p" })).toBe(200)
+      expect(priced("text-to-video", { provider: "wan", duration: 15, resolution: "720p" })).toBe(530)
+      // No size named: 720p from a frame and 1080p from text; Wan Turbo 480p and 720p.
+      expect(priced("generate-video", { provider: "wan-i2v", duration: 5 }, "startFrame")).toBe(180)
+      expect(priced("generate-video", { provider: "wan-i2v", duration: 5 })).toBe(270)
+      expect(priced("generate-video", { provider: "wan-turbo" }, "startFrame")).toBe(100)
+      expect(priced("generate-video", { provider: "wan-turbo" })).toBe(200)
+      expect(priced("video-to-video", { provider: "wan" })).toBe(270)
+      expect(priced("video-to-video", { provider: "wan", v2vDuration: "10", v2vResolution: "720p" })).toBe(350)
+      expect(priced("video-to-video", { provider: "wan-flash", v2vResolution: "720p" })).toBe(50)
+      expect(priced("video-to-video", { provider: "wan-flash", v2vDuration: "10", audio: true })).toBe(300)
     })
 
     // Decided 2026-11-18: the node's own `videoDuration` is never read for the

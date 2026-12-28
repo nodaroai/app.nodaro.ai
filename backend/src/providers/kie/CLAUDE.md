@@ -11,7 +11,7 @@ Full LLM reference: https://docs.kie.ai/llms.txt
 **VEO models** — `POST /api/v1/veo/generate` + poll `GET /api/v1/veo/record-info?taskId=`
 **Kling 3.0** — `POST /api/v1/jobs/createTask` + poll `GET /api/v1/jobs/recordInfo?taskId=` (separate client: `kling3-client.ts`)
 **Suno music** — `POST /api/v1/generate`, `/api/v1/lyrics`, `/api/v1/vocal-removal/*`, `/api/v1/mp4/*` (separate client: `suno-client.ts`)
-**Suno on the market lane** — `createTask` + `recordInfo` (`suno-market.ts`), for the abilities only that lane documents (decided 2026-11-17): Suno Speech (`ai-music-api/speech`), cover by id (`ai-music-api/upload-and-cover-audio` with `task_id` + `audio_id`), a stem to WAV (`ai-music-api/convert-to-wav-format`), Add Vocals (`ai-music-api/add-vocals`) and Add Instrumental (`ai-music-api/add-instrumental`) (2026-11-23), Song Mashup (`ai-music-api/mashup`, 2026-12-05); separation's market lane is `suno-separate-market.ts`. Every other Suno call keeps its old endpoint and body. See "Suno market lane wire notes" below.
+**Suno on the market lane** — `createTask` + `recordInfo` (`suno-market.ts`), for the abilities only that lane documents (decided 2026-11-17): Suno Speech (`ai-music-api/speech`), cover by id (`ai-music-api/upload-and-cover-audio` with `task_id` + `audio_id`), a stem to WAV (`ai-music-api/convert-to-wav-format`), Add Vocals (`ai-music-api/add-vocals`) and Add Instrumental (`ai-music-api/add-instrumental`) (2026-11-23), Song Mashup (`ai-music-api/mashup`, 2026-12-05), Remove FX (`ai-music-api/remove-fx` with `audio_url`, or `task_id` + `audio_id`; two dry files in `resultJson.resultUrls`, each with its id and length in `resultObject.origin_data`; its task is saved as `kie-standard` and recovered by the unit's `recover.ts`; 2026-12-27); separation's market lane is `suno-separate-market.ts`. Every other Suno call keeps its old endpoint and body. See "Suno market lane wire notes" below.
 **Flux Kontext** — `POST /api/v1/flux/kontext/generate` + poll (special endpoint, NOT createTask)
 **4o Image** — `POST /api/v1/gpt4o-image/generate` + poll (special endpoint, NOT createTask)
 
@@ -1247,7 +1247,7 @@ builds an allow-listed body:
   editor's `FramesAndReferencesTip` and the docs say so.
 - **Video edit:** `video_list` is one plain URL, up to 15 s, and `duration` must
   not be sent; the output follows the clip. KIE has no trim fields, so
-  `prepareGeminiOmni12Source` cuts the clip (the node's trim, else its first 15 s)
+  `prepareGeminiOmniSource` cuts the clip (the node's trim, else its first 15 s)
   into the job's scratch folder.
 - **`auto`:** KIE reads it as 16:9 when no reference image is sent, so beside real
   frames the runner sends the ratio nearest the start frame
@@ -1407,8 +1407,15 @@ clip goes through it, plugin-prepared ones included (format-preserving, so a
 `referenceVideoUrls` must mock the module (pass-through), or it downloads.
 
 `gemini-omni-flash` shares the pro sibling's request shape through
-`runGeminiOmni`, with one difference: its schema marks `duration` **required**,
+`runGeminiOmni`, with two differences. Its schema marks `duration` **required**,
 so the emitted body always carries it (`requiresDuration` on the model config).
+And only the pro model's edit is billed by the second (`geminiOmniBillsSourceClip`,
+which it shares with Flash 1.2), so only its source is cut to the stretch before
+it is sent (`prepareGeminiOmniSource`): the file, the `ends` of its `video_list`
+window and the credit id (`gemini-omni-video[:1080p|:4k]:vref:<N>s`) all come
+from `geminiOmniEditSec`, 1-10 s. Never send the pro model a file longer than
+its window: KIE says it bills "the length of the input video". Flash's edit has
+one price and still goes out whole, with the window beside it.
 
 **Gemini Omni character references (`characterReferences` → `character_ids`).**
 `image_urls` is, per KIE, loose "reference images for characters, scenes, styles,

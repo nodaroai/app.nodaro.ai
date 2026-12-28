@@ -19,12 +19,15 @@ import {
   pricedOutputDurationSec,
   videoHdrResolution,
   snapToNearestDuration,
-  PRICING_DEFAULT_RESOLUTION,
+  videoDefaultResolution,
   MOTION_DURATION_TIERS,
   T2I_TO_I2I_VARIANT,
   isVeoProvider,
   isMinimaxH3Provider,
   isGeminiOmniProvider,
+  geminiOmniRenderResolution,
+  geminiOmniEditSec,
+  GEMINI_OMNI_1080P_PRICED_PROVIDERS,
   isGeminiOmniPerSecondProvider,
   speaksWan3Request,
   isViduQ4Provider,
@@ -33,7 +36,16 @@ import {
   isKling4FlashProvider,
   KLING_4_FLASH_RESOLUTION,
   isKling3Provider,
+  kling3SettingsAsRun,
+  isWan27VideoProvider,
+  normalizeWan27VideoResolution,
   kling3PricedResolution,
+  isSeedanceV1Provider,
+  seedanceV1RenderResolution,
+  isHailuoSizedProvider,
+  hailuoRender,
+  isKling3OmniProvider,
+  kling3OmniResolution,
   isMagi2Provider,
   MAGI_2_RESOLUTION,
   isMuseVideo2Provider,
@@ -57,6 +69,8 @@ import {
   isPixverseExtendProvider,
   PIXVERSE_V6_EXTEND_PROVIDER,
   isGrokExtendProvider,
+  grokImagineResolution,
+  resolveVideoProviderForMode,
   isGrokExtendSourceModel,
   GROK_EXTEND_SOURCE_NODE_TYPES,
   GROK_EXTEND_PROVIDER,
@@ -67,6 +81,7 @@ import {
   DEFAULT_SUNO_MODEL,
   type SunoMashupVocals,
 } from "./model-constants.js"
+import { wanRun } from "./wan-run.js"
 import {
   SEEDANCE_EXTEND_CONTEXT_MAX_SEC,
   SEEDANCE_EXTEND_RATE_CREDIT_IDS_BY_PROVIDER,
@@ -526,8 +541,6 @@ export function resolveImageGenCreditIdentifier(opts: {
 // vs I2V/V2V due to different default resolutions or colliding with image model names.
 const T2V_CREDIT_OVERRIDES: Record<string, string> = {
   "grok": "grok-i2v",           // T2V grok, same as I2V grok (not image grok = 4 cr)
-  "wan": "wan-t2v",             // T2V wan 1080p = (V2V wan 720p = 70 cr)
-  "wan-turbo": "wan-turbo-t2v", // T2V wan-turbo 720p = (I2V wan-turbo 480p = 40 cr)
 }
 
 /**
@@ -593,6 +606,8 @@ function ltxPricedTier(
 function wireNormalizedResolution(provider: string, resolution: string | undefined): string | undefined {
   // HappyWan's runner sends through the same normalizer (speaksWan3Request).
   if (speaksWan3Request(provider)) return normalizeWan3Resolution(resolution, provider).toLowerCase()
+  // Wan 2.7 renders 1080p unless it is asked for 720p.
+  if (isWan27VideoProvider(provider)) return normalizeWan27VideoResolution(resolution)
   if (isViduQ4Provider(provider)) return normalizeViduQ4Resolution(resolution)
   if (isKling4Provider(provider)) return normalizeKling4Resolution(resolution)
   // Kling 4.0 Flash renders 720p whatever it is asked (its runner sends 720p).
@@ -603,6 +618,7 @@ function wireNormalizedResolution(provider: string, resolution: string | undefin
   if (isMuseVideo2Provider(provider)) return MUSE_VIDEO_2_RESOLUTION
   if (isGrokVideo15Provider(provider)) return normalizeGrokVideo15Resolution(resolution)
   if (isPixverseV6MaxProvider(provider)) return normalizePixverseV6MaxQuality(resolution)
+  if (isKling3OmniProvider(provider)) return kling3OmniResolution(resolution)
   if (isLtx25Provider(provider)) return normalizeLtx25Resolution(provider, resolution)
   return resolution
 }
@@ -652,6 +668,9 @@ export function buildVideoCreditModelIdentifier(
   // Grok Extend is priced at its SOURCE's resolution, which only its source
   // check knows: a resolution handed here is never read, so the dearer row.
   if (isGrokExtendProvider(provider)) return grokExtendCreditId(duration)
+  // Wan 2.6 and Wan Turbo: the run their runner sends (`wanRun`), its own row.
+  const wan = wanRun(provider, nodeType ?? "image-to-video", { duration, resolution })
+  if (wan) return wan.creditId
   // T2V overrides: some providers have different base costs for text-to-video
   let effectiveProvider = provider
   if (nodeType === "text-to-video") {
@@ -679,20 +698,25 @@ export function buildVideoCreditModelIdentifier(
   }
 
   // Gemini Omni family (gemini-omni-video + gemini-omni-flash): priced by
-  // (resolution-band × duration), with a flat per-generation rate when a source
-  // video is supplied (V2V). Lowercase "4k". The prefix is TEMPLATED from the
+  // (resolution × duration), with a ":vref" rate when a source video is
+  // supplied (V2V). On Flash that is every edit's price; on Gemini Omni Video
+  // it is the widest window's, and a run that knows its clip is priced on the
+  // clip's own seconds (geminiOmniEditCreditId). 720p carries no
+  // resolution, and on Flash neither does 1080p (one price for both).
+  // Lowercase "4k". The prefix is TEMPLATED from the
   // provider id, so a further Omni SKU needs no edit here — it only has to join
   // GEMINI_OMNI_PROVIDERS and seed its rows. These models are deliberately NOT
   // in DURATION_PRICED_PROVIDERS; this branch early-returns before that gate.
   // A per-second SKU (Omni Flash 1.2) prices on the `:<N>s:<res>` ladder below.
   if (isGeminiOmniProvider(effectiveProvider) && !isGeminiOmniPerSecondProvider(effectiveProvider)) {
-    if (hasVideoRef) {
-      return resolution === "4k" ? `${effectiveProvider}:4k:vref` : `${effectiveProvider}:vref`
-    }
+    // Read by the function the run sends from, so render == billed.
+    const rendered = geminiOmniRenderResolution(effectiveProvider, resolution)
+    const band = rendered === "4k" || (rendered === "1080p" && GEMINI_OMNI_1080P_PRICED_PROVIDERS.has(effectiveProvider)) ? `${effectiveProvider}:${rendered}` : effectiveProvider
+    if (hasVideoRef) return `${band}:vref`
     // The rendered length through the catalog funnel (nearest legal tier, the
     // model's own default when unset) so the composite is always a SEEDED one.
     const d = pricedOutputDurationSec(effectiveProvider, duration)
-    return resolution === "4k" ? `${effectiveProvider}:4k:${d}` : `${effectiveProvider}:${d}`
+    return `${band}:${d}`
   }
 
   // LTX 2.3: priced by (resolution-band × duration-seconds). The RESERVE must be
@@ -707,6 +731,20 @@ export function buildVideoCreditModelIdentifier(
 
   if (!DURATION_PRICED_PROVIDERS.has(effectiveProvider)) {
     return effectiveProvider
+  }
+
+  // Hailuo 2.3, 2.3 Pro and 02 Standard: priced per clip at the length and
+  // resolution the runner sends (one function, hailuoRender). `:6s` / `:10s`
+  // alone is 768P, the default; another size is named (`hailuo-2.3:6s:1080p`).
+  if (isHailuoSizedProvider(effectiveProvider)) {
+    const clip = hailuoRender(effectiveProvider, { resolution, duration, textOnly: nodeType === "text-to-video" })
+    const size = clip.resolution === "768P" ? "" : `:${clip.resolution.toLowerCase()}`
+    return `${effectiveProvider}:${clip.durationSec}s${size}`
+  }
+
+  // Grok Imagine prices the size its runner sends, whose default follows the mode.
+  if (effectiveProvider === "grok-i2v") {
+    resolution = grokImagineResolution(nodeType ?? "image-to-video", resolution)
   }
 
   // A named-provider request with NO duration renders the model's own default
@@ -751,10 +789,9 @@ export function buildVideoCreditModelIdentifier(
     // An OMITTED resolution renders the model's KIE-side default, so price that
     // default rather than the cheapest tier — otherwise an intent-less request
     // reserves 480p against a 720p render and commit_credits (refund-only) can
-    // never collect the delta. Providers without an entry keep the historical
-    // 480p fallback, so this cannot reprice anything already live.
+    // never collect the delta. Every member of the family declares one.
     // On Seedance 2.5 a 4K spelling (`2160p`, `UHD`, any case) is 4K (decided 2026-11-27).
-    const requested = explicitFourKOf(effectiveProvider, resolution) ?? resolution ?? PRICING_DEFAULT_RESOLUTION[effectiveProvider]
+    const requested = explicitFourKOf(effectiveProvider, resolution) ?? resolution ?? videoDefaultResolution(effectiveProvider)
     const want = requested === "4k" ? "4k" : requested === "1080p" ? "1080p" : requested === "720p" ? "720p" : "480p"
     // Unsupported (e.g. a stale 1080p on seedance-2-mini) clamps to the model's
     // top priced tier so the emitted composite is always seeded.
@@ -777,7 +814,7 @@ export function buildVideoCreditModelIdentifier(
     // on the cheapest row (commit_credits refunds a surplus but can never
     // collect a shortfall). Behaviour-neutral for every member without a
     // declared default.
-    const declaredDefault = PRICING_DEFAULT_RESOLUTION[effectiveProvider]
+    const declaredDefault = videoDefaultResolution(effectiveProvider)
     const fallback = declaredDefault && resTiers.includes(declaredDefault) ? declaredDefault : resTiers[0]!
     // Wan 3.0 renders through `normalizeWan3Resolution`, which is CASE-INSENSITIVE
     // ("1080P" — KIE's own OpenAPI enum spelling, and the natural value for an
@@ -787,7 +824,7 @@ export function buildVideoCreditModelIdentifier(
     // the 720p row, a shortfall `commit_credits` (refund-only) can never collect.
     // Collapsing through the SAME normalizer the runner uses makes render == billed
     // by construction for every spelling, including garbage (→ the declared 720p).
-    // Scoped to the families whose runner normalizes on purpose (Wan 3.0 and
+    // Scoped to the families whose runner normalizes on purpose (Wan 2.7, Wan 3.0 and
     // HappyWan, Vidu
     // Q4, Kling 4.0, Grok Imagine Video 1.5, PixVerse V6 Max): the other RESOLUTION_DURATION_PRICING members pass `resolution` to
     // their wire verbatim, so case-folding their billing without probing their
@@ -796,7 +833,11 @@ export function buildVideoCreditModelIdentifier(
     // asked: priced through the same function its runner sends from.
     const requested = isKling3Provider(effectiveProvider)
       ? kling3PricedResolution(mode, resolution)
-      : wireNormalizedResolution(effectiveProvider, resolution)
+      // Seedance v1's default depends on its way of running (text or image):
+      // the same function its runner sends from.
+      : isSeedanceV1Provider(effectiveProvider)
+        ? seedanceV1RenderResolution(effectiveProvider, nodeType, resolution)
+        : wireNormalizedResolution(effectiveProvider, resolution)
     const res = requested && resTiers.includes(requested) ? requested : fallback
     identifier += `:${res}`
     // A reference VIDEO bills at its own per-second rate (Kling 4.0).
@@ -844,6 +885,16 @@ export function referenceVideoInputPartCreditId(provider: string, seconds: numbe
 }
 
 /**
+ * The price id of a Gemini Omni Video edit that sends `clipSec` seconds of its
+ * source clip: the edit's id with those whole seconds ({@link geminiOmniEditSec}),
+ * `gemini-omni-video:1080p:vref:4s`. The id without seconds is the price of the
+ * widest window, what an edit costs before anyone has read its clip.
+ */
+export function geminiOmniEditCreditId(provider: string, clipSec: number, resolution: string | undefined): string {
+  return `${buildVideoCreditModelIdentifier(provider, undefined, undefined, undefined, undefined, resolution, true)}:${geminiOmniEditSec(provider, clipSec)}s`
+}
+
+/**
  * The credit identifier a video GENERATION node is quoted at — Generate Video
  * (and the legacy Image/Text to Video nodes) and the Video to Video Seedance
  * edit lane, on every surface that quotes one: the node's cost pill, the
@@ -854,20 +905,22 @@ export function referenceVideoInputPartCreditId(provider: string, seconds: numbe
  * when the node names none (`uiResolutionFill` — what the run sends), then the
  * catalog normalizer `normalizeVideoRequestParams`, which also owns the Seedance
  * Draft rule (a draft is priced AND sent at 480p whatever resolution came with
- * it). Without that, a node with no resolution was quoted at the identifier's
- * own default band (720p on Seedance 2.5) while the run sent and reserved 480p.
+ * it). Without that, a node with no resolution is quoted at the identifier's
+ * own default band (720p on every Seedance 2 model) while its run sends and
+ * reserves 480p.
  *
  * `hasVideoRef` must come from the GRAPH (a wired reference-video edge, e.g.
  * `countRefModalityEdges(edges, id, "video") > 0`), never node data: nothing
  * writes `referenceVideoUrls` into a video node, so reading it there always
  * quoted the plain ladder for a run that reserves on the `-ref` one.
  */
-export function videoGenerationCreditId(args: {
+export function videoGenerationCreditId(input: {
   provider: string
   duration?: number | string
   sound?: boolean
   /** The request's `generateAudio`, read after `sound` where the model reads it (`videoAudioIntent`). */
   generateAudio?: boolean
+  /** The way of running; a Generate Video node runs from an image or from text by what is wired into it (`resolveVideoModeForInputs`). */
   nodeType?: "image-to-video" | "text-to-video"
   mode?: string
   resolution?: string
@@ -876,7 +929,16 @@ export function videoGenerationCreditId(args: {
   /** The node's frame rate, unvalidated: read only for a model whose long clips
    *  render only at some frame rates (catalog `longClipLimit`, LTX 2.5 Fast). */
   fps?: unknown
+  /** The node's multi-shot setting and its shots, unvalidated. Kling 3.0 only: with multi-shot on, the run
+   *  renders the shots' total length, with sound, whatever `duration` and `sound` say ({@link kling3SettingsAsRun}). */
+  multiShot?: unknown
+  shots?: unknown
 }): string {
+  // A model offered as one with an id per lane is priced under the id its lane
+  // runs, whichever of the two the node names.
+  const named = input.nodeType ? { ...input, provider: resolveVideoProviderForMode(input.provider, input.nodeType) } : input
+  // The clip a Kling 3.0 multi-shot run renders: its length and sound, as the runner sends them.
+  const args = kling3SettingsAsRun(named.provider, named)
   const { resolution } = normalizeVideoRequestParams(args.provider, {
     resolution: args.resolution ?? uiResolutionFill(args.provider),
     draft: args.draft === true,
@@ -1325,13 +1387,11 @@ export interface PricedVideoSelection {
  *     Replicate. Sending the band we priced makes the two agree by construction.
  *
  *     The fill is deliberately limited to providers with a DECLARED default.
- *     `buildVideoCreditModelIdentifier` also has un-declared fallbacks — the
- *     cheapest tier for a resolution-priced provider with no
- *     `PRICING_DEFAULT_RESOLUTION` row — and those are a HEDGE, not a verified
- *     provider default: seedance-2 / -fast / -mini pin `resolution: "720p"`
- *     KIE-side while the identifier prices 480p, so filling 480p would downgrade
- *     the render to match a price we already know is wrong. That mismatch is a
- *     pre-existing identifier bug and is fixed by seeding the row, not here.
+ *     `buildVideoCreditModelIdentifier` also has an un-declared fallback — the
+ *     first listed tier of a resolution-priced provider with no
+ *     `PRICING_DEFAULT_RESOLUTION` row — and that is a HEDGE, not a verified
+ *     provider default, so it is never filled in. A gap between it and what the
+ *     provider renders is fixed by declaring the row, not here.
  *
  *  2. **Duration.** Every provider whose price follows the clip length is
  *     charged at the length it RENDERS: its own default when the request named
@@ -1361,7 +1421,7 @@ export function pricedVideoSelection(opts: {
   // The band the request will be priced AND rendered at. An explicit value
   // always wins — this only ever fills an omission.
   const resolution = opts.resolution
-    ?? (ltx ? ltx.band : PRICING_DEFAULT_RESOLUTION[opts.provider])
+    ?? (ltx ? ltx.band : videoDefaultResolution(opts.provider))
 
   const requested = typeof opts.duration === "string" ? parseInt(opts.duration, 10) : opts.duration
   const asked = requested !== undefined && !Number.isNaN(requested)

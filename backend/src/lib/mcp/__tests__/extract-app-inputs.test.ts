@@ -14,6 +14,13 @@ describe("extractAppInputSchema", () => {
     })
   })
 
+  it("names an input whose label is no text, and reads a List whose columns are no list as one of items", () => {
+    const snapshotNodes = [{ id: "a", type: "text-prompt", data: { label: 7 } }, { id: "b", type: "list", data: { columns: "none" } }]
+    const { fields, keyMap } = extractAppInputSchema({ snapshotSettings: null, snapshotNodes })
+    expect(fields.map(({ key, label }) => [key, label])).toEqual([["7", "7"], ["list", "list"]])
+    expect(keyMap.list).toEqual({ nodeId: "b", fieldKey: "items" })
+  })
+
   it("infers type + write field from node type", () => {
     const schema = extractAppInputSchema({
       snapshotSettings: {

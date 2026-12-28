@@ -103,10 +103,14 @@ vi.mock("sharp", () => {
 // Import class under test
 // ---------------------------------------------------------------------------
 
+import { buildVideoCreditModelIdentifier } from "@nodaro/shared/credits"
+import { wanRun, type WanRunLane } from "@nodaro/shared/models"
 import { KieVideoProvider } from "../video.js"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import { videoRunDurationSec, videoRunReferenceInputsOf, videoRunSendsAsReferences } from "@nodaro/shared/models"
 import { KIE_CREDIT_USD, KIE_MOTION_TRANSFER_MODELS, KIE_VIDEO_MODELS, KIE_VIDEO_TO_VIDEO_MODELS } from "../models.js"
+import { grokImagineCostUsd } from "../grok-imagine-cost.js"
+import { wanListedCostUsd } from "../wan-cost.js"
 
 // ---------------------------------------------------------------------------
 // Setup
@@ -412,13 +416,52 @@ describe("KieVideoProvider.imageToVideo", () => {
       resultJson: { resultUrls: ["https://cdn.kie.ai/video.mp4"] },
     })
     const r2 = await provider.imageToVideo("https://img.png", "test", "kling-turbo")
-    expect(r2.cost).toBe(0.21)
+    expect(r2.cost).toBe(0.315)
   })
 
   // -------------------------------------------------------------------------
   // Input image normalization (Hailuo/MiniMax 500s on big RGBA PNGs; every
   // i2v model gets the >2048px cap regardless).
   // -------------------------------------------------------------------------
+
+  it.each([
+    // provider, asked resolution, asked seconds → sent resolution, sent seconds, listed USD
+    ["hailuo-2.3", undefined, undefined, "768P", "6", 0.15],
+    ["hailuo-2.3", "768P", 10, "768P", "10", 0.25],
+    ["hailuo-2.3", "1080P", 6, "1080P", "6", 0.25],
+    ["hailuo-2.3", "1080P", 10, "1080P", "6", 0.25],
+    ["hailuo-2.3-pro", undefined, 6, "768P", "6", 0.225],
+    ["hailuo-2.3-pro", "768P", 10, "768P", "10", 0.45],
+    ["hailuo-2.3-pro", "1080p", undefined, "1080P", "6", 0.4],
+    ["hailuo-standard", undefined, undefined, "768P", "6", 0.15],
+    ["hailuo-standard", "512P", 6, "512P", "6", 0.06],
+    ["hailuo-standard", "512P", 10, "512P", "10", 0.1],
+    ["hailuo-standard", "768P", 10, "768P", "10", 0.25],
+  ] as const)("%s asked %s %ss sends the clip it is priced at (%s %ss)", async (model, resolution, seconds, sentResolution, sentSeconds, usd) => {
+    const result = await provider.imageToVideo("https://img.png", "test", model, seconds, undefined, resolution ? { resolution } : undefined)
+    const input = mocks.mockRunKieTask.mock.calls[0][1] as Record<string, unknown>
+    expect(input).toMatchObject({ resolution: sentResolution, duration: sentSeconds })
+    expect(result.cost).toBeCloseTo(usd, 6)
+    expect(result.costBasis).toBe("formula")
+  })
+
+  it("hailuo-standard from text sends no resolution, and always its length", async () => {
+    const result = await provider.textToVideo("waves", "hailuo-standard", undefined, undefined, { resolution: "512P" })
+    const input = mocks.mockRunKieTask.mock.calls[0][1] as Record<string, unknown>
+    expect(input.resolution).toBeUndefined()
+    expect(input.duration).toBe("6")
+    expect(result.cost).toBeCloseTo(0.15, 6)
+  })
+
+  it("a Hailuo task that states its bill records the bill, not the listed figure", async () => {
+    mocks.mockRunKieTask.mockResolvedValueOnce({
+      resultJson: { resultUrls: ["https://cdn.kie.ai/video.mp4"] },
+      rawRecordInfo: { data: { creditsConsumed: 48 } }, // listed: 50
+    })
+    const result = await provider.imageToVideo("https://img.png", "test", "hailuo-2.3", 6, undefined, { resolution: "1080P" })
+    expect(result.cost).toBeCloseTo(0.24, 6)
+    expect(result.costBasis).toBe("provider_bill")
+  })
 
   it("re-encodes a large RGBA PNG to JPEG before sending to hailuo-2.3", async () => {
     Object.assign(mocks.sharpMeta, { format: "png", width: 2752, height: 1536 })
@@ -951,6 +994,40 @@ describe("videoToVideo — wan-flash always states its audio setting", () => {
   })
 })
 
+describe("Wan 2.6 and Wan Turbo runs send the length, resolution and sound they are charged for (`wanRun`)", () => {
+  const lastInput = () => (mocks.mockRunKieTask.mock.calls.at(-1) as [string, Record<string, unknown>])[1]
+  type Asked = { duration?: number; resolution?: string; audio?: boolean }
+  const fromImage = (id: string) => ({ duration, resolution }: Asked) => provider.imageToVideo("https://x/i.png", "p", id, duration, undefined, { resolution })
+  const fromText = (id: string) => ({ duration, resolution }: Asked) => provider.textToVideo("p", id, duration, undefined, { resolution })
+  const fromClip = (id: string) => ({ duration, resolution, audio }: Asked) =>
+    provider.videoToVideo("https://x/v.mp4", "p", id, { duration: duration === undefined ? undefined : String(duration), resolution, audio })
+  const RUNS: ReadonlyArray<[id: string, lane: WanRunLane, start: (asked: Asked) => Promise<{ cost: number | null }>]> = [
+    ["wan-i2v", "image-to-video", fromImage("wan-i2v")],
+    ["wan-turbo", "image-to-video", fromImage("wan-turbo")],
+    ["wan", "text-to-video", fromText("wan")],
+    ["wan-turbo", "text-to-video", fromText("wan-turbo")],
+    ["wan", "video-to-video", fromClip("wan")],
+    ["wan-flash", "video-to-video", fromClip("wan-flash")],
+  ]
+
+  it.each(RUNS)("%s %s, every setting named, left out or not offered", async (id, lane, start) => {
+    for (const duration of [undefined, 5, 10, 15]) {
+      for (const resolution of [undefined, "480p", "720p", "1080p"]) {
+        for (const audio of [undefined, true]) {
+          const run = wanRun(id, lane, { duration, resolution, audio })!
+          const { cost } = await start({ duration, resolution, audio })
+          const sent = lastInput()
+          expect(sent.resolution, run.creditId).toBe(run.resolution)
+          // Wan Turbo makes 5-second clips only, so it is sent a length only when one was named.
+          if (id !== "wan-turbo" || duration !== undefined) expect(sent.duration, run.creditId).toBe(String(run.durationSec))
+          expect(sent.audio, run.creditId).toBe(run.audio)
+          expect(cost, run.creditId).toBeCloseTo(wanListedCostUsd(run), 10)
+        }
+      }
+    }
+  })
+})
+
 describe("egress dimensions — kling-motion sites synthesize resolution from `mode`", () => {
   it("kling-3.0 motion control surfaces resolution (from mode) + videoInput", async () => {
     await provider.motionTransfer("https://img.png", "https://x/v.mp4", "dance", {
@@ -1080,8 +1157,127 @@ describe("the generic branch records what the provider billed for the task", () 
 
   it("another model with no figure on its record keeps its catalog figure, marked list_price", async () => {
     mocks.mockRunKieTask.mockResolvedValueOnce(done(record({ costTime: 30 })))
-    const result = await provider.imageToVideo("https://img.png", "cinematic", "kling", 5)
-    expect(result.cost).toBe(KIE_VIDEO_MODELS.kling!.cost)
+    const result = await provider.imageToVideo("https://img.png", "cinematic", "minimax")
+    expect(result.cost).toBe(KIE_VIDEO_MODELS.minimax!.cost)
     expect(result.costBasis).toBe("list_price")
+  })
+})
+
+// MiniMax H3 is priced by the length and the size it renders (`:<N>s` is 2K,
+// `:<N>s:768p` is 768P); its sound is always on and never priced. Whatever a
+// request sets or leaves out, what is sent is what its price id names.
+describe("MiniMax H3 sends the length and the size its price id names", () => {
+  const LENGTHS = [undefined, -1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20]
+  const SIZES = [undefined, "2K", "768P", "768p", "1080p"]
+  const SOUNDS = [{}, { sound: false }, { sound: true }, { generateAudio: false }, { generateAudio: true }]
+  const START = "https://img.png"
+  const REFERENCE = { referenceImageUrls: ["https://ref.png"] }
+  const lanes = [
+    { name: "text to video", start: undefined, references: {}, nodeType: "text-to-video" },
+    { name: "a start frame", start: START, references: {}, nodeType: "image-to-video" },
+    { name: "a reference image", start: undefined, references: REFERENCE, nodeType: "text-to-video" },
+  ] as const
+
+  /** The price id of what the provider was last asked to render. A size it does not take names no id. */
+  const SENT_SIZES: Record<string, string> = { "2K": "", "768P": ":768p" }
+  const sentId = () => {
+    const body = mocks.mockRunKieTask.mock.lastCall![1] as { duration: number; resolution: string }
+    return `minimax-h3:${body.duration}s${SENT_SIZES[body.resolution] ?? ` at ${body.resolution}`}`
+  }
+
+  it.each(lanes)("$name: every length, size and sound setting, set or left out", async ({ start, references, nodeType }) => {
+    const quiet = vi.spyOn(console, "log").mockImplementation(() => {})
+    try {
+      for (const duration of LENGTHS) for (const resolution of SIZES) for (const sound of SOUNDS) {
+        const options = { ...references, ...sound, ...(resolution !== undefined ? { resolution } : {}) }
+        await (start === undefined
+          ? provider.textToVideo("cinematic", "minimax-h3", duration, undefined, options)
+          : provider.imageToVideo(start, "cinematic", "minimax-h3", duration, undefined, options))
+        expect(sentId(), JSON.stringify({ duration, resolution, ...sound }))
+          .toBe(buildVideoCreditModelIdentifier("minimax-h3", duration, sound, nodeType, undefined, resolution))
+      }
+    } finally {
+      quiet.mockRestore()
+    }
+  })
+
+  it("nothing set: 6 seconds at 2K, the price the bare id stands for", async () => {
+    await provider.textToVideo("cinematic", "minimax-h3")
+    expect(sentId()).toBe("minimax-h3:6s")
+  })
+})
+
+// Grok Imagine is priced by its length and size, and a run that names no size
+// is priced at its mode's default. The request always names both, read the same
+// way as the price, so what is rendered is what is charged.
+describe("Grok Imagine (`grok` from text, `grok-i2v` from an image)", () => {
+  const run = (mode: "text-to-video" | "image-to-video", duration?: number, resolution?: string) =>
+    mode === "text-to-video"
+      ? provider.textToVideo("a fox in the snow", "grok", duration, undefined, { resolution })
+      : provider.imageToVideo("https://start.png", "animate", "grok-i2v", duration, undefined, { resolution })
+
+  it.each([
+    ["text-to-video", "grok", "720p"],
+    ["image-to-video", "grok-i2v", "480p"],
+  ] as const)("%s sends the length and size its price is read from, for every row and with either left out", async (mode, ranAs, unnamed) => {
+    for (const seconds of [undefined, 6, 8, 10, 15]) {
+      for (const size of [undefined, "480p", "720p", "1080p"]) {
+        await run(mode, seconds, size)
+        const sent = mocks.mockRunKieTask.mock.calls.at(-1)![1] as Record<string, unknown>
+        expect(sent.resolution, `${seconds}s ${size}`).toBe(size ?? unnamed)
+        expect(`grok-i2v:${sent.duration}s:${sent.resolution}`, `${seconds}s ${size}`)
+          .toBe(buildVideoCreditModelIdentifier(ranAs, seconds, undefined, mode, undefined, size))
+      }
+    }
+  })
+
+  it.each(["text-to-video", "image-to-video"] as const)("%s records the task's own bill, else the listed rate for the size and seconds sent", async (mode) => {
+    const listed = async (resolution: "480p" | "720p", seconds: number, ran: ReturnType<typeof run>) => {
+      const { cost, costBasis } = await ran
+      expect(cost).toBeCloseTo(grokImagineCostUsd(resolution, seconds), 10)
+      expect(costBasis).toBe("formula")
+    }
+    await listed("720p", 10, run(mode, 10, "720p"))
+    await listed(mode === "text-to-video" ? "720p" : "480p", 6, run(mode))
+    mocks.mockRunKieTask.mockResolvedValue({
+      resultJson: { resultUrls: ["https://cdn.kie.ai/video.mp4"] },
+      rawRecordInfo: { data: { state: "success", creditsConsumed: 33 } },
+    })
+    const billed = await run(mode, 10, "720p")
+    expect(billed.cost).toBeCloseTo(33 * KIE_CREDIT_USD, 10)
+    expect(billed.costBasis).toBe("provider_bill")
+  })
+
+  it("its listed rate follows the size and the seconds", () => {
+    expect(grokImagineCostUsd("480p", 6)).toBeCloseTo(14.4 * KIE_CREDIT_USD, 10)
+    expect(grokImagineCostUsd("720p", 6)).toBeCloseTo(27 * KIE_CREDIT_USD, 10)
+    expect(grokImagineCostUsd("1080p", 10)).toBeCloseTo(80 * KIE_CREDIT_USD, 10)
+  })
+})
+
+// Both render 5 or 10 s, and Kling 2.6 bills sound at twice its silent rate:
+// what a body asks for is what its credit identifier names, and, when the task
+// states no bill, what the recorded cost is worked out from.
+describe("Kling 2.5 Turbo and Kling 2.6 are sent the length and sound their credit identifier names", () => {
+  const LISTED_KIE_CREDITS: Record<string, number> = {
+    "kling-turbo:5s": 63, "kling-turbo:10s": 126,
+    "kling:5s": 63, "kling:10s": 126, "kling:5s:audio": 126, "kling:10s:audio": 252,
+  }
+
+  it.each(["kling-turbo", "kling"])("%s, image to video and text to video, a left-out setting included", async (model) => {
+    for (const mode of ["image-to-video", "text-to-video"] as const) {
+      for (const duration of [undefined, 3, 5, 7, 8, 10, 15]) {
+        for (const audio of [undefined, { sound: false }, { sound: true }, { generateAudio: true }, { sound: false, generateAudio: true }]) {
+          const result = mode === "image-to-video"
+            ? await provider.imageToVideo("https://img.png", "she turns", model, duration, undefined, audio)
+            : await provider.textToVideo("she turns", model, duration, "16:9", audio)
+          const body = mocks.mockRunKieTask.mock.calls.at(-1)![1] as { duration: string; sound?: boolean }
+          const id = buildVideoCreditModelIdentifier(model, duration, audio, mode)
+          expect(`${model}:${body.duration}s${body.sound === true ? ":audio" : ""}`, `${mode} ${String(duration)} ${JSON.stringify(audio)}`).toBe(id)
+          expect(result.cost, id).toBeCloseTo(LISTED_KIE_CREDITS[id]! * KIE_CREDIT_USD, 10)
+          expect(result.costBasis).toBe("formula")
+        }
+      }
+    }
   })
 })

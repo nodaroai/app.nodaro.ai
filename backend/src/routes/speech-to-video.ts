@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify"
 import { z } from "zod"
 import { PROMPT_HARD_CEILING } from "@nodaro/shared/models"
+import { speechToVideoRun } from "@nodaro/shared/credits"
 import { safeUrlSchema } from "../lib/url-validator.js"
 import { insertJob } from "../lib/insert-job.js"
 import { applyPromptPolicies } from "../lib/prompt-policy.js"
@@ -33,11 +34,8 @@ const speechToVideoBody = z.object({
 export async function speechToVideoRoutes(app: FastifyInstance) {
   app.post("/v1/speech-to-video", {
     preHandler: creditGuard((req) => {
-      const body = req.body as Record<string, unknown>
-      const resolution = (body?.resolution as string) ?? "480p"
-      if (resolution === "720p") return "speech-to-video:720p"
-      if (resolution === "580p") return "speech-to-video:580p"
-      return "speech-to-video"
+      const body = req.body as Record<string, unknown> | undefined
+      return speechToVideoRun({ resolution: body?.resolution, numFrames: body?.numFrames, fps: body?.fps }).creditId
     }),
   }, async (req, reply) => {
     const parsed = speechToVideoBody.safeParse(req.body)
@@ -86,11 +84,8 @@ export async function speechToVideoRoutes(app: FastifyInstance) {
       return sendInternalError(reply, req, error, "Failed to create job")
     }
 
-    const modelId = resolution === "720p"
-      ? "speech-to-video:720p"
-      : resolution === "580p"
-        ? "speech-to-video:580p"
-        : "speech-to-video"
+    // The clip the run renders, as the guard priced it (`speechToVideoRun`, which the run sends from too).
+    const modelId = speechToVideoRun({ resolution, numFrames, fps }).creditId
 
     const reservation = await reserveCreditsForJob(req, reply, job.id, modelId)
     if (reply.sent) return

@@ -27,12 +27,16 @@
  * and records that length and the held seconds, the worker sends every lane
  * our prepared copy of the audio, and a workflow build no longer prices a
  * length at all (the run measures before it holds). Every other case is held
- * byte for byte.
+ * byte for byte. Kling AI Avatar (Pro) is held at its own whole second since
+ * 2026-12-25 (a price row per second), not at a 15 / 30 / 60 / 120 / 300 s one.
  *
  * The Seedance models were then priced on their PLAIN row at the resolution
  * they send, and sent that resolution (decided 2026-11-16): their cases change
  * in exactly that way (`seedancePlainNow`). A MiniMax Hailuo 3 workflow run
  * then held the route's own `minimax-h3:8s` row (decided 2026-11-16).
+ *
+ * InfiniTalk renders 480p or 720p: a size above 720p is now held on the 720p
+ * row it renders at, never on an id with no row (`infinitalkAsRendered`).
  */
 import { describe, it, expect, vi, beforeAll, beforeEach, afterAll } from "vitest"
 import Fastify, { type FastifyInstance } from "fastify"
@@ -164,7 +168,7 @@ import { finalizeJobWithMedia } from "../lib/job-finalize.js"
 import { LIP_SYNC_REQUESTS_BEFORE_CATALOG_ENTRIES } from "./fixtures/lip-sync-requests.js"
 import { providerKindForVideoModel } from "../lib/reconcile/provider-kind.js"
 import { retiredLipSyncProviderMessage } from "@nodaro/shared/models"
-import { MINIMAX_H3_LIP_SYNC_CREDIT_ID, isLipSyncChargedAtRunCost, isSeedanceLipSyncProvider, seedanceLipSyncCreditId, seedanceLipSyncResolution, usdToCredits } from "@nodaro/shared/credits"
+import { MINIMAX_H3_LIP_SYNC_CREDIT_ID, infinitalkCreditId, isLipSyncChargedAtRunCost, isSeedanceLipSyncProvider, seedanceLipSyncCreditId, seedanceLipSyncResolution, usdToCredits } from "@nodaro/shared/credits"
 
 const USER = "00000000-0000-4000-8000-000000000001"
 const IMAGE = "https://cdn.example.com/face.png"
@@ -307,6 +311,9 @@ async function workflowCase(c: Case) {
 
 type Recorded = { route: Record<string, Json>; workflow: Record<string, Json> }
 
+/** The seconds a run on `provider` is held for `h.measuredSec` of audio (20.04 s). */
+const heldSecondsOf = (provider: string) => (provider.startsWith("kling-avatar") ? 20 : 30)
+
 /** Every string in `value` with the caller's audio URL replaced by our prepared copy's. */
 function withPreparedAudio(value: unknown): unknown {
   return JSON.parse(JSON.stringify(value).split(AUDIO).join(PREPARED_AUDIO))
@@ -315,14 +322,15 @@ function withPreparedAudio(value: unknown): unknown {
 /**
  * A bucketed model's recorded case as it runs since 2026-11-13: what the
  * fixture holds, with the length the price check measured in place of the one
- * the request named (`h.measuredSec`, the 30 s bucket). The route checks and
+ * the request named (`h.measuredSec`, the 30 s bucket; Kling AI Avatar's 20 s,
+ * its 0.04 s past the second forgiven). The route checks and
  * charges that bucket, records that length and the held seconds, and the
  * worker sends our copy of the audio on every lane (the KIE lanes told it is
  * prepared). A workflow BUILD prices no length any more (the run measures
  * before it holds), and runs unstamped, so its worker runs as before.
  */
 function measuredNow(lane: "route" | "workflow", run: Json, provider: string): Json {
-  const bucket = 30
+  const bucket = heldSecondsOf(provider)
   if (lane === "workflow") return { ...run, modelIdentifier: provider }
   const sent = withPreparedAudio(run.sent) as Json
   const args = sent.args as unknown[] | undefined
@@ -368,6 +376,13 @@ function seedancePlainNow(lane: "route" | "workflow", run: Json, provider: strin
   return { ...run, modelIdentifier: id, payload: { ...(run.payload as Json), resolution: res }, sent, ...withKind }
 }
 
+/** An InfiniTalk case as it runs now: held on the row of the size it renders at, on both lanes. Everything else as recorded. */
+function infinitalkAsRendered(lane: "route" | "workflow", run: Json): Json {
+  const asked = lane === "route" ? (run.queued as Json | undefined)?.resolution : (run.payload as Json | undefined)?.resolution
+  const id = infinitalkCreditId(asked)
+  return lane === "route" ? { ...run, check: id, debit: id } : { ...run, modelIdentifier: id }
+}
+
 async function record(): Promise<Recorded> {
   const route: Record<string, Json> = {}
   for (const c of CASES) route[c.name] = JSON.parse(JSON.stringify(await routeCase(c))) as Json
@@ -403,6 +418,8 @@ describe("Lip Sync's requests are what they were before the LatentSync, HeyGen a
           measured += 1
         } else if (isSeedanceLipSyncProvider(c.provider)) {
           expect(now[lane][c.name], `${lane}: ${c.name}`).toEqual(seedancePlainNow(lane, before[lane][c.name]!, c.provider))
+        } else if (c.provider === "infinitalk") {
+          expect(now[lane][c.name], `${lane}: ${c.name}`).toEqual(infinitalkAsRendered(lane, before[lane][c.name]!))
         } else if (c.provider === "minimax-h3" && lane === "workflow") {
           // MiniMax Hailuo 3: a workflow run holds the route's own `minimax-h3:8s` (decided 2026-11-16).
           expect(now[lane][c.name], `${lane}: ${c.name}`).toEqual({ ...before[lane][c.name]!, modelIdentifier: MINIMAX_H3_LIP_SYNC_CREDIT_ID })
@@ -418,18 +435,25 @@ describe("Lip Sync's requests are what they were before the LatentSync, HeyGen a
   })
 
   it("a bucketed model is charged its measured length's bucket whatever length the request names, and every lane is sent our copy of the audio", () => {
-    // The audio plays 20.04 s: the 30 s bucket, for a request naming 7 s (under), 42 s or 400 s (over), or none.
+    // The audio plays 20.04 s: the 30 s bucket (Kling AI Avatar's 20 s), for a request naming 7 s (under), 42 s or 400 s (over), or none.
     for (const provider of PER_SECOND) {
+      const held = heldSecondsOf(provider)
       for (const name of [provider, `${provider} @ 7s`, `${provider} @ 42s`, `${provider} @ 400s`, `${provider} + every lever`]) {
         const run = now.route[name]!
-        expect([run.check, run.debit], name).toEqual([`${provider}:30s`, `${provider}:30s`])
+        expect([run.check, run.debit], name).toEqual([`${provider}:${held}s`, `${provider}:${held}s`])
         expect((run.queued as Json).audioDurationSec, name).toBe(20.04)
-        expect((run.inputData as Json).lipSyncBilledSeconds, name).toBe(30)
+        expect((run.inputData as Json).lipSyncBilledSeconds, name).toBe(held)
         expect(JSON.stringify(run.sent), name).not.toContain(AUDIO)
         expect(JSON.stringify(run.sent), name).toContain(PREPARED_AUDIO)
       }
     }
     expect(before.route["kling-avatar @ 7s"]!.check).toBe("kling-avatar:15s")
+  })
+
+  it("InfiniTalk above 720p is checked and charged at the 720p it renders, 480p at its own row", () => {
+    for (const [name, id] of [["infinitalk", "720p"], ["infinitalk @ 480p", "480p"], ["infinitalk @ 1080p", "720p"], ["infinitalk @ 4k", "720p"]] as const) {
+      expect([now.route[name]!.check, now.route[name]!.debit, now.workflow[name]!.modelIdentifier], name).toEqual(Array(3).fill(`infinitalk:${id}`))
+    }
   })
 
   it("a retired model ran before, and is now refused with its sentence before anything is checked, reserved or queued", () => {

@@ -6,19 +6,24 @@
  * author's snapshot and asks the shared workflow estimate — the one a
  * published app quotes, at the prices a run is charged.
  */
-import { describe, it, expect, vi, beforeEach } from "vitest"
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import Fastify, { type FastifyInstance } from "fastify"
 
 const { mockEstimate, mockEstimateFlag, appRow } = vi.hoisted(() => ({
   mockEstimate: vi.fn(),
   mockEstimateFlag: { value: false },
   appRow: {
-    component_metadata: { inputs: [], outputs: [], exposedSettings: [] },
+    component_metadata: { inputs: [] as unknown[], outputs: [], exposedSettings: [] },
     snapshot_nodes: [
       { id: "img-1", type: "generate-image", data: { provider: "nano-banana-2", resolution: "1K" } },
       { id: "text-1", type: "text-prompt", data: { text: "hello" } },
+      { id: "vid-1", type: "generate-video", data: { provider: "kling-3.0", resolution: "1080P", mode: "pro" } },
     ],
     snapshot_edges: [{ source: "text-1", target: "img-1", targetHandle: "prompt" }],
+    creator_id: "maya",
+    monetization_enabled: false,
+    monetization_flat_fee: 0,
+    monetization_percent: 0,
   },
 }))
 
@@ -51,6 +56,65 @@ beforeEach(async () => {
   await app.ready()
 })
 
+/** Of each price asked, the nodes whose picture counts as given. */
+const askedWith = () => mockEstimate.mock.calls.map(([, , options]) => (options as { pictureInputNodeIds?: ReadonlySet<string> }).pictureInputNodeIds)
+
+describe("POST /v1/component/estimate-credits — a component that asks for pictures", () => {
+  const picture = (id: string) => ({ id, name: id, type: "image", required: true, fieldKey: "url" })
+  const ask = (more: Record<string, unknown> = {}) => app.inject({ method: "POST", url: "/v1/component/estimate-credits", payload: { appSlug: "deliver", exposedSettings: {}, ...more } })
+  beforeEach(() => {
+    appRow.component_metadata.inputs = [picture("in::a"), picture("in::b"), picture("photo"), { ...picture("in::c"), type: "text", fieldKey: "text" }]
+    mockEstimate.mockResolvedValueOnce(66).mockResolvedValueOnce(143)
+  })
+  afterEach(() => {
+    appRow.component_metadata = { inputs: [], outputs: [], exposedSettings: [] }
+    mockEstimate.mockReset()
+  })
+
+  it("a port and an exposed upload are priced as given, as its listing prices them, and its price with none of them comes with it when that is higher", async () => {
+    expect((await ask()).json()).toEqual({ estimatedCredits: 66, estimatedCreditsWithoutPictures: 143 })
+    expect(askedWith()).toEqual([new Set(["in", "photo"]), new Set()])
+  })
+
+  it("a run that says which it leaves empty is priced without those alone", async () => {
+    expect((await ask({ emptyInputs: ["photo"] })).json()).toEqual({ estimatedCredits: 66, estimatedCreditsWithoutPictures: 143 })
+    expect(askedWith()).toEqual([new Set(["in", "photo"]), new Set(["in"])])
+  })
+
+  it.each([
+    ["none", []],
+    ["one port of a node whose other picture port is given", ["in::b"]],
+    ["a text input, or an input it does not have", ["in::c", "another"]],
+  ])("a run that leaves empty %s has the one price", async (_name, emptyInputs) => {
+    expect((await ask({ emptyInputs })).body).toBe('{"estimatedCredits":66}')
+    expect(askedWith()).toEqual([new Set(["in", "photo"])])
+  })
+
+  it("nothing more is said where a run without them costs the same", async () => {
+    mockEstimate.mockReset().mockResolvedValue(33)
+    expect((await ask()).body).toBe('{"estimatedCredits":33}')
+    expect(mockEstimate).toHaveBeenCalledTimes(2)
+  })
+
+  it("a run refused only without them has no such price; the one with them stands", async () => {
+    mockEstimate.mockReset().mockResolvedValueOnce(66).mockRejectedValueOnce(Object.assign(new Error("unpriced"), { name: "LlmUnpricedModelError", code: "llm_model_unpriced", modelId: "claude-opus-5.5" }))
+    const res = await ask()
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({ estimatedCredits: 66 })
+  })
+
+  it("any other failure of the second price is a failure, never a price left unsaid", async () => {
+    mockEstimate.mockReset().mockResolvedValueOnce(66).mockRejectedValueOnce(new Error("the price table did not load"))
+    expect((await ask()).statusCode).toBe(500)
+  })
+
+  it("a component that asks for no picture is priced once", async () => {
+    appRow.component_metadata.inputs = []
+    expect((await ask()).body).toBe('{"estimatedCredits":66}')
+    expect(askedWith()).toEqual([new Set()])
+  })
+})
+
 describe("POST /v1/component/estimate-credits", () => {
   it("quotes the shared workflow estimate over the snapshot, with the exposed overrides applied", async () => {
     const res = await app.inject({
@@ -65,10 +129,49 @@ describe("POST /v1/component/estimate-credits", () => {
     expect(nodes).toEqual([
       { id: "img-1", type: "generate-image", data: { provider: "nano-banana-2", resolution: "4K" } },
       { id: "text-1", type: "text-prompt", data: { text: "hello" } },
+      { id: "vid-1", type: "generate-video", data: { provider: "kling-3.0", resolution: "1080P", mode: "pro" } },
     ])
     expect(edges).toEqual(appRow.snapshot_edges)
     // The author's snapshot is read, never written.
     expect(appRow.snapshot_nodes[0]!.data.resolution).toBe("1K")
+  })
+
+  it("merges the settings as the component's run does: a Kling 3.0 size set alone is the size quoted", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: "/v1/component/estimate-credits",
+      payload: { appSlug: "deliver", exposedSettings: { "vid-1:resolution": "720P", "img-1:resolution": null } },
+    })
+    expect(res.statusCode).toBe(200)
+    const [nodes] = mockEstimate.mock.calls[0]!
+    // Its saved quality would have kept the run at 1080P: the one that renders the size takes its place.
+    expect(nodes[2]).toEqual({ id: "vid-1", type: "generate-video", data: { provider: "kling-3.0", resolution: "720P", mode: "std" } })
+    // A cleared setting is no value, as in the run.
+    expect(nodes[0]).toEqual({ id: "img-1", type: "generate-image", data: { provider: "nano-banana-2" } })
+  })
+
+  describe("the creator's fee", () => {
+    const ask = async () => (await app.inject({ method: "POST", url: "/v1/component/estimate-credits", payload: { appSlug: "deliver" } })).json()
+    const fee = (flat: number | null, percent: number | null, creator = "maya") =>
+      Object.assign(appRow, { monetization_enabled: true, monetization_flat_fee: flat, monetization_percent: percent, creator_id: creator })
+    afterEach(() => { Object.assign(appRow, { monetization_enabled: false, monetization_flat_fee: 0, monetization_percent: 0, creator_id: "maya" }) })
+
+    it("comes beside the price, which it is not in", async () => {
+      fee(10, 20)
+      expect(await ask()).toEqual({ estimatedCredits: 33, creatorFee: { flatFee: 10, percent: 20 } })
+      fee(null, 50)
+      expect(await ask()).toEqual({ estimatedCredits: 33, creatorFee: { flatFee: 0, percent: 50 } })
+    })
+
+    it("is not said where the run pays none: switched off, not set, or the creator's own run", async () => {
+      fee(0, 0)
+      expect(await ask()).toEqual({ estimatedCredits: 33 })
+      fee(10, 20, "user-1")
+      expect(await ask()).toEqual({ estimatedCredits: 33 })
+      fee(10, 20)
+      appRow.monetization_enabled = false
+      expect(await ask()).toEqual({ estimatedCredits: 33 })
+    })
   })
 
   it("R49: a metered LLM model with no price is refused 400 llm_model_unpriced", async () => {

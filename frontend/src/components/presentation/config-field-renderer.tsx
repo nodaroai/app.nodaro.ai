@@ -23,6 +23,8 @@ import {
 // and imported here so the two never drift.
 import { GENERATE_VIDEO_PRO_MAX_DURATION_FALLBACK } from "@/components/editor/config-panels/video-configs"
 import { UGC_SCRIPT_DEFAULT_TARGET_SEC, UGC_SCRIPT_MAX_TARGET_SEC, UGC_SCRIPT_MIN_TARGET_SEC } from "@nodaro/shared/ugc"
+import { lipSyncModelSwitchPatch, lipSyncResolutionChoices, retiredLipSyncProviderName } from "@nodaro/shared/models"
+import { LIP_SYNC_DEFAULT_PROVIDER } from "@nodaro/render-rules"
 import { AspectRatioSelector } from "@/components/editor/config-panels/aspect-ratio-selector"
 import type { RouteChoiceNode } from "@/lib/route-choice-options"
 import { GlassCard } from "./output-cards/shared"
@@ -40,11 +42,12 @@ import { useT, type MessageKey, type TFunction } from "@/lib/i18n"
 import { useProviderSafeLabel } from "@/lib/provider-details-cache"
 import { Label } from "@/components/ui/label"
 import { forgetRetiredChoice, repickForgets, withPickedChoice } from "@/lib/retired-choices"
+import { videoSoundShown } from "@/lib/video-sound"
 import { cn } from "@/lib/utils"
 import type { WorkflowNode } from "@/types/nodes"
 import { FieldInputCard } from "./field-input-card"
 import { findExposableField } from "./helpers"
-import { QuickFieldCard } from "./quick-field-card"
+import { QuickFieldCard, type RunGraph } from "./quick-field-card"
 
 interface ConfigFieldRendererProps {
   nodeType: string
@@ -53,6 +56,9 @@ interface ConfigFieldRendererProps {
   nodeData: Record<string, unknown>
   onChange: (value: unknown) => void
   allowedValues?: Array<string | number | boolean>
+  /** The node the card sets and the graph of its run, where the page has one: a setting's choices may follow what the run starts from. */
+  nodeId?: string
+  runGraph?: RunGraph
   /** A text input's character limit, as the publisher set it on the item. */
   maxLength?: number
   readOnly?: boolean
@@ -431,6 +437,22 @@ function NumberChoiceField({
   )
 }
 
+/**
+ * A setting the chosen model does not have: no card, and a value left from another model is cleared from the run,
+ * as switching the model in the editor clears it.
+ */
+function SettingNotTaken({ value, onClear }: { value: unknown; onClear: () => void }) {
+  const onClearRef = useRef(onClear)
+  onClearRef.current = onClear
+  // The editor's Present tab writes into the saved node: no automatic correction there.
+  const autoCorrect = useContext(AutoCorrectContext)
+  const held = value !== undefined && value !== null && value !== ""
+  useEffect(() => {
+    if (held && autoCorrect) onClearRef.current()
+  }, [held, autoCorrect])
+  return null
+}
+
 // ---------------------------------------------------------------------------
 // Node-specific renderers — dispatch to sub-components that may use hooks.
 // Auto-reset is handled by the sub-components via the autoReset prop.
@@ -624,7 +646,7 @@ function renderTextToVideo(
       return (
         <ToggleField
           label={customLabel ?? t("vidcfg.generateAudio")}
-          value={value}
+          value={videoSoundShown(props.nodeType, props.nodeData, value)}
           onChange={onChange}
           readOnly={readOnly}
         />
@@ -686,7 +708,7 @@ function renderGenerateVideo(
       return (
         <ToggleField
           label={customLabel ?? t("vidcfg.generateAudio")}
-          value={value}
+          value={videoSoundShown(props.nodeType, props.nodeData, value)}
           onChange={onChange}
           readOnly={readOnly}
         />
@@ -791,6 +813,37 @@ function renderGenerateVideoPro(
   }
 }
 
+/**
+ * Lip Sync — each model renders sizes of its own, so the Resolution card lists the chosen model's
+ * (`lipSyncResolutionChoices`: the table the node's panel and the server read). A size it does not list moves to the
+ * one a model switch in the editor writes, and a model that takes none shows no card.
+ */
+function renderLipSync(
+  props: ConfigFieldRendererProps,
+  t: TFunction,
+): React.ReactNode | null {
+  const { field, value, nodeData, onChange, onPatch, allowedValues, readOnly, customLabel } = props
+  if (field !== "resolution") return null
+  const provider = typeof nodeData.provider === "string" && nodeData.provider !== "" ? nodeData.provider : LIP_SYNC_DEFAULT_PROVIDER
+  // A retired model is the person's to replace: nothing is offered, or cleared, for it.
+  if (retiredLipSyncProviderName(provider) !== undefined) return <></>
+  const choices = lipSyncResolutionChoices(provider)
+  if (!choices) return <SettingNotTaken value={value} onClear={() => onPatch?.({ resolution: undefined })} />
+  const moved = lipSyncModelSwitchPatch(provider, { ...nodeData, provider }).resolution
+  return (
+    <OptionSelect
+      label={customLabel ?? t("field.resolution")}
+      options={choices.values.map((r) => ({ value: r, label: r }))}
+      value={value}
+      onChange={onChange}
+      allowedValues={allowedValues}
+      readOnly={readOnly}
+      autoReset
+      resetTo={typeof moved === "string" ? moved : choices.def}
+    />
+  )
+}
+
 /** Surfaced on both span fields (spanStart/spanEnd) so the caveat is visible
  *  regardless of which one an app curator chose to expose as a card — the two
  *  numeric fields render as independent cards in the app runner, so there's
@@ -880,7 +933,7 @@ function renderEditVideoPro(
 // ---------------------------------------------------------------------------
 
 function FallbackField(props: ConfigFieldRendererProps): React.ReactNode | null {
-  const { nodeType, field, value, nodeData, onChange, onPatch, allowedValues, maxLength, readOnly, customLabel } = props
+  const { nodeType, field, value, nodeData, nodeId, runGraph, onChange, onPatch, allowedValues, maxLength, readOnly, customLabel } = props
   // Hand-declared fields, the quick-strip-derived ones, plus dynamic lottie slot
   // fields derived from a motion-graphics plan — resolved through the shared
   // single source of truth.
@@ -895,6 +948,8 @@ function FallbackField(props: ConfigFieldRendererProps): React.ReactNode | null 
       <QuickFieldCard
         control={fieldDef.quick}
         nodeData={nodeData}
+        nodeId={nodeId}
+        runGraph={runGraph}
         allowedValues={allowedValues}
         readOnly={readOnly}
         customLabel={customLabel}
@@ -932,6 +987,7 @@ const NODE_RENDERERS: Record<
   "generate-video": renderGenerateVideo,
   "generate-video-pro": renderGenerateVideoPro,
   "edit-video-pro": renderEditVideoPro,
+  "lip-sync": renderLipSync,
   "ugc-script": renderUgcScript,
 }
 

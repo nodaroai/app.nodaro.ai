@@ -9,6 +9,7 @@ import { useLocalizeOptionLabel } from "@/lib/i18n/labels"
 import { defaultVideoAspectRatio, videoDurationCappedAt } from "@nodaro/shared/models"
 import { getModel, videoDurationsAt, videoFrameRateFor } from "@nodaro/shared/model-catalog"
 import { uiResolutionFill } from "@nodaro/shared/video"
+import { videoSizeShown } from "@nodaro/render-rules"
 import type { FieldMappings } from "@/types/nodes"
 import { AspectRatioSelector } from "./aspect-ratio-selector"
 import { LockableSelectItem } from "./lockable-select-item"
@@ -44,19 +45,20 @@ export function ltx25OfferedDurations(provider: string, data: Ltx25FieldData): r
 /**
  * The patch that moves a stored length the node no longer renders at its
  * resolution and frame rate onto the nearest one it does (16 s at 1440p → 10 s),
- * the same move the server makes (`videoDurationCappedAt`). `{}` when it fits.
+ * the same move the server makes (`videoDurationCappedAt`). `{}` when it fits,
+ * and for a value that is no length (0, Auto): the run makes the model's default.
  */
 export function ltx25LengthSnap(provider: string, data: Ltx25FieldData): { duration?: number } {
-  if (typeof data.duration !== "number") return {}
+  if (typeof data.duration !== "number" || data.duration <= 0) return {}
   const capped = videoDurationCappedAt(provider, data.duration, { resolution: data.resolution || uiResolutionFill(provider), fps: data.fps })
   return capped !== data.duration ? { duration: capped } : {}
 }
 
 /**
  * LTX 2.5's levers in a video config panel (Generate Video and the legacy
- * Image to Video / Text to Video): the resolution (displayed default 1080p —
- * `uiResolutionFill`, the tier the bare credit identifier and the runner default
- * to), the frame rate (24 unless set), the aspect ratio (text-only runs: a start
+ * Image to Video / Text to Video): the resolution (the one the run renders and
+ * is charged for, `videoSizeShown`: 1080p unless set), the frame rate (24
+ * unless set), the aspect ratio (text-only runs: a start
  * frame sets the shape, so the field is hidden while one is wired) and the
  * seed. There is no audio switch — sound is always generated — no end frame,
  * no camera setting and no negative prompt (the panel hides them).
@@ -97,7 +99,7 @@ export function Ltx25Fields({
       {opts && opts.length > 0 ? (
         <MappableField field="resolution" label={t("field.resolution")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
           <Select
-            value={data.resolution || uiResolutionFill(provider) || opts[0]!.value}
+            value={videoSizeShown(provider, undefined, data) ?? opts[0]!.value}
             onValueChange={(v) => onUpdate({ resolution: v, ...ltx25LengthSnap(provider, { ...data, resolution: v }) })}
           >
             <SelectTrigger aria-label={t("field.resolution")}><SelectValue /></SelectTrigger>

@@ -30,7 +30,7 @@ import { settledCharge } from "./usage-amount.js"
  *   from_sub / from_topup        -- which of THEIR credit pools funded the run
  *   is_app_run / allowance_delta -- app-credit allowance movement
  *   web_free_mode / status       -- product state
- *   *_refunded                   -- addon refunds (workers/shared.ts:957, :1003)
+ *   *_refunded                   -- addon refunds (workers/shared.ts refundLoopTrimAddon, refundSurroundRefineAddon)
  *
  * Deliberately absent: `display_cost` (reserve_credits' spelling, 311:151) AND
  * `display_cost_usd` (the zero-cost-reserve bypass spelling at credits.ts:2114)
@@ -50,6 +50,7 @@ export const ALLOWED_TRANSACTION_METADATA_KEYS = [
   "web_free_mode",
   "status",
   "loop_trim_refunded",
+  "voiced_audio_refunded",
   "surround_refine_refunded",
 ] as const
 

@@ -45,6 +45,14 @@ describe("loopTrimAddonForReconcile", () => {
     expect(loopTrimAddonForReconcile(null, null)).toBe(0)
   })
 
+  it("reads the older on/off switch the request may carry as the run read it", () => {
+    // 8 frames: 10 x (ceil(8/5) + ceil(8/24)) = 30
+    expect(loopTrimAddonForReconcile("image-to-video", { autoLoopTrim: true, duration: 8 })).toBe(30)
+    expect(loopTrimAddonForReconcile("image-to-video", { autoLoopTrim: false, duration: 8 })).toBe(0)
+    // The newer setting wins where a request sends both.
+    expect(loopTrimAddonForReconcile("image-to-video", { autoLoopTrim: true, loopTrim: { enabled: false }, duration: 8 })).toBe(0)
+  })
+
   it("Auto duration (-1) is sized at the model's longest clip, like the reservation and the worker", () => {
     const loopTrim = { enabled: true, framesToTest: 24 }
     const auto = loopTrimAddonForReconcile("image-to-video", { provider: "seedance-2-5", duration: -1, loopTrim })

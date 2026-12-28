@@ -60,6 +60,7 @@ import {
 } from "../../lib/video-route-decision.js"
 import { PLATFORM_RUN_WATCH_KEY, platformRunWatch, platformRunWatchOf, watchKeyOfAnswer } from "../../lib/platform-run-watch.js"
 import { applyServiceMarkup } from "./service-margin.js"
+import { baseOfCharged } from "./charged-base.js"
 import { routedPriceIdOf, type RoutedPriceId } from "./video-route-pricing.js"
 import { routedFactorKey } from "./video-route-listing.js"
 import { getVideoRouteSettings } from "./video-route-settings.js"
@@ -82,24 +83,8 @@ const REPORT_TIMEOUT_MS = 5_000
 /** The settings a markup reads (any settings object that carries the markup and the service margins). */
 type Settings = Parameters<typeof applyServiceMarkup>[1]
 
-/**
- * The largest base whose marked-up price fits in `charged` at `priceId`: the
- * base a hold of `charged` credits was built on, never above it (a markup
- * that rounds up is taken off whole). Pure.
- */
-export function baseOfCharged(charged: number, settings: Settings, priceId: string): number {
-  if (!(charged > 0)) return 0
-  const fits = (base: number) => applyServiceMarkup(base, settings, priceId) <= charged
-  let lo = 0
-  let hi = Math.floor(charged)
-  if (!fits(lo)) return 0
-  while (lo < hi) {
-    const mid = Math.ceil((lo + hi) / 2)
-    if (fits(mid)) lo = mid
-    else hi = mid - 1
-  }
-  return lo
-}
+/** The base a charged price was marked up from (charged-base.ts), which the image route reads from here. */
+export { baseOfCharged }
 
 interface PlatformAsk {
   readonly jobId: string

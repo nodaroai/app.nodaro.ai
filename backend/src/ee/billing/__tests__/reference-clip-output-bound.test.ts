@@ -60,6 +60,13 @@ describe("the measured walk's reference-clip bound is the reservation's hold", (
     }
   })
 
+  it("a Gemini Omni Video edit renders its clip, at most the 10 s it edits, whatever length was asked for", () => {
+    expect(PROVIDERS).toContain("gemini-omni-video")
+    expect([1, 3.2, 10.04, 40, undefined].map((clip) => referenceClipOutputSec("gemini-omni-video", 8, 8, [clip]))).toEqual([1, 4, 10, 10, 10])
+    // Flash 1.1's edit has one price, so its clip is not measured.
+    expect(referenceClipOutputSec("gemini-omni-flash", 8, 8, [3])).toBe(8)
+  })
+
   it("Wan 3.0 renders the length asked for, whatever its clips (a 15 s clip never stretches a 10 s run)", () => {
     expect(PROVIDERS).toEqual(expect.arrayContaining(["wan-3", "wan-3-prime"]))
     expect(referenceClipOutputSec("wan-3", 10, 10, [15])).toBe(10)

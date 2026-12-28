@@ -7,6 +7,7 @@
  * the safe figure.
  */
 import type { RoutedRunEstimateArgs } from "./routed-estimate-inputs.js"
+import type { PricedProRun } from "./video-route-planned.js"
 
 /**
  * A routed node's price: the route's quote (`alsoDefault` when some request the
@@ -38,6 +39,8 @@ export interface RoutedNodeEstimators {
     /** The lookup's own log of the route's faults: one line per kind for the whole lookup. */
     log?: { readonly logged: Set<string> }
   }): { kind: "route"; base: number } | { kind: "default" } | { kind: "refused" } | null
+  /** What a Generate Video Pro or Edit Video Pro run holds on the route (`routedProRunCredits`), its segments at `listedCredits` in a process that cannot ask it; undefined where it holds its default price. */
+  routedProRunCredits(args: { run: PricedProRun; settings: unknown; fallsBackToDefault?: (model: string) => boolean; listedCredits?: (priceId: string) => number }): number | undefined
 }
 
 let registered: RoutedNodeEstimators | undefined

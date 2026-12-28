@@ -1843,7 +1843,7 @@ describe("refundLoopTrimAddon", () => {
     mocks.mockUpdate.mockClear()
   })
 
-  it("commits actualCredits = reserved - addon and stamps metadata", async () => {
+  it("commits the hold without what the addon added to it, and stamps metadata", async () => {
     mocks.mockSingle.mockResolvedValueOnce({
       data: { credits_used: 22, metadata: {} },
       error: null,
@@ -1852,8 +1852,9 @@ describe("refundLoopTrimAddon", () => {
     const { refundLoopTrimAddon } = await import("../shared.js")
     await refundLoopTrimAddon("job-1", "log-1", 3)
 
-    // commitCredits called with reserved (22) - addon (3) = 19
-    expect(mocks.mockCommitCredits).toHaveBeenCalledWith("log-1", 19)
+    // The hold was marked up once over the clip and the addon (14 + 3 at the
+    // mocked 25 % is 22); the clip alone would have been held at 18.
+    expect(mocks.mockCommitCredits).toHaveBeenCalledWith("log-1", 18)
     // usage_logs metadata update with loop_trim_refunded: true
     expect(mocks.mockUpdate).toHaveBeenCalledWith(
       expect.objectContaining({

@@ -191,9 +191,39 @@ describe.each([true, false])("PREVIEW_STOP_RULE_ENABLED=%s: the price stored at 
     })
     expect(res.statusCode).not.toBe(400)
     const row = insertInto("published_apps")
-    expect(estimates.listing).toHaveBeenCalledWith(NODES, EDGES, { publishType: "component", speechTextCaps: {}, replaceableMediaNodeIds: new Set(), exposedListNodeIds: new Set(), snapshotSettings: expect.anything(), leaveOutRefusedChoices: false })
+    expect(estimates.listing).toHaveBeenCalledWith(NODES, EDGES, { publishType: "component", speechTextCaps: {}, replaceableMediaNodeIds: new Set(), exposedListNodeIds: new Set(), pictureInputNodeIds: new Set(), textInputNodeIds: new Set(), snapshotSettings: expect.anything(), leaveOutRefusedChoices: false })
     expect(row.base_estimated_credits).toBe(PREVIEW)
     expect(row.estimated_credits).toBe(PREVIEW)
+  })
+
+  it.runIf(!on)("a component's picture inputs, a port and an exposed upload alike, and its text ones reach the listing: they are filled by the workflow that uses it", async () => {
+    flag.on = on
+    const nodes = [
+      { id: "in", type: "sub-workflow-input", data: { ports: [{ id: "a", name: "Picture", mediaType: "image" }, { id: "b", name: "Words", mediaType: "text" }] } },
+      { id: "photo", type: "upload-image", data: {} },
+      { id: "tail", type: "generate-image", data: { provider: "nano-banana" } },
+    ]
+    __resetAvailabilityOverridesForTests({ nodes: new Set(["sub-workflow-input", "upload-image", "generate-image"]) })
+    serve({ workflows: { ...WORKFLOW, nodes, edges: [] } })
+    const input = (id: string, type: string) => ({ id, name: id, type, required: true, fieldKey: type === "text" ? "text" : "url" })
+    const res = await app.inject({
+      method: "POST",
+      url: "/v1/apps/publish",
+      headers: { "x-user-id": OWNER },
+      payload: {
+        workflowId: WORKFLOW_ID,
+        name: "Animate",
+        publishType: "component",
+        componentMetadata: {
+          inputs: [input("in::a", "image"), input("in::b", "text"), input("photo", "image")],
+          outputs: [{ id: "tail", name: "Out", type: "image", required: true, mediaPreview: true, fieldKey: "imageUrl" }],
+          exposedSettings: [],
+        },
+      },
+    })
+    expect(res.statusCode, res.body).not.toBe(400)
+    expect(insertInto("published_apps").estimated_credits).toBe(PREVIEW)
+    expect(estimates.listing.mock.calls[0]![2]).toMatchObject({ publishType: "component", pictureInputNodeIds: new Set(["in", "photo"]), textInputNodeIds: new Set(["in"]) })
   })
 
   it("republishing (a new version over an earlier one, monetized): the fee marks up the preview alone", async () => {

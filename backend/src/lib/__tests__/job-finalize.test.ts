@@ -1443,6 +1443,54 @@ describe("finalizeJobWithMedia", () => {
       expect(completedOrder).toBeLessThan(refundOrder)
     })
 
+    it("a voiced run delivered without its voice: the voice's addon comes off the same way, in one move with the loop trim's", async () => {
+      const run = async (input: { loopTrimAddonRefundCredits?: number; voicedAudioAddonRefundCredits?: number }) => {
+        vi.clearAllMocks()
+        resetMocksToHappyPath()
+        await finalizeJobWithMedia({
+          jobId: "j1",
+          jobType: "voiced-video",
+          result: { url: "https://kie.example/x.mp4", cost: 0.5, providerUsed: "kie" },
+          extraNonProviderCredits: 0,
+          ...input,
+        })
+        expect(sharedMocks.commitJobCredits).not.toHaveBeenCalled()
+        return sharedMocks.refundLoopTrimAddon.mock.calls
+      }
+      expect(await run({ loopTrimAddonRefundCredits: 0, voicedAudioAddonRefundCredits: 40 })).toEqual([["j1", "u-log-1", 0, 40]])
+      expect(await run({ loopTrimAddonRefundCredits: 30, voicedAudioAddonRefundCredits: 40 })).toEqual([["j1", "u-log-1", 30, 40]])
+    })
+
+    it("a voiced run that worked: plain commit, and a held row names no refund of a voice", async () => {
+      await finalizeJobWithMedia({
+        jobId: "j1",
+        jobType: "voiced-video",
+        result: { url: "https://kie.example/x.mp4", cost: 0.5, providerUsed: "kie" },
+        extraNonProviderCredits: 40,
+        loopTrimAddonRefundCredits: 0,
+        voicedAudioAddonRefundCredits: 0,
+      })
+      expect(sharedMocks.refundLoopTrimAddon).not.toHaveBeenCalled()
+      expect(sharedMocks.commitJobCredits).toHaveBeenCalledTimes(1)
+      expect(sharedMocks.markJobCompletedDetailed.mock.calls[0]![3]).toEqual({
+        extraNonProviderCredits: 40, meteredCost: 0.5, loopTrimAddonRefundCredits: 0,
+      })
+    })
+
+    it("forwards an undelivered voice into the commitReplay, so a HELD job settles without it too", async () => {
+      await finalizeJobWithMedia({
+        jobId: "j1",
+        jobType: "voiced-video",
+        result: { url: "https://kie.example/x.mp4", cost: 0.5, providerUsed: "kie" },
+        extraNonProviderCredits: 0,
+        loopTrimAddonRefundCredits: 0,
+        voicedAudioAddonRefundCredits: 40,
+      })
+      expect(sharedMocks.markJobCompletedDetailed.mock.calls[0]![3]).toEqual({
+        extraNonProviderCredits: 0, meteredCost: 0.5, loopTrimAddonRefundCredits: 0, voicedAudioAddonRefundCredits: 40,
+      })
+    })
+
     it("ORCHESTRATED job (workflow_execution_id set): plain commit — the addon was never reserved", async () => {
       mocks.jobsSingleMock.mockResolvedValueOnce({
         data: {
@@ -1583,6 +1631,20 @@ describe("finalizeJobWithMedia — measured settlement (meteredBaseCredits)", ()
       result: { url: "https://kie.example/x.mp4", cost: 0.5, providerUsed: "seedance-2-5" },
       extraNonProviderCredits: 0,
       loopTrimAddonRefundCredits: 3,
+      meteredBaseCredits: 7193,
+    })
+    expect(sharedMocks.refundLoopTrimAddon).not.toHaveBeenCalled()
+    expect(sharedMocks.commitJobCredits).toHaveBeenCalledWith("u-log-1", "j1", null, 7193, true)
+  })
+
+  it("beats an undelivered voice the same way: it comes off once, not twice", async () => {
+    await finalizeJobWithMedia({
+      jobId: "j1",
+      jobType: "voiced-video",
+      result: { url: "https://kie.example/x.mp4", cost: 0.5, providerUsed: "seedance-2-5" },
+      extraNonProviderCredits: 0,
+      loopTrimAddonRefundCredits: 0,
+      voicedAudioAddonRefundCredits: 25,
       meteredBaseCredits: 7193,
     })
     expect(sharedMocks.refundLoopTrimAddon).not.toHaveBeenCalled()

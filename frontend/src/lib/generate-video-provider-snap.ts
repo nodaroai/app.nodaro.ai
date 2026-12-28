@@ -9,7 +9,7 @@ import { hasStaleSeedanceDraft } from "@/components/editor/config-panels/seedanc
 import { hasStaleSeedanceTaskType } from "@/lib/seedance-task-type"
 import { openVideoDuration, openVideoResolution, type FreeVideoLimits } from "@/lib/free-video-locks"
 import { isRouteChoiceUnavailable } from "@/lib/route-choice-options"
-import { offersAutoLengthGeneration, type RouteChoiceSetting } from "@nodaro/render-rules"
+import { generateVideoQuoteLane, offersAutoLengthGeneration, videoRunLength, videoRunSize, type RouteChoiceSetting, type VideoQuoteLane, type VideoRunStart } from "@nodaro/render-rules"
 import {
   getModel,
   isAutoVideoDuration,
@@ -43,6 +43,15 @@ import {
  * provider alone (the panel's effect runs only while the panel is mounted), so a
  * Seedance "480p" rode onto MiniMax H3, whose resolutions are 2K / 768P.
  *
+ * A size or length the model does not list moves to the one its run renders
+ * for it (`videoRunSize`, `videoRunLength`), never to the first of the list: the
+ * panel, opened, changes neither the clip nor its price. Only a switch of the
+ * model still takes a length it does not list to the model's first. A size the
+ * run renders though the menu has no row for it (Grok Imagine from text at
+ * 1080p, Kling 3.0 set to 4K) stays as saved. `start` is what the node's run
+ * starts from, where the caller sees its graph: some models render another size
+ * from text than from a picture.
+ *
  * Where it picks a value it picks an OPEN one under the account's free-credit
  * video limits (`limits`, null = none): never a resolution or duration the
  * run would refuse.
@@ -60,19 +69,25 @@ export function generateVideoProviderSnap(
   data: Readonly<Record<string, unknown>>,
   provider: string,
   limits: FreeVideoLimits | null = null,
-  opts: { readonly switched?: boolean } = {},
+  opts: { readonly switched?: boolean; readonly start?: VideoRunStart } = {},
 ): Record<string, unknown> {
   const updates: Record<string, unknown> = {}
   const switched = opts.switched === true
-  const node = { ...data, provider }
+  const node: Readonly<Record<string, unknown>> = { ...data, provider }
   const hiddenHere = (setting: RouteChoiceSetting, value: unknown) => isRouteChoiceUnavailable("generate-video", node, setting, value)
   const offered = <T>(setting: RouteChoiceSetting, values: ReadonlyArray<T>): T[] => values.filter((v) => !hiddenHere(setting, v))
   const resolution = typeof data.resolution === "string" ? data.resolution : undefined
   const resOpts = getVideoResolutionOptions(provider)
+  const sizes = resOpts?.map((o) => o.value) ?? []
+  const lane = generateVideoQuoteLane(provider, opts.start)
+  // The size the run renders for what the node stores (none: its default), then the one a run from the other start does.
+  const rendered = [lane, lane === "text-to-video" ? "image-to-video" : "text-to-video"] as const
+  const [runSize, otherSize] = rendered.map((l) => videoRunSize(provider, l, node))
+  const landing = [runSize, otherSize, ...sizes].filter((v): v is string => v !== undefined && sizes.includes(v))
   if (resOpts) {
-    const sizes = resOpts.map((o) => o.value)
     if (resolution && !sizes.includes(resolution)) {
-      updates.resolution = openVideoResolution(limits, provider, offered("resolution", sizes))
+      const keeps = opts.start !== undefined && !switched && runSize !== undefined && !sizes.includes(runSize)
+      if (!keeps) updates.resolution = openVideoResolution(limits, provider, offered("resolution", landing))
     } else if (switched && resolution && hiddenHere("resolution", resolution)) {
       updates.resolution = nearestOffered(sizes, resolution, offered("resolution", sizes))
     }
@@ -98,7 +113,8 @@ export function generateVideoProviderSnap(
     // alone (`offersAutoLengthGeneration`), never on a generation.
     updates.duration = undefined
   } else if (durations && duration && !durations.includes(duration)) {
-    updates.duration = openVideoDuration(limits, provider, offered("duration", durations))
+    const runLength = switched ? undefined : videoRunLength(provider, lane, { ...node, ...updates })
+    updates.duration = openVideoDuration(limits, provider, offered("duration", [...durations.filter((d) => d === runLength), ...durations]))
   } else if (switched && duration !== undefined && hiddenHere("duration", duration)) {
     // Auto is moved to the length the model renders by default, or the nearest one offered.
     const lengths = (durations ?? []).filter((d) => d > 0)
@@ -140,10 +156,9 @@ export function generateVideoProviderSnap(
     // identifier is the 5s @ 720p tier. Persist those two values explicitly so
     // the dropdown, the credit badge and the KIE payload quote the same render —
     // never `opts[0]`, which is 480p under the catalog's ascending convention.
-    // One rule for an unset AND an unsupported resolution: the shared credit
-    // identifier collapses both to the declared 720p default.
+    // One rule for an unset AND an unsupported resolution: the size the run renders.
     if (!resOpts?.some((o) => o.value === resolution)) {
-      updates.resolution = openVideoResolution(limits, provider, offered("resolution", [uiResolutionFill(provider) ?? "720p", ...(resOpts?.map((o) => o.value) ?? [])]))
+      updates.resolution = openVideoResolution(limits, provider, offered("resolution", landing))
     }
     if (data.duration == null || ("duration" in updates && updates.duration === undefined)) {
       updates.duration = openVideoDuration(limits, provider, offered("duration", [uiDurationFill(provider) ?? 5, ...(VIDEO_DURATION_OPTIONS[provider]?.map((o) => o.value) ?? [])]))
@@ -158,7 +173,7 @@ export function generateVideoProviderSnap(
     // defaults rather than `opts[0]`. No aspect fill — a frame run takes the
     // frame's shape and a reference run defaults to 16:9.
     if (!resOpts?.some((o) => o.value === resolution)) {
-      updates.resolution = openVideoResolution(limits, provider, offered("resolution", [uiResolutionFill(provider) ?? "720p", ...(resOpts?.map((o) => o.value) ?? [])]))
+      updates.resolution = openVideoResolution(limits, provider, offered("resolution", landing))
     }
     if (data.duration == null || ("duration" in updates && updates.duration === undefined)) {
       updates.duration = openVideoDuration(limits, provider, offered("duration", [uiDurationFill(provider) ?? 5, ...(VIDEO_DURATION_OPTIONS[provider]?.map((o) => o.value) ?? [])]))
@@ -176,6 +191,12 @@ export function generateVideoProviderSnap(
       const capped = videoDurationCappedAt(provider, landed, { resolution: atResolution as string | undefined, fps: atFps })
       if (capped !== landed) updates.duration = capped
     }
+  } else if (!switched) {
+    // LTX 2.3 Fast renders more than 10 s at 1080p only: as the panel opens, a
+    // saved 16 s at 4k moves to the 10 s its run makes there, the size kept.
+    const landed = "duration" in updates ? updates.duration : data.duration
+    const made = typeof landed === "number" && landed > 0 ? videoRunLength(provider, lane, { ...node, ...updates }) : undefined
+    if (made !== undefined && made !== landed) updates.duration = made
   }
   // A model that takes no negative prompt (catalog `noNegativePrompt`, LTX
   // 2.5): the field is hidden, and a stored one is cleared.
@@ -191,6 +212,39 @@ export function generateVideoProviderSnap(
   if (hasStaleSeedanceDraft(provider, data.draft)) updates.draft = undefined
   if (hasStaleSeedanceTaskType(provider, data.referenceTaskType)) updates.referenceTaskType = undefined
   Object.assign(updates, videoHdrSnap({ ...data, ...updates }, provider))
+  return updates
+}
+
+/**
+ * The same move of the size and the length for the older Image to Video and
+ * Text to Video nodes, whose panels hold their other settings by rules of their
+ * own: a stored one the model does not list goes to the one the run makes as
+ * the panel opens, so neither the clip nor its price moves; on a switch of the
+ * model (`switched`), to its first length and the size a run with none renders
+ * and is charged at (`uiResolutionFill`), which is not the first of every list:
+ * Wan 3.0's starts at 480p, under its 720p.
+ */
+export function videoSizeAndLengthSnap(
+  data: { readonly resolution?: string; readonly duration?: number },
+  provider: string,
+  lane: VideoQuoteLane,
+  limits: FreeVideoLimits | null,
+  switched: boolean,
+): { resolution?: string; duration?: number } {
+  const updates: { resolution?: string; duration?: number } = {}
+  const sizes = getVideoResolutionOptions(provider)?.map((o) => o.value)
+  const lengths = VIDEO_DURATION_OPTIONS[provider]?.map((o) => o.value)
+  const made = switched ? undefined : videoRunSize(provider, lane, data)
+  if (!sizes) {
+    // No size to pick here: a stored one goes, unless the run still follows it (Grok Imagine from text).
+    if (data.resolution !== undefined && made === undefined) updates.resolution = undefined
+  } else if (data.resolution && !sizes.includes(data.resolution)) {
+    updates.resolution = openVideoResolution(limits, provider, [...sizes.filter((size) => size === made), uiResolutionFill(provider), ...sizes])
+  }
+  if (lengths && data.duration && !lengths.includes(data.duration)) {
+    const runs = switched ? undefined : videoRunLength(provider, lane, { ...data, ...updates })
+    updates.duration = openVideoDuration(limits, provider, [...lengths.filter((seconds) => seconds === runs), ...lengths])
+  }
   return updates
 }
 

@@ -28,6 +28,7 @@ import { UNIT_DEFINITIONS } from "@/nodes/_generated/definitions"
 import type { UnitNodeDataByType, UnitNodeType } from "@/nodes/_generated/definitions"
 import { composeNodeDefinitions } from "@/lib/unit-compose"
 import {
+  lipSyncResolutions,
   type ImageI2IProvider,
   type ImageGenProvider,
   type ModifyImageProvider,
@@ -10303,11 +10304,10 @@ const LEGACY_NODE_DEFINITIONS: ReadonlyArray<TypedNodeTypeDefinition> = [
         options: LIP_SYNC_MODELS.map((m) => ({ value: String(m.value), label: m.label })),
       },
       {
+        // Every size some Lip Sync model renders: what a publisher can restrict the field to. The card lists the
+        // chosen model's own (presentation/config-field-renderer.tsx).
         key: "resolution", label: "Resolution", type: "select" as const,
-        options: [
-          { value: "720p", label: "720p" },
-          { value: "1080p", label: "1080p" },
-        ],
+        options: lipSyncResolutions().map((r) => ({ value: r, label: r })),
       },
     ],
   },

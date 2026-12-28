@@ -11,6 +11,7 @@ import Fastify, { type FastifyInstance } from "fastify"
 
 const ROWS: Record<string, number> = {
   "wan-videoedit": 320,
+  "wan-videoedit:720p:per-4s": 160,
   "wan-videoedit:1080p:per-4s": 240,
   "happyhorse-edit:720p:per-4s": 560,
   "happyhorse-edit:1080p:per-4s": 960,
@@ -150,6 +151,13 @@ describe("POST /v1/video-to-video — HappyHorse Edit and Wan 2.7 VideoEdit pric
     expect((vi.mocked(videoQueue.add).mock.calls[0]![1] as { resolution?: string }).resolution).toBeUndefined()
   })
 
+  it("Wan 2.7 VideoEdit at 720p is charged at its own rate, and the run asks for 720p", async () => {
+    state.video = 10
+    expect((await run({ provider: "wan-videoedit", resolution: "720p" })).statusCode).toBe(200)
+    expect(state.guardCalls).toEqual([{ identifier: "wan-videoedit:720p:per-4s", base: 400 }])
+    expect((vi.mocked(videoQueue.add).mock.calls[0]![1] as { resolution?: string }).resolution).toBe("720p")
+  })
+
   it("Wan 2.7 VideoEdit asked for 5 s of a 10 s clip is billed 5 s (its flat row)", async () => {
     const res = await run({ provider: "wan-videoedit", videoEditDuration: "5" })
     expect(res.statusCode).toBe(200)
@@ -178,14 +186,14 @@ describe("POST /v1/video-to-video — HappyHorse Edit and Wan 2.7 VideoEdit pric
     expectNothingHeld()
   })
 
-  it("every other model is never probed and keeps its flat row", async () => {
+  it("every other model is never probed: Wan 2.6 on the row of its settings, the rest on a flat row", async () => {
     for (const provider of ["wan", "wan-flash", "runway-aleph", "luma-modify"]) {
       expect((await run({ provider })).statusCode).toBe(200)
     }
     expect(state.probes).toBe(0)
     expect(state.guardCalls).toEqual([
-      { identifier: "wan", base: undefined },
-      { identifier: "wan-flash", base: undefined },
+      { identifier: "wan:5s:1080p", base: undefined },
+      { identifier: "wan-flash:5s:1080p", base: undefined },
       { identifier: "runway-aleph", base: undefined },
       { identifier: "luma-modify", base: undefined },
     ])

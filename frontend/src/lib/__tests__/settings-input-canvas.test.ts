@@ -103,6 +103,7 @@ describe("pricing a node with wired settings", () => {
 
   it("prices the node as stored without the graph", () => {
     expect(withWiredSettings(video)).toBe(video)
-    expect(getModelIdentifier(video)).toBe(buildVideoCreditModelIdentifier("seedance-2-fast", 4, undefined, "image-to-video", undefined, undefined, false))
+    // At 480p, the size a node that stores none shows and sends.
+    expect(getModelIdentifier(video)).toBe(buildVideoCreditModelIdentifier("seedance-2-fast", 4, undefined, "image-to-video", undefined, "480p", false))
   })
 })

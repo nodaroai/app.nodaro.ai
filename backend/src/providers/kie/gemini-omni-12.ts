@@ -11,7 +11,7 @@ import sharp from "sharp"
 import { resolveFrameFitAspect } from "@nodaro/shared/video"
 import { fetchOwnMedia } from "../../lib/fetch-own-media.js"
 import { uploadJobScratchFile } from "../../lib/job-scratch.js"
-import { geminiOmni12CutEndSec, geminiOmni12SourceWindow, type VideoSourceTrim } from "../../lib/gemini-omni-12-source.js"
+import { geminiOmniCutEndSec, geminiOmniSourceWindow, geminiOmniTrimProblem, type VideoSourceTrim } from "../../lib/gemini-omni-12-source.js"
 import { cleanupWorkDir, probeMediaDuration } from "../video/ffmpeg-utils.js"
 import { trimVideo } from "../video/trim-video.js"
 import { createSanitizedError } from "./client.js"
@@ -68,12 +68,17 @@ export function buildGeminiOmni12Request(args: GeminiOmni12RequestArgs): GeminiO
 /**
  * The URL KIE should fetch for a source clip, and the seconds it bills: the clip
  * itself when it fits, otherwise the requested stretch, cut and put in the
- * running job's scratch folder.
+ * running job's scratch folder. `provider`: 1.2, or Gemini Omni Video, whose
+ * edits are priced on the seconds sent too (`geminiOmniBillsSourceClip`).
+ * `pricedClipSec`: the clip's length as the reservation measured it. The clip is
+ * measured again here, and no more of it is sent than that.
  */
-export async function prepareGeminiOmni12Source(
+export async function prepareGeminiOmniSource(
+  provider: string,
   videoUrl: string,
   trim: VideoSourceTrim,
   logLabel: string,
+  pricedClipSec?: number | null,
 ): Promise<{ url: string; billedSec: number }> {
   let clipSec: number | undefined
   try {
@@ -81,10 +86,9 @@ export async function prepareGeminiOmni12Source(
   } catch (err) {
     console.warn(`[KIE.ai] ${logLabel}: could not probe the source clip (${urlForLog(videoUrl)}): ${err instanceof Error ? err.message : String(err)}`)
   }
-  const window = geminiOmni12SourceWindow({ clipSec, trim })
-  if (window.spanSec <= 0) {
-    throw createSanitizedError(`The trim starts past the end of the ${clipSec}s source clip`, "Video generation")
-  }
+  const trimProblem = geminiOmniTrimProblem({ provider, clipSec, pricedClipSec, trim })
+  if (trimProblem) throw createSanitizedError(trimProblem, "Video generation")
+  const window = geminiOmniSourceWindow({ provider, clipSec, pricedClipSec, trim })
   if (!window.cut) return { url: videoUrl, billedSec: window.spanSec }
 
   console.log(`[KIE.ai] ${logLabel}: sending ${window.startSec}s-${window.endSec}s of the source clip`)
@@ -93,7 +97,7 @@ export async function prepareGeminiOmni12Source(
   try {
     const { videoPath } = await atInputStep(label, videoUrl, "shrink", () =>
       // CRF 18: the clip is re-encoded again by the model, so lose little here.
-      trimVideo({ videoUrl, startTime: window.startSec, endTime: geminiOmni12CutEndSec(window), crf: 18 }))
+      trimVideo({ videoUrl, startTime: window.startSec, endTime: geminiOmniCutEndSec(provider, window), crf: 18 }))
     workDir = dirname(videoPath)
     // A provider input: the running job's scratch folder, emptied when the job ends.
     const url = await atInputStep(label, videoUrl, "upload", () =>

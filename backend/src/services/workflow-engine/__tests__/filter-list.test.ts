@@ -44,6 +44,27 @@ function run(items: string[], condition: Cond): string[] {
   return executeFilterList(filter, edges, nodes, states).listResults ?? []
 }
 
+// What an import or a client wrote among a List's rows that is no row stops no list operation, as it stops no other run.
+describe("executeFilterList: a List with something among its rows that is no row", () => {
+  const kept = (rows: unknown) => {
+    const list = makeNode("s", "list", { columns: [{ id: "c", name: "Text", handleId: "c", type: "text" }], rows })
+    const filter = makeNode("f", "filter-list", { conditions: [{ id: "c0", field: "", operator: "contains", value: "keep", valueType: "static" }], conditionLogic: "AND" })
+    const edges = [
+      { id: "e0", source: "t", target: "s", sourceHandle: "prompt", targetHandle: "in" } as SimpleEdge,
+      { id: "e1", source: "s", target: "f", sourceHandle: "c", targetHandle: "in" } as SimpleEdge,
+    ]
+    return executeFilterList(filter, edges, [makeNode("t", "text-prompt", { text: "keep the text" }), list, filter], {}).listResults ?? []
+  }
+
+  it("its own rows count when one of them holds a text", () => {
+    for (const rows of [[["keep a"], null], [["keep a"], [5]], [["keep a"], "keep x"]]) expect(kept(rows)).toEqual(["keep a"])
+  })
+
+  it("what is wired into it counts when none does", () => {
+    for (const rows of [[null], [[5]], ["keep a"], "keep a", { a: "keep a" }]) expect(kept(rows)).toEqual(["keep the text"])
+  })
+})
+
 // Generate Text's `items` pip hands a list operator one item per ===NEXT===
 // block — the split the extractor derives (`output.items`). The collector
 // used to fall through to the primary output and the filter saw ONE item, the

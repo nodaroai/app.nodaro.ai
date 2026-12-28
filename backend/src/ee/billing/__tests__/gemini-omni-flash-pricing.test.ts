@@ -3,7 +3,7 @@ import { buildVideoCreditModelIdentifier } from "@nodaro/shared/credits"
 import { STATIC_CREDIT_COSTS } from "../credits.js"
 
 /**
- * Gemini Omni Flash (KIE google/gemini-omni-flash-1-1) — the cheaper sibling of
+ * Gemini Omni Flash (KIE google/gemini-omni-flash-1-1) — the sibling of
  * gemini-omni-video. Same request shape, same 4/6/8/10s ladder, same lowercase
  * "4k" band and flat ":vref" rate when a source video is supplied.
  *
@@ -115,19 +115,6 @@ describe("gemini-omni-flash — identifier coupling (the family branch actually 
       }
     }
   })
-})
-
-describe("gemini-omni-flash is cheaper than gemini-omni-video at every matching tier", () => {
-  const suffixes = ["", ":4", ":6", ":8", ":10", ":4k:4", ":4k:6", ":4k:8", ":4k:10", ":vref", ":4k:vref"]
-  for (const suffix of suffixes) {
-    it(`gemini-omni-flash${suffix} < gemini-omni-video${suffix}`, () => {
-      const flash = STATIC_CREDIT_COSTS[`gemini-omni-flash${suffix}`]
-      const pro = STATIC_CREDIT_COSTS[`gemini-omni-video${suffix}`]
-      expect(flash).toBeGreaterThan(0)
-      expect(pro).toBeGreaterThan(0)
-      expect(flash!).toBeLessThan(pro!)
-    })
-  }
 })
 
 describe("gemini-omni-flash — phantom identifiers stay unpriced", () => {

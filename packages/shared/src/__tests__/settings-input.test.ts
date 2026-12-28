@@ -198,6 +198,37 @@ describe("withWiredSettings", () => {
     expect(withWiredSettings(image)).toBe(image)
     expect(withWiredSettings({ id: "t", type: "tone", data: {} }, nodes, [])).toEqual({ id: "t", type: "tone", data: {} })
   })
+
+  const video = (fieldMappings: Record<string, { sourceNodeId: string }> = {}) => ({ id: "gv", type: "generate-video", data: { provider: "seedance-2", duration: 8, aspectRatio: "16:9", fieldMappings } })
+  const asRun = (node: ReturnType<typeof video>, edges: Array<ReturnType<typeof wire>> = [], graph: ReadonlyArray<{ id: string; type: string; data: unknown }> = nodes) => withWiredSettings(node, graph, edges).data
+
+  it("reads a length, a model and a ratio mapped from another node, or wired into the field, as the run does", () => {
+    const mapped = asRun(video({ duration: { sourceNodeId: "len2" }, provider: { sourceNodeId: "turbo" }, aspectRatio: { sourceNodeId: "ratio" } }))
+    expect(mapped).toMatchObject({ duration: "5", provider: "kling-turbo", aspectRatio: "9:16" })
+    expect(asRun(video(), [wire("len2", "gv", "field-duration"), wire("turbo", "gv", "field-provider")])).toMatchObject({ duration: "5", provider: "kling-turbo", aspectRatio: "16:9" })
+    // A Text node's number is a length too: the value a run writes is the source's own.
+    const text = { id: "t", type: "text-prompt", data: { text: "10" } }
+    expect(asRun(video({ duration: { sourceNodeId: "t" } }), [], [...nodes, text])).toMatchObject({ duration: "10" })
+  })
+
+  it("reads them in the run's order: a wire into the field, then the Settings input, then the mapping", () => {
+    const mapped = video({ duration: { sourceNodeId: "t" } })
+    const graph = [...nodes, { id: "t", type: "text-prompt", data: { text: "10" } }, { id: "len3", type: "duration", data: { seconds: 12 } }]
+    expect(asRun(mapped, [wire("len2")], graph).duration).toBe(5)
+    expect(asRun(mapped, [wire("len3", "gv", "field-duration")], graph).duration).toBe("12")
+    expect(asRun(mapped, [wire("len2"), wire("len3", "gv", "field-duration")], graph).duration).toBe(12)
+  })
+
+  it("keeps the saved value when the source is gone, or has its value only once it has run", () => {
+    expect(asRun(video({ duration: { sourceNodeId: "gone" } })).duration).toBe(8)
+    const script = { id: "s", type: "generate-script", data: { generatedText: "10" } }
+    expect(asRun(video({ duration: { sourceNodeId: "s" } }), [], [...nodes, script]).duration).toBe(8)
+  })
+
+  it("a mapped model leaves a several-model image node its models: only a wired Provider makes it one", () => {
+    const image = { ...nodes[1]!, data: { ...nodes[1]!.data, fieldMappings: { provider: { sourceNodeId: "nb" } } } }
+    expect(withWiredSettings(image, nodes, []).data).toMatchObject({ provider: "nano-banana", providers: ["nano-banana-pro", "seedream"] })
+  })
 })
 
 describe("Motion (a prompt-clause setting)", () => {

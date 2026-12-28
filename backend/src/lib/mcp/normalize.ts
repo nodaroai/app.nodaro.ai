@@ -13,7 +13,7 @@
  * accept (or undefined when the lever genuinely doesn't apply to the
  * resolved model). Validation errors are SWALLOWED, not surfaced.
  */
-import { MODEL_CATALOG, VIDEO_DURATION_AUTO, defaultImageModel, defaultResolutionFor, isAutoAspectToken, isAutoVideoDuration, type ModelCatalogEntry } from "@nodaro/shared/model-catalog"
+import { MODEL_CATALOG, VIDEO_DURATION_AUTO, defaultImageModel, defaultResolutionFor, isAutoAspectToken, isAutoVideoDuration, videoRunLevers, type ModelCatalogEntry } from "@nodaro/shared/model-catalog"
 import { IMAGE_GEN_PROVIDERS, IMAGE_TO_VIDEO_PROVIDERS, MODIFY_IMAGE_PROVIDERS, TEXT_TO_VIDEO_PROVIDERS, canonicalVideoProvider, explicitFourKOf, resolutionsALooseRequestMayLandOn, resolveVideoProviderForMode, retiredVideoProviderNotice, videoProviderRequiresImage, type RetiredModelNotice } from "@nodaro/shared/models"
 import { imageToImageAspectRatio } from "../image-auto-aspect.js"
 
@@ -568,6 +568,9 @@ export function normalizeVideoInput(
     savedRunsAs && MODEL_CATALOG[savedRunsAs] ? savedRunsAs : undefined
   const model = explicitModel ?? savedModel ?? fallbackModel
   const modelEntry = MODEL_CATALOG[model]
+  // The sizes and lengths of the VIDEO run, which are its price: the entry's own
+  // for every id but `grok`, whose entry is the image model's and lists neither.
+  const levers = videoRunLevers(model)
   // A retired model named by the call, else by the saved default that won, is said in the call's answer.
   const retired = explicitModel !== undefined
     ? retiredVideoModelNamed(raw.model, model)
@@ -587,20 +590,22 @@ export function normalizeVideoInput(
   // `2k` / `1K` / `8K` lands on the model's default, as before it listed 4K.
   // A 4K spelling (`2160p`, `UHD`, any case) is 4K on it (decided 2026-11-27).
   const landing = (asked: string | null | undefined) =>
-    modelEntry?.resolutions ? resolutionsALooseRequestMayLandOn(model, asked, modelEntry.resolutions) : undefined
+    levers.resolutions ? resolutionsALooseRequestMayLandOn(model, asked, levers.resolutions) : undefined
   const fit = (asked: string | null | undefined) => explicitFourKOf(model, asked) ?? normalizeResolution(asked, landing(asked))
   const resolution =
     fit(raw.resolution)
     ?? fit(saved.resolution)
     // Default to the lowest catalog resolution (catalog arrays are ordered
     // low→high) so MCP video tools default to the cheapest tier when the
-    // caller doesn't specify one, unless the model declares otherwise.
+    // caller doesn't specify one, unless the model declares otherwise. Grok
+    // Imagine from text (`grok`, whose entry lists no size) sends none: the run
+    // renders, and is charged at, its own default, 720p.
     ?? defaultResolutionFor(model)
     ?? modelEntry?.resolutions?.[0]
 
   const duration =
-    normalizeDuration(raw.duration, modelEntry?.durations, modelEntry?.autoDuration)
-    ?? normalizeDuration(saved.duration, modelEntry?.durations, modelEntry?.autoDuration)
+    normalizeDuration(raw.duration, levers.durations, modelEntry?.autoDuration)
+    ?? normalizeDuration(saved.duration, levers.durations, modelEntry?.autoDuration)
 
   return { model, aspectRatio, resolution, duration, modelEntry, ...(retired ? { retired } : {}) }
 }

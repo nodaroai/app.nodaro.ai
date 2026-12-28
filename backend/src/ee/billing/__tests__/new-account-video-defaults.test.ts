@@ -4,6 +4,7 @@ import Fastify, { type FastifyInstance } from "fastify"
 import { resolve } from "node:path"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import { lowestResolution } from "@nodaro/shared/free-video-limits"
+import { uiResolutionFill } from "@nodaro/shared/video"
 import { scaledTimeout } from "../../../../../tools/vitest/ci-limits.mjs"
 
 /**
@@ -86,9 +87,9 @@ async function charged(body: Record<string, unknown>): Promise<{ identifier: str
 
 /** What each surface's first video is charged today. A reprice moves these on purpose. */
 const TODAYS_FIGURES: Record<string, { identifier: string; credits: number }> = {
-  "Create Video": { identifier: "seedance-2-fast:4s:480p", credits: 176 },
+  "Create Video": { identifier: "seedance-2-fast:4s:480p", credits: 132 },
   "Studio shot": { identifier: "seedance-2-5-flash:4s:480p", credits: 209 },
-  "Studio emotion clip": { identifier: "seedance-2-fast:4s:480p", credits: 176 },
+  "Studio emotion clip": { identifier: "seedance-2-fast:4s:480p", credits: 132 },
 }
 
 describe("a new account can afford every video it meets first", () => {
@@ -102,10 +103,11 @@ describe("a new account can afford every video it meets first", () => {
     const body = {
       provider: defaults.provider,
       duration: defaults.duration,
-      ...(defaults.resolution !== undefined ? { resolution: defaults.resolution } : {}),
+      // A node that stores no size sends the one its menu shows, never none (a request naming none pays the model's own default).
+      resolution: defaults.resolution ?? uiResolutionFill(defaults.provider!),
     }
     const { identifier, credits } = await charged(body)
-    expect({ identifier, credits }).toEqual({ identifier: "seedance-2-fast:4s:480p", credits: 176 })
+    expect({ identifier, credits }).toEqual({ identifier: "seedance-2-fast:4s:480p", credits: 132 })
     expect(credits).toBeLessThanOrEqual(TIER_CREDITS.free)
   })
 

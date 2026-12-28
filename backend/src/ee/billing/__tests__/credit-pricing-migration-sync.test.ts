@@ -194,8 +194,8 @@ const INSERTED_VALUES = extractInsertedValues()
  * STATIC_CREDIT_COSTS. Add a family here when you seed it fresh — it is the
  * only thing standing between a mistyped migration row and a wrong charge.
  * (`wan-3` is matched with an explicit `:` / end-of-string boundary so it does
- * NOT swallow `wan-3-prime`'s rows into the wrong bucket, and `wan-i2v` /
- * `wan-2.7-t2v` are untouched.)
+ * NOT swallow `wan-3-prime`'s rows into the wrong bucket, and `wan-i2v` is
+ * untouched.)
  */
 // `apply-edl`: the final's row (migration 431) and the preview's
 // `apply-edl:proxy` (seeded by migration 454, repriced by 455's UPDATE), each
@@ -222,8 +222,8 @@ const INSERTED_VALUES = extractInsertedValues()
 // × 360p/540p/720p/1080p, each with an `:audio` twin; no bare id.
 // `grok-extend`: Extend Video's Grok rows (migration 645), 6 s / 10 s added ×
 // the source's 480p / 720p; no bare id.
-const VALUE_SYNCED_FAMILIES = ["wan-3", "wan-3-prime", "gemini-omni-flash", "apply-edl", "elevenlabs-sfx", "speaker-view", "speaker-frames", "vidu-q4", "video-depth-anything", "depth-anything-frames", "cast-swap", "cast-swap-full-quality", "pixverse-v6-extend", "grok-extend"] as const
-const VALUE_SYNCED_ROW_COUNT = 806 // 88 wan-3 + 88 wan-3-prime + 11 gemini-omni-flash + 2 apply-edl + 31 elevenlabs-sfx + 4 speaker-view + 1 speaker-frames + 71 vidu-q4 + 301 video-depth-anything + 83 depth-anything-frames + 1 cast-swap + 1 cast-swap-full-quality + 120 pixverse-v6-extend + 4 grok-extend
+const VALUE_SYNCED_FAMILIES = ["wan-3", "wan-3-prime", "wan-2.7-i2v", "wan-2.7-t2v", "gemini-omni-flash", "apply-edl", "elevenlabs-sfx", "speaker-view", "speaker-frames", "vidu-q4", "video-depth-anything", "depth-anything-frames", "cast-swap", "cast-swap-full-quality", "pixverse-v6-extend", "grok-extend"] as const
+const VALUE_SYNCED_ROW_COUNT = 864 // 88 wan-3 + 88 wan-3-prime + 29 wan-2.7-i2v + 29 wan-2.7-t2v + 11 gemini-omni-flash + 2 apply-edl + 31 elevenlabs-sfx + 4 speaker-view + 1 speaker-frames + 71 vidu-q4 + 301 video-depth-anything + 83 depth-anything-frames + 1 cast-swap + 1 cast-swap-full-quality + 120 pixverse-v6-extend + 4 grok-extend
 
 function familyOf(key: string): string | undefined {
   return VALUE_SYNCED_FAMILIES.find((f) => key === f || key.startsWith(`${f}:`))

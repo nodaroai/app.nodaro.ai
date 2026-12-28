@@ -407,9 +407,9 @@ describe("payload-builder-image-required.test.ts", () => {
         expect(result.payload.provider).toBe("grok-i2v")
         expect(result.payload.imageUrl).toBeUndefined()
         expect(result.payload.referenceImageUrls).toEqual(["https://cdn.example/ref-1.png", "https://cdn.example/ref-2.png"])
-        // Billing-neutral: the t2v id already priced off the i2v table
-        // (T2V_CREDIT_OVERRIDES), so the re-route changes no charge.
-        expect(result.modelIdentifier).toMatch(/^grok-i2v/)
+        // Priced as the image run it is: at the 480p such a run renders when the
+        // node names no size, never at a text run's 720p.
+        expect(result.modelIdentifier).toBe("grok-i2v:6s:480p")
       }
     })
 
@@ -601,9 +601,9 @@ describe("payload-builder.wan3.test.ts", () => {
       })
     }
 
-    it("providers with no declared default keep their historical fill", () => {
-      // seedance-2 has no PRICING_DEFAULT_RESOLUTION row, so it must still get
-      // its first catalog tier — the wan branch cannot reprice anything live.
+    it("a Seedance 2 node keeps its own fill, the 480p it shows and sends", () => {
+      // The declared 720p default is a request's that names no resolution; an
+      // untouched node names its first catalog tier, and is priced on it.
       const r = build(n("generate-video", "seedance-2"))
       expect(r.payload.aspectRatio).toBe("adaptive")
       expect(r.payload.resolution).toBe(MODEL_CATALOG["seedance-2"]?.resolutions?.[0])

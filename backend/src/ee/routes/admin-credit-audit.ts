@@ -24,13 +24,14 @@ import {
 import type { KieModelConfig } from "../../providers/kie/models.js"
 import { KIE_CREDIT_USD } from "../../providers/kie/models.js"
 import { CREDIT_BASE_USD } from "@nodaro/shared/models"
+import { isVideoSecondRateRow } from "@nodaro/render-rules"
 import { STATIC_CREDIT_COSTS } from "../billing/credits.js"
 import { getAppSettings } from "../../lib/app-settings.js"
 import { usageAmount } from "../../lib/usage-amount.js"
 import { creditStatusMapFor, type JobCreditFigures } from "../../lib/job-credit-status.js"
 
 // T2V credit overrides: some providers bill differently for text-to-video vs image-to-video.
-// Must mirror T2V_CREDIT_OVERRIDES from packages/shared/src/credit-identifiers.ts.
+// Grok mirrors T2V_CREDIT_OVERRIDES, Wan the text heads of wanRun (both @nodaro/shared).
 const T2V_CREDIT_OVERRIDES: Record<string, string> = {
   "grok": "grok-i2v",
   "wan": "wan-t2v",
@@ -720,7 +721,8 @@ export async function adminCreditAuditRoutes(app: FastifyInstance) {
         }
         const prefix = m.ourKey + ":"
         for (const k of Object.keys(STATIC_CREDIT_COSTS)) {
-          if (k.startsWith(prefix)) allTiers.push(STATIC_CREDIT_COSTS[k])
+          // A rate row is the price of thousands of seconds, not of a task.
+          if (k.startsWith(prefix) && !isVideoSecondRateRow(k)) allTiers.push(STATIC_CREDIT_COSTS[k])
         }
       }
 

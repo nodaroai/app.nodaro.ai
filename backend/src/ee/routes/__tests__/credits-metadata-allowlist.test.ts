@@ -31,4 +31,11 @@ describe("GET /v1/credits/transactions metadata allowlist", () => {
     expect(ALLOWED_TRANSACTION_METADATA_KEYS.length).toBeGreaterThan(0)
     expect(ALLOWED_TRANSACTION_METADATA_KEYS).toContain("from_sub")
   })
+
+  it("carries every add-on the run was held for but not charged, each under its own name", () => {
+    // What `refundLoopTrimAddon` and `refundSurroundRefineAddon` (workers/shared.ts) stamp.
+    expect(ALLOWED_TRANSACTION_METADATA_KEYS.filter((k) => k.endsWith("_refunded"))).toEqual([
+      "loop_trim_refunded", "voiced_audio_refunded", "surround_refine_refunded",
+    ])
+  })
 })

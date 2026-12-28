@@ -172,7 +172,7 @@ describe("/v1/lip-sync on LatentSync, HeyGen Lipsync Precision and Lipsync 2 Pro
     setProfile({ models: { allow: KLING_AVATARS } })
     const res = await run({ provider: "kling-avatar-pro", imageUrl: "https://cdn.example.com/face.png" })
     expect(res.statusCode).toBe(200)
-    expectRan("kling-avatar-pro", "kling-avatar-pro:60s")
+    expectRan("kling-avatar-pro", "kling-avatar-pro:42s")
   })
 
   it("an Admin → Availability models override saved before they were listed withholds them", async () => {

@@ -19,7 +19,7 @@ vi.mock("../../../lib/supabase.js", () => ({
   },
 }))
 
-import { computeGenerateVideoProPricing } from "../generate-video-pro-credits.js"
+import { computeGenerateVideoProPricing } from "../video-pro-run-pricing.js"
 import { STATIC_CREDIT_COSTS, invalidateModelPricingCache } from "../credits.js"
 
 const P = "seedance-2-5-flash"

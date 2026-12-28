@@ -22,7 +22,8 @@ vi.mock("../../../providers/video/ffmpeg-utils.js", () => ({
 }))
 
 import { probeVideoSource } from "../../../providers/video/ffmpeg-utils.js"
-import { computeEditVideoProPricing, deriveBridgeResolution } from "../edit-video-pro-credits.js"
+import { deriveBridgeResolution, editVideoProPricingFrom } from "../edit-video-pro-credits.js"
+import { computeEditVideoProPricing } from "../video-pro-run-pricing.js"
 import { STATIC_CREDIT_COSTS, PriceNotConfiguredError } from "../credits.js"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 
@@ -308,16 +309,13 @@ describe("source-duration clamp (spanEnd vs probed duration)", () => {
 // ---------------------------------------------------------------------------
 
 describe("missing pricing configuration", () => {
-  it("provider with no seeded 8s -ref composites -> PriceNotConfiguredError", async () => {
-    await expect(
-      computeEditVideoProPricing({
-        provider: "totally-unseeded-provider-xyz",
-        spanStart: 0,
-        spanEnd: 10,
-      }),
-    ).rejects.toThrow(PriceNotConfiguredError)
-    // Fails fast on the rate lookup, before ever attempting to probe.
-    expect(probeMock).not.toHaveBeenCalled()
+  it("a model the node offers, with no price for one of its sizes or for the fee -> PriceNotConfiguredError", () => {
+    const pricedWithout = (missing?: string) =>
+      editVideoProPricingFrom({ provider: "seedance-2", spanStart: 0, spanEnd: 10 }, null, (id) => (id === missing ? undefined : STATIC_CREDIT_COSTS[id]))
+    expect(pricedWithout().reserveBase).toBeGreaterThan(0)
+    for (const missing of ["seedance-2:8s:480p-ref", "seedance-2:8s:4k-ref", "edit-video-pro"]) {
+      expect(() => pricedWithout(missing), missing).toThrow(PriceNotConfiguredError)
+    }
   })
 })
 

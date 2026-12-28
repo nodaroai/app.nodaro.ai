@@ -20,6 +20,8 @@ import {
   dialogueProviderOf,
   getDialogueCapabilities,
   getVideoAudioCapability,
+  videoProviderFoldsLoneEndFrame,
+  videoProviderTakesLoneEndFrame,
 } from "@nodaro/shared/models"
 import {
   parseAttributedDialogue,
@@ -33,6 +35,7 @@ import {
   speechUnitCreditId,
 } from "@nodaro/shared/credits"
 import {
+  hasFeature,
   ttsSupportsAudioTags,
 } from "@nodaro/shared/model-catalog"
 import { stripAudioTags } from "../providers/elevenlabs/audio-tags.js"
@@ -48,6 +51,12 @@ export interface VoicedDialogueInput {
   characterVoices?: unknown
   /** The dialogue model the route chose for a multi-speaker track. Absent at the reservation (derived from the voices); the worker passes the forwarded value back. */
   dialogueProvider?: unknown
+}
+
+/** What else decides how a voiced run is sent: its frames, read before Zod like the rest. */
+export interface VoicedRequestInput extends VoicedDialogueInput {
+  imageUrl?: unknown
+  endFrameUrl?: unknown
 }
 
 export interface VoicedDialoguePlan {
@@ -157,6 +166,54 @@ export function voicesTheVoicedVideoSends(input: VoicedDialogueInput, provider: 
   const first = Array.isArray(input.characterVoices) ? (input.characterVoices[0] as unknown) : undefined
   const voiceId = isRecord(first) ? first.voiceId : undefined
   return typeof voiceId === "string" && voiceId.length > 0 ? [voiceId] : []
+}
+
+const isFrame = (url: unknown): boolean => typeof url === "string" && url.trim().length > 0
+
+/** Why a voiced run leaves out the end frame of its request (`voicedEndFrameLeftOut`). */
+export type VoicedEndFrameLeftOut = "no-end-frame" | "needs-start-frame"
+
+/**
+ * Why a voiced run on `provider` leaves out the end frame its request carries,
+ * or undefined when the run sends it, or there is none.
+ *
+ * The run sends the end frame as an unvoiced one does: a model that lip-syncs
+ * to the voice track (Seedance 2 family, MiniMax Hailuo 3) seats the frames
+ * after the caller's own reference images, an end frame alone included; a model
+ * that speaks the line itself takes it beside a start frame. It stays out, and
+ * the caller is told, on a model with no end frame (the catalog's `end-frame`:
+ * Kling 2.6), and with no start frame on a model that takes an end frame only
+ * beside one (VEO, Kling 3 Omni).
+ */
+export function voicedEndFrameLeftOut(request: VoicedRequestInput, provider: string): VoicedEndFrameLeftOut | undefined {
+  if (!isFrame(request.endFrameUrl)) return undefined
+  if (!hasFeature(provider, "end-frame")) return "no-end-frame"
+  if (isFrame(request.imageUrl) || videoProviderFoldsLoneEndFrame(provider) || videoProviderTakesLoneEndFrame(provider)) return undefined
+  return "needs-start-frame"
+}
+
+/**
+ * A voiced request as its run renders it. The generate-video route settles the
+ * request with this before anything reads it (the price, the job row, the
+ * queue), and the worker sends what it answers, so a voiced run is priced and
+ * recorded as it renders:
+ *   - its sound: a `native_speech` model speaks the line in the clip itself,
+ *     which is then revoiced to the cast's first voice, so that run always
+ *     renders with its sound on, whatever the request's own sound setting says.
+ *     The request's own setting stands for a cast with no voice to speak in
+ *     (the worker renders the plain clip), and on any other model (an
+ *     `audio_driven` one lip-syncs to the dialogue track and prices no sound);
+ *   - its end frame: left out where the run cannot send it (`voicedEndFrameLeftOut`).
+ *
+ * The same object when neither changes the request.
+ */
+export function voicedRequestAsRun<T extends VoicedRequestInput>(request: T, provider: string): T {
+  const speaks = getVideoAudioCapability(provider).mode === "native_speech" && voicesTheVoicedVideoSends(request, provider).length > 0
+  const leavesEndFrame = voicedEndFrameLeftOut(request, provider) !== undefined
+  if (!speaks && !leavesEndFrame) return request
+  const run = { ...request, ...(speaks && { sound: true, generateAudio: true }) }
+  if (leavesEndFrame) delete run.endFrameUrl
+  return run
 }
 
 /** The price row the voiced add-on reserves on: the model actually synthesised (decided 2026-10-06, Q-VOICED). */

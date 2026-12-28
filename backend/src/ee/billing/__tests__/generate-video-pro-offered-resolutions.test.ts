@@ -28,7 +28,7 @@ vi.mock("../../../lib/supabase.js", () => ({
 }))
 
 import { NODE_REGISTRY } from "../../../lib/node-registry.js"
-import { computeGenerateVideoProPricing } from "../generate-video-pro-credits.js"
+import { computeGenerateVideoProPricing } from "../video-pro-run-pricing.js"
 import { invalidateModelPricingCache } from "../credits.js"
 import { GVP_SUPPORTED_PROVIDERS } from "@nodaro/shared/models"
 import { gvpOfferedResolutions, gvpRenderResolution, gvpRendersResolutionAsNamed } from "@nodaro/render-rules"

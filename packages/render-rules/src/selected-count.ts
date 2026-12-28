@@ -23,6 +23,23 @@ function steppedCount(from: number, to: number, step: number): number {
   return from < to ? 0 : Math.floor((from - to) / -step) + 1
 }
 
+/** What a selector keeps of a list of `n` items, 1 at least: by each term of a list expression, else at once. */
+function keptByTerm(n: number, edgeData: SelectorFields | undefined): readonly number[] {
+  if (isDefaultSelectorConfig(edgeData)) return [n]
+  if (edgeData?.selectorMode === "list") {
+    const terms = listExpressionTerms(edgeData.listExpression ?? "")
+    if (!terms || terms.length === 0) return [n]
+    return terms.map((term) => (term.kind === "index" ? 1 : steppedCount(resolveIndex(term.from, n), resolveIndex(term.to, n), term.step)))
+  }
+  return [
+    steppedCount(
+      resolveIndex(edgeData?.rangeFrom ?? "1", n, "1"),
+      resolveIndex(edgeData?.rangeTo ?? "last", n, "last"),
+      selectorRangeStep(edgeData?.rangeStep),
+    ),
+  ]
+}
+
 /**
  * How many items `selectListItems` keeps of a list of `length` items, counted
  * without building the list: the same rules (a range as `applyRange` walks it,
@@ -34,20 +51,16 @@ function steppedCount(from: number, to: number, step: number): number {
  */
 export function selectedItemCount(length: number, edgeData: SelectorFields | undefined): number {
   const n = length > Number.MAX_SAFE_INTEGER ? Number.MAX_SAFE_INTEGER : length >= 1 ? Math.floor(length) : 0
-  if (n === 0) return 0
-  if (isDefaultSelectorConfig(edgeData)) return n
-  if (edgeData?.selectorMode === "list") {
-    const terms = listExpressionTerms(edgeData.listExpression ?? "")
-    if (!terms || terms.length === 0) return n
-    let count = 0
-    for (const term of terms) {
-      count += term.kind === "index" ? 1 : steppedCount(resolveIndex(term.from, n), resolveIndex(term.to, n), term.step)
-    }
-    return count
-  }
-  return steppedCount(
-    resolveIndex(edgeData?.rangeFrom ?? "1", n, "1"),
-    resolveIndex(edgeData?.rangeTo ?? "last", n, "last"),
-    selectorRangeStep(edgeData?.rangeStep),
-  )
+  return n === 0 ? 0 : keptByTerm(n, edgeData).reduce((sum, kept) => sum + kept, 0)
+}
+
+/**
+ * Whether a selector keeps as many items of every longer list as of one of
+ * `length`, 1 at least. A term that keeps as many of the longest list there is
+ * keeps as many of each one between. Each is asked by itself: one may gain
+ * what another loses.
+ */
+export function keepsAsManyOfLonger(length: number, edgeData: SelectorFields | undefined): boolean {
+  const ofLongest = keptByTerm(Number.MAX_SAFE_INTEGER, edgeData)
+  return keptByTerm(length, edgeData).every((kept, term) => kept === ofLongest[term])
 }

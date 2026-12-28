@@ -12,7 +12,7 @@ afterEach(() => {
   delete settings.video_route_policy
   _resetPluginServicesForTests()
 })
-vi.mock("../../billing/generate-video-pro-credits.js",()=>({computeGenerateVideoProPricing:pricing}))
+vi.mock("../../billing/video-pro-run-pricing.js",()=>({computeGenerateVideoProPricing:pricing}))
 vi.mock("../../../lib/app-settings.js",()=>({getAppSettings:async()=>settings}))
 import { registerVideoProEstimate } from "../video-pro-estimate.js"
 it("quotes the same upper reservation with markup once and without creating a job",async()=>{
@@ -42,6 +42,21 @@ it("passes the run's audio to the pricing, which reads it where the model's pric
   }
   await app.inject({method:"POST",url:"/v1/credits/video-pro-estimate",payload:{provider:"pixverse-v6-max",duration:23,renderMethod:"keyframes"}})
   expect(pricing.mock.lastCall?.[0]?.generateAudio).toBeUndefined()
+})
+
+it("prices a workflow's run as that run is priced: without its ratio when the node has no segment mode", async () => {
+  pricing.mockClear(); pricing.mockResolvedValue({ reserveBase: 600, feeBase: 100 })
+  const app = Fastify(); registerVideoProEstimate(app)
+  const askedOf = async (more: Record<string, unknown>) => {
+    const payload = { provider: "kling-4", duration: 24, aspectRatio: "9:16", renderMethod: "keyframes", ...more }
+    expect((await app.inject({ method: "POST", url: "/v1/credits/video-pro-estimate", payload })).statusCode).toBe(200)
+    return pricing.mock.lastCall?.[0]
+  }
+  expect(await askedOf({ workflowRun: true })).toEqual({ provider: "kling-4", resolution: "720p", durationSec: 24, renderMethod: "keyframes" })
+  expect(await askedOf({ workflowRun: true, segmentMode: "long" })).toMatchObject({ aspectRatio: "9:16", segmentMode: "long" })
+  // The node's own Run is priced with it either way.
+  expect(await askedOf({})).toMatchObject({ aspectRatio: "9:16" })
+  await app.close()
 })
 
 it("prices the editor run using its audio and each segment's actual planned reference seconds", async () => {

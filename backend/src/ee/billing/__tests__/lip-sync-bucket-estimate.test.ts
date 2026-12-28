@@ -82,7 +82,7 @@ describe("the server's run estimate of a Lip Sync priced by a length bucket", ()
     expect(await estimate(undefined, 42)).toBe(await holdFor("kling-avatar", 42))
   })
 
-  it("Kling Avatar with its audio unknown is quoted at 5 minutes, no longer at the bare row's ~14 s", async () => {
+  it("Kling Avatar with its audio unknown is quoted at 5 minutes, never at the bare row's 15 s", async () => {
     const table = await getChargedPriceTable()
     expect(await estimate("kling-avatar", undefined)).toBe(chargedCredits(table, "kling-avatar:300s"))
     expect(chargedCredits(table, "kling-avatar:300s")!).toBeGreaterThan(chargedCredits(table, "kling-avatar")!)
@@ -127,10 +127,10 @@ describe("the server's run estimate of a Lip Sync priced by a length bucket", ()
       expect(await lipSyncLine({ audioUrl: "https://m.test/five-minutes.mp3", audioDurationSec: 1 }, [], [])).toBe(await holdFor("kling-avatar", 300))
     })
 
-    it("a voice made again in the run (Text to Speech feeding Kling Avatar) is estimated at its last take — 12 s lists the 15 s tier, not 5 minutes; the run holds what it measures", async () => {
+    it("a voice made again in the run (Text to Speech feeding Kling Avatar) is estimated at its last take — 12 s lists 12 s, not 5 minutes; the run holds what it measures", async () => {
       const tts = { id: "v", type: "text-to-speech", data: { text: "Hello there.", generatedResults: [{ url: "https://m.test/take.mp3", duration: 12 }], activeResultIndex: 0 } }
       const table = await getChargedPriceTable()
-      expect(await lipSyncLine({}, [tts], [wire("v")])).toBe(chargedCredits(table, "kling-avatar:15s"))
+      expect(await lipSyncLine({}, [tts], [wire("v")])).toBe(chargedCredits(table, "kling-avatar:12s"))
       // A voice that has no take yet is unknown: the top tier.
       const fresh = { ...tts, data: { text: "Hello there." } }
       expect(await lipSyncLine({}, [fresh], [wire("v")])).toBe(chargedCredits(table, "kling-avatar:300s"))

@@ -14,12 +14,65 @@ import type { ChargedPriceTable, EstimateNode } from "./credits.js"
 
 /** How long a probed length is reused. A URL names its file; the TTL bounds memory, not staleness. */
 const CLIP_LENGTH_TTL_MS = 30 * 60_000
+/** How long a file that could not be read is left alone before it is asked again. */
+const UNREAD_TTL_MS = 60_000
 const CLIP_LENGTH_CACHE_MAX = 2_000
-const clipLengths = new Map<string, { sec: number; at: number }>()
+/** How many files one estimate reads at the same time ({@link readWithin}). */
+const READS_AT_ONCE = 8
+const caches: Array<Map<string, unknown>> = []
 
 /** Tests only: forget every probed length. */
 export function __forgetUploadClipLengths(): void {
-  clipLengths.clear()
+  for (const cache of caches) cache.clear()
+}
+
+/**
+ * `read`, asked once per URL per {@link CLIP_LENGTH_TTL_MS}: an estimate
+ * re-prices without reading a file again, and one that asks while the file is
+ * being read waits for that read. An answer `unread` names (the file could not
+ * be read) is asked again after {@link UNREAD_TTL_MS}.
+ */
+export function cachedByUrl<T>(read: (url: string) => Promise<T>, unread: (value: T) => boolean = () => false): (url: string) => Promise<T> {
+  const cache = new Map<string, { readonly value: Promise<T>; until: number }>()
+  caches.push(cache)
+  return (url) => {
+    const hit = cache.get(url)
+    if (hit && Date.now() < hit.until) return hit.value
+    if (cache.size >= CLIP_LENGTH_CACHE_MAX) cache.delete(cache.keys().next().value as string)
+    const asked = { value: read(url), until: Number.POSITIVE_INFINITY }
+    cache.set(url, asked)
+    asked.value.then(
+      (value) => { asked.until = Date.now() + (unread(value) ? UNREAD_TTL_MS : CLIP_LENGTH_TTL_MS) },
+      () => { if (cache.get(url) === asked) cache.delete(url) },
+    )
+    return asked.value
+  }
+}
+
+/**
+ * What `read` answers for each of `urls`, {@link READS_AT_ONCE} at a time and
+ * without waiting past `withinMs`: a URL left out was not read in time, and its
+ * caller prices it as a file it knows nothing about.
+ */
+export async function readWithin<T>(urls: Iterable<string>, read: (url: string) => Promise<T>, withinMs: number): Promise<ReadonlyMap<string, T>> {
+  const answers = new Map<string, T>()
+  const left = [...new Set(urls)]
+  let over = false
+  const reader = async (): Promise<void> => {
+    for (let url = left.shift(); url !== undefined && !over; url = left.shift()) {
+      const answer = await read(url)
+      if (!over) answers.set(url, answer)
+    }
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<void>((done) => { timer = setTimeout(done, withinMs) })
+  try {
+    await Promise.race([Promise.all(Array.from({ length: Math.min(READS_AT_ONCE, left.length) }, reader)), late])
+  } finally {
+    over = true
+    clearTimeout(timer)
+  }
+  return answers
 }
 
 /**
@@ -45,14 +98,7 @@ export function uploadClipSec(prices: ChargedPriceTable, source: EstimateNode | 
 }
 
 /** One URL's probed length (NaN = unreadable, which every quote counts as the worst case), cached. */
-async function clipLengthSec(url: string): Promise<number> {
-  const hit = clipLengths.get(url)
-  if (hit && Date.now() - hit.at < CLIP_LENGTH_TTL_MS) return hit.sec
-  const sec = await probeMediaDuration(url).catch(() => Number.NaN)
-  if (clipLengths.size >= CLIP_LENGTH_CACHE_MAX) clipLengths.delete(clipLengths.keys().next().value as string)
-  clipLengths.set(url, { sec, at: Date.now() })
-  return sec
-}
+const clipLengthSec = cachedByUrl((url) => probeMediaDuration(url).catch(() => Number.NaN))
 
 /**
  * `prices` with the lengths of `sources` (the upload nodes the estimate's

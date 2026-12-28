@@ -13,7 +13,9 @@ vi.mock("../../pipeline-payer.js", () => ({
   getPipelineBillingContext: vi.fn(async (_sb: unknown, _pid: string, userId: string) => ({ payer: "user", userId })),
 }))
 
-vi.mock("../../../billing/credits.js", () => ({
+// The real price rows, with the service that holds them stubbed.
+vi.mock("../../../billing/credits.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../billing/credits.js")>()),
   CreditsService: {
     checkCredits: vi.fn().mockResolvedValue({ allowed: true }),
     reserveCredits: vi.fn().mockResolvedValue({
@@ -23,10 +25,22 @@ vi.mock("../../../billing/credits.js", () => ({
     }),
   },
 }))
+// A continuation measures the clip it continues before it is priced: 5 s here.
+const probeRefVideoDurations = vi.hoisted(() => vi.fn(async (_args: { provider: string; referenceVideoUrls: unknown }): Promise<number[]> => [5]))
+vi.mock("../../../../lib/ref-video-probe.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../../lib/ref-video-probe.js")>()),
+  probeRefVideoDurations,
+}))
+vi.mock("../../../../lib/app-settings.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../../lib/app-settings.js")>()),
+  getAppSettings: vi.fn(async () => ({ cost_markup_percent: 10, service_margin_percent: {} })),
+}))
 
+import { videoDefaultResolution } from "@nodaro/shared/models"
 import { videoQueue } from "../../../../lib/queue.js"
-import { CreditsService } from "../../../billing/credits.js"
+import { CreditsService, STATIC_CREDIT_COSTS } from "../../../billing/credits.js"
 import { pipelineAnimateShot } from "../pipeline-animate-shot.js"
+import { continuationBaseCredits } from "../pipeline-extend-video.js"
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -87,17 +101,22 @@ function makeSceneNodeData(overrides: Partial<SceneNodeData> = {}): SceneNodeDat
 function makeSupabaseMock(opts: {
   jobStates: Array<Record<string, unknown>>
   assetRow?: { id: string } | null
+  /** Collects each inserted job row. */
+  inserted?: Array<Record<string, unknown>>
 }) {
   let pollIdx = 0
   const supabase = {
     from: vi.fn().mockImplementation((table: string) => {
       if (table === "jobs") {
         return {
-          insert: () => ({
-            select: () => ({
-              single: async () => ({ data: { id: "anim-job-1" }, error: null }),
-            }),
-          }),
+          insert: (row: Record<string, unknown>) => {
+            opts.inserted?.push(row)
+            return {
+              select: () => ({
+                single: async () => ({ data: { id: "anim-job-1" }, error: null }),
+              }),
+            }
+          },
           select: () => ({
             eq: () => ({
               maybeSingle: async () => {
@@ -481,6 +500,109 @@ describe("pipelineAnimateShot", () => {
           provider: "seedance-2-fast",
         }),
       )
+    })
+
+    /** Runs one continuation shot and answers what it held, inserted and queued. */
+    async function continuation(videoModel: string, durationSeconds: number) {
+      const inserted: Array<Record<string, unknown>> = []
+      const supabase = makeSupabaseMock({
+        jobStates: [{ status: "completed", output_data: { videoUrl: "https://r2/ext.mp4" }, credits_actual: 1 }],
+        assetRow: { id: "asset-ext" },
+        inserted,
+      })
+      await runUntilSettled(pipelineAnimateShot({
+        supabase,
+        pipelineId: "p1",
+        pipelineEntityId: "scene-1",
+        userId: "u1",
+        shot: makeShot({ extends_shot_id: "shot_01", duration_seconds: durationSeconds }),
+        sceneNodeData: makeSceneNodeData({ shot_input_mode: "video_continuation", video_model: videoModel }),
+        startFrameUrl: null,
+        priorClipUrl: "https://r2/prior-clip.mp4",
+        priorLastFrameUrl: "https://r2/prior-last-frame.png",
+      }))
+      const [, , priceId, , , options] = vi.mocked(CreditsService.reserveCredits).mock.calls.at(-1)!
+      const checked = vi.mocked(CreditsService.checkCredits).mock.calls.at(-1)!
+      return {
+        priceId,
+        held: (options as { creditOverride?: number }).creditOverride,
+        checkedAt: checked[3],
+        input: inserted.at(-1)!.input_data as Record<string, unknown>,
+        payload: vi.mocked(videoQueue.add).mock.calls.at(-1)![1] as Record<string, unknown>,
+      }
+    }
+
+    // The clip being continued is a reference video, so its seconds are priced
+    // with the shot's own: (5 s clip + the shot) at the 720p reference price
+    // (the 8 s row ÷ 8), up to what a shot of that length has always cost.
+    // Then the deployment's percentage, each rounded up once.
+    it.each([
+      ["seedance-2", 5, 550], //       62.5 × 10 = 625, at most 500
+      ["seedance-2", 8, 550], //       62.5 × 13 = 812.5, at most 500
+      ["seedance-2-fast", 5, 413], //  37.5 × 10 = 375
+      ["seedance-2-fast", 8, 440], //  37.5 × 13 = 487.5, at most 400
+      ["seedance-2-mini", 5, 138], //  12.5 × 10 = 125
+      ["seedance-2-mini", 8, 180], //  12.5 × 13 = 162.5 → 163
+    ])("%s holds a %i s shot at the seconds it bills, the prior clip's included", async (videoModel, seconds, credits) => {
+      const run = await continuation(videoModel, seconds)
+      expect(run.priceId).toBe(`${videoModel}:${seconds}s:720p-ref`)
+      expect(run.held).toBe(credits)
+      expect(run.checkedAt).toBe(credits)
+      expect(probeRefVideoDurations).toHaveBeenCalledWith({ provider: videoModel, referenceVideoUrls: ["https://r2/prior-clip.mp4"] })
+      // The settlement reads the hold's own measurement, off the job or its payload.
+      expect(run.input.refVideoDurationsSec).toEqual([5])
+      expect(run.payload.refVideoDurationsSec).toEqual([5])
+    })
+
+    it("holds a shot shorter than the clip before it at that clip's length: the model may render it", async () => {
+      probeRefVideoDurations.mockResolvedValueOnce([8])
+      // 12.5 × (8 + 8) = 200, plus 10%.
+      expect((await continuation("seedance-2-mini", 5)).held).toBe(220)
+    })
+
+    it("holds a clip that cannot be measured at the longest the model takes, 15 s in and out", async () => {
+      probeRefVideoDurations.mockResolvedValueOnce([Number.NaN])
+      // 12.5 × (15 + 15) = 375, plus 10%.
+      expect((await continuation("seedance-2-mini", 12)).held).toBe(413)
+    })
+
+    // What a shot of up to 4, 8, 12 and 15 seconds has always cost, in base credits.
+    const EARLIER_PRICE = {
+      "seedance-2": [250, 500, 750, 940],
+      "seedance-2-fast": [200, 400, 600, 750],
+      "seedance-2-mini": [130, 250, 380, 470],
+    } as const
+
+    it("never costs more than a shot of that length did, whatever the clip before it, nor more than the seconds it bills", () => {
+      for (const [model, earlier] of Object.entries(EARLIER_PRICE)) {
+        const perSecond = STATIC_CREDIT_COSTS[`${model}:8s:720p-ref`]! / 8
+        for (let shotSec = 1; shotSec <= 15; shotSec++) {
+          const ceiling = earlier[[4, 8, 12, 15].findIndex((sec) => shotSec <= sec)]!
+          for (let clipSec = 4; clipSec <= 15; clipSec++) {
+            const billed = Math.ceil(perSecond * (Math.max(shotSec, 4, clipSec) + clipSec))
+            expect(continuationBaseCredits(model, shotSec, [clipSec]), `${model} ${shotSec} s after ${clipSec} s`).toBe(Math.min(billed, ceiling))
+          }
+          expect(continuationBaseCredits(model, shotSec, [Number.NaN]), `${model} ${shotSec} s, unmeasured clip`).toBeLessThanOrEqual(ceiling)
+        }
+      }
+    })
+
+    it("costs on the full Seedance 2 what its own rows of 4, 8, 12 and 15 seconds charge", () => {
+      expect([4, 8, 12, 15].map((sec) => STATIC_CREDIT_COSTS[`seedance-2:${sec}s:720p-ref`])).toEqual([...EARLIER_PRICE["seedance-2"]])
+      expect([4, 5, 8, 9, 12, 13, 15].map((sec) => continuationBaseCredits("seedance-2", sec, [sec]))).toEqual([250, 500, 500, 750, 750, 940, 940])
+    })
+
+    it("is priced at 720p, what a request that names no resolution renders", () => {
+      for (const model of Object.keys(EARLIER_PRICE)) expect(videoDefaultResolution(model), model).toBe("720p")
+    })
+
+    it("any other model still holds its price row, and measures nothing", async () => {
+      const run = await continuation("seedance-2-5", 8)
+      expect(run.priceId).toBe("seedance-2-5:8s:720p-ref")
+      expect(run.held).toBeUndefined()
+      expect(probeRefVideoDurations).not.toHaveBeenCalled()
+      expect(run.input).not.toHaveProperty("refVideoDurationsSec")
+      expect(run.payload).not.toHaveProperty("refVideoDurationsSec")
     })
   })
 

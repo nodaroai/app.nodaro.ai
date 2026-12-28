@@ -1,3 +1,4 @@
+import { isKling3Provider } from "./model-constants.js"
 import { INPUT_FIELD_MAP as PRESENTATION_INPUT_MAP } from "./presentation-utils.js"
 
 export interface ComponentHandle {
@@ -19,9 +20,10 @@ export interface ExposedSetting {
   options?: Array<{ value: string; label: string }>
   defaultValue: unknown
   /**
-   * Set when the setting is one of the node's quick settings (the editor's bottom-bar levers): the node type,
-   * so the consuming workflow can render the same control, and the node's own lever values its choices depend
-   * on (its model, Draft, …), so the control offers what that model takes. Never prompts or results.
+   * Set when the setting is one of the node's quick settings (the editor's bottom-bar levers), or Lip Sync's
+   * resolution: the node type, so the consuming workflow can render the same control, and the node's own lever
+   * values its choices depend on (its model, Draft, …), so the control offers what that model takes. Never prompts
+   * or results.
    */
   quick?: {
     nodeType: string
@@ -109,8 +111,38 @@ export const OUTPUT_FIELD_MAP: Record<string, string> = {
 }
 
 /**
+ * The settings a component's run sends: every value the component node stores,
+ * less one nobody chose, where the run reads any value as a choice. A model sent
+ * with the run is the only one it runs, a sound replaces the one the node holds
+ * under another name, and a Kling 3.0 size replaces the node's quality
+ * (`mergeNodeInputOverrides`). So a stored one equal to the value the component
+ * was published with is left out, and the node keeps its own. In a workflow that
+ * picked another model the size and the sound are settings like any other, and
+ * are sent. The component's own estimate prices these values too.
+ */
+export function chosenComponentSettings(
+  stored: Readonly<Record<string, unknown>>,
+  settings: ReadonlyArray<ExposedSetting>,
+): Record<string, unknown> {
+  const chosen = { ...stored }
+  for (const setting of settings) {
+    const model = settings.find((s) => s.nodeId === setting.nodeId && s.field === "provider")
+    const published = setting.quick?.context?.provider ?? model?.defaultValue
+    if (setting.field === "resolution" ? !isKling3Provider(published as string | undefined) : !REPLACING_SETTINGS.has(setting.field)) continue
+    const picked = model && setting.field !== "provider" ? stored[`${setting.nodeId}:provider`] : undefined
+    const key = `${setting.nodeId}:${setting.field}`
+    if (chosen[key] === setting.defaultValue && (picked === undefined || picked === published)) delete chosen[key]
+  }
+  return chosen
+}
+
+/** The settings whose value, sent with a run, replaces others the node holds. A Kling 3.0 size is one more. */
+const REPLACING_SETTINGS: ReadonlySet<string> = new Set(["provider", "generateAudio"])
+
+/**
  * Merge exposed settings into inputOverrides format.
  * exposedSettings is keyed by "nodeId:field" -> value on the component node data.
+ * A model, a sound or a Kling 3.0 size nobody chose is not sent (`chosenComponentSettings`).
  *
  * Connected inputs (already present in inputOverrides) always take priority
  * over exposed settings for the same node+field combination.  This ensures
@@ -123,9 +155,10 @@ export function mergeExposedSettings(
   metadata: ComponentMetadata,
 ): Record<string, Record<string, unknown>> {
   const merged = { ...inputOverrides }
+  const chosen = chosenComponentSettings(exposedSettings, metadata.exposedSettings)
   for (const setting of metadata.exposedSettings) {
     const key = `${setting.nodeId}:${setting.field}`
-    const value = exposedSettings[key]
+    const value = chosen[key]
     if (value !== undefined) {
       // Skip if a connected input already provided this field
       if (merged[setting.nodeId]?.[setting.field] !== undefined) continue

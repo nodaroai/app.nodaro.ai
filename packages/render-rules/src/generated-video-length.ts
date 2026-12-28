@@ -35,8 +35,13 @@
 import {
   applyDefaultVideoSelection,
   billsReferenceVideoSeconds,
+  geminiOmniBillsSourceClip,
+  geminiOmniEditSec,
   hasContiguousSegmentDurations,
   isGeminiOmniPerSecondProvider,
+  isKling3Provider,
+  kling3Clip,
+  kling3SettingsAsRun,
   LEGACY_VIDEO_NODE_DEFAULT_PROVIDER,
   listedSeedanceTaskType,
   maxSegmentSecFor,
@@ -71,7 +76,8 @@ export const CONFIGURED_DURATION_VIDEO_TYPES: ReadonlySet<string> = new Set(["ge
 
 /** The seconds one provider renders for these settings, as its run prices them (the pure body of the backend's `resolveVideoRequestNorm`). */
 export function videoProviderRenderedSec(provider: string, data: Readonly<Record<string, unknown>>): number {
-  const duration = data.duration as number | string | undefined
+  // A Kling 3.0 multi-shot run renders its shots' total, not its own length.
+  const duration = kling3SettingsAsRun(provider, data).duration as number | string | undefined
   const norm = normalizeVideoRequestParams(provider, { resolution: (data.resolution as string | undefined) ?? uiResolutionFill(provider) })
   // The frame rate too: a model whose long clips render only at some frame
   // rates (LTX 2.5 Fast at 48 / 50 fps) renders the shorter clip its run sends.
@@ -200,7 +206,9 @@ export function generatedVideoRenderedSec(
   const lengthOf = (p: string, wired: ReadonlyArray<number | undefined>): number | undefined => {
     const run = wired.length === 0 ? undefined : seedanceTaskTypeAsRun({ provider: p, duration: data.duration as number | string | undefined, data, referenceVideoSec: wired })
     const runData = run === undefined || run.duration === data.duration ? data : { ...data, duration: run.duration }
-    const rendered = videoReferenceRunLengthSec(p, referenceRun) ?? (options.openDuration ? longestModelClipSec(p) : videoProviderRenderedSec(p, runData))
+    // (A Kling 3.0 clip made of shots is their total, whatever duration the run is handed.)
+    const open = options.openDuration && !(isKling3Provider(p) && kling3Clip(runData).fromShots)
+    const rendered = videoReferenceRunLengthSec(p, referenceRun) ?? (open ? longestModelClipSec(p) : videoProviderRenderedSec(p, runData))
     if (rendered === undefined) return undefined
     // An open duration may turn out to be anything, so the edit rule's general branch (the longest of all) bounds it.
     return wired.length === 0 ? rendered : referenceClipOutputSec(p, rendered, options.openDuration ? undefined : runData.duration, wired, run?.taskType)
@@ -234,7 +242,8 @@ export const AUTO_EDIT_MARGIN_SEC = 1
 /**
  * The length a generation with reference clips renders, at most, from the
  * clips' lengths (an unknown one at {@link referenceClipWorstCaseSec}):
- * - a per-second Gemini Omni edit renders its source clip (the first);
+ * - a Gemini Omni Video or Flash 1.2 edit renders its source clip (the first),
+ *   Gemini Omni Video at most the widest window it edits;
  * - a model that renders exactly the requested length (Kling 4.0,
  *   `VIDEO_REF_RATE_PROVIDERS`; Wan 3.0 and Prime, HappyWan and Prime unless
  *   the run declares an edit — `refVideoRunRendersRequestedLength`),
@@ -269,6 +278,7 @@ export function referenceClipOutputSec(
   const known = (s: number | undefined): s is number => typeof s === "number" && Number.isFinite(s) && s > 0
   const clips = clipSecs.map((s) => (known(s) ? s : worst))
   if (isGeminiOmniPerSecondProvider(provider)) return Math.ceil(clips[0]! - 0.05)
+  if (geminiOmniBillsSourceClip(provider)) return geminiOmniEditSec(provider, clips[0]!)
   if (refVideoRunRendersRequestedLength(provider, referenceTaskType)) return renderedSec
   const declaresEdit = listedSeedanceTaskType(provider, referenceTaskType) === SEEDANCE_VIDEO_EDIT_TASK_TYPE
   if (isAutoVideoDuration(requestedDuration) && supportsAutoVideoDuration(provider) && clipSecs.every(known) && declaresEdit) {
@@ -281,6 +291,19 @@ export function referenceClipOutputSec(
 
 /** The duration a run with none configured is priced at (node-executor.ts). */
 export const GENERATE_VIDEO_PRO_DEFAULT_DURATION_SEC = 8
+
+/**
+ * The seconds a Generate Video Pro or Edit Video Pro node holds: a number, or a
+ * text (what another node gives the field, "20" or "20 seconds"), read by the
+ * number it starts with, as Generate Video reads its length. Undefined when
+ * none is set, a blank text included; NaN when the text names no number, which
+ * the run refuses.
+ */
+export function videoProSeconds(value: unknown): number | undefined {
+  if (value === undefined || value === null) return undefined
+  if (typeof value !== "string") return Number(value)
+  return value.trim() === "" ? undefined : Number.parseFloat(value)
+}
 
 /** The most seconds one run may ask for when the deployment sets no cap of its own (the server's `GENERATE_VIDEO_PRO_MAX_DURATION` default). */
 export const GENERATE_VIDEO_PRO_DEFAULT_MAX_DURATION_SEC = 120

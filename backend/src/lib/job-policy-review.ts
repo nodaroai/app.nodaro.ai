@@ -29,7 +29,7 @@ import { commitJobCredits, completeJobAndSettleAtomically, refundLoopTrimAddon }
 import { hasCredits } from "./config.js"
 import { rejectHeldJobRow } from "./job-policy-gate.js"
 import { recordJobPolicyDecision } from "./job-policy-audit.js"
-import { REVIEW_POLICY_ID, heldCommitArgs, splitHeldCompletionFields } from "./job-policy.js"
+import { REVIEW_POLICY_ID, addonRefundArgs, heldCommitArgs, splitHeldCompletionFields } from "./job-policy.js"
 import { completedJobColumns } from "./job-status.js"
 import { withImageDimensions } from "./job-output-dimensions.js"
 
@@ -111,12 +111,14 @@ export async function approveHeldJob(jobId: string, reviewer: Reviewer, note?: s
   //    it would overcharge the user for a job a human merely looked at.
   //
   //    F7: when the smart-loop-cut failed, the clip was delivered un-trimmed and
-  //    the add-on comes OFF the settlement. The worker no longer settles that
+  //    the add-on comes OFF the settlement, as does the voice of a voiced run
+  //    delivered without it. The worker no longer settles that
   //    itself — settling before the gate spoke made every later refund a no-op —
   //    so approve replays it here; committing instead would charge the full
-  //    reservation. The workflow_execution_id guard mirrors finalizeJobWithMedia's:
-  //    an orchestrated job reserves the base price only, so the add-on was never
-  //    charged and there is nothing to take off.
+  //    reservation. `addonRefundArgs` is finalizeJobWithMedia's own rule, its
+  //    workflow_execution_id guard included: an orchestrated job reserves the
+  //    base price only, so the add-on was never charged and there is nothing to
+  //    take off.
   //
   //    A metered charge (`meteredBaseCredits`, a Seedance reference run priced
   //    from the delivered clip) takes the commit branch — `heldCommitArgs` is
@@ -126,9 +128,9 @@ export async function approveHeldJob(jobId: string, reviewer: Reviewer, note?: s
     console.error(`[job-policy-review] managed settlement inside approval failed for job ${jobId}: ${flip.settleError}`)
   }
   const usageLogId = flip.managedUsageLogId ?? (await loadUsageLogId(jobId))
-  const loopTrimRefund = commit.loopTrimAddonRefundCredits ?? 0
-  if (!flip.managedUsageLogId && commit.meteredBaseCredits == null && loopTrimRefund > 0 && !row.workflow_execution_id) {
-    await refundLoopTrimAddon(jobId, usageLogId, loopTrimRefund)
+  const undelivered = flip.managedUsageLogId ? null : addonRefundArgs(commit, row.workflow_execution_id)
+  if (undelivered) {
+    await refundLoopTrimAddon(jobId, usageLogId, ...undelivered)
   } else {
     await commitJobCredits(
       usageLogId,

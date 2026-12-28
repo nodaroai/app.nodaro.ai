@@ -11135,16 +11135,32 @@ export async function getMyLanes(opts: { workflowId?: string; signal?: AbortSign
   return data
 }
 
-/** Estimate component credits with setting overrides. */
-export async function estimateComponentCredits(params: {
-  appSlug: string
-  pinnedVersion?: number
-  exposedSettings?: Record<string, unknown>
-}): Promise<{ estimatedCredits: number; estimatedCreditsIsEstimate?: boolean }> {
+/** What a component's run costs at the given settings. */
+export interface ComponentEstimate {
+  /** With each of its picture inputs given. */
+  estimatedCredits: number
+  /** With `emptyInputs` left empty; present only when that costs more. */
+  estimatedCreditsWithoutPictures?: number
+  estimatedCreditsIsEstimate?: boolean
+  /** What this caller's run pays the creator on top, in neither figure; absent when it pays nothing. */
+  creatorFee?: { flatFee: number; percent: number }
+}
+
+/** Estimate component credits with setting overrides: the server's answer as it comes. The price a run is charged is `componentRunPrice`'s (lib/component-credits.ts). */
+export async function estimateComponentCredits(
+  params: {
+    appSlug: string
+    pinnedVersion?: number
+    exposedSettings?: Record<string, unknown>
+    /** The picture inputs the run leaves empty, by id; absent, all of them. */
+    emptyInputs?: string[]
+  },
+  opts: { readonly signal?: AbortSignal } = {},
+): Promise<ComponentEstimate> {
   return apiRequest(
     "/v1/component/estimate-credits",
     "apiErr.estimateCredits",
-    { method: "POST", body: params },
+    { method: "POST", body: params, signal: opts.signal },
   )
 }
 
@@ -12214,6 +12230,8 @@ export interface VideoProEstimateInput {
   renderMethod?:"extend"|"keyframes"; anchorMode?:"upfront"|"progressive"|"none"; contextTailSec?:number; planOnly?:boolean
   /** The run's audio, priced where the model's price follows it (PixVerse V6 Max). */
   generateAudio?:boolean
+  /** The run is a workflow's: Execute, a published app, the API. Left out: the node's own Run. */
+  workflowRun?:boolean
 }
 export async function estimateVideoProCredits(input:VideoProEstimateInput):Promise<{credits:number;upperBound:boolean}> {
   const result=await apiJson<{data:{credits:number;upperBound:boolean}}>("/v1/credits/video-pro-estimate",{body:{...input},label:"apiErr.estimateVideoCredits"})
@@ -12277,7 +12295,7 @@ export interface SeedanceRefEstimateRequest {
   readonly soundtrackAudioUrl?: string
   /** A soundtrack clip whose audio is not produced yet. */
   readonly unknownSoundtrack?: boolean
-  /** Gemini Omni Flash 1.2: the node's trim of its source clip, in seconds. */
+  /** Gemini Omni Video and Gemini Omni Flash 1.2: the node's trim of its source clip, in seconds. */
   readonly videoTrimStart?: number
   readonly videoTrimEnd?: number
   /** Kling 4.0: "hdr" adds the HDR add-on on the output seconds. */

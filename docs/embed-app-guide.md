@@ -146,7 +146,7 @@ The starting value is the declared default, not a promise about the editor or th
 
 - Generate Music **Duration** starts at `8`, but the music model available today takes no duration, so the value does not change the result.
 - Prompt (LLM Chat) **Max Tokens** starts at `8192`, which is what an app's run uses; the node's config panel in the editor shows `2048`, and running that single node from the editor uses `2048`.
-- Text to Video **Generate Audio** has no declared default, so its card starts off; a run without the field leaves audio to the chosen model's own default.
+- Text to Video **Generate Audio** has no declared default. On a model with a sound setting the card shows the sound the run makes: on, unless the node turns it off. On any other model it starts off, and a run without the field leaves audio to the model's own default.
 
 Two cards start away from the declared default, because a node saved without the field runs differently from a new node:
 

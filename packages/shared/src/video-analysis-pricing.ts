@@ -18,8 +18,7 @@
  *
  * `VIDEO_ANALYSIS_BUCKET_CREDITS` below is the precomputed OUTPUT of that
  * private formula for every (model × bucket) combination — a plain credit
- * lookup table, not a formula, mirroring the same wire-contract pattern
- * `VIDEO_CLIP_CREDITS` uses in `film-pricing.ts`. It is what the frontend's
+ * lookup table, not a formula. It is what the frontend's
  * client-side cost preview (`estimateNodeCredits` in
  * workflow-editor/types.ts) reads instead of calling the formula directly.
  * The formula's own test in `@nodaroai/cloud-plugins` cross-checks this

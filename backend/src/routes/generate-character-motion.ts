@@ -21,6 +21,7 @@ import { laneGuard } from "../lib/concurrency-lanes/request-scope.js"
 import { isFilledText, llmProviderOf, rawBodyOf } from "../lib/concurrency-lanes/live-routes.js"
 import { ASSET_DESCRIPTION_MODEL } from "../lib/asset-description-prompt.js"
 import { jobRunModel } from "../lib/run-model.js"
+import { entityMotionFreeVideoRequest } from "../lib/entity-motion-credit-id.js"
 import { enqueueRouteJob } from "../lib/enqueue-route-job.js"
 
 export const generateCharacterMotionBody = z.object({
@@ -133,7 +134,11 @@ export async function generateCharacterMotionRoutes(app: FastifyInstance) {
     "/v1/generate-character-motion",
     { config: { slowRoute: true },
       preHandler: [
-        creditGuard((req) => extractProvider(req.body, "kling"), { runModel: jobRunModel("generate-character-motion") }),
+        creditGuard((req) => {
+          const provider = extractProvider(req.body, "kling")
+          req.freeVideoRequest = entityMotionFreeVideoRequest(provider)
+          return provider
+        }, { runModel: jobRunModel("generate-character-motion") }),
         // The lane last, and only for a request that will make the LLM call.
         laneGuard("llm", {
           // The studio path drafts a missing description / motion with an LLM before it reserves.

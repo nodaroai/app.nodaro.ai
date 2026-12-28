@@ -11,7 +11,7 @@ import {
   isPreviewHoldingType
 } from "@nodaro/shared/nodes"
 import { UGC_PICK_FIRST_MESSAGE, ugcRunWaitsForPick } from "@nodaro/shared/ugc"
-import { bypassTeleports, usecaseTriesEvery } from "@nodaro/render-rules"
+import { bypassTeleports, usecaseTriesEvery, withNamedHandles } from "@nodaro/render-rules"
 import { previewHoldKind, previewHoldKindOf, previewRefusalCode } from "@nodaro/render-rules"
 /**
  * Orchestrator worker — processes workflow executions.
@@ -843,7 +843,7 @@ export async function processWorkflowExecution(job: Job<WorkflowExecutionJob>): 
     const allNodes = normalizeLegacyNodeTypes(rawNodes)
 
     // Filter out hidden nodes (from loop expansion) and expanded clones that were persisted
-    const allEdges: SimpleEdge[] = ((workflowData.edges as SimpleEdge[]) ?? []).map(e => ({
+    const allEdges: SimpleEdge[] = withNamedHandles((workflowData.edges as SimpleEdge[]) ?? []).map(e => ({
       ...e,
       data: migrateEdgeOutputMode(e.data as Record<string, unknown> | undefined),
     }))

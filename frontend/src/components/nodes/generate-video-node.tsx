@@ -50,10 +50,12 @@ import { getHandleConnectionLimit } from "@/lib/handle-limits"
 import { videoGenerationCreditId } from "@nodaro/shared/credits"
 import { drivingAudioQuotedCreditId } from "@/lib/video-utility-estimate"
 import { applyDefaultVideoSelection } from "@nodaro/shared/models"
+import { generateVideoQuoteLane } from "@nodaro/render-rules"
 import { audioReferencesLabel, sendsReferenceVideo } from "@/lib/audio-reference-handles"
 import { seedanceTaskTypeRunDuration } from "@/lib/seedance-task-type"
 import { sendsPricedReferenceVideo } from "@/lib/seedance-ref-quote"
 import { SETTINGS_INPUT_HANDLE } from "@nodaro/shared/nodes"
+import { videoRunStart } from "@/components/editor/workflow-editor/video-run-start"
 import { copyToClipboard, computeDeleteResultUpdates } from "@/lib/utils"
 import type { GenerateVideoNodeData, GeneratedResult, WorkflowNode } from "@/types/nodes"
 import { downloadVideoFile } from "@/lib/video-result-download"
@@ -103,7 +105,7 @@ const HANDLE_OFFSET = {
   settings: 380,
 } as const
 
-function GenerateVideoNodeComponent({ id, data, selected }: NodeProps) {
+function GenerateVideoNodeComponent({ id, type, data, selected }: NodeProps) {
   const t = useT()
   const nodeData = data as GenerateVideoNodeData
   const updateNodeData = useWorkflowStore((s) => s.updateNodeData)
@@ -133,10 +135,11 @@ function GenerateVideoNodeComponent({ id, data, selected }: NodeProps) {
   const unplayableVideo = useVideoUnplayable(activeUrl)
   const activeThumbnail = activeResult?.thumbnailUrl
   // What the node runs with once its Settings input is read (the wired Aspect
-  // Ratio / Duration / Provider) — its chips, run strip and price all read it,
-  // the same resolution the run engines apply.
-  const settings = useWiredSettings(id, "generate-video", nodeData)
-  const runData = settings.data
+  // Ratio / Duration / Provider): its chips, run strip and pips show it. Its
+  // price is the run's, so it also reads a setting mapped onto the node, in the
+  // order the run engines do. The older video nodes drawn here have no Settings input.
+  const settings = useWiredSettings(id, type, nodeData)
+  const runData = settings.priced
   // A provider-less node is what the routes and the orchestrator will run under
   // `applyDefaultVideoSelection`, NOT "kling" — the hardcoded fallback made this
   // pill quote a different model than both the run total (getModelIdentifier)
@@ -147,6 +150,7 @@ function GenerateVideoNodeComponent({ id, data, selected }: NodeProps) {
     duration: runData.duration as number | string | undefined,
   })
   const provider = providerSelection.provider
+  const shownProvider = applyDefaultVideoSelection({ provider: settings.data.provider as string | undefined }).provider
   const playState = (nodeData.videoPlayState as "loop" | "paused" | "stopped" | undefined) ?? "loop"
   const shouldPlay = videoAutoplay && playState === "loop"
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -170,29 +174,31 @@ function GenerateVideoNodeComponent({ id, data, selected }: NodeProps) {
   const runDuration = useWorkflowStore((s) => seedanceTaskTypeRunDuration({
     nodeId: id, provider, duration: providerSelection.duration, data: runData as Record<string, unknown>, nodes: s.nodes as WorkflowNode[], edges: s.edges,
   }))
-  // Credit identifier — the "image-to-video" string is a FE DISPLAY DEFAULT.
-  // The actual mode is decided by the backend payload-builder at run-time
-  // based on connected inputs. Using i2v as the display estimate matches the
-  // legacy i2v node's behavior. The shared builder applies the resolution fill
-  // and Seedance Draft the run applies — the same id the run estimate quotes,
-  // and the one Video to Video's Seedance edit lane quotes for the same call.
+  // Credit identifier — quoted on the lane the node's wiring runs (from an image
+  // or from text), read by the run's own rule (`generateVideoQuoteLane`). The
+  // shared builder applies the resolution fill and Seedance Draft the run
+  // applies — the same id the run estimate quotes, and the one Video to Video's
+  // Seedance edit lane quotes for the same call.
   // Audio-to-video (LTX 2.5 Fast with an audio clip wired): the row of the clip's length, as the Run quotes it.
   const drivingAudioId = useWorkflowStore((s) => drivingAudioQuotedCreditId({ id, data: runData as Record<string, unknown> }, s.nodes as WorkflowNode[], s.edges))
+  const runStart = useWorkflowStore((s) => videoRunStart(id, s.nodes, s.edges))
   const creditIdentifier = drivingAudioId ?? videoGenerationCreditId({
     provider,
     duration: runDuration,
     // The audio fields the run reserves from (payload-builder: `sound ?? kling3Sound`, then `generateAudio`).
     sound: (runData.sound ?? runData.kling3Sound) as boolean | undefined,
     generateAudio: runData.generateAudio as boolean | undefined,
-    nodeType: "image-to-video",
+    nodeType: generateVideoQuoteLane(provider, runStart),
     mode: (runData.mode ?? runData.kling3Mode ?? runData.videoSize) as string | undefined,
     resolution: runData.resolution as string | undefined,
     draft: runData.draft === true,
     hasVideoRef,
     fps: runData.fps,
+    multiShot: runData.multiShot,
+    shots: runData.shots,
   })
   // Kling 4.0 HDR: its add-on's own row on top of the clip's, as the run holds both.
-  const hdrAddonCredits = useModelCredits(hdrAddonCreditIdOf({ type: "generate-video", data: runData }), 0)
+  const hdrAddonCredits = useModelCredits(hdrAddonCreditIdOf({ type, data: runData }), 0)
   const rowCredits = useModelCredits(creditIdentifier, 25) + (drivingAudioId ? 0 : hdrAddonCredits)
   // A Seedance run with reference video(s) is priced by the server from the
   // probed clips — exactly what the run reserves (see useNodeVideoPrice).
@@ -267,7 +273,7 @@ function GenerateVideoNodeComponent({ id, data, selected }: NodeProps) {
   const disabledHandles = useMemo(() => {
     const fakeNode = {
       type: "generate-video",
-      data: { provider },
+      data: { provider: shownProvider },
     } as unknown as WorkflowNode
     const set = new Set<string>()
     for (const hid of ["startFrame", "endFrame", "imageReferences", "videoReferences", "audioReferences"] as const) {
@@ -275,7 +281,7 @@ function GenerateVideoNodeComponent({ id, data, selected }: NodeProps) {
       if (lim?.limit === 0) set.add(hid)
     }
     return set
-  }, [provider])
+  }, [shownProvider])
 
   function handleDeleteResult(indexToDelete: number) {
     updateNodeData(id, computeDeleteResultUpdates(results, activeIndex, indexToDelete, "generatedVideoUrl"))
@@ -549,7 +555,7 @@ function GenerateVideoNodeComponent({ id, data, selected }: NodeProps) {
       <HandleWithPopover nodeId={id} nodeType="generate-video" handleId="endFrame"        type="target" position={Position.Left}  label="End Frame"   color={HANDLE_COLORS.endFrame} icon={<ImageIcon />} side="left"  top={handleTop(HANDLE_OFFSET.endFrame)}        accepts={ACCEPTS_ENDFRAME} disabled={disabledHandles.has("endFrame")} />
       <HandleWithPopover nodeId={id} nodeType="generate-video" handleId="imageReferences" type="target" position={Position.Left}  label="Image Refs"  color={HANDLE_COLORS.imageRef} icon={<Images />}    side="left"  top={handleTop(HANDLE_OFFSET.imageReferences)} orderMatters accepts={ACCEPTS_IMAGE_REFS} disabled={disabledHandles.has("imageReferences")} />
       <HandleWithPopover nodeId={id} nodeType="generate-video" handleId="videoReferences" type="target" position={Position.Left}  label="Video Refs"  color={HANDLE_COLORS.video} icon={<Film />}      side="left"  top={handleTop(HANDLE_OFFSET.videoReferences)} orderMatters accepts={ACCEPTS_VIDEO_REFS} disabled={disabledHandles.has("videoReferences")} />
-      <HandleWithPopover nodeId={id} nodeType="generate-video" handleId="audioReferences" type="target" position={Position.Left}  label={audioReferencesLabel(provider, audioSoundtrack)}  color={HANDLE_COLORS.audioRef} icon={<Music />}     side="left"  top={handleTop(HANDLE_OFFSET.audioReferences)} orderMatters accepts={ACCEPTS_AUDIO_REFS} disabled={disabledHandles.has("audioReferences")} />
+      <HandleWithPopover nodeId={id} nodeType="generate-video" handleId="audioReferences" type="target" position={Position.Left}  label={audioReferencesLabel(shownProvider, audioSoundtrack)}  color={HANDLE_COLORS.audioRef} icon={<Music />}     side="left"  top={handleTop(HANDLE_OFFSET.audioReferences)} orderMatters accepts={ACCEPTS_AUDIO_REFS} disabled={disabledHandles.has("audioReferences")} />
       <HandleWithPopover nodeId={id} nodeType="generate-video" handleId="assets"          type="target" position={Position.Left}  label="Assets"      color={HANDLE_COLORS.identity} icon={<Users />}     side="left"  top={handleTop(HANDLE_OFFSET.assets)}          orderMatters accepts={ACCEPTS_ASSETS} />
       <HandleWithPopover nodeId={id} nodeType="generate-video" handleId="look"            type="target" position={Position.Left}  label="Look"        color={HANDLE_COLORS.look} icon={<Aperture />}  side="left"  top={handleTop(HANDLE_OFFSET.look)}            accepts={ACCEPTS_LOOK} />
       <HandleWithPopover nodeId={id} nodeType="generate-video" handleId="elements"        type="target" position={Position.Left}  label="Elements"    color={HANDLE_COLORS.look} icon={<Sparkles />}  side="left"  top={handleTop(HANDLE_OFFSET.elements)}        accepts={ACCEPTS_ELEMENTS} />

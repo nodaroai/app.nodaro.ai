@@ -226,6 +226,17 @@ describe("GPT Image 2.6: the images a run sends", () => {
     ]
     expect(countImageInputEdges(edges, "n")).toBe(3)
   })
+
+  it("a Reference Sheet's panels are one image each: as many as it holds, one while it holds none", () => {
+    const sheet = (panelUrls?: unknown) => [{ id: "s", type: "reference-sheet", data: { panelUrls } }]
+    const from = (targetHandle: string, sourceHandle = "panels") => [{ source: "s", sourceHandle, target: "n", targetHandle }]
+    for (const handle of ["references", "assets"]) expect(countImageInputEdges(from(handle), "n", sheet([A, B, ""])), handle).toBe(2)
+    // The first `image` wire is an edit's source, which its estimate counts.
+    expect(countImageInputEdges(from("image"), "n", sheet([A, B, A]))).toBe(2)
+    for (const saved of [undefined, [], "text", { url: A }]) expect(countImageInputEdges(from("references"), "n", sheet(saved)), JSON.stringify(saved)).toBe(1)
+    expect(countImageInputEdges(from("references", "sheet"), "n", sheet([A, B]))).toBe(1)
+    expect(countImageInputEdges(from("references"), "n")).toBe(1)
+  })
 })
 
 describe("the background setting's size rule", () => {

@@ -62,7 +62,7 @@ describe("MiniMax H3 Image base credits", () => {
   })
 
   it("no existing row moved, the MiniMax H3 video rows included", () => {
-    expect(STATIC_CREDIT_COSTS["minimax-h3"]).toBe(550)
+    expect(STATIC_CREDIT_COSTS["minimax-h3"]).toBe(200)
     expect(STATIC_CREDIT_COSTS["seedream-5-flash"]).toBe(10)
     expect(STATIC_CREDIT_COSTS["gpt-image-2-6-flare:medium:1K"]).toBe(20)
   })

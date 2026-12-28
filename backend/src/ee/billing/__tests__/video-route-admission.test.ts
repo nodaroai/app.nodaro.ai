@@ -433,7 +433,7 @@ describe("admitRoutedVideo — every lane's routable request is actually routed 
     ["extend (its source, cut to the window)", "extend-video", { provider: "seedance-2-5-extend", prompt: "go", videoUrl: "https://m.example/src.mp4", duration: 8 }, "seedance-2-5-extend:8s:720p"],
     ["lip-sync (portrait + voice, priced length)", "lip-sync", { provider: "seedance-2", prompt: "talk", imageUrl: "https://m.example/f.png", audioUrl: "https://m.example/v.mp3" }, "seedance-2:8s:720p"],
     ["voiced video", "voiced-video", { provider: "seedance-2-5", prompt: "talk", imageUrl: "https://m.example/f.png", duration: 8 }, "seedance-2-5:8s:720p"],
-    ["entity motion (no length asked: the priced one)", "generate-character-motion", { provider: "seedance-2-fast", prompt: "walk", sourceImageUrl: "https://m.example/c.png" }, "seedance-2-fast:5s:480p"],
+    ["entity motion (no length asked: the priced one)", "generate-character-motion", { provider: "seedance-2-fast", prompt: "walk", sourceImageUrl: "https://m.example/c.png" }, "seedance-2-fast:5s:720p"],
   ]
   for (const [label, jobType, input, priceId] of lanes) {
     it(label, async () => {
@@ -478,7 +478,7 @@ describe("admitRoutedVideo — every lane's routable request is actually routed 
         { provider: "seedance-2", prompt: "talk", imageUrl: "https://m.example/f.png", audioUrl: "https://m.example/v.mp3", resolution: "720p" }, "seedance-2:8s:720p",
         { prompt: "talk", duration: 8, resolution: "720p", aspect_ratio: "16:9", generate_audio: false, reference_image_urls: ["https://m.example/f.png"], reference_audio_urls: ["https://m.example/v.mp3"] }],
       ["entity motion (the entity's image as the first frame)", "generate-character-motion",
-        { provider: "seedance-2-fast", prompt: "walk", sourceImageUrl: "https://m.example/c.png" }, "seedance-2-fast:5s:480p",
+        { provider: "seedance-2-fast", prompt: "walk", sourceImageUrl: "https://m.example/c.png" }, "seedance-2-fast:5s:720p",
         // (No resolution is asked for: the lane sends the model's own default, the one admission quotes.)
         { prompt: "walk", duration: 5, resolution: "720p", aspect_ratio: "adaptive", generate_audio: false, first_frame_url: "https://m.example/c.png" }],
       ["a 480p draft", "image-to-video",

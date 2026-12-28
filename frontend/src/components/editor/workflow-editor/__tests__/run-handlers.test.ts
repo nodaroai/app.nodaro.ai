@@ -142,6 +142,7 @@ vi.mock("../types", () => ({
   },
   getCostMultiplier: () => 1,
   getCostFactors: () => ({ fanOut: 1, units: 1, unitKind: null }),
+  countVideoPro: () => undefined,
 }))
 
 vi.mock("../execution-graph", () => ({

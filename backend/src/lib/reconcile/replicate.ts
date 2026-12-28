@@ -1,7 +1,9 @@
 import { replicateOutputCost } from "../../providers/replicate/output-cost.js"
+import { kling3OmniCostUsd, kling3OmniRender, type Kling3OmniRequest } from "../../providers/replicate/kling-omni-cost.js"
 import { extractCost } from "../../providers/replicate/client.js"
 import { FACE_SWAP_COST_MODEL_KEY } from "../../providers/replicate/face-swap.js"
 import { isLipSyncChargedAtRunCost, usdToCredits } from "@nodaro/shared/credits"
+import { isKling3OmniProvider } from "@nodaro/shared/models"
 import { faceSwapSettle } from "../face-swap-input.js"
 import { TOPAZ_VIDEO_UNIT_CREDIT_ID } from "@nodaro/render-rules"
 import { topazBilledUnits } from "../../providers/replicate/topaz-units.js"
@@ -473,6 +475,10 @@ export async function reconcileReplicateJob(row: ReplicateJobRow, opts?: Reconci
     const lipSyncProvider = String(row.input_data?.provider ?? row.input_data?.resolvedModel ?? "")
     const lipSyncRunCost = row.job_type === "lip-sync" && isLipSyncChargedAtRunCost(lipSyncProvider)
       ? extractCost(pred.metrics as Record<string, unknown> | undefined, lipSyncProvider) : null
+    // A recovered Kling 3 Omni run records what its worker records: Replicate's
+    // rate for the seconds, resolution and sound its request renders.
+    const omniRender = isKling3OmniProvider(row.input_data?.provider as string | undefined) ? kling3OmniRender(row.input_data as Kling3OmniRequest) : undefined
+    const omniCost = omniRender ? kling3OmniCostUsd(omniRender.resolution, omniRender.sound, omniRender.seconds) : null
     // A Topaz video upscale is charged the units the prediction reports (the
     // worker's own settlement), never the whole hold it reserved.
     const topazUnits = row.job_type === "video-upscale"
@@ -499,7 +505,8 @@ export async function reconcileReplicateJob(row: ReplicateJobRow, opts?: Reconci
       result: {
         url: composite?.url ?? swapWithSound ?? urls[0]!,
         extraUrls: composite ? [] : urls.slice(1),
-        cost: outputCost ?? billedCost ?? lipSyncRunCost,
+        cost: outputCost ?? billedCost ?? lipSyncRunCost ?? omniCost,
+        ...(omniCost !== null && { costBasis: "formula" as const }),
         ...faceSwapSettleFields,
         providerUsed: "replicate",
         providerMs,

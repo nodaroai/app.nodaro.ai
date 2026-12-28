@@ -1,4 +1,4 @@
-import { editSourceVideoSecFor, VIDEO_REF_VIDEO_DURATION_LIMITS, pricedOutputDurationSec } from "@nodaro/shared/models"
+import { editSourceVideoSecFor, isGeminiOmniPerSecondProvider, VIDEO_REF_VIDEO_DURATION_LIMITS, pricedOutputDurationSec } from "@nodaro/shared/models"
 import { uiResolutionFill } from "@nodaro/shared/video"
 import { isAutoVideoDuration, seedanceDraftFinalizeBillableSec, seedanceDraftFinalizeCreditId, type SeedanceDraftFinalizeSize } from "@nodaro/shared/model-catalog"
 import { videoGenerationCreditId } from "@nodaro/shared/credits"
@@ -79,7 +79,7 @@ export interface Seedance2RefVideoQuoteRequest {
   durationsSec: readonly number[]
   /** Wired clips whose length is not known (the worst case; `min` = the cheapest length they can have). */
   unknownClips: number
-  /** The node's trim of its source clip (per-second Gemini Omni: it decides what is billed). */
+  /** The node's trim of its source clip (Gemini Omni Video and Flash 1.2: it decides what is billed). */
   videoTrim?: VideoSourceTrim
   /** A Kling 4.0 HDR run's add-on, in BASE credits (0 or absent without one): its own line on the output
    *  seconds, added to every figure before the markup, as the run holds it — never on the reference ladder. */
@@ -123,17 +123,23 @@ export function seedance2RefVideoQuote(
   const floorLengths = args.referenceTaskType !== undefined && editFrom > shortest && editFrom <= refVideoWorstCaseSecFor(provider)
     ? [shortest, editFrom]
     : [shortest]
+  // A Gemini Omni Video edit bills one second at least wherever its trim starts,
+  // so its floor is read without the trim, whose start a clip this short may not
+  // reach (Flash 1.2's floor still reads it).
+  const floorTrim = isGeminiOmniPerSecondProvider(provider) ? videoTrim : undefined
   const min = Math.min(...floorLengths.map((sec) => {
     const clips = withUnknownAt(sec)
     const { priceArgs, identifier } = seedance2RefVideoQuoteBasis(args, clips)
-    return args.charge(identifier, seedance2RefVideoBaseCreditsFromDurations({ ...priceArgs, videoTrim, rowBase, durationsSec: clips }) + hdr)
+    return args.charge(identifier, seedance2RefVideoBaseCreditsFromDurations({ ...priceArgs, videoTrim: floorTrim, rowBase, durationsSec: clips }) + hdr)
   }))
   return { credits, min, exact: false }
 }
 
 /**
  * The request levers read the way the run reads them: an omitted resolution
- * is the model's UI fill (what the run sends), a draft is 480p, and the
+ * is the model's UI fill (what an untouched node's run sends; a caller pricing
+ * a request body that names none passes `videoDefaultResolution`, which such a
+ * request renders), a draft is 480p, and the
  * requested reference task type is decided on the clips the figure being
  * priced assumes — all by `resolveVideoRequestNorm`, the routes' and the
  * workflow run's own rule, fed `clips`: every reference clip's length in

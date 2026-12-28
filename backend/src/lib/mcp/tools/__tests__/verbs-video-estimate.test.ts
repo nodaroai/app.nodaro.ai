@@ -247,7 +247,7 @@ describe("replace_video_span", () => {
     expect(textOf(heldBack)).toContain("seedance-2-5-flash is not offered on Edit Video Pro")
     const unknown = await callTool(server, "replace_video_span", { video_url: VIDEO_URL, span_start: 0, span_end: 6, prompt: "x", model: "kling-3.0" })
     expect(unknown.isError).toBe(true)
-    expect(textOf(unknown)).toContain("Options: seedance-2,")
+    expect(textOf(unknown)).toContain("kling-3.0 is not offered on Edit Video Pro. Options: seedance-2,")
     expect(calls.run).toEqual([])
     expect(calls.quote).toEqual([])
   })

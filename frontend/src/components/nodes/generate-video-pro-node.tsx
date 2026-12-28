@@ -28,7 +28,7 @@ import { VISUAL_PARAMETER_PICKER_NODE_TYPES } from "@/lib/parameter-picker-types
 import { isSeedance2Provider } from "@nodaro/shared/models"
 import { buildVideoCreditModelIdentifier } from "@nodaro/shared/credits"
 import { SETTINGS_INPUT_HANDLE } from "@nodaro/shared/nodes"
-import { gvpRenderResolution, gvpSegmentAudio } from "@nodaro/render-rules"
+import { gvpRenderResolution, gvpSegmentAudio, videoSecondRateRow } from "@nodaro/render-rules"
 import { useWiredSettings } from "@/hooks/use-wired-settings"
 import { SettingsChips, SettingsPriceNote } from "./settings-chips"
 import { estimateGenerateVideoProCredits } from "@/components/editor/workflow-editor/types"
@@ -131,10 +131,11 @@ function GenerateVideoProNodeComponent({ id, data, selected }: NodeProps) {
       : undefined
 
   // What the node runs with once its Settings input is read (the wired Aspect
-  // Ratio / Duration / Provider) — its chips, strip and price all read it, the
-  // same resolution the run engines apply.
+  // Ratio / Duration / Provider): its chips, strip and pips show it. Its price is
+  // the run's, so it also reads a setting mapped onto the node, in the order the
+  // run engines do.
   const settings = useWiredSettings(id, "generate-video-pro", nodeData)
-  const runData = settings.data
+  const runData = settings.priced
   const provider = runData.provider ?? "seedance-2"
 
   // PLAN-ONLY result — the engine's full per-segment configuration (no video).
@@ -197,17 +198,11 @@ function GenerateVideoProNodeComponent({ id, data, selected }: NodeProps) {
     }
   }, [planResumeJobId, id, updateNodeData])
 
-  // Run-strip credit estimate via the SAME closed-form the popup badge and
-  // the backend reservation use (fee + first segment at the no-ref rate +
-  // remaining seconds and tail overlaps at the ref rate for multi-segment
-  // runs; the plain single-segment composite below 15s). The useModelCredits
-  // calls both SUBSCRIBE this component to the live prices and WARM the
-  // shared react-query cache estimateGenerateVideoProCredits reads — their
-  // return values are intentionally unused. Previously the strip showed the
-  // single-segment 8s composite regardless of duration, so a 60s run
-  // displayed ~1/6th of the real reservation (user bug report).
-  // The tier the run renders and is billed at (the pro pricing's own rule), so
-  // the rows warmed here are the ones the estimate reads.
+  // Run shows the server's price for the whole video (`useVideoProCredits`),
+  // and the closed form until it has answered, on a model that does not wait for
+  // it. The useModelCredits calls warm the price rows the closed form reads
+  // (`estimateGenerateVideoProCredits`), at the tier the run renders and is
+  // billed at; their return values are unused on purpose.
   const resolution = gvpRenderResolution(provider, runData.resolution || "720p")
   const creditIdentifier = buildVideoCreditModelIdentifier(
     provider,
@@ -219,14 +214,15 @@ function GenerateVideoProNodeComponent({ id, data, selected }: NodeProps) {
     false,
   )
   useModelCredits(creditIdentifier, 82)
-  useModelCredits(`${provider}:8s:${resolution}`, 82)
-  useModelCredits(`${provider}:8s:${resolution}-ref`, 50)
+  useModelCredits(videoSecondRateRow(provider, resolution, false).id, 82)
+  useModelCredits(videoSecondRateRow(provider, resolution, true).id, 50)
   useModelCredits("generate-video-pro", 10)
   const hasOpeningVideo = useWorkflowStore(s => s.edges.some(edge => edge.target === id && edge.targetHandle === "videoReferences"))
   const liveEstimate = useVideoProCredits(runData, hasOpeningVideo)
   const needsQuote = hasCredits() && (runData.segmentMode !== undefined || isSeedance2Provider(provider))
   const liveCredits = liveEstimate.isError ? undefined : liveEstimate.data?.credits
-  const credits = needsQuote ? liveCredits : estimateGenerateVideoProCredits(runData)
+  // A model priced per clip also holds its stills and its planning, which the closed form leaves out.
+  const credits = liveCredits ?? (needsQuote ? undefined : estimateGenerateVideoProCredits(runData))
 
   // Result-aspect-ratio for the BaseNode minHeight calc + video-element sizing.
   const { aspectRatio: mediaAspectRatio, onLoadDimensions: handleLoadDimensions } =
@@ -450,7 +446,7 @@ function GenerateVideoProNodeComponent({ id, data, selected }: NodeProps) {
       <HandleWithPopover nodeId={id} nodeType="generate-video-pro" handleId="imageReferences" type="target" position={Position.Left}  label="Image Refs"    color={HANDLE_COLORS.imageRef} icon={<Images />}    side="left"  top={handleTop(HANDLE_OFFSET.imageReferences)} orderMatters accepts={ACCEPTS_IMAGE_REFS} />
       <HandleWithPopover nodeId={id} nodeType="generate-video-pro" handleId="videoReferences" type="target" position={Position.Left}  label="Extend Source" color={HANDLE_COLORS.video}    icon={<Film />}      side="left"  top={handleTop(HANDLE_OFFSET.videoReferences)} accepts={ACCEPTS_VIDEO_REFS} />
       <HandleWithPopover nodeId={id} nodeType="generate-video-pro" handleId="audio"           type="target" position={Position.Left}  label="Audio"         color={HANDLE_COLORS.audio}    icon={<Volume2 />}   side="left"  top={handleTop(HANDLE_OFFSET.audio)}           accepts={ACCEPTS_AUDIO} />
-      <HandleWithPopover nodeId={id} nodeType="generate-video-pro" handleId="audioReferences" type="target" position={Position.Left}  label={audioReferencesLabel(provider, false)}    color={HANDLE_COLORS.audioRef} icon={<Music />}     side="left"  top={handleTop(HANDLE_OFFSET.audioReferences)} orderMatters accepts={ACCEPTS_AUDIO_REFS} />
+      <HandleWithPopover nodeId={id} nodeType="generate-video-pro" handleId="audioReferences" type="target" position={Position.Left}  label={audioReferencesLabel(settings.data.provider ?? "seedance-2", false)}    color={HANDLE_COLORS.audioRef} icon={<Music />}     side="left"  top={handleTop(HANDLE_OFFSET.audioReferences)} orderMatters accepts={ACCEPTS_AUDIO_REFS} />
       <HandleWithPopover nodeId={id} nodeType="generate-video-pro" handleId="assets"          type="target" position={Position.Left}  label="Assets"        color={HANDLE_COLORS.identity} icon={<Users />}     side="left"  top={handleTop(HANDLE_OFFSET.assets)}          orderMatters accepts={ACCEPTS_ASSETS} />
       <HandleWithPopover nodeId={id} nodeType="generate-video-pro" handleId="elements"        type="target" position={Position.Left}  label="Elements"      color={HANDLE_COLORS.look}     icon={<Sparkles />}  side="left"  top={handleTop(HANDLE_OFFSET.elements)}        accepts={ACCEPTS_ELEMENTS} />
       <HandleWithPopover nodeId={id} nodeType="generate-video-pro" handleId="look"            type="target" position={Position.Left}  label="Look"          color={HANDLE_COLORS.look}     icon={<Aperture />}  side="left"  top={handleTop(HANDLE_OFFSET.look)}            accepts={ACCEPTS_LOOK} />

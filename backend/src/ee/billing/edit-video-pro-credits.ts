@@ -1,7 +1,10 @@
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import { SEEDANCE_2_CONTINUATION_REF_SEC, editVideoProProviderRefusal } from "@nodaro/shared/models"
-import { STATIC_CREDIT_COSTS, PriceNotConfiguredError } from "./credits.js"
+import { videoSecondRateRow } from "@nodaro/render-rules"
+import { PriceNotConfiguredError } from "./price-not-configured.js"
+import type { RefVideoRowBase } from "./seedance2-ref-video-credits.js"
 import { probeVideoSource } from "../../providers/video/ffmpeg-utils.js"
+import { VideoProRunRefusedError } from "../../lib/generate-video-pro-run.js"
 
 /**
  * Money-authoritative reserve formula for the `edit-video-pro` node (spec §7,
@@ -11,6 +14,10 @@ import { probeVideoSource } from "../../providers/video/ffmpeg-utils.js"
  * commit exactly; on failure it worst-cases (TOP catalog tier, tail + refIn
  * assumed) and the engine's commit refunds the difference. The engine commits
  * from the payload-embedded copy of this object (rates re-used verbatim).
+ *
+ * A run's own reads are in video-pro-run-pricing.ts; a workflow's estimate
+ * prices a node by the same closed form. This module never imports credits.ts,
+ * which prices a workflow with it.
  */
 export interface EditVideoProPricing {
   mode: "replace"
@@ -73,33 +80,51 @@ export function deriveBridgeResolution(provider: string, width: number, height: 
   return pick
 }
 
-function refRates(provider: string): Record<string, number> {
+function refRates(provider: string, codeRow: RefVideoRowBase): Record<string, number> {
   const rates: Record<string, number> = {}
   for (const tier of catalogTiers(provider)) {
-    const identifier = `${provider}:8s:${tier}-ref`
-    const composite = STATIC_CREDIT_COSTS[identifier]
-    if (composite === undefined) throw new PriceNotConfiguredError(identifier)
-    rates[tier] = composite / 8
+    const row = videoSecondRateRow(provider, tier, /* withReference */ true)
+    const price = codeRow(row.id)
+    if (price === undefined) throw new PriceNotConfiguredError(row.id)
+    rates[tier] = price / row.seconds
   }
   return rates
 }
 
-export async function computeEditVideoProPricing(args: {
-  provider: string
-  sourceUrl?: string
-  spanStart: number
-  spanEnd: number
-}): Promise<EditVideoProPricing> {
+/** The size and length of the video an edit cuts into, read off its file; null when the file cannot be read (`signal` ends a read that takes too long). */
+export async function probeEditedVideo(url: string, signal?: AbortSignal): Promise<EditVideoProPricing["probe"]> {
+  try {
+    const p = await (signal ? probeVideoSource(url, { signal }) : probeVideoSource(url))
+    if (p.width > 0 && p.height > 0 && Number.isFinite(p.durationSeconds) && p.durationSeconds > 0) {
+      return { width: p.width, height: p.height, durationSec: p.durationSeconds }
+    }
+  } catch {
+    // Priced at its worst case — a failed probe can only ever OVER-reserve.
+  }
+  return null
+}
+
+/**
+ * What an edit is priced at on a source already read (`probe`; null when its
+ * size and length are not known, which is priced at the most the edit can
+ * hold), its fee and rates a second at the code's rows (`codeRow`).
+ */
+export function editVideoProPricingFrom(
+  args: { provider: string; spanStart: number; spanEnd: number },
+  probe: EditVideoProPricing["probe"],
+  codeRow: RefVideoRowBase,
+): EditVideoProPricing {
   const { provider } = args
-  // A model Edit Video Pro does not offer (Seedance 2.5 Flash, held back —
-  // `isEditVideoProProvider`) is refused before it is priced, so a direct
-  // request, an imported node or an MCP write naming it never holds credits.
+  // A model Edit Video Pro does not offer (`isEditVideoProProvider`) is refused
+  // before it is priced, whether or not it has price rows, so a direct request,
+  // an imported node or an MCP write naming it never holds credits.
   const notOffered = editVideoProProviderRefusal(provider)
-  if (notOffered) throw new Error(notOffered)
+  if (notOffered) throw new VideoProRunRefusedError(notOffered)
+  if (!Number.isFinite(args.spanStart) || !Number.isFinite(args.spanEnd)) throw new VideoProRunRefusedError("edit-video-pro: the span is not given as numbers of seconds")
   const maxSpanSec = Number(process.env.EDIT_VIDEO_PRO_MAX_SPAN || 120)
-  const feeBase = STATIC_CREDIT_COSTS["edit-video-pro"]
+  const feeBase = codeRow("edit-video-pro")
   if (feeBase === undefined) throw new PriceNotConfiguredError("edit-video-pro")
-  const refPerSecByResolution = refRates(provider)
+  const refPerSecByResolution = refRates(provider, codeRow)
   const tiers = catalogTiers(provider)
 
   const spanStartSec = Math.max(0, args.spanStart)
@@ -108,17 +133,6 @@ export async function computeEditVideoProPricing(args: {
   // Zod refines reject out-of-range spans before ever reaching here.
   let spanEndSec = Math.max(spanStartSec + SPLIT.minSeg, Math.min(args.spanEnd, spanStartSec + maxSpanSec))
 
-  let probe: EditVideoProPricing["probe"] = null
-  if (args.sourceUrl) {
-    try {
-      const p = await probeVideoSource(args.sourceUrl)
-      if (p.width > 0 && p.height > 0 && Number.isFinite(p.durationSeconds) && p.durationSeconds > 0) {
-        probe = { width: p.width, height: p.height, durationSec: p.durationSeconds }
-      }
-    } catch {
-      // Worst-case fallback below — a failed probe can only ever OVER-reserve.
-    }
-  }
   let spanExceedsSource = false
   if (probe) {
     if (spanEndSec > probe.durationSec + SPAN_TOLERANCE_SEC) spanExceedsSource = true

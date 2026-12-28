@@ -1,6 +1,6 @@
 import { assertCanvasExecutionAllowed } from "@nodaro/shared/pipeline"
 import { findWordlessTranscriptFeeds, PREVIEW_RENDER_NESTED, type WordlessTranscriptFeed } from "@nodaro/shared/nodes"
-import { bypassTeleports } from "@nodaro/render-rules"
+import { bypassTeleports, withNamedHandles } from "@nodaro/render-rules"
 import { previewRendersIn } from "./nested-preview-renders.js"
 import { previewHoldKindOf, previewRefusalCode, ugcComposedKey, ugcSubWorkflowReference, type UgcStripSet } from "@nodaro/render-rules"
 import { previewRefusalMessage } from "../../lib/preview-refusal-copy.js"
@@ -182,7 +182,7 @@ export async function loadSubWorkflowGraph(
   // A nested graph gets no run overrides: a saved run-only field (a use-case
   // node's stale continuation) never makes its node continue an old run.
   dropSavedRunOnlyFields(subNodes)
-  let subEdges: SimpleEdge[] = (workflow.edges as SimpleEdge[]) ?? []
+  let subEdges: SimpleEdge[] = withNamedHandles((workflow.edges as SimpleEdge[]) ?? [])
   // A run of a published app or component, or a share-link viewer's: the whole graph is
   // stripped as published, before the route filter below, by its part of the run's strip set (what
   // can flow into a creator's photo, here or across its sub-workflows' ports, and what is made from

@@ -336,8 +336,8 @@ describe("every server {Label} pre-completion site asks the shared helper", () =
   })
 
   it("buildNodeRefMap: the parameter fallback passes the graph", () => {
-    const src = read("services/workflow-engine/payload-builder.ts")
-    const start = src.indexOf("export function buildNodeRefMap(")
+    const src = read("services/workflow-engine/node-ref-map.ts")
+    const start = src.indexOf("function namedOutput(")
     expect(start).toBeGreaterThan(-1)
     const body = src.slice(start, src.indexOf("\n}\n", start))
     expect(body).toMatch(CALL("node", "nodes", "edges"))

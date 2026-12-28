@@ -60,6 +60,8 @@ const JOB_JUDGE_EXEMPT: Readonly<Record<string, string>> = {
   "segment-objects": OUTSIDE_CATALOG,
   // KIE's ai-music-api/speech, which has no catalog entry.
   "suno-speech": OUTSIDE_CATALOG,
+  // KIE's ai-music-api/remove-fx, which has no catalog entry.
+  "suno-remove-fx": OUTSIDE_CATALOG,
   // Kling 4.0's long image (kling-4-0/long-image), which has no catalog entry.
   "long-image": OUTSIDE_CATALOG,
   "ai-avatar": OUTSIDE_CATALOG,

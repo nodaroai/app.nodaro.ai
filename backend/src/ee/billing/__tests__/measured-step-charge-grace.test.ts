@@ -43,7 +43,7 @@ import { dubbingHeldMinutes, dubbingQuotedMinutes, DUBBING_MAX_SPAN_MINUTES, LIP
 import { NEMOTRON_TRANSCRIBE_PRICING } from "@nodaro/shared/credits"
 import { dubbingSpanAtCap } from "../../../lib/dubbing-span.js"
 import { withinCapGrace } from "../../../lib/measured-cap-grace.js"
-import { pickLipSyncBucket } from "@nodaro/shared/credits"
+import { pickLipSyncPricedLength } from "@nodaro/shared/credits"
 import { LIP_SYNC_BUCKET_EDGE_TOLERANCE_SEC, lipSyncAudioCapSec, lipSyncAudioPricingOf, lipSyncHeldSecondsOf } from "../../../lib/lip-sync-inputs.js"
 
 const SFX_ROWS = ["replicate-mmaudio:8s", "replicate-mmaudio:15s", "replicate-mmaudio:30s", "replicate-mmaudio:60s", "replicate-mmaudio:120s", "replicate-mmaudio:300s"]
@@ -136,13 +136,13 @@ describe("an AAC recording on every Lip Sync model priced by its audio's length"
     measuredWireLengthSec("a", [{ id: "a", type: "upload-audio", data: { url: "https://cdn.example/a.m4a", metadata: { durationSeconds: record, codec: "aac", sampleRate } } }], [], new Set(), { ...LIP_SYNC_AUDIO_WIRE_READ_OPTIONS, ugcClipCeilingSec: undefined })!
   const decoded = (seconds: number) => ({ overCap: false as const, samples: Math.round(seconds * 48_000), seconds })
 
-  it.each(["kling-avatar", "kling-avatar-pro", "omnihuman-1-5", "lipsync-2-pro"])("%s (a length tier): the quoted tier is never below the held one", (provider) => {
+  it.each(["kling-avatar", "kling-avatar-pro", "omnihuman-1-5", "lipsync-2-pro"])("%s (a price per length): the quoted length is never below the held one", (provider) => {
     const pricing = lipSyncAudioPricingOf(provider)!
     expect(pricing.kind).toBe("bucket")
     for (const rate of RATES) for (const record of RECORDS.filter((r) => r <= lipSyncAudioCapSec(pricing))) {
       for (const share of [0, 0.25, 0.5, 0.99, 1]) {
         const held = lipSyncHeldSecondsOf(pricing, decoded(record + (share * 1024) / rate))!
-        expect(pickLipSyncBucket(quoted(record, rate)), `${record} s at ${rate} Hz, ${share} of a frame`).toBeGreaterThanOrEqual(held)
+        expect(pickLipSyncPricedLength(provider, quoted(record, rate)), `${record} s at ${rate} Hz, ${share} of a frame`).toBeGreaterThanOrEqual(held)
       }
     }
   })

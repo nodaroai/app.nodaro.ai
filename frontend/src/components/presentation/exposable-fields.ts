@@ -165,15 +165,18 @@ export function exposedOptionValue(field: ResolvedExposableField, optionValue: s
 /**
  * What a strip-derived field's current value READS as, for the node's data (a run's values on top): the label of
  * the option it stands for (Draft "Draft", not `true`), an in-range custom number with its unit, else undefined
- * (a hand-declared field, or a value no option names). English; localize with `useLocalizeOptionLabel`.
+ * (a hand-declared field, or a value no option names). A value the run makes another of (`shown`) reads as the one
+ * it makes, as on the card. English; localize with `useLocalizeOptionLabel`.
  */
 export function quickFieldValueLabel(field: ResolvedExposableField, nodeData: Record<string, unknown>): string | undefined {
   const control = field.quick
   if (!control) return undefined
   const stored = readQuickConfigValue(control, nodeData)
-  const value = stored !== "" ? stored : (control.defaultValue ?? "")
+  const held = stored !== "" ? stored : (control.defaultValue ?? "")
+  const value = control.shown ? control.shown(held, nodeData) : held
   if (value === "") return undefined
   const option = resolveQuickConfigOptions(control, nodeData).find((o) => o.value === value) ?? quickConfigRetainedOption(control, value)
   if (option) return option.label
-  return isInQuickConfigRange(control, value) ? `${value}${control.customRange?.unit ?? ""}` : undefined
+  if (isInQuickConfigRange(control, value)) return `${value}${control.customRange?.unit ?? ""}`
+  return control.shown ? value : undefined
 }

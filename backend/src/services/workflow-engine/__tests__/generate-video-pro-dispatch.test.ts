@@ -103,7 +103,7 @@ vi.mock("@/lib/app-settings.js", () => ({ getAppSettings: mockGetAppSettings }))
 // The ee billing helper is loaded via DYNAMIC import in node-executor;
 // mocking the module id intercepts that dynamic import too (same pattern
 // seedance2-ref-video-reserve.test.ts uses for its own ee helper).
-vi.mock("@/ee/billing/generate-video-pro-credits.js", () => ({
+vi.mock("@/ee/billing/video-pro-run-pricing.js", () => ({
   computeGenerateVideoProPricing: mockComputeGvpPricing,
 }))
 

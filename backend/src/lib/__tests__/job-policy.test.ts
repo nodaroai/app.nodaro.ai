@@ -31,6 +31,7 @@ import {
   DEFAULT_REQUEST_BLOCK_MESSAGE,
   DEFAULT_RESULT_BLOCK_MESSAGE,
   HELD_COMMIT_REPLAY_KEYS,
+  addonRefundArgs,
   heldCommitArgs,
   splitHeldCompletionFields,
   type JobRequestContext,
@@ -301,15 +302,49 @@ describe("splitHeldCompletionFields", () => {
     expect(columns).toEqual({ output_data: { videoUrl: "https://r2/x.mp4" }, provider: "minimax" })
   })
 
+  it("routes an undelivered voice's addon refund the same way", () => {
+    const { columns, commit } = splitHeldCompletionFields({ provider: "kie", loopTrimAddonRefundCredits: 0, voicedAudioAddonRefundCredits: 40 })
+    expect(commit).toEqual({ loopTrimAddonRefundCredits: 0, voicedAudioAddonRefundCredits: 40 })
+    expect(columns).toEqual({ provider: "kie" })
+  })
+
   it("HELD_COMMIT_REPLAY_KEYS names every settlement input approve replays", () => {
     expect([...HELD_COMMIT_REPLAY_KEYS]).toEqual([
       "metered", "extraNonProviderCredits", "meteredCost", "loopTrimAddonRefundCredits", "meteredBaseCredits",
-      "collectOverHold",
+      "collectOverHold", "voicedAudioAddonRefundCredits",
     ])
   })
 
   it("null / empty held fields split into two empty objects", () => {
     expect(splitHeldCompletionFields(null)).toEqual({ columns: {}, commit: {} })
+  })
+})
+
+/**
+ * The ONE rule for the add-ons that come off a hold because they were not
+ * delivered, shared by the finalize settle, the approve replay and a held
+ * child's shown price.
+ */
+describe("addonRefundArgs", () => {
+  it("the loop trim's credits, then the voice's, named only when there is one", () => {
+    // A row held before a voice could come off carries the loop trim alone: the call it always made.
+    expect(addonRefundArgs({ loopTrimAddonRefundCredits: 30 }, null)).toEqual([30])
+    expect(addonRefundArgs({ voicedAudioAddonRefundCredits: 40 }, null)).toEqual([0, 40])
+    expect(addonRefundArgs({ loopTrimAddonRefundCredits: 30, voicedAudioAddonRefundCredits: 40 }, undefined)).toEqual([30, 40])
+  })
+
+  it("null when everything was delivered: the plain commit", () => {
+    expect(addonRefundArgs({}, null)).toBeNull()
+    expect(addonRefundArgs({ loopTrimAddonRefundCredits: 0, voicedAudioAddonRefundCredits: 0, extraNonProviderCredits: 40 }, null)).toBeNull()
+  })
+
+  it("null beside a measured charge (it already leaves them out), a measured 0 included", () => {
+    expect(addonRefundArgs({ voicedAudioAddonRefundCredits: 40, meteredBaseCredits: 160 }, null)).toBeNull()
+    expect(addonRefundArgs({ loopTrimAddonRefundCredits: 30, meteredBaseCredits: 0 }, null)).toBeNull()
+  })
+
+  it("null for a workflow run's step: its hold never carried an add-on", () => {
+    expect(addonRefundArgs({ loopTrimAddonRefundCredits: 30, voicedAudioAddonRefundCredits: 40 }, "exec-1")).toBeNull()
   })
 })
 

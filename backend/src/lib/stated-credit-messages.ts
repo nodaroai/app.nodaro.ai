@@ -201,10 +201,12 @@ export function modelNeedsPaidPlanMessage(): string {
  * A video request beyond the free-credit limits (saved by the engine's
  * preflight; the credit guard answers it as `free_video_limit`). Each lock
  * names the limit, which is the next step on its own; the advice to pay rides
- * only where self-serve is on.
+ * only where self-serve is on. `resolutionFixed`: the run has no resolution
+ * setting (an entity motion clip, a film's shot), so it is not asked for one.
  */
-export function freeVideoLimitMessage(lock: FreeVideoLock): string {
-  const paid = purchaseAdvised() ? " Upgrade or buy credits to use it." : ""
+export function freeVideoLimitMessage(lock: FreeVideoLock, run?: { readonly resolutionFixed?: boolean }): string {
+  const paidFor = (what: string) => (purchaseAdvised() ? ` Upgrade or buy credits to use ${what}.` : "")
+  const paid = paidFor("it")
   switch (lock.kind) {
     case "model":
       return `${lock.label} is not available on free credits.${paid}`
@@ -219,7 +221,9 @@ export function freeVideoLimitMessage(lock: FreeVideoLock): string {
     case "duration":
       return `On free credits videos are at most ${lock.max} seconds.${paid}`
     case "resolution":
-      return `On free credits ${lock.label} runs at ${lock.lowest} only.${paid}`
+      if (run?.resolutionFixed) return `On free credits ${lock.label} runs at ${lock.lowest} only, and this clip has no resolution setting.${paid}`
+      // "it" would name the 480p the sentence asks for, which is the free one.
+      return `On free credits ${lock.label} runs at ${lock.lowest} only: set the resolution to ${lock.lowest}.${paidFor("a higher one")}`
     case "size":
       return `On free credits ${lock.label} runs at the standard size only.${paid}`
   }

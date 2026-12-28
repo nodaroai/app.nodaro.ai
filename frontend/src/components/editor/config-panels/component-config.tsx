@@ -1,6 +1,9 @@
 "use client"
 
+import { componentRunGraphOf } from "@/hooks/use-live-run-estimate"
+import { componentRunPrice, sentSettings } from "@/lib/component-credits"
 import { listingCeilingCredits } from "@/lib/listing-price"
+import { videoSoundShown } from "@/lib/video-sound"
 import { useCallback, useMemo, useEffect, useRef, useState } from "react"
 import { Puzzle } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
@@ -11,13 +14,13 @@ import { Switch } from "@/components/ui/switch"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { AspectRatioSelector } from "./aspect-ratio-selector"
 import { useEdges } from "@xyflow/react"
-import { getPublishedApp, estimateComponentCredits } from "@/lib/api"
+import { getPublishedApp } from "@/lib/api"
 import { useT, type MessageKey } from "@/lib/i18n"
 import { useLocalizeNodeLabel } from "@/lib/i18n/labels"
 import type { ConfigProps } from "./types"
-import type { ComponentNodeData } from "@/types/nodes"
-import type { ComponentHandle, ComponentMetadata, ExposedSetting } from "@nodaro/shared/apps"
-import { ComponentQuickSetting, quickSettingControl } from "@/components/presentation/component-quick-settings"
+import type { ComponentNodeData, WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import { chosenComponentSettings, type ComponentHandle, type ComponentMetadata, type ExposedSetting } from "@nodaro/shared/apps"
+import { ComponentQuickSetting, hasAppCard, settingsOfPublishedNodes } from "@/components/presentation/component-quick-settings"
 
 /** A component port's media type in words; the type id itself is never shown. */
 const HANDLE_TYPE_KEYS: Readonly<Record<ComponentHandle["type"], MessageKey>> = {
@@ -39,39 +42,68 @@ export function ComponentConfig({ data, onUpdate, nodeId }: ConfigProps<Componen
   }
   const edges = useEdges()
 
-  // Auto-refresh metadata + credits from the latest published version on first open.
-  // Also pre-populates exposedSettings with defaults so selects show current values.
+  // The settings as they are now: a choice made while the published version loads is kept.
+  const settingsNow = useRef(nodeData.exposedSettings)
+  useEffect(() => { settingsNow.current = nodeData.exposedSettings }, [nodeData.exposedSettings])
+  // Counts the prices asked for: the answer to one that a newer one replaced is dropped.
+  const priceAsked = useRef(0)
+  // A component inside a run estimate is priced at its most: a per-minute listing at
+  // the longest recording (decided 2026-10-07). 0 for a component with no price per minute.
+  const perMinuteMost = useRef(0)
+
+  /** Stores what a run at `settings` is charged, the creator's fee in it as the listing holds it, unless a newer price was asked for since. */
+  const storePriceAt = useCallback(async (asked: number, metadata: ComponentMetadata | undefined, settings: Record<string, unknown>) => {
+    const priced = await componentRunPrice({
+      appSlug: nodeData.appSlug,
+      pinnedVersion: nodeData.pinnedVersion || undefined,
+      exposedSettings: sentSettings(metadata, settings),
+    })
+    if (asked !== priceAsked.current || priced.estimatedCredits <= 0) return
+    // The flag is always written (true or false), so a re-estimate that is fixed clears a stale `≈`.
+    onUpdate({
+      estimatedCredits: Math.max(priced.estimatedCredits, perMinuteMost.current),
+      estimatedCreditsIsEstimate: priced.estimatedCreditsIsEstimate === true,
+    })
+  }, [nodeData.appSlug, nodeData.pinnedVersion, onUpdate])
+
+  // Auto-refresh metadata + credits from the published version on first open. A setting nobody chose shows its
+  // published value and is not stored: sent with the run, it would replace what the component's node holds.
   const [freshMeta, setFreshMeta] = useState<ComponentMetadata | null>(null)
+  const [published, setPublished] = useState<{ readonly nodes: WorkflowNode[]; readonly edges: WorkflowEdge[] } | null>(null)
   const refreshed = useRef(false)
   useEffect(() => {
     if (refreshed.current || !nodeData.appSlug) return
     refreshed.current = true
     getPublishedApp(nodeData.appSlug, nodeData.pinnedVersion || undefined)
-      .then((app) => {
-        const fresh = app.componentMetadata as ComponentMetadata | null
-        if (fresh) {
-          setFreshMeta(fresh) // immediate local update
-          onUpdate({ componentMetadata: fresh }) // persist to store
-
-          // Pre-populate exposedSettings with defaults from metadata so
-          // select dropdowns show the current value on first open.
-          const defaults: Record<string, unknown> = {}
-          for (const s of fresh.exposedSettings ?? []) {
-            const key = `${s.nodeId}:${s.field}`
-            if (nodeData.exposedSettings[key] === undefined && s.defaultValue !== undefined) {
-              defaults[key] = s.defaultValue
-            }
-          }
-          if (Object.keys(defaults).length > 0) {
-            onUpdate({ exposedSettings: { ...nodeData.exposedSettings, ...defaults } })
+      .then(async (app) => {
+        const nodes = (app.snapshotNodes ?? []) as WorkflowNode[]
+        setPublished({ nodes, edges: (app.snapshotEdges ?? []) as WorkflowEdge[] })
+        const stored = nodeData.componentMetadata as ComponentMetadata | undefined
+        let served = (app.componentMetadata as ComponentMetadata | null | undefined) ?? stored
+        let settings = settingsNow.current ?? {}
+        const exposed = settingsOfPublishedNodes(served?.exposedSettings ?? [], nodes)
+        if (served && (served !== stored || exposed !== served.exposedSettings)) {
+          served = { ...served, exposedSettings: exposed }
+          setFreshMeta(served) // immediate local update
+          onUpdate({ componentMetadata: served }) // persist to store
+          // A value nobody chose, by the settings stored until now, goes with them: under the fresh ones it would read as chosen.
+          const kept = chosenComponentSettings(settings, stored?.exposedSettings ?? [])
+          if (Object.keys(kept).length < Object.keys(settings).length) {
+            settings = kept
+            onUpdate({ exposedSettings: kept })
           }
         }
-        // A component inside a run estimate is priced at its most: a per-minute
-        // listing at the longest recording (decided 2026-10-07).
         const ceiling = app.estimatedCredits != null ? listingCeilingCredits(app.estimatedCredits, app.perMinuteCredits) : null
-        if (ceiling != null && ceiling !== nodeData.estimatedCredits) {
-          onUpdate({ estimatedCredits: ceiling })
+        if (ceiling == null) return
+        if (app.perMinuteCredits) perMinuteMost.current = ceiling
+        const publishedValues = new Map((served?.exposedSettings ?? []).map((s) => [`${s.nodeId}:${s.field}`, s.defaultValue]))
+        const asPublished = Object.entries(settings).every(([key, value]) => JSON.stringify(value ?? "") === JSON.stringify(publishedValues.get(key) ?? ""))
+        if (asPublished) {
+          if (ceiling !== nodeData.estimatedCredits) onUpdate({ estimatedCredits: ceiling })
+          return
         }
+        // The listing is the price at the creator's settings. This node has its own, so it is priced at those.
+        await storePriceAt(++priceAsked.current, served, settings)
       })
       .catch(() => {})
   }, [nodeData.appSlug, nodeData.pinnedVersion]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -109,24 +141,20 @@ export function ComponentConfig({ data, onUpdate, nodeId }: ConfigProps<Componen
     return set
   }, [edges, nodeId])
 
+  // The graph the component's run executes, as this workflow starts it: what a card's sizes follow.
+  const runGraph = useMemo(
+    () => (published && nodeId ? componentRunGraphOf(published, { id: nodeId, data: { ...nodeData, componentMetadata: meta } }, edges) : undefined),
+    [published, nodeId, nodeData, meta, edges],
+  )
+
   // Debounced credit re-estimation when settings change
   const creditTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const reEstimateCredits = useCallback((newSettings: Record<string, unknown>) => {
     if (!nodeData.appSlug) return
     if (creditTimer.current) clearTimeout(creditTimer.current)
-    creditTimer.current = setTimeout(() => {
-      estimateComponentCredits({
-        appSlug: nodeData.appSlug,
-        pinnedVersion: nodeData.pinnedVersion || undefined,
-        exposedSettings: newSettings,
-      })
-        .then((res) => {
-          // The flag is always written (true or false), so a re-estimate that is fixed clears a stale `≈`.
-          if (res.estimatedCredits > 0) onUpdate({ estimatedCredits: res.estimatedCredits, estimatedCreditsIsEstimate: res.estimatedCreditsIsEstimate === true })
-        })
-        .catch(() => {})
-    }, 400)
-  }, [nodeData.appSlug, nodeData.pinnedVersion, onUpdate])
+    const asked = ++priceAsked.current
+    creditTimer.current = setTimeout(() => { storePriceAt(asked, meta, newSettings).catch(() => {}) }, 400)
+  }, [nodeData.appSlug, meta, storePriceAt])
 
   const handleSettingChange = useCallback((setting: ExposedSetting, value: unknown) => {
     const key = `${setting.nodeId}:${setting.field}`
@@ -156,6 +184,12 @@ export function ComponentConfig({ data, onUpdate, nodeId }: ConfigProps<Componen
     const key = `${setting.nodeId}:${setting.field}`
     const val = nodeData.exposedSettings[key]
     return val !== undefined ? val : setting.defaultValue
+  }
+
+  /** The sound the component's node runs with, this workflow's choices on it: its value may be held under another name. */
+  const soundOf = (setting: ExposedSetting, value: unknown): unknown => {
+    const node = runGraph?.nodes.find((n) => n.id === setting.nodeId)
+    return node ? videoSoundShown(node.type, node.data as Record<string, unknown>, value) : value
   }
 
   const getInputValue = (handleId: string, fieldKey: string): string => {
@@ -225,12 +259,14 @@ export function ComponentConfig({ data, onUpdate, nodeId }: ConfigProps<Componen
             const value = getSettingValue(setting)
 
             // One of the component node's quick settings: the app's card, following the component's chosen model.
-            if (quickSettingControl(setting)) {
+            if (hasAppCard(setting)) {
               return (
                 <ComponentQuickSetting
                   key={key}
                   setting={setting}
                   settings={meta.exposedSettings ?? []}
+                  node={published?.nodes.find((n) => n.id === setting.nodeId)}
+                  runGraph={runGraph}
                   values={nodeData.exposedSettings}
                   onChange={handleSettingsChange}
                 />
@@ -304,7 +340,7 @@ export function ComponentConfig({ data, onUpdate, nodeId }: ConfigProps<Componen
                   <div key={key} className="flex items-center justify-between">
                     <Label className="text-[11px] text-muted-foreground">{setting.label}</Label>
                     <Switch
-                      checked={!!value}
+                      checked={!!(setting.field === "generateAudio" ? soundOf(setting, value) : value)}
                       onCheckedChange={(v) => handleSettingChange(setting, v)}
                     />
                   </div>

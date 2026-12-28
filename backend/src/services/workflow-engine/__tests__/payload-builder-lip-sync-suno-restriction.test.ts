@@ -77,7 +77,8 @@ describe("a workflow's Lip Sync node under models.allow", () => {
 
   it("the same allow list still builds the Kling avatars", () => {
     setProfile({ models: { allow: KLING_AVATARS } })
-    expect(buildLipSync(node({ provider: "kling-avatar" })).payload).toMatchObject({ provider: "kling-avatar" })
+    const portrait = { imageUrl: "https://cdn.example.com/portrait.png", audioUrl: AUDIO } as ResolvedInputs
+    expect(build(node({ provider: "kling-avatar" }), portrait).payload).toMatchObject({ provider: "kling-avatar" })
   })
 
   it("an Admin → Availability models override saved before they were listed withholds them", () => {

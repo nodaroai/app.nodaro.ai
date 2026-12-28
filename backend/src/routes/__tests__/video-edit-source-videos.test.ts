@@ -89,6 +89,9 @@ describe("refuseEditSourceVideosPreHandler", () => {
       expect(names).toContain("refuseEditSourceVideosPreHandler")
       expect(names.indexOf("refuseVideoReferencesOverLimitPreHandler")).toBeLessThan(names.indexOf("refuseEditSourceVideosPreHandler"))
       expect(names.indexOf("refuseEditSourceVideosPreHandler")).toBeLessThan(names.indexOf("validateRefVideoDurationPreHandler"))
+      // A Gemini Omni run's own input rule (generate-video.gemini.test.ts) is asked in the same place.
+      expect(names.indexOf("refuseEditSourceVideosPreHandler")).toBeLessThan(names.indexOf("refuseGeminiOmniInputsPreHandler"))
+      expect(names.indexOf("refuseGeminiOmniInputsPreHandler")).toBeLessThan(names.indexOf("validateRefVideoDurationPreHandler"))
     }
   })
 })

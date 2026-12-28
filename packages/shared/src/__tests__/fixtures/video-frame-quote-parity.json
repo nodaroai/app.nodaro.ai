@@ -1,0 +1,282 @@
+{
+  "$comment": "Whether a Generate Video run is given a start or end frame, read by BOTH estimates over the same graphs: the server's run estimate (backend ee/billing) and the editor's price id (frontend config-panels/helpers.ts getModelIdentifier). Each half adds the video node `v`: Hailuo 02 Standard at 512P, the model whose price follows it (with a frame it renders 512P, from text 768P). `run` names the nodes the run executes; absent, the whole graph runs. `frame` is what both quote, and what the run finds. `rows`: how many times a List runs the video. `overQuotes`: some of those runs have a picture and some do not; each is quoted at the dearer price.",
+  "cases": [
+    {
+      "name": "nothing wired",
+      "nodes": [],
+      "edges": [],
+      "frame": false
+    },
+    {
+      "name": "an Upload Image holding a picture",
+      "nodes": [{ "id": "u", "type": "upload-image", "data": { "url": "https://cdn.example/a.png" } }],
+      "edges": [{ "source": "u", "sourceHandle": "image", "target": "v", "targetHandle": "startFrame" }],
+      "frame": true
+    },
+    {
+      "name": "an Upload Image left empty",
+      "nodes": [{ "id": "u", "type": "upload-image", "data": { "url": "" } }],
+      "edges": [{ "source": "u", "sourceHandle": "image", "target": "v", "targetHandle": "startFrame" }],
+      "frame": false
+    },
+    {
+      "name": "an Upload Image that never held one",
+      "nodes": [{ "id": "u", "type": "upload-image", "data": {} }],
+      "edges": [{ "source": "u", "sourceHandle": "image", "target": "v", "targetHandle": "startFrame" }],
+      "frame": false
+    },
+    {
+      "name": "a lone end frame (the run sends it as the start frame)",
+      "nodes": [{ "id": "u", "type": "upload-image", "data": { "url": "https://cdn.example/a.png" } }],
+      "edges": [{ "source": "u", "sourceHandle": "image", "target": "v", "targetHandle": "endFrame" }],
+      "frame": true
+    },
+    {
+      "name": "an empty start frame beside a filled end frame",
+      "nodes": [
+        { "id": "u", "type": "upload-image", "data": { "url": "" } },
+        { "id": "w", "type": "upload-image", "data": { "url": "https://cdn.example/a.png" } }
+      ],
+      "edges": [
+        { "source": "u", "sourceHandle": "image", "target": "v", "targetHandle": "startFrame" },
+        { "source": "w", "sourceHandle": "image", "target": "v", "targetHandle": "endFrame" }
+      ],
+      "frame": true
+    },
+    {
+      "name": "a picture on the older `image` input",
+      "nodes": [{ "id": "u", "type": "upload-image", "data": { "url": "https://cdn.example/a.png" } }],
+      "edges": [{ "source": "u", "sourceHandle": "image", "target": "v", "targetHandle": "image" }],
+      "frame": true
+    },
+    {
+      "name": "nothing on the older `image` input",
+      "nodes": [{ "id": "u", "type": "upload-image", "data": { "url": "" } }],
+      "edges": [{ "source": "u", "sourceHandle": "image", "target": "v", "targetHandle": "image" }],
+      "frame": false
+    },
+    {
+      "name": "an image this run makes first",
+      "nodes": [{ "id": "g", "type": "generate-image", "data": { "prompt": "a boat" } }],
+      "edges": [{ "source": "g", "sourceHandle": "image", "target": "v", "targetHandle": "startFrame" }],
+      "frame": true
+    },
+    {
+      "name": "an image not made yet, when only the video runs",
+      "run": ["v"],
+      "nodes": [{ "id": "g", "type": "generate-image", "data": { "prompt": "a boat" } }],
+      "edges": [{ "source": "g", "sourceHandle": "image", "target": "v", "targetHandle": "startFrame" }],
+      "frame": false
+    },
+    {
+      "name": "an image made earlier, when only the video runs",
+      "run": ["v"],
+      "nodes": [{ "id": "g", "type": "generate-image", "data": { "prompt": "a boat", "generatedImageUrl": "https://cdn.example/take.png", "generatedResults": [{ "url": "https://cdn.example/take.png" }], "activeResultIndex": 0 } }],
+      "edges": [{ "source": "g", "sourceHandle": "image", "target": "v", "targetHandle": "startFrame" }],
+      "frame": true
+    },
+    {
+      "name": "a frozen image that was never made",
+      "nodes": [{ "id": "g", "type": "generate-image", "data": { "prompt": "a boat", "skipped": true } }],
+      "edges": [{ "source": "g", "sourceHandle": "image", "target": "v", "targetHandle": "startFrame" }],
+      "frame": false
+    },
+    {
+      "name": "a frozen image that holds its take",
+      "nodes": [{ "id": "g", "type": "generate-image", "data": { "prompt": "a boat", "skipped": true, "generatedImageUrl": "https://cdn.example/take.png", "generatedResults": [{ "url": "https://cdn.example/take.png" }], "activeResultIndex": 0 } }],
+      "edges": [{ "source": "g", "sourceHandle": "image", "target": "v", "targetHandle": "startFrame" }],
+      "frame": true
+    },
+    {
+      "name": "a picture through a Teleport pair",
+      "nodes": [
+        { "id": "u", "type": "upload-image", "data": { "url": "https://cdn.example/a.png" } },
+        { "id": "s", "type": "teleport-send", "data": {} },
+        { "id": "r", "type": "teleport-receive", "data": {} }
+      ],
+      "edges": [
+        { "source": "u", "sourceHandle": "image", "target": "s", "targetHandle": "in" },
+        { "source": "s", "sourceHandle": "out", "target": "r", "targetHandle": "in" },
+        { "source": "r", "sourceHandle": "out", "target": "v", "targetHandle": "startFrame" }
+      ],
+      "frame": true
+    },
+    {
+      "name": "an empty upload through a Teleport pair",
+      "nodes": [
+        { "id": "u", "type": "upload-image", "data": { "url": "" } },
+        { "id": "s", "type": "teleport-send", "data": {} },
+        { "id": "r", "type": "teleport-receive", "data": {} }
+      ],
+      "edges": [
+        { "source": "u", "sourceHandle": "image", "target": "s", "targetHandle": "in" },
+        { "source": "s", "sourceHandle": "out", "target": "r", "targetHandle": "in" },
+        { "source": "r", "sourceHandle": "out", "target": "v", "targetHandle": "startFrame" }
+      ],
+      "frame": false
+    },
+    {
+      "name": "a Teleport pair with nothing sent",
+      "nodes": [
+        { "id": "s", "type": "teleport-send", "data": {} },
+        { "id": "r", "type": "teleport-receive", "data": {} }
+      ],
+      "edges": [
+        { "source": "s", "sourceHandle": "out", "target": "r", "targetHandle": "in" },
+        { "source": "r", "sourceHandle": "out", "target": "v", "targetHandle": "startFrame" }
+      ],
+      "frame": false
+    },
+    {
+      "name": "a Group holding a picture",
+      "nodes": [
+        { "id": "box", "type": "group", "data": {} },
+        { "id": "u", "type": "upload-image", "parentId": "box", "data": { "url": "https://cdn.example/a.png" } }
+      ],
+      "edges": [{ "source": "box", "sourceHandle": "out-image", "target": "v", "targetHandle": "startFrame" }],
+      "frame": true
+    },
+    {
+      "name": "a Group whose picture is missing",
+      "nodes": [
+        { "id": "box", "type": "group", "data": {} },
+        { "id": "u", "type": "upload-image", "parentId": "box", "data": { "url": "" } }
+      ],
+      "edges": [{ "source": "box", "sourceHandle": "out-image", "target": "v", "targetHandle": "startFrame" }],
+      "frame": false
+    },
+    {
+      "name": "a Group whose image this run makes",
+      "nodes": [
+        { "id": "box", "type": "group", "data": {} },
+        { "id": "g", "type": "generate-image", "parentId": "box", "data": { "prompt": "a boat" } }
+      ],
+      "edges": [{ "source": "box", "sourceHandle": "out-image", "target": "v", "targetHandle": "startFrame" }],
+      "frame": true
+    },
+    {
+      "name": "a Collect of a picture",
+      "nodes": [
+        { "id": "u", "type": "upload-image", "data": { "url": "https://cdn.example/a.png" } },
+        { "id": "c", "type": "collect", "data": { "order": ["u"] } }
+      ],
+      "edges": [
+        { "source": "u", "sourceHandle": "image", "target": "c", "targetHandle": "in" },
+        { "source": "c", "sourceHandle": "out-image", "target": "v", "targetHandle": "startFrame" }
+      ],
+      "frame": true
+    },
+    {
+      "name": "a Collect of an empty upload",
+      "nodes": [
+        { "id": "u", "type": "upload-image", "data": { "url": "" } },
+        { "id": "c", "type": "collect", "data": { "order": ["u"] } }
+      ],
+      "edges": [
+        { "source": "u", "sourceHandle": "image", "target": "c", "targetHandle": "in" },
+        { "source": "c", "sourceHandle": "out-image", "target": "v", "targetHandle": "startFrame" }
+      ],
+      "frame": false
+    },
+    {
+      "name": "a List with a picture in every row",
+      "rows": 2,
+      "nodes": [
+        {
+          "id": "l",
+          "type": "list",
+          "data": {
+            "columns": [{ "id": "t", "name": "Text", "handleId": "col_t", "type": "text" }, { "id": "p", "name": "Picture", "handleId": "col_p", "type": "image" }],
+            "rows": [["waves", "https://cdn.example/a.png"], ["a harbour", "https://cdn.example/b.png"]]
+          }
+        }
+      ],
+      "edges": [
+        { "source": "l", "sourceHandle": "col_t", "target": "v", "targetHandle": "prompt" },
+        { "source": "l", "sourceHandle": "col_p", "target": "v", "targetHandle": "startFrame" }
+      ],
+      "frame": true
+    },
+    {
+      "name": "a List with a row missing its picture",
+      "rows": 2,
+      "overQuotes": true,
+      "nodes": [
+        {
+          "id": "l",
+          "type": "list",
+          "data": {
+            "columns": [{ "id": "t", "name": "Text", "handleId": "col_t", "type": "text" }, { "id": "p", "name": "Picture", "handleId": "col_p", "type": "image" }],
+            "rows": [["waves", "https://cdn.example/a.png"], ["a harbour", ""]]
+          }
+        }
+      ],
+      "edges": [
+        { "source": "l", "sourceHandle": "col_t", "target": "v", "targetHandle": "prompt" },
+        { "source": "l", "sourceHandle": "col_p", "target": "v", "targetHandle": "startFrame" }
+      ],
+      "frame": false
+    },
+    {
+      "name": "a List whose picture column is empty",
+      "rows": 2,
+      "nodes": [
+        {
+          "id": "l",
+          "type": "list",
+          "data": {
+            "columns": [{ "id": "t", "name": "Text", "handleId": "col_t", "type": "text" }, { "id": "p", "name": "Picture", "handleId": "col_p", "type": "image" }],
+            "rows": [["waves", ""], ["a harbour", ""]]
+          }
+        }
+      ],
+      "edges": [
+        { "source": "l", "sourceHandle": "col_t", "target": "v", "targetHandle": "prompt" },
+        { "source": "l", "sourceHandle": "col_p", "target": "v", "targetHandle": "startFrame" }
+      ],
+      "frame": false
+    },
+    {
+      "name": "a List column filled by an image this run makes",
+      "nodes": [
+        { "id": "g", "type": "generate-image", "data": { "prompt": "a boat" } },
+        { "id": "l", "type": "list", "data": { "columns": [{ "id": "p", "name": "Picture", "handleId": "col_p", "type": "image" }], "rows": [[""]] } }
+      ],
+      "edges": [
+        { "source": "g", "sourceHandle": "image", "target": "l", "targetHandle": "col_p_in" },
+        { "source": "l", "sourceHandle": "col_p", "target": "v", "targetHandle": "startFrame" }
+      ],
+      "frame": true
+    },
+    {
+      "name": "a List column filled by an empty upload",
+      "nodes": [
+        { "id": "u", "type": "upload-image", "data": { "url": "" } },
+        { "id": "l", "type": "list", "data": { "columns": [{ "id": "p", "name": "Picture", "handleId": "col_p", "type": "image" }], "rows": [[""]] } }
+      ],
+      "edges": [
+        { "source": "u", "sourceHandle": "image", "target": "l", "targetHandle": "col_p_in" },
+        { "source": "l", "sourceHandle": "col_p", "target": "v", "targetHandle": "startFrame" }
+      ],
+      "frame": false
+    },
+    {
+      "name": "a Reference Sheet's sheet",
+      "nodes": [{ "id": "sheet", "type": "reference-sheet", "data": {} }],
+      "edges": [{ "source": "sheet", "sourceHandle": "sheet", "target": "v", "targetHandle": "startFrame" }],
+      "frame": true
+    },
+    {
+      "name": "a Reference Sheet's panels (a run takes them as references)",
+      "nodes": [{ "id": "sheet", "type": "reference-sheet", "data": {} }],
+      "edges": [{ "source": "sheet", "sourceHandle": "panels", "target": "v", "targetHandle": "startFrame" }],
+      "frame": false
+    },
+    {
+      "name": "a picture on another input",
+      "nodes": [{ "id": "u", "type": "upload-image", "data": { "url": "https://cdn.example/a.png" } }],
+      "edges": [{ "source": "u", "sourceHandle": "image", "target": "v", "targetHandle": "imageReferences" }],
+      "frame": false
+    }
+  ]
+}

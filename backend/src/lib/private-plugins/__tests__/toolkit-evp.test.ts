@@ -101,7 +101,7 @@ vi.mock("node:fs", async (importOriginal) => {
 // not statically import ee/) — mock its target module so the gate test
 // doesn't need a real ee/ build. Mirrors load.test.ts's `@/ee/billing/credits.js`
 // mock for the same shim pattern (applyStaticCreditCosts).
-vi.mock("@/ee/billing/edit-video-pro-credits.js", () => ({
+vi.mock("@/ee/billing/video-pro-run-pricing.js", () => ({
   computeEditVideoProPricing: mockComputeEditVideoProPricing,
 }))
 // The routed pricing the member adds when the admin routed the model (not routed here).

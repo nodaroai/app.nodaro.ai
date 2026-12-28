@@ -2042,6 +2042,28 @@ describe("speech-to-video", () => {
       userId: "u1",
     })
   })
+
+  it("sends the clip the node shows and is priced on: a saved count, rate or number of steps outside the model's range at the nearest it renders", async () => {
+    const sentFor = async (data: Record<string, unknown>) => {
+      mockSpeechToVideoApi.mockClear()
+      mockPollJobWithNodeUpdate.mockClear()
+      mockResolveNodeInputs.mockReturnValue({ imageUrl: "http://portrait.png", audioUrl: "http://voice.mp3" })
+      await executeNode(makeNode("speech-to-video", { prompt: "A person speaking", ...data }), makeCtx())
+      await mockPollJobWithNodeUpdate.mock.calls[0][1]()
+      return mockSpeechToVideoApi.mock.calls[0][0] as Record<string, unknown>
+    }
+    expect(await sentFor({ numFrames: 120, fps: 3 })).toMatchObject({ numFrames: 80, fps: 8 })
+    expect(await sentFor({ numFrames: 50, fps: 30 })).toMatchObject({ numFrames: 52, fps: 24 })
+    expect(await sentFor({ numFrames: 60, fps: 12 })).toMatchObject({ numFrames: 60, fps: 12 })
+    // A saved 0 is a number under the range, not an unset field.
+    expect(await sentFor({ numFrames: 0, fps: 0 })).toMatchObject({ numFrames: 40, fps: 8 })
+    expect(await sentFor({ numFrames: 0 })).toMatchObject({ numFrames: 40, fps: undefined })
+    expect(await sentFor({ resolution: "1080p" })).toMatchObject({ resolution: "480p" })
+    expect(await sentFor({ inferenceSteps: 60 })).toMatchObject({ inferenceSteps: 40 })
+    expect(await sentFor({ inferenceSteps: 27 })).toMatchObject({ inferenceSteps: 27 })
+    // The lowest guidance and shift the fields take are sent, not left to the model's own.
+    expect(await sentFor({ guidanceScale: 0, shift: 0, seed: 0 })).toMatchObject({ guidanceScale: 0, shift: 0, seed: 0 })
+  })
 })
 
 // ---------------------------------------------------------------------------

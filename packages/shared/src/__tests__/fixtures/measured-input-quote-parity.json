@@ -2600,12 +2600,14 @@
       }
     },
     {
-      "name": "66. Lip Sync on Kling Avatar (a length tier) on a 15.000 s M4A recorded at 16 kHz: its decode runs one AAC frame (0.064 s) past the record, past the tier's 0.05 s edge, so the 30 s tier its hold reads, not 15 s",
+      "name": "66. Lip Sync on Lipsync 2 Pro (a length tier) and on Kling Avatar (a price per whole second) on a 15.000 s M4A recorded at 16 kHz: its decode runs one AAC frame (0.064 s) past the record, past the 0.05 s edge, so the 30 s tier and the 16th second their holds read, not 15 s",
       "steps": [
-        "lipSyncBucket"
+        "lipSyncBucket",
+        "lipSyncSecond"
       ],
       "handles": {
-        "lipSyncBucket": "audio"
+        "lipSyncBucket": "audio",
+        "lipSyncSecond": "audio"
       },
       "nodes": [
         {
@@ -2629,20 +2631,24 @@
       ],
       "expected": {
         "whole": {
-          "lipSyncBucket": 30
+          "lipSyncBucket": 30,
+          "lipSyncSecond": 16
         },
         "alone": {
-          "lipSyncBucket": 30
+          "lipSyncBucket": 30,
+          "lipSyncSecond": 16
         }
       }
     },
     {
-      "name": "66b. Kling Avatar on a 15.000 s M4A at 44.1 kHz: its frame (0.023 s) is inside the tier's edge, the 15 s tier",
+      "name": "66b. The same two on a 15.000 s M4A at 44.1 kHz: its frame (0.023 s) is inside the edge, 15 s on both",
       "steps": [
-        "lipSyncBucket"
+        "lipSyncBucket",
+        "lipSyncSecond"
       ],
       "handles": {
-        "lipSyncBucket": "audio"
+        "lipSyncBucket": "audio",
+        "lipSyncSecond": "audio"
       },
       "nodes": [
         {
@@ -2666,20 +2672,24 @@
       ],
       "expected": {
         "whole": {
-          "lipSyncBucket": 15
+          "lipSyncBucket": 15,
+          "lipSyncSecond": 15
         },
         "alone": {
-          "lipSyncBucket": 15
+          "lipSyncBucket": 15,
+          "lipSyncSecond": 15
         }
       }
     },
     {
-      "name": "66c. Kling Avatar on a 15.000 s MP3 upload: no AAC frame, the 15 s tier",
+      "name": "66c. The same two on a 15.000 s MP3 upload: no AAC frame, 15 s on both",
       "steps": [
-        "lipSyncBucket"
+        "lipSyncBucket",
+        "lipSyncSecond"
       ],
       "handles": {
-        "lipSyncBucket": "audio"
+        "lipSyncBucket": "audio",
+        "lipSyncSecond": "audio"
       },
       "nodes": [
         {
@@ -2703,10 +2713,12 @@
       ],
       "expected": {
         "whole": {
-          "lipSyncBucket": 15
+          "lipSyncBucket": 15,
+          "lipSyncSecond": 15
         },
         "alone": {
-          "lipSyncBucket": 15
+          "lipSyncBucket": 15,
+          "lipSyncSecond": 15
         }
       }
     },
@@ -3106,12 +3118,14 @@
       }
     },
     {
-      "name": "70. Kling Avatar (a length tier) on a Voice Changer of a 14.9 s MP3: the container slack, 15.0 s, inside the 15 s tier's edge — unchanged, the 15 s tier",
+      "name": "70. The same two on a Voice Changer of a 14.9 s MP3: the container slack, 15.0 s, inside the edge — 15 s on both",
       "steps": [
-        "lipSyncBucket"
+        "lipSyncBucket",
+        "lipSyncSecond"
       ],
       "handles": {
-        "lipSyncBucket": "audio"
+        "lipSyncBucket": "audio",
+        "lipSyncSecond": "audio"
       },
       "nodes": [
         {
@@ -3143,20 +3157,24 @@
       ],
       "expected": {
         "whole": {
-          "lipSyncBucket": 15
+          "lipSyncBucket": 15,
+          "lipSyncSecond": 15
         },
         "alone": {
-          "lipSyncBucket": 15
+          "lipSyncBucket": 15,
+          "lipSyncSecond": 15
         }
       }
     },
     {
-      "name": "70b. Kling Avatar on an Audio Isolation of the same 14.9 s MP3: a quarter second, 15.15 s, past the 15 s tier's edge: the 30 s tier",
+      "name": "70b. The same two on an Audio Isolation of the same 14.9 s MP3: a quarter second, 15.15 s, past the edge: the 30 s tier, and the 16th second",
       "steps": [
-        "lipSyncBucket"
+        "lipSyncBucket",
+        "lipSyncSecond"
       ],
       "handles": {
-        "lipSyncBucket": "audio"
+        "lipSyncBucket": "audio",
+        "lipSyncSecond": "audio"
       },
       "nodes": [
         {
@@ -3188,10 +3206,12 @@
       ],
       "expected": {
         "whole": {
-          "lipSyncBucket": 30
+          "lipSyncBucket": 30,
+          "lipSyncSecond": 16
         },
         "alone": {
-          "lipSyncBucket": 30
+          "lipSyncBucket": 30,
+          "lipSyncSecond": 16
         }
       }
     },
@@ -3780,6 +3800,102 @@
             "editor": 120,
             "server": 360
           }
+        }
+      }
+    },
+    {
+      "name": "75. Speech to Video at its defaults (80 frames at 16 a second) with a 30 s audio wired: the 5 s clip it renders plus the slack, never the audio's length",
+      "nodes": [
+        {
+          "id": "a",
+          "type": "upload-audio",
+          "data": {
+            "url": "https://cdn.example/a.mp3",
+            "metadata": {
+              "durationSeconds": 30
+            }
+          }
+        },
+        {
+          "id": "s",
+          "type": "speech-to-video",
+          "data": {}
+        }
+      ],
+      "edges": [
+        {
+          "source": "a",
+          "target": "s",
+          "targetHandle": "audio"
+        },
+        {
+          "source": "s",
+          "targetHandle": "@input"
+        }
+      ],
+      "expected": {
+        "whole": {
+          "videoSfx": 8,
+          "videoMask": 10,
+          "videoDepth": 6,
+          "pitchTempo": 1,
+          "dubbing": 1,
+          "topaz": 4,
+          "nodaroUpscale": 6
+        },
+        "alone": {
+          "videoSfx": 8,
+          "videoMask": 10,
+          "videoDepth": 6,
+          "pitchTempo": 1,
+          "dubbing": 1,
+          "topaz": 4,
+          "nodaroUpscale": 6
+        }
+      }
+    },
+    {
+      "name": "75b. Speech to Video at 80 frames and 8 a second on a 2 s audio: the 10 s clip it renders plus the slack, never shorter",
+      "steps": [
+        "videoDepth"
+      ],
+      "nodes": [
+        {
+          "id": "a",
+          "type": "upload-audio",
+          "data": {
+            "url": "https://cdn.example/a.mp3",
+            "metadata": {
+              "durationSeconds": 2
+            }
+          }
+        },
+        {
+          "id": "s",
+          "type": "speech-to-video",
+          "data": {
+            "numFrames": 80,
+            "fps": 8
+          }
+        }
+      ],
+      "edges": [
+        {
+          "source": "a",
+          "target": "s",
+          "targetHandle": "audio"
+        },
+        {
+          "source": "s",
+          "targetHandle": "@input"
+        }
+      ],
+      "expected": {
+        "whole": {
+          "videoDepth": 11
+        },
+        "alone": {
+          "videoDepth": 11
         }
       }
     }

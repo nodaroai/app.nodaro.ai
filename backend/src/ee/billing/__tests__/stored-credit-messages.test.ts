@@ -176,6 +176,8 @@ async function storedRefusals(): Promise<Record<string, string>> {
 
   out.check_free_video = (await CreditsService.checkCreditsWithProfile(USER, FREE, "kling-3.0", false, undefined, { video: { provider: "kling-3.0", duration: 5, resolution: "720p" } })).error ?? "(allowed)"
   for (const lock of FREE_VIDEO_LOCKS) out[`free_video_${lock.kind}`] = freeVideoLockMessage(lock)
+  // The same limit on a run with no resolution setting (an entity motion clip, a film's shot).
+  out.free_video_resolution_fixed = freeVideoLockMessage({ kind: "resolution", label: "Seedance 2.0", lowest: "480p" }, { resolutionFixed: true })
   h.tables.delete("model_pricing")
   return out
 }
@@ -333,8 +335,9 @@ describe("the refusals that advise a purchase keep it only where self-serve is o
       free_video_shortest: "On free credits videos are at most 6 seconds, and Veo 3.1's shortest is 8.",
       free_video_auto: "On free credits pick a length of up to 6 seconds (not Auto).",
       free_video_duration: "On free credits videos are at most 6 seconds.",
-      free_video_resolution: "On free credits Seedance 2.0 runs at 480p only.",
+      free_video_resolution: "On free credits Seedance 2.0 runs at 480p only: set the resolution to 480p.",
       free_video_size: "On free credits Wan 2.6 runs at the standard size only.",
+      free_video_resolution_fixed: "On free credits Seedance 2.0 runs at 480p only, and this clip has no resolution setting.",
     })
   })
 

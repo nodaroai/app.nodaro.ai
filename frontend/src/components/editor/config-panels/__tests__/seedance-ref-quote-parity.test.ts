@@ -59,8 +59,8 @@ describe("Seedance 2.5 reference-video quote — Generate Video ≡ Video to Vid
     expect(bare({ v2vResolution: "720p" })).toBe(videoToVideo({ v2vResolution: "720p" }))
     // What a node saved under the former default carries changes nothing.
     expect(bare({ duration: 5, v2vDuration: "10", multiShots: true })).toBe("seedance-2-5:30s:480p-ref")
-    // A node naming Wan 2.6 keeps its own flat row.
-    expect(bare({ provider: "wan" })).toBe("wan")
+    // A node naming Wan 2.6 is quoted at the row of its own settings.
+    expect(bare({ provider: "wan" })).toBe("wan:5s:1080p")
   })
 
   it("Generate Video with no reference video wired stays on the plain ladder", () => {

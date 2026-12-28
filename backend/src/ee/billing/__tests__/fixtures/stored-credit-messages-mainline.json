@@ -28,6 +28,7 @@
   "free_video_shortest": "On free credits videos are at most 6 seconds, and Veo 3.1's shortest is 8. Upgrade or buy credits to use it.",
   "free_video_auto": "On free credits pick a length of up to 6 seconds (not Auto). Upgrade or buy credits to use it.",
   "free_video_duration": "On free credits videos are at most 6 seconds. Upgrade or buy credits to use it.",
-  "free_video_resolution": "On free credits Seedance 2.0 runs at 480p only. Upgrade or buy credits to use it.",
-  "free_video_size": "On free credits Wan 2.6 runs at the standard size only. Upgrade or buy credits to use it."
+  "free_video_resolution": "On free credits Seedance 2.0 runs at 480p only: set the resolution to 480p. Upgrade or buy credits to use a higher one.",
+  "free_video_size": "On free credits Wan 2.6 runs at the standard size only. Upgrade or buy credits to use it.",
+  "free_video_resolution_fixed": "On free credits Seedance 2.0 runs at 480p only, and this clip has no resolution setting. Upgrade or buy credits to use it."
 }

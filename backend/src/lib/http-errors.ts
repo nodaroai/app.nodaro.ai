@@ -314,9 +314,21 @@ function voiceLockRefusalOf(err: unknown): ClientRefusal | null {
   return { statusCode: 400, body: { error: { code, message: err.message } } }
 }
 
-/** A refusal that answers as itself wherever it surfaces: a toolkit member's, or the voice lock's. */
+/**
+ * A Generate Video Pro or Edit Video Pro run its own price refuses
+ * (`VideoProRunRefusedError`, `lib/generate-video-pro-run.ts`): a model the node
+ * does not offer, segments its model cannot render, a length that is no number.
+ * The request is what is wrong, so it is a 400 with the sentence that says how.
+ * Recognised by name, as the voice lock's is.
+ */
+function videoProRefusalOf(err: unknown): ClientRefusal | null {
+  if (!(err instanceof Error) || err.name !== "VideoProRunRefusedError" || err.message.length === 0) return null
+  return { statusCode: 400, body: { error: { code: "validation_error", message: err.message } } }
+}
+
+/** A refusal that answers as itself wherever it surfaces: a toolkit member's, the voice lock's, or a Pro video price's. */
 function clientRefusalOf(err: unknown): ClientRefusal | null {
-  return toolkitRefusalOf(err) ?? voiceLockRefusalOf(err)
+  return toolkitRefusalOf(err) ?? voiceLockRefusalOf(err) ?? videoProRefusalOf(err)
 }
 
 export function sendInternalError(

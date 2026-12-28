@@ -67,6 +67,12 @@ vi.mock("@/lib/video-schemas.js", async () => {
   }
 })
 
+// Every source clip here is 3 s long, read with no network.
+vi.mock("@/providers/video/ffmpeg-utils.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../providers/video/ffmpeg-utils.js")>()),
+  probeMediaDuration: async () => 3,
+}))
+
 // ---------------------------------------------------------------------------
 // Imports (after mocks)
 // ---------------------------------------------------------------------------

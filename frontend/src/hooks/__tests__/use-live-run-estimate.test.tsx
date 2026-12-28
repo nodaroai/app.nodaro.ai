@@ -156,6 +156,8 @@ describe("every runner surface prices the live estimate", () => {
       expect(m, "the hook's result must be assigned").not.toBeNull()
       const uses = text.match(new RegExp(`\\b${m![1]}\\b`, "g")) ?? []
       expect(uses.length, `${m![1]} is assigned but never read`).toBeGreaterThanOrEqual(2)
+      // A component left without a picture is priced by the server, for a signed-in person only.
+      expect(text).toMatch(/useLiveRun(?:Estimate|Figure)\(\s*\{[^}]*signedIn: !!user\b/)
     })
   }
 })

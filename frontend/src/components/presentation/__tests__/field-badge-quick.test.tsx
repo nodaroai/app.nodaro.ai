@@ -25,6 +25,20 @@ describe("FieldBadge for a strip-derived field", () => {
     expect(screen.getByText("100%")).toBeInTheDocument()
   })
 
+  it("a size reads as the one the run made: Kling 3.0's by its quality, a size the model does not list as the one it renders", () => {
+    const f = field("generate-video", "resolution")
+    for (const [nodeData, made] of [
+      [{ provider: "kling-3.0", resolution: "720P", mode: "pro" }, "1080P"],
+      [{ provider: "kling-3.0", resolution: "1080P", mode: "4K" }, "4K"],
+      [{ provider: "seedance-2-fast", resolution: "1080p" }, "720p"],
+    ] as const) {
+      const { container, unmount } = render(<FieldBadge field={f} value={nodeData.resolution} nodeData={nodeData} />)
+      expect(container, JSON.stringify(nodeData)).toHaveTextContent(made)
+      expect(container, JSON.stringify(nodeData)).not.toHaveTextContent(nodeData.resolution)
+      unmount()
+    }
+  })
+
   it("without node data it falls back to the raw value", () => {
     const f = field("video-to-video", "v2vResolution")
     render(<FieldBadge field={f} value="720p" />)

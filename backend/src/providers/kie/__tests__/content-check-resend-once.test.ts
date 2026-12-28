@@ -50,7 +50,7 @@ const LAYER_RESULT = {
 const LANES: ReadonlyArray<{ name: string; run: () => Promise<unknown>; result: KieResultJson }> = [
   {
     name: "Grok extend",
-    run: () => runGrokExtend({ taskId: "task-src", prompt: "the fox runs", extendAtSec: 6, extendSec: 6 }),
+    run: () => runGrokExtend({ taskId: "task-src", prompt: "the fox runs", extendAtSec: 6, extendSec: 6, sourceResolution: "480p" }),
     result: { resultUrls: ["https://tf/v.mp4"] } as KieResultJson,
   },
   {

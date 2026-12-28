@@ -92,7 +92,7 @@ function IMAGE_MODEL_LABELS(): Record<string, string> {
 
 function VIDEO_MODEL_LABELS(): Record<string, string> {
   return {
-    "kling-turbo": tx("cfgext.genVidKlingTurbo"),
+    "kling-turbo": "Kling Turbo",
     kling: "Kling",
     "kling-3.0": "Kling 3.0",
     "seedance-2": "Seedance 2",

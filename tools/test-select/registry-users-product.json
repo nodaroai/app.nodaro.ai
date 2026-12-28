@@ -5,8 +5,6 @@
  "backend/scripts/lib/gen-skills/credit-line.ts",
  "backend/scripts/pricing-parity.mts",
  "backend/src/ee/billing/cleanup-service.ts",
- "backend/src/ee/billing/edit-video-pro-credits.ts",
- "backend/src/ee/billing/generate-video-pro-credits.ts",
  "backend/src/ee/billing/managed-job-recovery.ts",
  "backend/src/ee/billing/minimax-h3-credits.ts",
  "backend/src/ee/billing/pro-3d-render-credits.ts",

@@ -30,7 +30,15 @@ describe("_credit-hint — derived credit figures", () => {
   it("prices a per-second lip-sync model at its charged 15 s bucket, a flat one at its charged price", () => {
     expect(lipSyncPriceSuffix("volcengine-lipsync")).toBe(` (${statedPrices().credits("volcengine-lipsync:15s")} cr/15s)`)
     expect(lipSyncPriceSuffix("latentsync")).toBe(` (${statedPrices().credits("latentsync:15s")} cr/15s)`)
+    // Kling AI Avatar has a price for every whole second, never a 15 s block.
+    expect(lipSyncPriceSuffix("kling-avatar")).toBe(` (${statedPrices().credits("kling-avatar:15s")} cr/15s, by the second)`)
     expect(lipSyncPriceSuffix("wav2lip")).toBe(` (${statedPrices().credits("wav2lip")} cr)`)
+  })
+
+  it("prices MiniMax H3 at the 8 s clip its lip sync is charged for, never its bare 6 s row", () => {
+    const clip = statedPrices().credits("minimax-h3:8s")
+    expect(clip).not.toBe(statedPrices().credits("minimax-h3"))
+    expect(lipSyncPriceSuffix("minimax-h3")).toBe(` (8s clip: ${clip} cr)`)
   })
 
   it("shows LongCat's one-second charges in resolution order and its duration precision", () => {

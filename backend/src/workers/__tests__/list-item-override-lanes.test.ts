@@ -6,6 +6,7 @@
  */
 import { describe, expect, it } from "vitest"
 import type { ResolvedInputs } from "../../services/workflow-engine/types.js"
+import { getExtensionFromMime, uploadTypesOf } from "../../utils/file-validation.js"
 import { overrideInputWithListItem } from "../list-item-override.js"
 
 const apply = (item: string, lane?: { nodeType: string; targetHandle: string }): ResolvedInputs => {
@@ -20,6 +21,16 @@ describe("overrideInputWithListItem", () => {
     expect(apply("https://cdn.example.test/a.jpg?token=1")).toEqual({ imageUrl: "https://cdn.example.test/a.jpg?token=1" })
     expect(apply("https://cdn.example.test/clip.mp4")).toEqual({ videoUrl: "https://cdn.example.test/clip.mp4" })
     expect(apply("https://cdn.example.test/voice.mp3")).toEqual({ audioUrl: "https://cdn.example.test/voice.mp3" })
+  })
+
+  it("every kind of file an upload stores lands on its own field: a recording is no picture", () => {
+    for (const [category, field] of [["image", "imageUrl"], ["video", "videoUrl"], ["audio", "audioUrl"]] as const) {
+      for (const type of uploadTypesOf(category)) {
+        const link = `https://cdn.example.test/file.${getExtensionFromMime(type)}`
+        expect(apply(link)).toEqual({ [field]: link })
+        expect(apply(`${link}?token=1`)).toEqual({ [field]: `${link}?token=1` })
+      }
+    }
   })
 
   it("a scraped post's JSON with an image address inside is TEXT — the prompt, not a picture", () => {

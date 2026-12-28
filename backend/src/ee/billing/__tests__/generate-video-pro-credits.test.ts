@@ -39,7 +39,7 @@ vi.mock("../../../lib/supabase.js", () => ({
   },
 }))
 
-import { computeGenerateVideoProPricing, computeGenerateVideoProContinuationPricing } from "../generate-video-pro-credits.js"
+import { computeGenerateVideoProPricing, computeGenerateVideoProContinuationPricing } from "../video-pro-run-pricing.js"
 import { STATIC_CREDIT_COSTS, PriceNotConfiguredError, invalidateModelPricingCache } from "../credits.js"
 import { GVP_EXTEND_PROVIDERS } from "@nodaro/shared/models"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
@@ -61,8 +61,8 @@ describe("golden-table composite sanity (seedance-2 family, credits.ts)", () => 
     expect(STATIC_CREDIT_COSTS["seedance-2:8s:4k-ref"]).toBe(2560)
   })
   it("seedance-2-mini @ 720p 8s composites", () => {
-    expect(STATIC_CREDIT_COSTS["seedance-2-mini:8s:720p"]).toBe(410)
-    expect(STATIC_CREDIT_COSTS["seedance-2-mini:8s:720p-ref"]).toBe(250)
+    expect(STATIC_CREDIT_COSTS["seedance-2-mini:8s:720p"]).toBe(170)
+    expect(STATIC_CREDIT_COSTS["seedance-2-mini:8s:720p-ref"]).toBe(100)
   })
   it("generate-video-pro fee row", () => {
     expect(STATIC_CREDIT_COSTS["generate-video-pro"]).toBe(100)
@@ -108,6 +108,17 @@ describe("computeGenerateVideoProPricing — golden table (seedance-2 @ 720p unl
     expect(result.feeBase).toBe(0)
     expect(result.creditIdentifier).toBe("seedance-2:15s:720p")
     expect(result.reserveBase).toBe(1540)
+  })
+
+  it("a single run of the Seedance 2 family is priced on the row of the length it renders, 4 to 15 s", async () => {
+    for (const provider of ["seedance-2", "seedance-2-fast", "seedance-2-mini"]) {
+      for (let durationSec = 4; durationSec <= 15; durationSec++) {
+        const result = await computeGenerateVideoProPricing({ provider, resolution: "720p", durationSec })
+        expect(result.segmentDurations, `${provider} ${durationSec}s`).toEqual([durationSec])
+        expect(result.creditIdentifier).toBe(`${provider}:${durationSec}s:720p`)
+        expect(result.reserveBase).toBe(STATIC_CREDIT_COSTS[`${provider}:${durationSec}s:720p`])
+      }
+    }
   })
 
   it("D=16 -> multi, n=2, s=17, durations [9,8], reserveBase 189", async () => {
@@ -249,14 +260,14 @@ describe("resolution clamp", () => {
     expect(result.segmentCount).toBe(5)
     expect(result.totalRawSec).toBe(62)
     expect(result.segmentDurations).toEqual([14, 12, 12, 12, 12])
-    // Clamped to mini's top tier 720p: noRefPerSec = 410/8, refPerSec = 250/8
-    // (NOT an unpriced 1080p lookup).
-    expect(result.noRefPerSec).toBeCloseTo(410 / 8)
-    expect(result.refPerSec).toBeCloseTo(250 / 8)
-    // 100 + ceil((410/8)×15) + ceil((250/8)×((5-1)×2+(62-15)))
-    // = 100 + ceil(768.75) + ceil(31.25×55) = 100 + 769 + ceil(1718.75)
-    // = 100 + 769 + 1719 = 2588
-    expect(result.reserveBase).toBe(2588)
+    // Clamped to mini's top tier 720p: its rates a second, 20.5 without a
+    // reference and 12.5 with one (NOT an unpriced 1080p lookup).
+    expect(result.noRefPerSec).toBe(20.5)
+    expect(result.refPerSec).toBe(12.5)
+    // 100 + ceil(20.5×15) + ceil(12.5×((5-1)×2+(62-15)))
+    // = 100 + ceil(307.5) + ceil(12.5×55) = 100 + 308 + ceil(687.5)
+    // = 100 + 308 + 688 = 1096
+    expect(result.reserveBase).toBe(1096)
   })
 
   it("seedance-2 @ 4k uses 4k rates", async () => {
@@ -686,51 +697,51 @@ describe("computeGenerateVideoProContinuationPricing — keyframes render method
 })
 
 describe("computeGenerateVideoProPricing — minimax-h3 (two-rate resolution lever, refPerSec == noRefPerSec per tier)", () => {
-  // minimax-h3:8s = 730 → perSec 91.25 @2K; minimax-h3:8s:768p = 450 → perSec
-  // 56.25 @768P (lever added 2026-08-03). No -ref composites — the r2v rate
+  // minimax-h3:8s = 260 → perSec 32.5 @2K; minimax-h3:8s:768p = 160 → perSec
+  // 20 @768P. No -ref composites — the r2v rate
   // equals the base rate of the selected tier, per minimax-h3-credits.ts. The
   // per-image surcharge (inputs beyond 5) deliberately rides the provider
   // margin, not user credits.
   it("both per-second rates derive from the one 2K composite for non-768P resolutions", async () => {
     const r = await computeGenerateVideoProPricing({ provider: "minimax-h3", resolution: "720p", durationSec: 60 })
-    expect(r.noRefPerSec).toBe(730 / 8)
-    expect(r.refPerSec).toBe(730 / 8)
+    expect(r.noRefPerSec).toBe(260 / 8)
+    expect(r.refPerSec).toBe(260 / 8)
   })
 
   it("both per-second rates derive from the one :768p composite when 768P is selected", async () => {
     const r = await computeGenerateVideoProPricing({ provider: "minimax-h3", resolution: "768P", durationSec: 60 })
-    expect(r.noRefPerSec).toBe(450 / 8)
-    expect(r.refPerSec).toBe(450 / 8)
+    expect(r.noRefPerSec).toBe(160 / 8)
+    expect(r.refPerSec).toBe(160 / 8)
   })
 
-  it("D=8 -> single, priced off the standard duration composite (reserveBase 730)", async () => {
+  it("D=8 -> single, priced off the standard duration composite (reserveBase 260)", async () => {
     const r = await computeGenerateVideoProPricing({ provider: "minimax-h3", resolution: "720p", durationSec: 8 })
     expect(r.mode).toBe("single")
     expect(r.creditIdentifier).toMatch(/^minimax-h3/)
-    expect(r.reserveBase).toBe(730)
+    expect(r.reserveBase).toBe(260)
   })
 
-  it("D=8 @768P -> single, priced off the :768p composite (reserveBase 450)", async () => {
+  it("D=8 @768P -> single, priced off the :768p composite (reserveBase 160)", async () => {
     const r = await computeGenerateVideoProPricing({ provider: "minimax-h3", resolution: "768P", durationSec: 8 })
     expect(r.mode).toBe("single")
     expect(r.creditIdentifier).toBe("minimax-h3:8s:768p")
-    expect(r.reserveBase).toBe(450)
+    expect(r.reserveBase).toBe(160)
   })
 
-  it("D=60 -> multi, n=5, s=62: 100 (fee) + ceil(91.25×15) + ceil(91.25×(4×2+47)) = 6488", async () => {
+  it("D=60 -> multi, n=5, s=62: 100 (fee) + ceil(32.5×15) + ceil(32.5×(4×2+47)) = 2376", async () => {
     const r = await computeGenerateVideoProPricing({ provider: "minimax-h3", resolution: "720p", durationSec: 60 })
     expect(r.mode).toBe("multi")
     expect(r.segmentDurations).toEqual([14, 12, 12, 12, 12])
-    expect(r.reserveBase).toBe(r.feeBase + Math.ceil(91.25 * 15) + Math.ceil(91.25 * (4 * 2 + 47)))
-    expect(r.reserveBase).toBe(6488)
+    expect(r.reserveBase).toBe(r.feeBase + Math.ceil(32.5 * 15) + Math.ceil(32.5 * (4 * 2 + 47)))
+    expect(r.reserveBase).toBe(2376)
   })
 
-  it("D=60 @768P -> same split at the 768P rate: 100 + ceil(56.25×15) + ceil(56.25×55) = 4038", async () => {
+  it("D=60 @768P -> same split at the 768P rate: 100 + 20×15 + 20×55 = 1500", async () => {
     const r = await computeGenerateVideoProPricing({ provider: "minimax-h3", resolution: "768P", durationSec: 60 })
     expect(r.mode).toBe("multi")
     expect(r.segmentDurations).toEqual([14, 12, 12, 12, 12])
-    expect(r.reserveBase).toBe(r.feeBase + Math.ceil(56.25 * 15) + Math.ceil(56.25 * (4 * 2 + 47)))
-    expect(r.reserveBase).toBe(4038)
+    expect(r.reserveBase).toBe(r.feeBase + Math.ceil(20 * 15) + Math.ceil(20 * (4 * 2 + 47)))
+    expect(r.reserveBase).toBe(1500)
   })
 
   it("non-H3 resolutions collapse to the 2K rate: 480p / 720p / 1080p / 4k price identically", async () => {
@@ -1029,7 +1040,7 @@ describe("computeGenerateVideoProPricing — flat-priced providers", () => {
     })
     expect(p.mode).toBe("single")
     expect(p.segmentDurations).toEqual([6])
-    expect(p.segmentCosts).toEqual([STATIC_CREDIT_COSTS["grok-i2v:6s"]!])
+    expect(p.segmentCosts).toEqual([STATIC_CREDIT_COSTS["grok-i2v:6s:720p"]!])
   })
 
   it("snaps a single-segment duration the provider cannot render", async () => {

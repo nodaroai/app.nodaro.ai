@@ -182,14 +182,16 @@ describe("a model priced by a length bucket in a workflow run (decided 2026-11-1
 
   it.each(BUCKETED)("%s: holds the bucket of the audio it measured — never the node's shorter length — and queues the job with it", async (provider, face) => {
     probes.audioSec = 42
+    // Kling AI Avatar has a price for every whole second; the others' next tier is 60 s.
+    const held = provider.startsWith("kling-avatar") ? 42 : 60
     await expect(executeNode(build(provider, face), {}, [], [], {}, makeCtx())).rejects.toThrow(/enqueue-sentinel/)
     const [, , identifier, , , opts] = mockReserveCredits.mock.calls[0] as [string, string, string, number, number, { creditOverride?: number }]
-    expect(identifier).toBe(`${provider}:60s`)
+    expect(identifier).toBe(`${provider}:${held}s`)
     expect(opts.creditOverride).toBeUndefined()
     // The preflight judges the same row.
-    expect(mockCheckCredits.mock.calls[0]![1]).toBe(`${provider}:60s`)
+    expect(mockCheckCredits.mock.calls[0]![1]).toBe(`${provider}:${held}s`)
     const [, payload] = mockQueueAdd.mock.calls[0] as [string, Record<string, unknown>]
-    expect(payload).toMatchObject({ provider, audioDurationSec: 42, lipSyncBilledSeconds: 60, usageLogId: "usage-1" })
+    expect(payload).toMatchObject({ provider, audioDurationSec: 42, lipSyncBilledSeconds: held, usageLogId: "usage-1" })
   })
 
   it.each(BUCKETED)("%s: damaged or cut-short audio is refused before anything is held or queued", async (provider, face) => {

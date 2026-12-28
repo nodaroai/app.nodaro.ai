@@ -106,15 +106,20 @@ export function generateImageAutoNeedsPhotoSize(node: SimpleNode, assembledRefCo
  *  reordered the wired media (`connectedMediaOrder`), the rest in that order.
  *  The reorder promotes its first wired image to the main slot; without one the
  *  wired / stored `imageUrl` is the main and `rest` is undefined, so each branch
- *  keeps its own reference default. */
+ *  keeps its own reference default. Some pictures come as references whatever
+ *  input they are wired to (a Reference Sheet's, a Group's): when nothing else
+ *  is wired or stored, the first of them is the main and the others are the
+ *  rest, as in the editor's own run. */
 export function orderedSourceImages(
   node: SimpleNode,
   resolvedInputs: ResolvedInputs,
   graph: SourceImageGraph | undefined,
 ): { main: unknown; rest?: string[] } {
-  const main = resolvedInputs.imageUrl || node.data.imageUrl
+  const wired = resolvedInputs.imageUrl || node.data.imageUrl
+  const [first, ...others] = resolvedInputs.referenceImageUrls ?? []
+  const unordered = wired || first === undefined ? { main: wired } : { main: first, rest: others.filter((url) => url !== first) }
   const order = node.data.connectedMediaOrder as string[] | undefined
-  if (!order?.length || !resolvedInputs.referenceImageUrls?.length) return { main }
+  if (!order?.length || !resolvedInputs.referenceImageUrls?.length) return unordered
   const allNodes = graph?.nodes ?? []
   const states = graph?.nodeStates ?? {}
   const sourceNodes = (graph?.edges ?? [])
@@ -124,7 +129,7 @@ export function orderedSourceImages(
   const orderedUrls = applyOrder(sourceNodes, order)
     .map((n) => getNodeImageUrl(n, states))
     .filter((u): u is string => !!u)
-  return orderedUrls.length > 0 ? { main: orderedUrls[0], rest: orderedUrls.slice(1) } : { main }
+  return orderedUrls.length > 0 ? { main: orderedUrls[0], rest: orderedUrls.slice(1) } : unordered
 }
 
 /**

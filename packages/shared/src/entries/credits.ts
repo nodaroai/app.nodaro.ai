@@ -8,10 +8,12 @@
 export { usdToCredits, creditsToUsd, CREDIT_ROUNDING_RESOLUTION } from "../credit-conversion.js"
 export {
   FILM_BASE_CREDITS,
+  FILM_KEYFRAME_CREDIT_ID,
   KEYFRAME_CREDITS_PER_SHOT,
   VIDEO_CRITIC_CREDITS_PER_SHOT,
   VIDEO_CLIP_CREDITS,
   DEFAULT_VIDEO_CLIP_COST,
+  filmClipCost,
   estimateFilmCredits,
 } from "../film-pricing.js"
 export type { VideoClipCost, FilmCreditEstimate } from "../film-pricing.js"
@@ -25,6 +27,7 @@ export {
   imageGenAutoAspectNeedsSourceImage,
   buildVideoCreditModelIdentifier,
   referenceVideoInputPartCreditId,
+  geminiOmniEditCreditId,
   videoHdrAddonCreditId,
   seedanceVideoEditCreditId,
   tailExtendCreditId,
@@ -130,7 +133,11 @@ export { calculateMonetizationMarkup, calculateMonetizedCost } from "../monetiza
 export {
   LIP_SYNC_DURATION_BUCKETS,
   LIP_SYNC_MAX_AUDIO_SECONDS,
+  infinitalkResolution,
+  infinitalkCreditId,
   pickLipSyncBucket,
+  lipSyncPricedLengths,
+  pickLipSyncPricedLength,
   getLipSyncMaxAudioSeconds,
   isPerSecondLipSyncProvider,
   LIP_SYNC_CHARGED_AT_RUN_COST,
@@ -219,6 +226,16 @@ export {
   MINIMAX_H3_LIP_SYNC_CREDIT_ID,
   referenceAudioLipSyncCreditId,
 } from "../seedance-lip-sync.js"
+export {
+  SPEECH_TO_VIDEO_RESOLUTIONS,
+  SPEECH_TO_VIDEO_FRAMES,
+  SPEECH_TO_VIDEO_FPS,
+  SPEECH_TO_VIDEO_STEPS,
+  SPEECH_TO_VIDEO_SECONDS,
+  speechToVideoRun,
+  type SpeechToVideoResolution,
+  type SpeechToVideoRun,
+} from "../speech-to-video-pricing.js"
 export {
   AI_AVATAR_MAX_DURATION_SEC,
   AI_AVATAR_MAX_AUDIO_SEC,

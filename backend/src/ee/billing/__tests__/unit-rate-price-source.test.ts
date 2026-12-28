@@ -219,10 +219,12 @@ const CHARGES: Readonly<Record<string, Charge>> = {
       { units: 2.625, charge: async () => markedUp(id, (await videoToVideoClipBaseCredits(id, 2.625))!) },
     ]),
   ),
-  "wan-videoedit:1080p:per-4s": {
-    units: 2.5,
-    charge: async () => markedUp("wan-videoedit:1080p:per-4s", (await videoToVideoClipBaseCredits("wan-videoedit:1080p:per-4s", 2.5))!),
-  },
+  ...Object.fromEntries(
+    (["wan-videoedit:720p:per-4s", "wan-videoedit:1080p:per-4s"] as const).map((id): [string, Charge] => [
+      id,
+      { units: 2.5, charge: async () => markedUp(id, (await videoToVideoClipBaseCredits(id, 2.5))!) },
+    ]),
+  ),
   // routes/audio-isolation.ts (computeCredits) and the workflow run's computeAudioIsolationCreditOverride:
   // 25 s of audio — 3 started ten seconds of its row.
   "elevenlabs-isolation:per-10s": {

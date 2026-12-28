@@ -64,7 +64,7 @@ import {
   lipSyncBucketReserveId,
   stampLipSyncInputs,
 } from "../lip-sync-inputs.js"
-import { getLipSyncMaxAudioSeconds, isPerSecondLipSyncProvider, pickLipSyncBucket } from "@nodaro/shared/credits"
+import { getLipSyncMaxAudioSeconds, isPerSecondLipSyncProvider, lipSyncPricedLengths, pickLipSyncPricedLength } from "@nodaro/shared/credits"
 import { LIP_SYNC_PROVIDERS } from "@nodaro/shared/models"
 import { AudioReadStoppedError } from "../../providers/video/decoded-audio-length.js"
 import { PROBE_UNAVAILABLE } from "../../providers/video/probe-guard.js"
@@ -243,7 +243,7 @@ describe("checkLipSyncInputs — OmniHuman 2.0", () => {
       open()
       await Promise.all([first, second])
       expect(await run).toBeUndefined()
-      expect(payload).toMatchObject({ audioDurationSec: 12, lipSyncBilledSeconds: 15 })
+      expect(payload).toMatchObject({ audioDurationSec: 12, lipSyncBilledSeconds: 12 })
       expect(LIP_SYNC_RUN_MEASURE_SLOT_WAIT_MS).toBe(120_000)
       expect(lipSyncMeasureSlots.held()).toBe(0)
     } finally {
@@ -355,7 +355,11 @@ describe("checkLipSyncInputs — the bucketed models", () => {
 
   it.each(BUCKETED)("%s: the measured length's bucket, decoded under the model's maximum — the face input never probed", async (provider) => {
     const max = getLipSyncMaxAudioSeconds(provider)
-    for (const [sec, bucket] of [[3.2, 15], [15, 15], [15.06, 30], [42, 60]] as const) {
+    // Kling AI Avatar has a row for every whole second; the others the shared tiers.
+    const wholeSeconds = lipSyncPricedLengths(provider).length === max
+    expect(wholeSeconds).toBe(provider.startsWith("kling-avatar"))
+    const rows = wholeSeconds ? ([[3.2, 4], [15, 15], [15.06, 16], [42, 42]] as const) : ([[3.2, 15], [15, 15], [15.06, 30], [42, 60]] as const)
+    for (const [sec, bucket] of rows) {
       if (sec > max) continue
       state.decoded = sec
       expect(await check({ provider, imageUrl: undefined }), `${provider} @ ${sec}`).toEqual({ ok: true, audioSec: sec, billedSeconds: bucket })
@@ -367,9 +371,9 @@ describe("checkLipSyncInputs — the bucketed models", () => {
   it.each(BUCKETED)("%s: audio past its maximum is priced at the maximum's bucket, not refused (it is trimmed to it, as before)", async (provider) => {
     const max = getLipSyncMaxAudioSeconds(provider)
     state.decoded = "over"
-    expect(await check({ provider })).toEqual({ ok: true, audioSec: max, billedSeconds: pickLipSyncBucket(max) })
+    expect(await check({ provider })).toEqual({ ok: true, audioSec: max, billedSeconds: pickLipSyncPricedLength(provider, max) })
     state.decoded = max + 0.5
-    expect(await check({ provider })).toEqual({ ok: true, audioSec: max, billedSeconds: pickLipSyncBucket(max) })
+    expect(await check({ provider })).toEqual({ ok: true, audioSec: max, billedSeconds: pickLipSyncPricedLength(provider, max) })
   })
 
   it.each([
@@ -445,7 +449,14 @@ describe("checkLipSyncInputs — the bucketed models", () => {
       [15.0187, 15], [15.05, 15], [15.051, 30], [30.04, 30], [60.03, 60], [120.049, 120], [120.06, 300], [300.03, 300],
     ] as const) {
       state.decoded = sec
-      expect(await check({ provider: "kling-avatar" }), String(sec)).toMatchObject({ ok: true, billedSeconds: bucket })
+      expect(await check({ provider: "lipsync-2-pro" }), String(sec)).toMatchObject({ ok: true, billedSeconds: bucket })
+    }
+    // Kling AI Avatar's marks are its whole seconds: the same 50 ms past each.
+    for (const [sec, second] of [
+      [0.4, 1], [15.0187, 15], [15.05, 15], [15.051, 16], [30.04, 30], [41.2, 42], [120.049, 120], [120.06, 121], [300.03, 300],
+    ] as const) {
+      state.decoded = sec
+      expect(await check({ provider: "kling-avatar" }), String(sec)).toMatchObject({ ok: true, billedSeconds: second })
     }
     state.decoded = 30.03
     expect(await check({ provider: "omnihuman-1-5" })).toMatchObject({ ok: true, billedSeconds: 30 })
@@ -492,8 +503,12 @@ describe("stampLipSyncInputs — the workflow run's twin", () => {
     state.decoded = 42
     const kling: Record<string, unknown> = { provider: "kling-avatar", audioUrl: AUDIO, imageUrl: IMAGE, audioDurationSec: 4, lipSyncBilledSeconds: 15 }
     expect(await stampLipSyncInputs("lip-sync", kling)).toBeUndefined()
-    expect(kling).toMatchObject({ audioDurationSec: 42, lipSyncBilledSeconds: 60 })
-    expect(lipSyncBucketReserveId("lip-sync", kling)).toBe("kling-avatar:60s")
+    expect(kling).toMatchObject({ audioDurationSec: 42, lipSyncBilledSeconds: 42 })
+    expect(lipSyncBucketReserveId("lip-sync", kling)).toBe("kling-avatar:42s")
+    const dubbed: Record<string, unknown> = { provider: "lipsync-2-pro", audioUrl: AUDIO, videoUrl: "https://cdn.test/face.mp4", audioDurationSec: 4, lipSyncBilledSeconds: 15 }
+    expect(await stampLipSyncInputs("lip-sync", dubbed)).toBeUndefined()
+    expect(dubbed).toMatchObject({ audioDurationSec: 42, lipSyncBilledSeconds: 60 })
+    expect(lipSyncBucketReserveId("lip-sync", dubbed)).toBe("lipsync-2-pro:60s")
     expect(state.imageCalls).toBe(0)
   })
 

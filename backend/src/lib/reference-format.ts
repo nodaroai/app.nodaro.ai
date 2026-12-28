@@ -8,7 +8,7 @@
  * revert (pair with the frontend `VITE_IMAGE_REFERENCE_FORMAT=legacy`).
  *
  * Also drives `ResolveVideoReferenceCoreArgs.hybridRoles` from the backend
- * video resolvers (`payload-builder.ts`, `routes/generate-video.ts`).
+ * video resolvers (`video-reference-pictures.ts`, `routes/generate-video.ts`).
  */
 export function backendHybridRoles(): boolean {
   if (process.env.NODE_ENV === "test" || process.env.IMAGE_REFERENCE_FORMAT === "legacy") return false

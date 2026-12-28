@@ -53,7 +53,9 @@ export function transientQuoteFallback(quoteKey: string): { row: true } | { fall
  * server from the probed clips (`useSeedanceRefQuoteState`) — exactly what a
  * run of this node reserves:
  *
- * - quote exact → that figure, on the node and the Run button;
+ * - quote exact, or a range whose two ends are one figure (the wired clips
+ *   already fill the model's clip total) → that figure, on the node and the Run
+ *   button;
  * - a clip not produced yet → the range "shortest clip – worst case" on the
  *   node (priced by the video's length) and the worst case on the Run button;
  * - quote loading, or refused by the server → no figure at all, rather than a
@@ -78,6 +80,6 @@ export function useNodeVideoPrice(nodeId: string, rowCredits: number): NodeVideo
     if (fallback && "row" in fallback) return { credits: rowCredits, creditsRange: undefined, runCredits: rowCredits, quoted: true }
     return { credits: undefined, creditsRange: undefined, runCredits: 0, quoted: true }
   }
-  if (shown.exact) return { credits: shown.credits, creditsRange: undefined, runCredits: shown.credits, quoted: true }
+  if (shown.exact || shown.min === shown.credits) return { credits: shown.credits, creditsRange: undefined, runCredits: shown.credits, quoted: true }
   return { credits: undefined, creditsRange: { min: shown.min, max: shown.credits }, runCredits: shown.credits, quoted: true }
 }

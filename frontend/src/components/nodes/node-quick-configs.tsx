@@ -63,6 +63,7 @@ import {
   getAspectRatiosForVideoRun,
   getDurationsForVideoModel,
   getVideoEditResolutionOptions,
+  gvpShownResolution,
   gvpVideoResolutionOptions,
   GVP_RETAINED_RESOLUTION_OPTIONS,
   VIDEO_RESOLUTION_OPTIONS,
@@ -95,7 +96,20 @@ import {
   SEED_AUDIO_SEPARATION_ID,
   defaultVideoAspectRatio,
 } from "@nodaro/shared/models"
-import { EXTEND_VIDEO_DEFAULT_PROVIDER, nodaroVideoUpscaleModeTierOf, nodeReferenceRun } from "@nodaro/render-rules"
+import {
+  EXTEND_VIDEO_DEFAULT_PROVIDER,
+  generateVideoQuoteLane,
+  nodaroVideoUpscaleModeTierOf,
+  nodeReferenceRun,
+  offersVideoLength,
+  offersVideoSize,
+  videoEditRunSize,
+  videoRunLength,
+  videoSizeChoice,
+  videoSizeShown,
+  type VideoRunStart,
+} from "@nodaro/render-rules"
+import { videoRunStart } from "@/components/editor/workflow-editor/video-run-start"
 import { countFrameEdges, countRefModalityEdges } from "@nodaro/shared/workflow"
 import { TOPAZ_VIDEO_RESOLUTION_LABELS, VIDEO_UPSCALE_RESOLUTION_LABELS } from "@/lib/topaz-video-labels"
 import { isTopazVideoUpscaleProvider, nodaroTransparentRunsHere, nodaroVideoUpscaleShownMode } from "@/lib/video-utility-estimate"
@@ -111,7 +125,6 @@ import {
   videoUpscaleResolutionsFor,
   normalizeVideoUpscaleResolution,
   getModel,
-  videoDurationsAt,
   videoAspectRatioThatRenders,
   pictureOnlyAspectRatioAt,
   isAutoVideoDuration,
@@ -173,6 +186,8 @@ export interface QuickConfigContext {
   readonly nodeId: string
   readonly nodes: ReadonlyArray<WorkflowNode>
   readonly edges: ReadonlyArray<WorkflowEdge>
+  /** The nodes the run makes, where the control's surface starts a whole run (a published app's page); absent for the node's own Run, which makes no picture first. */
+  readonly rerunIds?: ReadonlySet<string>
 }
 
 /**
@@ -211,15 +226,24 @@ export interface QuickConfigControl {
    *  Upscale: Seedance 2.5 HD's sizes alone), so every other node's strip
    *  stays off the graph and is not recomputed on each node drag. */
   readonly readsWires?: boolean | ((data: Record<string, unknown>) => boolean)
+  /** The option list and the value shown read what the node's run STARTS FROM
+   *  (a picture or its text): Hailuo 02 Standard renders 512P from a picture
+   *  only. Read in the editor's strips and on a published app's page, whose run
+   *  is known (`QuickConfigContext.rerunIds`), and in a component's settings
+   *  (`componentRunGraphOf`). Until the component's published version is read
+   *  the functions get no context and list what either run renders. */
+  readonly readsRunStart?: boolean
   /** A line shown under the menu's rows (not in the trigger), already
    *  localized: why a row the node could expect is left out (Seedance 2.5 HD's
    *  4K for a draft too long for it). Undefined: no line. */
   readonly menuNote?: (data: Record<string, unknown>, ctx?: QuickConfigContext) => string | undefined
   /** The value the control shows, and judges stale, for the one the node holds
    *  (or an unset one, as ""), where the run makes another of it: Seedance
-   *  2.6's "Adaptive" with no picture wired is made, and shown, at 16:9. Never
-   *  written: the node keeps what it holds, so wiring a picture brings it back.
-   *  Returns the value as given where the run makes it as held. */
+   *  2.6's "Adaptive" with no picture wired is made, and shown, at 16:9. One the
+   *  wires alone make another is never written: the node keeps what it holds, so
+   *  wiring a picture brings it back. One the run makes another however the node
+   *  is wired (a size of another model) moves to that value where the menu does
+   *  not list it. Returns the value as given where the run makes it as held. */
   readonly shown?: (value: string, data: Record<string, unknown>, ctx?: QuickConfigContext) => string
   /** Why the run itself fixes this setting right now (a Seedance edit keeps
    *  its clip's shape and length), already localized; undefined while it does
@@ -238,8 +262,9 @@ export interface QuickConfigControl {
   /** Which option a stale stored value snaps to. Default: the first option. A
    *  control whose valid set has a better answer than "first" (Speaker View's
    *  layout twin: side by side → stacked) names it here. Must return one of the
-   *  options' values. */
-  readonly snap?: (value: string, data: Record<string, unknown>, ctx?: QuickConfigContext) => string
+   *  options' values, or `undefined` for a value the run renders though the menu
+   *  has no row for it (Kling 3.0 set to 4K): that one is kept. */
+  readonly snap?: (value: string, data: Record<string, unknown>, ctx?: QuickConfigContext) => string | undefined
   /** A stored value the menu offers (or an unset one) beside OTHER settings of
    *  the node it makes stale (HDR on at a size HDR does not render): the patch
    *  the fail-safe writes for it, or undefined when it holds. Never consulted
@@ -457,10 +482,17 @@ export function quickConfigSnapPatch(
     return preserve ? undefined : { [control.field]: undefined }
   }
   if (options.some((o) => o.value === value) || isInQuickConfigRange(control, value)) return control.staleFix?.(value, data)
-  // A value the run makes as another the menu offers (`shown`) is not stale: kept, never written.
-  if (control.shown && options.some((o) => o.value === control.shown?.(value, data, ctx))) return undefined
+  // A value the run makes as another the menu offers (`shown`): kept where the
+  // wires alone make it another, or while the run fixes the setting; else moved
+  // to the one the run makes of it.
+  const made = control.shown?.(value, data, ctx)
+  if (made !== undefined && options.some((o) => o.value === made)) {
+    const kept = control.fixedReason?.(data, ctx) !== undefined || control.shown?.(value, data) === value
+    return kept ? undefined : quickConfigSnapWrite(control, made)
+  }
   if (quickConfigRetainedOption(control, value)) return undefined
   const snapped = control.snap?.(value, data, ctx)
+  if (control.snap && snapped === undefined) return undefined
   // A fail-safe writes an OPEN option: the first that is not greyed (the
   // free-credit video limits), else the first.
   const next = snapped !== undefined && options.some((o) => o.value === snapped) ? snapped : (options.find((o) => !o.disabled) ?? options[0]!).value
@@ -492,6 +524,22 @@ const generateVideoClipKept = (data: Record<string, unknown>, ctx: QuickConfigCo
 /** Why such a run fixes the setting: the config panel's own note. */
 const clipKeptReason = (kept: SeedanceClipKept | undefined): string | undefined =>
   kept ? tx(kept.taskType === "edit" ? "vidcfg.seedanceTaskTypeEditLocked" : "vidcfg.seedanceTaskTypeExtendLocked") : undefined
+
+/** The model a Generate Video node runs: the default one for a node that stores none. */
+const generateVideoProviderOf = (data: Record<string, unknown>): string => (typeof data.provider === "string" && data.provider) || "seedance-2-fast"
+
+/** What a Generate Video node's run starts from, where the control sees its graph; undefined without one (a component's card). */
+const generateVideoStartOf = (ctx: QuickConfigContext | undefined): VideoRunStart | undefined =>
+  ctx ? videoRunStart(ctx.nodeId, ctx.nodes, ctx.edges, ctx.rerunIds) : undefined
+
+/** What the size and the length of a Generate Video run are read from. Named one by one: a component publishes with a setting the fields its control reads. */
+const generateVideoRunSettings = (data: Record<string, unknown>) =>
+  ({ resolution: data.resolution, duration: data.duration, fps: data.fps, draft: data.draft, mode: data.mode, kling3Mode: data.kling3Mode })
+
+/** The size a Generate Video run renders for the size it holds, by the run's own rule. A control reads an empty text
+ *  as nothing chosen; the run reads it as stored, a size the model does not list, so the rule is given what is stored. */
+const generateVideoSizeShown = (value: string, data: Record<string, unknown>, ctx: QuickConfigContext | undefined): string | undefined =>
+  videoSizeShown(generateVideoProviderOf(data), generateVideoStartOf(ctx), { ...generateVideoRunSettings(data), resolution: value || data.resolution })
 
 /**
  * Greys the options the free-credit video limits would refuse (the account
@@ -951,9 +999,9 @@ const faceSwapProviderControl = (): QuickConfigControl => ({
   options: [{ value: "roop", label: "Roop" }],
 })
 /** video-to-video resolution. Provider-aware, three ways:
- *   - runway-aleph has no resolution lever (it uses an aspect-ratio control
- *     instead — see video-configs.tsx) → `[]`, so QuickConfigSelect hides the
- *     control AND clears the stale value.
+ *   - a model with no resolution lever (Runway Aleph, which has an
+ *     aspect-ratio control instead — see video-configs.tsx — and Luma Modify)
+ *     → `[]`, so QuickConfigSelect hides the control AND clears the stale value.
  *   - the Seedance EDIT lane adds 480p, read straight off MODEL_CATALOG via
  *     `getVideoEditResolutionOptions` (less a size the model renders only on a
  *     new clip) — the SAME source that panel's select and its fail-safe snap
@@ -966,10 +1014,13 @@ const v2vResolutionControl = (): QuickConfigControl => ({
   field: "v2vResolution", ariaLabel: tx("field.resolution"), icon: Sparkles,
   options: (data) => {
     const provider = videoToVideoProviderOf(data.provider)
-    if (provider === "runway-aleph") return []
+    if (videoEditRunSize(provider, {}) === undefined) return []
     if (isSeedanceVideoEditProvider(provider)) return draftLockedResolutions(provider, data.draft, getVideoEditResolutionOptions(provider) ?? [])
     return toOptions(V2V_RESOLUTION_OPTIONS)
   },
+  // The size the run renders and is charged for, as the panel shows it, never the first option:
+  // unset, Wan 2.6 and Wan 2.7 VideoEdit make 1080p; a size of another model runs as another.
+  shown: (value, data) => videoEditRunSize(videoToVideoProviderOf(data.provider), { v2vResolution: value || data.v2vResolution, draft: data.draft }) ?? value,
 })
 /** A Seedance draft renders at 480p only: while Draft is on, the resolution
  *  lever offers just that (and the strip's snap moves a stale value onto it). */
@@ -1309,16 +1360,14 @@ export function NODE_QUICK_CONFIGS(): Readonly<Record<string, ReadonlyArray<Quic
       // Seedance 2.6 Flash's, it is added for the fixed control to name).
       readsWires: true,
       options: (data, ctx) => {
-        const provider = typeof data.provider === "string" ? data.provider : "seedance-2-fast"
-        // A model whose long clips render only at some resolutions and frame
-        // rates (catalog `longClipLimit`, LTX 2.5 Fast) offers only the lengths
-        // its resolution and frame rate allow; a stored one past them clears.
-        const offered = getModel(provider)?.longClipLimit
-          ? videoDurationsAt(provider, { resolution: (typeof data.resolution === "string" ? data.resolution : undefined) ?? uiResolutionFill(provider), fps: data.fps })
-          : undefined
+        const provider = generateVideoProviderOf(data)
+        // Only the lengths the run renders at the node's resolution and frame
+        // rate, the two settings that cap one (LTX 2.5 Fast: 10 s at 1440p).
+        const lane = generateVideoQuoteLane(provider, generateVideoStartOf(ctx))
+        const at = { resolution: data.resolution, fps: data.fps }
         const listed = withFreeVideoLocks(
           getDurationsForVideoModel(provider)
-            .filter((o) => !offered || offered.includes(o.value))
+            .filter((o) => offersVideoLength(provider, lane, at, o.value))
             .map((o) => ({ value: String(o.value), label: o.label })),
           // With the wires known, a reference run its model renders at one length is locked on that length.
           (v, limits) => lockedVideoDuration(limits, provider, Number(v), ctx ? nodeReferenceRun("generate-video", data, countRefModalityEdges(ctx.edges, ctx.nodeId, "image"), "image-to-video", countFrameEdges(ctx.edges, ctx.nodeId)) : undefined),
@@ -1331,33 +1380,44 @@ export function NODE_QUICK_CONFIGS(): Readonly<Record<string, ReadonlyArray<Quic
         const kept = generateVideoClipKept(data, ctx)
         return kept?.duration !== undefined ? clipKeptReason(kept) : undefined
       },
+      // The seconds the run renders and is charged for: an unset length is the
+      // model's own default, one it does not list the nearest it renders (at
+      // the size and frame rate, where those cap it: 16 s at 1440p → 10 s).
       shown: (value, data, ctx) => {
         const kept = generateVideoClipKept(data, ctx)?.duration
-        return kept !== undefined ? String(kept) : value
-      },
-      // On such a model a stored length past the limit moves to the NEAREST one
-      // it renders there (16 s at 1440p → 10 s), the server's own move; every
-      // other model keeps the strip's default (the first option).
-      snap: (v, data) => {
-        const provider = typeof data.provider === "string" ? data.provider : "seedance-2-fast"
-        if (!getModel(provider)?.longClipLimit) return ""
-        return String(videoDurationCappedAt(provider, Number(v), { resolution: (typeof data.resolution === "string" ? data.resolution : undefined) ?? uiResolutionFill(provider), fps: data.fps }))
+        if (kept !== undefined) return String(kept)
+        const provider = typeof data.provider === "string" ? data.provider : undefined
+        const lane = generateVideoQuoteLane(provider, generateVideoStartOf(ctx))
+        const length = videoRunLength(provider, lane, { ...generateVideoRunSettings(data), duration: value || data.duration })
+        return length === undefined ? value : String(length)
       },
     },
     {
       field: "resolution",
       ariaLabel: tx("field.resolution"),
       icon: Maximize2,
-      options: (data) => {
-        const provider = typeof data.provider === "string" ? data.provider : "seedance-2-fast"
+      readsRunStart: true,
+      options: (data, ctx) => {
+        const provider = generateVideoProviderOf(data)
+        const start = generateVideoStartOf(ctx)
         return withFreeVideoLocks(
           // With HDR on at a size it renders (Kling 4.0 at 1080p, HappyWan Prime at 4K), only
           // the sizes HDR renders at. A stale HDR (on below them) leaves the list whole: the
           // HDR control's fail-safe turns it off and the size stays (decided 2026-12-19).
-          draftLockedResolutions(provider, data.draft, hdrResolutionOptions(provider, data, VIDEO_RESOLUTION_OPTIONS[provider] ?? []) ?? []),
+          draftLockedResolutions(provider, data.draft, hdrResolutionOptions(provider, data, VIDEO_RESOLUTION_OPTIONS[provider] ?? []) ?? [])
+            .filter((o) => offersVideoSize(provider, start, o.value)),
           (v, limits) => lockedVideoResolution(limits, provider, v),
         )
       },
+      // The size the run renders and is charged for (Kling 3.0's by its quality, which its run reads first).
+      shown: (value, data, ctx) => generateVideoSizeShown(value, data, ctx) ?? value,
+      // One it renders with no row in this menu (Kling 3.0 set to 4K) is kept; any other goes by the first option.
+      snap: (value, data, ctx) => {
+        const made = generateVideoSizeShown(value, data, ctx)
+        return made !== undefined && !(VIDEO_RESOLUTION_OPTIONS[generateVideoProviderOf(data)] ?? []).some((o) => o.value === made) ? undefined : ""
+      },
+      // On Kling 3.0 the quality moves with the size, so the size chosen is the one that runs.
+      write: (value, data) => ({ ...videoSizeChoice(typeof data?.provider === "string" ? data.provider : undefined, value) }),
       // The same fail-safe as the HDR control's: a published app shows this card
       // alone (HDR is not an app field), so it turns a stale HDR off too and keeps
       // the size (decided 2026-12-19).
@@ -1485,6 +1545,8 @@ export function NODE_QUICK_CONFIGS(): Readonly<Record<string, ReadonlyArray<Quic
         const provider = typeof data.provider === "string" ? data.provider : "seedance-2"
         return gvpVideoResolutionOptions(provider) ?? []
       },
+      // A size the model does not list moves to the one the run renders it at, as the panel moves it.
+      snap: (v, data) => gvpShownResolution(typeof data.provider === "string" ? data.provider : "seedance-2", v) ?? "",
       retainedOptions: GVP_RETAINED_RESOLUTION_OPTIONS,
     },
   ],
@@ -1829,6 +1891,7 @@ function QuickSelect({
   disabled,
   onOpenChange,
   wiredFrom,
+  ownData,
 }: {
   readonly analysis?: ReturnType<typeof useAnalysisAccess>
   readonly nodeId: string
@@ -1841,6 +1904,10 @@ function QuickSelect({
   /** The label of the node that sets this field through a Settings input: the
    *  control shows its value, fixed, and never snaps the node's own field. */
   readonly wiredFrom?: string
+  /** The node's own data, when the model in `data` reached it through a Teleport
+   *  pair: a value the node holds that this model does not list keeps the name it
+   *  has on the node's own model, and is never written: the run takes it as held. */
+  readonly ownData?: Record<string, unknown>
 }) {
   const t = useT()
   const localizeOption = useLocalizeOptionLabel()
@@ -1869,7 +1936,7 @@ function QuickSelect({
   // The graph is read only by a control that asks for it (Speaker View's
   // layouts, a ratio read from the wires); every other strip stays off the
   // nodes/edges subscription.
-  const readsGraph = control.needsGraph === true || (typeof control.readsWires === "function" ? control.readsWires(data) : control.readsWires === true)
+  const readsGraph = control.needsGraph === true || control.readsRunStart === true || (typeof control.readsWires === "function" ? control.readsWires(data) : control.readsWires === true)
   const graphNodes = useWorkflowStore((s) => (readsGraph ? s.nodes : NO_NODES))
   const graphEdges = useWorkflowStore((s) => (readsGraph ? s.edges : NO_EDGES))
   const ctx = useMemo<QuickConfigContext | undefined>(
@@ -1918,13 +1985,13 @@ function QuickSelect({
   // lists `options` is a stable ref, so this only runs when `value` changes.)
   // A customRange control accepts ANY in-range numeric — never snap those.
   useEffect(() => {
-    if (analysis || wiredFrom !== undefined) return
+    if (analysis || wiredFrom !== undefined || ownData) return
     // Hide-only fields (preserveOnHide) keep their stored value across modes;
     // others clear on hide to avoid an out-of-range value the route rejects.
     const patch = quickConfigSnapPatch(control, value, options, data, ctx)
     if (patch) updateNodeData(nodeId, patch)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value, options, nodeId, control, updateNodeData, wiredFrom, data, ctx])
+  }, [value, options, nodeId, control, updateNodeData, wiredFrom, ownData, data, ctx])
 
   // No lever for the current provider → render nothing (matches the panel,
   // which hides provider-irrelevant controls).
@@ -1935,10 +2002,14 @@ function QuickSelect({
     current?.label ??
     // A retired value a saved node keeps (not listed, still runs) → its own name.
     quickConfigRetainedOption(control, effectiveValue)?.label ??
+    // A value only the node's own model lists, beside a model from a Teleport pair → its name there.
+    (ownData ? resolveOptions(control, ownData, ctx).find((o) => o.value === effectiveValue)?.label : undefined) ??
     // A model the deployment hides from the menu but the node still holds → its own name.
     (listsModels(control) ? allQuickConfigOptions(control, data, ctx).find((o) => o.value === effectiveValue)?.label : undefined) ??
     // In-range custom numeric (customRange) → render it directly ("46s").
     (effectiveValue !== "" && inRange(effectiveValue) ? `${effectiveValue}${range?.unit ?? ""}` : undefined) ??
+    // What the run makes, with no row in the menu (Kling 3.0's 4K) → as it is.
+    (control.shown && effectiveValue !== "" ? effectiveValue : undefined) ??
     // Fall back to the first option label when the field is unset — avoids
     // a blank dropdown when the node was created before this control existed.
     options[0]?.label ??

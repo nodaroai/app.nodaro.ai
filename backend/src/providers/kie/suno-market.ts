@@ -16,7 +16,11 @@ import { sunoMidiProblem } from "@nodaro/shared/models"
  *                          (bodies: `suno-add-track.ts`);
  *   - Song Mashup        — `ai-music-api/mashup` with the two songs' files
  *                          and the lyrics to sing (body: `suno-mashup.ts`,
- *                          decided 2026-12-05).
+ *                          decided 2026-12-05);
+ *   - Remove FX          — `ai-music-api/remove-fx` with one audio file
+ *                          (`audio_url`), or a track of a finished task by
+ *                          `task_id` + `audio_id`: two dry files back
+ *                          (decided 2026-12-27).
  *
  * Every other Suno call keeps its own endpoint and body in `suno-client.ts`,
  * byte for byte: a cover of an uploaded file, a WAV of a generated track.
@@ -34,6 +38,7 @@ import { fireOnTaskCreated } from "../../lib/reconcile/fire-on-task-created.js"
 import type { ReconcileOpts } from "../provider.interface.js"
 import { KieError, createKieTask, createSanitizedError, createUpstreamFailureError, pollKieTask, retryOnProviderTaskTimeout } from "./client.js"
 import { SOUND_ONLY_SEND } from "./content-check-fields.js"
+import { kieTaskCreditsConsumed } from "./image-cost.js"
 import { KIE_CREDIT_USD } from "./models.js"
 import { sunoCoverByIdInput, type SunoCoverByIdParams } from "./suno-cover-by-id.js"
 import {
@@ -335,3 +340,113 @@ export async function sunoMashup(run: SunoMashupRun, reconcileOpts?: ReconcileOp
  */
 export const SUNO_MASHUP_KIE_CREDITS = 12
 export const SUNO_MASHUP_PROVIDER_COST_USD = SUNO_MASHUP_KIE_CREDITS * KIE_CREDIT_USD
+
+// =============================================================================
+// REMOVE FX
+// =============================================================================
+
+/** The market model that returns one audio track dry: reverb, delay and other effects removed (decided 2026-12-27). */
+export const SUNO_REMOVE_FX_MODEL = "ai-music-api/remove-fx"
+
+/**
+ * What KIE charges for one Remove FX request (both dry files): 12 KIE credits
+ * (its price list, read 2026-12-27). Recorded as the job's provider cost when
+ * the task's own record states no consumed-credits figure.
+ */
+export const SUNO_REMOVE_FX_KIE_CREDITS = 12
+export const SUNO_REMOVE_FX_PROVIDER_COST_USD = SUNO_REMOVE_FX_KIE_CREDITS * KIE_CREDIT_USD
+
+/** What a Remove FX run cleans: any reachable audio file, or a track of a finished music task by its ids. */
+export type SunoRemoveFxSource =
+  | { readonly audioUrl: string; readonly taskId?: never; readonly audioId?: never }
+  | { readonly taskId: string; readonly audioId: string; readonly audioUrl?: never }
+
+/** One dry file of a finished Remove FX task, as the provider names it. */
+export interface SunoRemoveFxFile {
+  readonly url: string
+  /** The file's own id (`origin_data[].id`), when the result lists it. */
+  readonly id?: string
+  /** Its length in seconds (`origin_data[].duration`), when the result lists it. */
+  readonly duration?: number
+}
+
+export interface SunoRemoveFxResult {
+  readonly taskId: string
+  /** The dry files, in the provider's order (two per request, as documented). */
+  readonly files: readonly SunoRemoveFxFile[]
+  /** What the task consumed, in the provider's credits, from its own record. */
+  readonly kieCredits?: number
+  readonly providerMs?: number
+}
+
+/**
+ * The `input` of a Remove FX create: `audio_url` alone, or `task_id` +
+ * `audio_id`, exactly as documented. An allow-list: an audio file wins over
+ * ids beside it, and no other field of the source is ever sent.
+ */
+export function sunoRemoveFxInput(source: SunoRemoveFxSource): Record<string, unknown> {
+  const audioUrl = str(source.audioUrl)
+  if (audioUrl) return { audio_url: audioUrl }
+  return { task_id: source.taskId, audio_id: source.audioId }
+}
+
+/** A literal space in a result address, percent-encoded; every other character passes through as sent. */
+const withoutSpaces = (url: string): string => url.replace(/ /g, "%20")
+
+/**
+ * The dry files in a finished task's `resultJson`: `resultUrls`, each with the
+ * id and the length `resultObject.origin_data` lists for the same address;
+ * when `resultUrls` is absent, `origin_data`'s own addresses. The same address
+ * is one file.
+ */
+export function sunoRemoveFxFilesOf(resultJson: unknown): SunoRemoveFxFile[] {
+  const result = parsedResultJson(resultJson)
+  const origin = asRecord(result?.resultObject)?.origin_data
+  const entries = (Array.isArray(origin) ? origin : []).flatMap((entry) => {
+    const e = asRecord(entry)
+    const url = str(e?.audio_url)
+    return e && url ? [{ url: withoutSpaces(url), id: str(e.id), duration: e.duration }] : []
+  })
+  const listed = Array.isArray(result?.resultUrls) ? result.resultUrls.flatMap((u) => (str(u) ? [withoutSpaces(str(u)!)] : [])) : []
+  const urls = [...new Set(listed.length > 0 ? listed : entries.map((e) => e.url))]
+  return urls.map((url) => {
+    const entry = entries.find((e) => e.url === url)
+    return {
+      url,
+      ...(entry?.id ? { id: entry.id } : {}),
+      ...(typeof entry?.duration === "number" && Number.isFinite(entry.duration) ? { duration: entry.duration } : {}),
+    }
+  })
+}
+
+/** A finished Remove FX task as its delivery reads it. `success` with no file is a failure, never an empty success. */
+export function sunoRemoveFxResultOf(task: { readonly taskId: string; readonly resultJson: unknown; readonly kieCredits?: number; readonly providerMs?: number }): SunoRemoveFxResult {
+  const files = sunoRemoveFxFilesOf(task.resultJson)
+  if (files.length === 0) throw createSanitizedError("Remove FX returned no audio", "Remove FX")
+  return {
+    taskId: task.taskId,
+    files,
+    ...(task.kieCredits !== undefined ? { kieCredits: task.kieCredits } : {}),
+    ...(task.providerMs !== undefined ? { providerMs: task.providerMs } : {}),
+  }
+}
+
+/**
+ * Create a Remove FX task and poll it to its dry files. The poll reads the
+ * task record's `data.state` (`pollKieTask`): `fail` ends the run at once with
+ * the provider's `failCode` and `failMsg` (a failed task is not charged by the
+ * provider, and the job is refunded); `success` carries the files; any other
+ * state keeps polling.
+ */
+export async function sunoRemoveFx(source: SunoRemoveFxSource, reconcileOpts?: ReconcileOpts): Promise<SunoRemoveFxResult> {
+  const input = sunoRemoveFxInput(source)
+  return retryOnProviderTaskTimeout("Remove FX", async () => {
+    const { taskId } = await createKieTask(SUNO_REMOVE_FX_MODEL, input, SOUND_ONLY_SEND, {
+      modelKey: reconcileOpts?.modelKey ?? null,
+      dimensions: reconcileOpts?.dimensions,
+    })
+    await fireOnTaskCreated(reconcileOpts, taskId, "[Suno]")
+    const { resultJson, providerMs, rawRecordInfo } = await pollKieTask(taskId, SUNO_MAX_POLL_ATTEMPTS)
+    return sunoRemoveFxResultOf({ taskId, resultJson, kieCredits: kieTaskCreditsConsumed(rawRecordInfo), providerMs })
+  })
+}

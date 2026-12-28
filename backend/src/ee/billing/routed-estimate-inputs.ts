@@ -2,7 +2,7 @@ import { referenceModalityForHandle } from "@nodaro/shared/workflow"
 import { withWiredSettings } from "@nodaro/shared/nodes"
 import { videoRunSendsPicture } from "@nodaro/shared/model-catalog"
 import { extendSourceEstimateSec, isRoutablePriceId } from "@nodaro/render-rules"
-import { tailExtendRunLevers, videoNodeRunOf, type VideoNodeRun } from "../../lib/video-run-levers.js"
+import { tailExtendRunLevers, videoNodeAsRun, videoNodeRunOf, type VideoNodeRun } from "../../lib/video-run-levers.js"
 import type { ChargedPriceTable, EstimateEdge, EstimateNode } from "./credits.js"
 import { seedanceRefVideoEstimateInput } from "./seedance-ref-video-estimate-input.js"
 import { uploadClipSec } from "./upload-clip-lengths.js"
@@ -58,7 +58,7 @@ export function routedEstimateRun(
   prices: Pick<ChargedPriceTable, "uploadClipSec">,
   rerunIds: ReadonlySet<string>,
 ): RoutedRunEstimateArgs | undefined {
-  const priced = withWiredSettings(node, nodes, edges) as EstimateNode
+  const priced = videoNodeAsRun(withWiredSettings(node, nodes, edges) as EstimateNode)
   const flags = routedEstimateData(priced, nodes, edges)
   const into = (modality: "image" | "audio") => (edges ?? []).filter((e) => e.target === node.id && referenceModalityForHandle(e.targetHandle) === modality).length
   const imageRefCount = into("image")

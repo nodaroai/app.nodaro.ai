@@ -1,4 +1,5 @@
-import { fanOutTextFeedsPrompt, fanOutUrlItemIsText, isFanOutUrlItem } from "@nodaro/shared/workflow"
+import { fanOutTextFeedsPrompt, fanOutUrlItemIsText } from "@nodaro/shared/workflow"
+import { drivingLinkMedium } from "@nodaro/render-rules"
 import type { ResolvedInputs } from "../services/workflow-engine/types.js"
 
 /** Apply a single list fan-out item to resolved inputs. Text items set both
@@ -22,11 +23,11 @@ export function overrideInputWithListItem(
   if (item.trim().length === 0) return
   // On a lane where a link IS the item (Save to Collection's `in`), it stays
   // the item: the record's link, not a picture to attach.
-  if (isFanOutUrlItem(item) && !(lane && fanOutUrlItemIsText(lane.nodeType, lane.targetHandle))) {
-    if (/\.(mp4|mov|webm)(\?|$)/i.test(item)) inputs.videoUrl = item
-    else if (/\.(mp3|wav|ogg)(\?|$)/i.test(item)) inputs.audioUrl = item
-    else inputs.imageUrl = item
-  } else if (!lane || fanOutTextFeedsPrompt(lane.nodeType, lane.targetHandle)) {
+  const medium = lane && fanOutUrlItemIsText(lane.nodeType, lane.targetHandle) ? undefined : drivingLinkMedium(item)
+  if (medium === "video") inputs.videoUrl = item
+  else if (medium === "audio") inputs.audioUrl = item
+  else if (medium === "image") inputs.imageUrl = item
+  else if (!lane || fanOutTextFeedsPrompt(lane.nodeType, lane.targetHandle)) {
     inputs.prompt = item
     inputs.overridePrompt = item
   }

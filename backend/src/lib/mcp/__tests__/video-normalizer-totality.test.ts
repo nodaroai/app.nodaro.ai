@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { MODEL_CATALOG, normalizeVideoRequestParams } from "@nodaro/shared/model-catalog"
+import { MODEL_CATALOG, normalizeVideoRequestParams, videoRunLevers } from "@nodaro/shared/model-catalog"
 import { VIDEO_GEN_PROVIDERS } from "@nodaro/shared/models"
 import { normalizeVideoInput } from "../normalize.js"
 import { snapAspectRatioToken } from "../../../providers/video/aspect-ratio.js"
@@ -56,6 +56,31 @@ describe("every catalogued video provider snaps an off-list aspect ratio identic
       })
     }
   }
+})
+
+/**
+ * A size or a length the video model lists is sent as named. The catalog entry
+ * under a video id is not always the video model's (`grok` is the image model
+ * there, with neither), so both are read through `videoRunLevers`: a value
+ * dropped here renders, and is charged at, the model's default instead.
+ */
+describe("every size and length a video model takes reaches its route from an MCP call", () => {
+  const LEVERS = VIDEO_GEN_PROVIDERS.map((provider) => ({ provider, ...videoRunLevers(provider) }))
+
+  it("every video model lists its lengths, and Grok Imagine from text its sizes", () => {
+    expect(LEVERS.filter((l) => !l.durations?.length).map((l) => l.provider)).toEqual([])
+    expect(videoRunLevers("grok").resolutions).toEqual(["480p", "720p", "1080p"])
+  })
+
+  it.each(LEVERS)("$provider", ({ provider, resolutions, durations }) => {
+    for (const resolution of resolutions ?? []) {
+      expect(normalizeVideoInput({ model: provider, resolution }, {}, provider).resolution, resolution).toBe(resolution)
+      expect(normalizeVideoRequestParams(provider, { resolution }).resolution, resolution).toBe(resolution)
+    }
+    for (const duration of durations ?? []) {
+      expect(normalizeVideoInput({ model: provider, duration }, {}, provider).duration, String(duration)).toBe(duration)
+    }
+  })
 })
 
 /**

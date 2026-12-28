@@ -128,6 +128,12 @@ describe("the Execute-workflow badge is the run's own estimate", () => {
     expect(src).toContain("estimateUnchecked={ugcPriceState ?? null}")
   })
 
+  it("a component left without a picture: its price is asked for over the whole run's set, never on a view-only canvas, and the figure read again when it lands", () => {
+    const src = readFileSync(join(__dirname, "../workflow-editor-main.tsx"), "utf8")
+    expect(src).toContain("const componentPrices = useComponentPrices(wholeRunNodes, storeEdges, !isReadOnly);")
+    expect(src).toContain("[storeNodes, storeEdges, wholeRunNodes, ugcAnswers, componentPrices, surfaceAvailability]")
+  })
+
   it("a run with a node the server refuses to price: the badge says unpriced (the server's sentence on hover), never the figure that leaves it out", () => {
     const src = readFileSync(join(__dirname, "../workflow-editor-main.tsx"), "utf8")
     expect(src).toContain("setWorkflowCreditUnpriced(figure ? figure.unpriced : unpriced)")

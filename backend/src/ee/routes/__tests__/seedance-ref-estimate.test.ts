@@ -109,12 +109,23 @@ describe("POST /v1/credits/seedance-ref-estimate", () => {
     expect(res.json().data.credits).toBe(applyServiceMarkup(base, settings.value as never, "seedance-2-5:8s:1080p-ref"))
   })
 
-  it("prices an omitted resolution at the model's UI fill and a draft at 480p, as the run sends", async () => {
-    const unset = await post({ provider: "seedance-2-5", duration: 8, referenceVideoUrls: [CLIP_4] })
-    const draft = await post({ provider: "seedance-2-5", resolution: "1080p", draft: true, duration: 8, referenceVideoUrls: [CLIP_4] })
+  it("prices an omitted resolution at the 720p a run that names none renders and reserves", async () => {
+    for (const provider of ["seedance-2", "seedance-2-fast", "seedance-2-mini", "seedance-2-5"]) {
+      const body = { provider, duration: 8, referenceVideoUrls: [CLIP_4] }
+      const unset = await post(body)
+      expect(unset.statusCode, provider).toBe(200)
+      expect(unset.json(), provider).toStrictEqual((await post({ ...body, resolution: "720p" })).json())
+      expect(unset.json().data.credits, provider).toBeGreaterThan((await post({ ...body, resolution: "480p" })).json().data.credits)
+    }
+    expect((await post({ provider: "seedance-2-5", duration: 8, referenceVideoUrls: [CLIP_4] })).json().data.credits).toBe(Math.ceil(perSec("720p") * (4 + 8)))
+  })
+
+  it("prices a draft at 480p whatever resolution it names, or names none", async () => {
     const at480 = Math.ceil(perSec("480p") * (4 + 8))
-    expect(unset.json().data.credits).toBe(at480)
-    expect(draft.json().data.credits).toBe(at480)
+    for (const resolution of ["1080p", undefined]) {
+      const draft = await post({ provider: "seedance-2-5", ...(resolution ? { resolution } : {}), draft: true, duration: 8, referenceVideoUrls: [CLIP_4] })
+      expect(draft.json().data.credits, String(resolution)).toBe(at480)
+    }
   })
 
   it("a clip the probe cannot read counts as the provider's worst case — what the reservation holds", async () => {
@@ -189,6 +200,65 @@ describe("POST /v1/credits/seedance-ref-estimate", () => {
   it("refuses a provider whose reference-video runs are not priced this way, and an empty request", async () => {
     expect((await post({ provider: "kling", referenceVideoUrls: [CLIP_10] })).statusCode).toBe(400)
     expect((await post({ provider: "seedance-2-5", referenceVideoUrls: [] })).statusCode).toBe(400)
+  })
+
+  // MiniMax H3: its default provider bills its clips' seconds at its size's own
+  // rate, so the estimate is what its run holds (`computeCredits` on the routes),
+  // never the plain row of the output's length.
+  it.each([
+    ["8 s at 2K", { duration: 8, resolution: "2K" }, 429],
+    ["8 s at 768P", { duration: 8, resolution: "768P" }, 264],
+    ["nothing set: 6 s at 2K", {}, 358],
+    ["a size it does not list: 2K", { duration: 8, resolution: "1080p" }, 429],
+  ])("MiniMax H3 with a 4 s clip, %s: the output plus the clip, exact", async (_name, levers, credits) => {
+    settings.value = { cost_markup_percent: 10 }
+    const res = await post({ provider: "minimax-h3", ...levers, referenceVideoUrls: [CLIP_4], routeService: "text-to-video" })
+    expect(res.statusCode, res.body).toBe(200)
+    expect(res.json().data).toEqual({ credits, min: credits, exact: true })
+  })
+
+  it("MiniMax H3 with a clip not produced yet: its longest clip as credits, its shortest as min", async () => {
+    settings.value = { cost_markup_percent: 10 }
+    const h3 = { provider: "minimax-h3", duration: 8, resolution: "2K" }
+    // 8 + 15 seconds, and 8 + 2.
+    expect((await post({ ...h3, referenceVideoUrls: [], unknownReferenceVideos: 1 })).json().data).toEqual({ credits: 823, min: 358, exact: false })
+    // A clip the probe cannot read is held at the longest one.
+    expect((await post({ ...h3, referenceVideoUrls: ["https://cdn.example/broken.mp4"] })).json().data).toEqual({ credits: 823, min: 823, exact: true })
+  })
+
+  // The model takes 15 s of clips in all, so no set of them can hold more than one 15 s clip does:
+  // a figure above that refuses a run the balance covers (the toolbar Run, a published app).
+  it.each([
+    ["a measured 4 s clip and one not made", { referenceVideoUrls: [CLIP_4], unknownReferenceVideos: 1 }, 501], // 8 + 4 + 2
+    ["two not made", { referenceVideoUrls: [], unknownReferenceVideos: 2 }, 429], // 8 + 2 + 2
+    ["three not made", { referenceVideoUrls: [], unknownReferenceVideos: 3 }, 501], // 8 + 2 + 2 + 2
+    ["one that cannot be read and one not made", { referenceVideoUrls: ["https://cdn.example/broken.mp4"], unknownReferenceVideos: 1 }, 823],
+  ])("MiniMax H3's clips count for 15 s together at most: %s", async (_name, clips, min) => {
+    settings.value = { cost_markup_percent: 10 }
+    const h3 = { provider: "minimax-h3", duration: 8 }
+    // 8 + 15 seconds, at 2K and at 768P.
+    expect((await post({ ...h3, resolution: "2K", ...clips })).json().data).toEqual({ credits: 823, min, exact: false })
+    expect((await post({ ...h3, resolution: "768P", ...clips })).json().data).toMatchObject({ credits: 506, exact: false })
+  })
+
+  // Gemini Omni Video: an edit costs the seconds of the clip it edits, after the
+  // node's trim, and nothing for the output (it follows the clip).
+  it("a Gemini Omni Video edit: the row of the clip's seconds, or of the trim's, and a range while the clip is not made yet", async () => {
+    settings.value = { cost_markup_percent: 10 }
+    const row = (sec: number) => applyServiceMarkup(STATIC_CREDIT_COSTS[`gemini-omni-video:1080p:vref:${sec}s`]!, settings.value as never, "gemini-omni-video:1080p:vref")
+    const body = { provider: "gemini-omni-video", resolution: "1080p", duration: 8 }
+    expect((await post({ ...body, referenceVideoUrls: [CLIP_4] })).json().data).toEqual({ credits: 110, min: 110, exact: true })
+    expect((await post({ ...body, referenceVideoUrls: [CLIP_10], videoTrimStart: 2, videoTrimEnd: 5 })).json().data).toEqual({ credits: row(3), min: row(3), exact: true })
+    expect((await post({ ...body, referenceVideoUrls: [], unknownReferenceVideos: 1 })).json().data).toEqual({ credits: row(10), min: row(1), exact: false })
+  })
+
+  // Nothing is left to edit where the trim starts after the clip has ended: its run is refused, so it has no price.
+  it.each(["gemini-omni-video", "gemini-omni-flash-1-2"])("%s: a trim that starts past the end of its clip is refused, as the run refuses it", async (provider) => {
+    const refused = await post({ provider, referenceVideoUrls: [CLIP_4], videoTrimStart: 4 })
+    expect(refused.statusCode).toBe(400)
+    expect(refused.json().error).toMatchObject({ code: "validation_error", message: expect.stringMatching(/trim starts at 4 s/) })
+    expect((await post({ provider, referenceVideoUrls: [CLIP_10], videoTrimStart: 9 })).statusCode).toBe(200)
+    expect((await post({ provider, referenceVideoUrls: [], unknownReferenceVideos: 1, videoTrimStart: 9 })).statusCode).toBe(200)
   })
 
   // MAGI-2: its default route bills no reference clip, its alternate route does

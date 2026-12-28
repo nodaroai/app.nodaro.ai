@@ -95,7 +95,7 @@ beforeEach(() => {
     alternateRoutes: {
       accepts: (req) => (why(req) ? null : { routeId: "r1" }),
       explain: why,
-      capable: (model) => model === "seedance-2-5",
+      capable: (model) => model === "seedance-2-5" || model === "seedance-2-fast",
       start: async () => ({ taskRef: "t" }),
       poll: async () => ({ state: "running" }),
       prices: () => [{ id: "seedance-2-5:8s:720p", usd: PER_SECOND_USD * 8 }],
@@ -191,6 +191,19 @@ describe("Generate Video on the route", () => {
     // Seedance 2.5's fill is 480p: half the 720p run's 990.
     expect(held).toBe(495)
     expect(await estimate(nodes, [wire])).toBe(held)
+  })
+
+  it("a node that names no model, the default one routed: estimated at the clip its run sends (4 s at 480p), as held", async () => {
+    h.settings = { ...h.settings, video_route_policy: { ...defaultVideoRoutePolicy(), models: { "seedance-2-fast": { route: "alternate" } } } }
+    const bare = gv({ provider: undefined, resolution: undefined })
+    const held = await hold(bare, { prompt: "dance like this" })
+    expect(held).toBe(110)
+    expect(await estimate([bare], [])).toBe(held)
+    // Under that clip's own price id: a price set for 4 s clips alone reaches both.
+    h.settings = { ...h.settings, service_margin_percent: { "seedance-2-fast:4s": 120 } }
+    const setApart = await hold(bare, { prompt: "dance like this" })
+    expect(setApart).toBe(220)
+    expect(await estimate([bare], [])).toBe(setApart)
   })
 
   it("a decline over the run's media (the default adaptive ratio with no frame wired) is priced at the route's quote, never refused on what the estimate cannot see", async () => {

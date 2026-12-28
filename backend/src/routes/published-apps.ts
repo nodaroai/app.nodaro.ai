@@ -30,6 +30,7 @@ import { findUnpublishableNodeTypes, unpublishableNodesMessage } from "../lib/su
 import { sendCredentialUnbound, unboundCredentialUsesFor } from "../lib/credential-gate.js"
 import { resolveCanvasResultIds } from "../lib/canvas-result-ids.js"
 import { exposedListNodeIds, exposedMediaNodeIds, exposedTextCaps } from "../lib/exposed-text-caps.js"
+import { componentListInputIds, componentPictureInputIds, componentTextInputIds } from "../lib/component-picture-inputs.js"
 import { ugcPublishedGraph, type UgcPublishedGraph } from "../lib/ugc-composed-graph.js"
 
 /**
@@ -699,8 +700,10 @@ export async function publishedAppsRoutes(app: FastifyInstance) {
     // its slug): a publish the listing refuses — a metered LLM model with no price (R49) — writes nothing.
     const speechTextCaps = exposedTextCaps(workflow.settings as Record<string, unknown> | null, snapshotNodes as EstimateNode[])
     const replaceableMediaNodeIds = exposedMediaNodeIds(workflow.settings as Record<string, unknown> | null, snapshotNodes as EstimateNode[])
-    // A List the app user fills is listed per further item (decided 2026-10-07).
-    const exposedLists = exposedListNodeIds(workflow.settings as Record<string, unknown> | null, snapshotNodes as EstimateNode[])
+    // A List the app user fills is listed per further item (decided 2026-10-07). A component's are those among its inputs.
+    const exposedLists = publishType === "component"
+      ? componentListInputIds(shippedComponentMetadata, snapshotNodes as EstimateNode[])
+      : exposedListNodeIds(workflow.settings as Record<string, unknown> | null, snapshotNodes as EstimateNode[])
     // A range (decided 2026-10-14): "from" the saved settings, "up to" the most a
     // run can cost over the choices the app's user has (its exposed fields).
     let listingSplit: Awaited<ReturnType<typeof estimateWorkflowListingCredits>>
@@ -710,6 +713,9 @@ export async function publishedAppsRoutes(app: FastifyInstance) {
         speechTextCaps,
         replaceableMediaNodeIds,
         exposedListNodeIds: exposedLists,
+        // A component's picture and text inputs are filled by the workflow that uses it: listed as given, and
+        // in the "up to" as left out.
+        ...(publishType === "component" ? { pictureInputNodeIds: componentPictureInputIds(shippedComponentMetadata), textInputNodeIds: componentTextInputIds(shippedComponentMetadata) } : {}),
         snapshotSettings: published.settings as Record<string, unknown> | null,
         // An app's choice its model's video route refuses is left out of the "up to", stored with the
         // version and refused on every run of it (lib/app-left-out-choice-refusal.ts). A component's and

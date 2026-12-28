@@ -15,7 +15,6 @@ import { describe, it, expect, vi } from "vitest"
 
 vi.mock("@/ee/hooks/use-model-credits", () => ({
   getCachedCredits: vi.fn(),
-  getCachedVideoProCredits: vi.fn(),
 }))
 
 import { estimateNodeCredits, NODE_CREDIT_COSTS } from "../types"

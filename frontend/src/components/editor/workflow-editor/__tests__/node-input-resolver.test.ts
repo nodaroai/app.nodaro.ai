@@ -18,6 +18,32 @@ import type { SceneNodeType, WorkflowEdge, WorkflowNode } from "@/types/nodes"
 import { workflowNode as makeNode, workflowEdge as makeEdge } from "@/test-utils/typed-mocks"
 
 // ---------------------------------------------------------------------------
+// A script's scenes, by the range or the list its wire picks
+// ---------------------------------------------------------------------------
+
+describe("resolveNodeInputs — the scenes a wire picks of a script", () => {
+  const scenes = [1, 2, 3].map((n) => ({ imagePrompt: `scene ${n}`, generatedImages: [{ url: `https://cdn.example/${n}.png` }] }))
+  const script = makeNode("script", "generate-script", { generatedScript: { scenes } })
+  const target = makeNode("gi", "generate-image")
+  const wire = (data: Record<string, unknown>) => [makeEdge("script", "gi", { sourceHandle: "images", targetHandle: "prompt", data })]
+
+  it("one scene picked: one run, of that scene and its picture", () => {
+    for (const pick of [{ rangeFrom: "2", rangeTo: "2" }, { selectorMode: "list", listExpression: "2" }]) {
+      expect(getListInputForNode(target, [script, target], wire(pick))).toBeUndefined()
+      expect(resolveNodeInputs(target, [script, target], wire(pick))).toMatchObject({ prompt: "scene 2", referenceImageUrls: ["https://cdn.example/2.png"] })
+    }
+  })
+
+  it("two scenes picked: a run each", () => {
+    expect(getListInputForNode(target, [script, target], wire({ rangeFrom: "2", rangeTo: "3" }))).toEqual(["scene 2", "scene 3"])
+  })
+
+  it("a pick that names none hands on nothing", () => {
+    expect(resolveNodeInputs(target, [script, target], wire({ rangeFrom: "3", rangeTo: "1" })).prompt).toBeUndefined()
+  })
+})
+
+// ---------------------------------------------------------------------------
 // resolveNodeInputs
 // ---------------------------------------------------------------------------
 

@@ -183,7 +183,9 @@ vi.mock("@/lib/prompt-builder", () => ({
   buildScenePrompt: () => "scene prompt",
 }))
 
-vi.mock("../node-input-resolver", () => ({
+vi.mock("../node-input-resolver", async (importOriginal) => ({
+  // The rest is real: a video's own Run picks its frames and references from the inputs below.
+  ...(await importOriginal<typeof import("../node-input-resolver")>()),
   resolveNodeInputs: (...args: unknown[]) => mockResolveNodeInputs(...args),
   // The generate-video re-type cases below run the full text-to-video
   // composition path (resolveVideoPromptMentions), which unconditionally

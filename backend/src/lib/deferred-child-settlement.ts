@@ -1,6 +1,6 @@
 import { supabase } from "./supabase.js"
 import { hasCredits } from "./config.js"
-import { heldCommitArgs, type HeldCommitReplay } from "./job-policy.js"
+import { addonRefundArgs, heldCommitArgs, type HeldCommitReplay } from "./job-policy.js"
 import { settleFinalized } from "./finalized-settle.js"
 import { coveredMarkOf } from "./covered-step.js"
 import { getAppSettings } from "./app-settings.js"
@@ -127,9 +127,9 @@ export function deferredSettlementOf(heldCompletionFields: unknown): DeferredSet
 
 /**
  * Finalize's step-5 settlement, shared verbatim with a deferred child's settle
- * so the two cannot drift: the loop-trim add-on comes off (reserved − add-on)
- * when the smart-loop-cut failed on a single-node run, else the commit
- * through `heldCommitArgs` — the mapping the review approve replays too.
+ * so the two cannot drift: an add-on that was not delivered on a single-node
+ * run comes off the hold (`addonRefundArgs`), else the commit through
+ * `heldCommitArgs` — the mappings the review approve replays too.
  */
 export async function settleFinalizedJobCredits(args: {
   jobId: string
@@ -149,8 +149,9 @@ export async function settleFinalizedJobCredits(args: {
  * same branches `commitJobCredits` takes (a covered step → 0; a metered USD
  * cost → its actual plus the add-on, also with `collectOverHold`, where the
  * settle charges that actual above the hold when the payer can pay it; a
- * count-based measure → its marked-up base, never above the reservation;
- * otherwise the reservation). A parity test holds it to the real settle.
+ * count-based measure → its marked-up base, never above the reservation; an
+ * add-on not delivered → the reservation without it; otherwise the
+ * reservation). A parity test holds it to the real settle.
  * Undefined when it cannot be told (a managed reservation, which settles
  * itself, or an unreadable log).
  */
@@ -181,9 +182,12 @@ export async function plannedCommitCredits(
     if (routed.kind === "confirmed") return routed.credits
     if (routed.kind === "pending") return undefined
   }
-  const loopTrimRefund = commit.loopTrimAddonRefundCredits ?? 0
-  if (commit.meteredBaseCredits == null && loopTrimRefund > 0 && !workflowExecutionId) {
-    return reserved === undefined ? undefined : Math.max(0, reserved - loopTrimRefund)
+  const undelivered = addonRefundArgs(commit, workflowExecutionId)
+  if (undelivered) {
+    if (reserved === undefined) return undefined
+    const { heldWithoutAddon } = await import("../ee/billing/charged-base.js")
+    const [loopTrim, voice = 0] = undelivered
+    return heldWithoutAddon(reserved, loopTrim + voice, await getAppSettings(), action)
   }
   const [cost, extra, metered] = heldCommitArgs(commit, providerCost)
   if (metered && cost && cost > 0) {

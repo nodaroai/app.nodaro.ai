@@ -14,7 +14,7 @@
  * app-settings at module load time, so all of those need a stub just to
  * import `computeEditVideoProCreditOverride` — even though these tests never
  * call `executeNode()` and never touch most of those mocks directly. The ee
- * pricing helper (`edit-video-pro-credits.js`) is mocked because it's loaded
+ * pricing helper (`video-pro-run-pricing.js`) is mocked because it's loaded
  * via DYNAMIC `import()` inside the SUT (the core/ee boundary escape hatch —
  * mocking the module id intercepts the dynamic import too).
  */
@@ -72,7 +72,7 @@ vi.mock("@/lib/app-settings.js", () => ({ getAppSettings: mockGetAppSettings }))
 // The ee billing helper is loaded via DYNAMIC import in node-executor;
 // mocking the module id intercepts that dynamic import too (same pattern
 // generate-video-pro-dispatch.test.ts uses for its own ee helper).
-vi.mock("@/ee/billing/edit-video-pro-credits.js", () => ({
+vi.mock("@/ee/billing/video-pro-run-pricing.js", () => ({
   computeEditVideoProPricing: mockComputeEvpPricing,
 }))
 

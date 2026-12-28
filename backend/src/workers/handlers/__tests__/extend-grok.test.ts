@@ -171,7 +171,7 @@ beforeEach(() => {
   mocks.mockCleanupWorkDir.mockResolvedValue(undefined)
   mocks.mockDownloadFile.mockResolvedValue(undefined)
   mocks.mockMakeOnTaskCreated.mockReturnValue(ON_TASK_CREATED)
-  mocks.mockRunGrokExtend.mockResolvedValue({ url: GROK_URL, kieTaskId: "task-grok-ext-1", providerMs: 52_000 })
+  mocks.mockRunGrokExtend.mockResolvedValue({ url: GROK_URL, kieTaskId: "task-grok-ext-1", providerMs: 52_000, cost: 0.31, costBasis: "provider_bill" })
   mocks.mockWatermarkLocalVideoAndUpload.mockResolvedValue({ videoUrl: R2_URL })
   mocks.mockUploadVideoMaybeWatermark.mockResolvedValue({ videoUrl: R2_URL })
   mocks.mockGenerateAndUploadThumbnail.mockResolvedValue("https://r2.example.com/images/thumb.png")
@@ -190,7 +190,7 @@ describe("grok-extend — what Grok is asked for", () => {
     await run({ prompt: "  keep the lantern swinging  ", duration: 10, resolution: "720p", sourceSec: 10.041667 })
     expect(mocks.mockRunGrokExtend).toHaveBeenCalledTimes(1)
     const [args, reconcileOpts] = mocks.mockRunGrokExtend.mock.calls[0]!
-    expect(args).toEqual({ taskId: "task-grok-src", prompt: "  keep the lantern swinging  ", extendAtSec: 10.041667, extendSec: 10 })
+    expect(args).toEqual({ taskId: "task-grok-src", prompt: "  keep the lantern swinging  ", extendAtSec: 10.041667, extendSec: 10, sourceResolution: "720p" })
     expect(reconcileOpts).toMatchObject({ dimensions: { resolution: "720p" } })
     // Never another extend lane.
     expect(mocks.mockImageToVideo).not.toHaveBeenCalled()
@@ -241,7 +241,8 @@ describe("grok-extend — the deliverable", () => {
     expect(mocks.mockFinalizeJobWithMedia).toHaveBeenCalledTimes(1)
     const finalize = mocks.mockFinalizeJobWithMedia.mock.calls[0]![0]
     expect(finalize).toMatchObject({ jobId: "job-1", jobType: "extend-video", video: { videoUrl: R2_URL } })
-    expect(finalize.result).toMatchObject({ url: GROK_URL, cost: null, providerUsed: "grok-extend", kieTaskId: "task-grok-ext-1", providerMs: 52_000 })
+    // What the run cost, and where the figure came from, as the runner reads them off the task.
+    expect(finalize.result).toMatchObject({ url: GROK_URL, cost: 0.31, costBasis: "provider_bill", providerUsed: "grok-extend", kieTaskId: "task-grok-ext-1", providerMs: 52_000 })
     expect(finalize.extraOutputData).toEqual({ thumbnailUrl: "https://r2.example.com/images/thumb.png" })
     // The work folder is removed.
     expect(mocks.mockCleanupWorkDir).toHaveBeenCalledWith(WORK_DIR)

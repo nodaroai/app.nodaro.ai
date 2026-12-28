@@ -13,7 +13,7 @@ vi.mock("@/lib/supabase.js", () => ({
 }))
 
 import { chargedBlockMark, chargedBlockReplayOf, jobKeepsCharge, keepsCharge, keptHoldOf, readChargedBlock, readKeptHolds, withoutChargedBlockMark } from "../charged-block.js"
-import { HELD_COMMIT_REPLAY_KEYS, heldCommitArgs, type HeldCommitReplay } from "../job-policy.js"
+import { HELD_COMMIT_REPLAY_KEYS, addonRefundArgs, heldCommitArgs, type HeldCommitReplay } from "../job-policy.js"
 
 /** The completions a kept charge must settle like (approve's replay cases). */
 const COMPLETIONS: Record<string, HeldCommitReplay> = {
@@ -21,6 +21,7 @@ const COMPLETIONS: Record<string, HeldCommitReplay> = {
   "a metered provider cost": { metered: true, meteredCost: 0.42, extraNonProviderCredits: 0 },
   "a hold collected above": { metered: true, meteredCost: 1.25, collectOverHold: true },
   "a failed loop trim's add-on off": { metered: false, meteredCost: 0.3, extraNonProviderCredits: 4, loopTrimAddonRefundCredits: 4 },
+  "an undelivered voice's add-on off": { metered: false, meteredCost: 0.3, extraNonProviderCredits: 0, voicedAudioAddonRefundCredits: 40 },
   "a set that stored fewer pictures": { metered: undefined, meteredCost: 0.2, meteredBaseCredits: 18, extraNonProviderCredits: 2 },
 }
 
@@ -33,6 +34,8 @@ describe("the kept settlement inputs replay the completion's own commit", () => 
       expect(heldCommitArgs(stored, fallback)).toEqual(heldCommitArgs(commit, fallback))
     }
     expect(kept.loopTrimAddonRefundCredits).toBe(commit.loopTrimAddonRefundCredits)
+    expect(kept.voicedAudioAddonRefundCredits).toBe(commit.voicedAudioAddonRefundCredits)
+    for (const run of [null, "exec-1"]) expect(addonRefundArgs(stored, run)).toEqual(addonRefundArgs(commit, run))
   })
 
   it("keeps the replay keys only", () => {

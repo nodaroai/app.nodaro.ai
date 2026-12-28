@@ -275,8 +275,8 @@ describe("NODE_CREDIT_COSTS — new nodes", () => {
     expect(NODE_CREDIT_COSTS["suno-upload-extend"]).toBe(30)
   })
 
-  it("has speech-to-video at 30 credits", () => {
-    expect(NODE_CREDIT_COSTS["speech-to-video"]).toBe(30)
+  it("has speech-to-video at 150 credits, its default run's row", () => {
+    expect(NODE_CREDIT_COSTS["speech-to-video"]).toBe(150)
   })
 
 })

@@ -50,7 +50,8 @@ vi.mock("@/lib/render-queue.js", () => ({ renderQueue: { add: vi.fn().mockResolv
 vi.mock("@/workers/shared.js", () => ({ refundJobCredits: vi.fn().mockResolvedValue(undefined) }))
 
 import { computeGenerateVideoProCreditOverride } from "../node-executor.js"
-import { computeGenerateVideoProPricing, type GenerateVideoProPricing } from "../../../ee/billing/generate-video-pro-credits.js"
+import type { GenerateVideoProPricing } from "../../../ee/billing/generate-video-pro-credits.js"
+import { computeGenerateVideoProPricing } from "../../../ee/billing/video-pro-run-pricing.js"
 
 /** The pro engine's segment audio (`segment-audio.ts` `segmentGenerateAudio`, music-video silence on). */
 function engineSegmentAudio(lever: { generateAudio?: boolean; keyframes: boolean; lipSync: boolean }): boolean | undefined {

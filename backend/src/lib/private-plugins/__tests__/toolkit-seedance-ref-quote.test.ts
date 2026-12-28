@@ -56,6 +56,13 @@ describe("tk.http.quoteSeedanceRefVideo", () => {
       .resolves.toEqual({ hold: 6270, expected: null })
   })
 
+  it.each(["seedance-2", "seedance-2-fast", "seedance-2-mini", "seedance-2-5"])("%s: a run that names no resolution is quoted at the 720p it renders", async (provider) => {
+    const args = { provider, duration: 8, durationsSec: [4.1] }
+    const unnamed = await quote(args)
+    expect(unnamed).toEqual(await quote({ ...args, resolution: "720p" }))
+    expect(unnamed.hold).toBeGreaterThan((await quote({ ...args, resolution: "480p" })).hold)
+  })
+
   it("a draft is quoted at 480p, as the run sends it", async () => {
     // 480p -ref 340 / 8 = 42.5: hold ceil(42.5 × 10.1) = 430 → 473.
     const draft = await quote({ provider: "seedance-2-5", resolution: "1080p", draft: true, duration: -1, durationsSec: [4.1] })
