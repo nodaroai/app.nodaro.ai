@@ -164,6 +164,7 @@ function registerContinue(app: FastifyInstance, type: UseCaseNodeType): void {
             userId,
             graph: plan.graph,
             nodeIds: plan.nodeIds,
+            source: plan.source,
             overrides: continuationInputOverrides(plan.source, undefined),
             feeCredits: hasCredits() ? plan.feeCredits : 0,
             billingContext,
@@ -195,6 +196,7 @@ function registerContinue(app: FastifyInstance, type: UseCaseNodeType): void {
             edges: plan.graph.edges.map((e) => ({ ...e })),
             runNodeIds: plan.nodeIds,
             overrides: continuationInputOverrides(plan.source, plan.inputOverrides),
+            continuation: { source: async () => plan.source, sentOverrides: plan.inputOverrides },
             surface: { billingContext, webFreeMode },
           })
           if (credits && !credits.sufficient) {

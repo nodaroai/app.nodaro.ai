@@ -24,7 +24,7 @@ import {
   type UgcEstimateInput,
   type UgcEstimatePart,
 } from "@nodaro/render-rules"
-import { serverRunsOf } from "../../services/workflow-engine/video-run-start.js"
+import { serverRunsOf, type HandedOn } from "../../services/workflow-engine/video-run-start.js"
 
 interface GraphNode {
   readonly id?: string
@@ -60,14 +60,16 @@ export interface UgcRunSetVideo {
 
 /** What a caller knows of a run beside its graph. */
 interface RunKnown<N> {
-  /** How often it runs a node: of what its user fills in, or an earlier run left, the graph says nothing. */
+  /** How often it runs a node, counted already. */
   readonly runsOf?: (node: N) => number
+  /** Else what the run it goes on from left the nodes it does not make (`continuationSeeds`). */
+  readonly handedOn?: HandedOn
 }
 
-/** How often a run that re-runs `rerunIds` runs a node, as its graph says: as often as the node's Repeat where the wires are not known. */
-function runsInGraph(nodes: ReadonlyArray<GraphNode>, edges: ReadonlyArray<GraphEdge> | undefined, rerunIds: ReadonlySet<string>): (node: GraphNode) => number {
+/** How often a run that re-runs `rerunIds` runs a node: as often as the node's Repeat where the wires are not known. */
+function runsInGraph(nodes: ReadonlyArray<GraphNode>, edges: ReadonlyArray<GraphEdge> | undefined, rerunIds: ReadonlySet<string>, handedOn?: HandedOn): (node: GraphNode) => number {
   const wires = edges?.filter((e): e is FanOutGraphEdge => !!e.source && !!e.target)
-  const { nodeRuns } = serverRunsOf(nodes.flatMap((n) => (n.id ? [{ ...n, id: n.id }] : [])), wires, rerunIds)
+  const { nodeRuns } = serverRunsOf(nodes.flatMap((n) => (n.id ? [{ ...n, id: n.id }] : [])), wires, rerunIds, undefined, undefined, handedOn)
   return ({ id, type, data }) => nodeRuns(id)?.count ?? nodeRepeats(type, data as Record<string, unknown> | undefined)
 }
 
@@ -98,7 +100,7 @@ export function ugcGraphVideos<N extends GraphNode>(
   if (!run) return []
   // The nodes a whole run re-runs: every node but a frozen one, as the per-node sum reads it.
   const rerunIds = new Set(nodes.flatMap((n) => (n.id !== undefined && !isFrozen(n) ? [n.id] : [])))
-  const runsOf = runsReader(nodes, opts.runsOf ?? runsInGraph(nodes, edges, rerunIds))
+  const runsOf = runsReader(nodes, opts.runsOf ?? runsInGraph(nodes, edges, rerunIds, opts.handedOn))
   return run.chains.map((c) => ({
     chain: c.chain,
     inputs: [ugcChainInput(c.chain, nodes, edges, opts.overrides ? { overrides: opts.overrides } : {}).input],
@@ -155,7 +157,7 @@ export function ugcRunSetVideos<N extends GraphNode>(
   const executed = nodes.filter((n) => n.id !== undefined && runNodeIds.has(n.id))
   const run = ugcEstimateRunParts(executed, nodes, edges)
   if (!run) return []
-  const runsOf = runsReader(nodes, known.runsOf ?? runsInGraph(nodes, edges, runNodeIds))
+  const runsOf = runsReader(nodes, known.runsOf ?? runsInGraph(nodes, edges, runNodeIds, known.handedOn))
   return run.chains.map((c) => {
     // The plan handed on may be newer than the one the graph holds: never under the script re-run.
     const scriptId = c.chain.scriptId

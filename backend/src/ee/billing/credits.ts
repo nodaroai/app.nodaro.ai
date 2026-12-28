@@ -11117,6 +11117,8 @@ export function estimateRunSetFigures(
   onNode?: NodeTally,
   /** Seedance drafts the run finalizes without making them (`WorkflowEstimateOptions.existingDrafts`). */
   existingDrafts?: ExistingSeedanceDrafts,
+  /** What the run it goes on from left the nodes this one does not make (`WorkflowEstimateOptions.handedOn`). */
+  handedOn?: HandedOn,
 ): Promise<RunFigures> {
   // The run's graph, its overrides (a Render final's continuation) merged: never re-read as a saved graph.
   return estimateRunGraphFigures(nodes, edges, {
@@ -11124,6 +11126,7 @@ export function estimateRunSetFigures(
     ...(pricedElsewhereNodeIds && pricedElsewhereNodeIds.size > 0 ? { pricedElsewhereNodeIds } : {}),
     ...usecaseExpandFlags(viewer),
     ...(existingDrafts ? { existingDrafts } : {}),
+    ...(handedOn ? { handedOn } : {}),
   }, onNode)
 }
 
@@ -11142,13 +11145,15 @@ export async function estimateRunSetCreditsWithoutUgc(
   viewer?: UseCaseViewerFlags,
   /** Seedance drafts the run finalizes without making them (`WorkflowEstimateOptions.existingDrafts`). */
   existingDrafts?: ExistingSeedanceDrafts,
+  /** What the run it goes on from left the nodes this one does not make (`WorkflowEstimateOptions.handedOn`). */
+  handedOn?: HandedOn,
 ): Promise<number> {
   const edges = bypassTeleports(nodes, withNamedHandles(rawEdges))
   const prices = hasCredits()
     ? await withExistingSeedanceDrafts(await withLengthPricedUploads(await getChargedPriceTable(), nodes, edges, undefined, runNodeIds), nodes, edges, runNodeIds, existingDrafts)
     : STATIC_BASE_PRICES
   const covered = new Set(ugcChains(nodes, edges).flatMap((c) => c.members.map((m) => m.id)))
-  return sumWorkflowEstimate(nodes, edges, prices, { runNodeIds, ...usecaseExpandFlags(viewer) }, (n) => UGC_NODE_TYPES.has(n.type) || (n.id !== undefined && covered.has(n.id)))
+  return sumWorkflowEstimate(nodes, edges, prices, { runNodeIds, ...usecaseExpandFlags(viewer), ...(handedOn ? { handedOn } : {}) }, (n) => UGC_NODE_TYPES.has(n.type) || (n.id !== undefined && covered.has(n.id)))
 }
 
 /**

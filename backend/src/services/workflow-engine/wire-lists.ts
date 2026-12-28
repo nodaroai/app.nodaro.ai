@@ -118,7 +118,10 @@ export function heldNodeList(
   }
   if (read === "runs" && node.type === "generate-script" && sourceHandle === "images") return scenePromptsFor(state)
   if (read === "runs" && node.type === "split-text") return state.output?.splitResults
-  return wireListsFor(node, sourceHandle, state).rows
+  const { rows } = wireListsFor(node, sourceHandle, state)
+  // Runs that left JSON alone (a web scrape's) have no value in their rows: the list is then the JSON they hold. A plan's blank rows are the clips dropped from it.
+  const isJson = read === "runs" && node.type !== "edit-plan" && !savedDataAllowed(state) && rows?.every((row) => row === "")
+  return isJson ? (jsonArrayItems(state.output?.json) ?? rows) : rows
 }
 
 /** A script's scenes as its `images` pip hands them on: each scene's picture prompt. */

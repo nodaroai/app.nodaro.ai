@@ -16,7 +16,7 @@ import { getListFanOutForNode, resolveNodeInputs } from "../input-resolver.js"
 import { extractSavedNodeOutput, fanOutIterationValue, heldOutputOf } from "../output-extractor.js"
 import { seededFromSavedData } from "../saved-data.js"
 import type { NodeExecutionState, NodeOutput, SimpleEdge, SimpleNode } from "../types.js"
-import { serverRunsOf } from "../video-run-start.js"
+import { serverRunsOf, type HandedOn } from "../video-run-start.js"
 
 /** A graph as the orchestrator loads it: every wire that leaves a Teleport pair re-pointed at the node behind it. */
 export interface LoadedGraph {
@@ -39,13 +39,13 @@ export interface RunResults {
   readonly outputs?: Readonly<Record<string, NodeOutput>>
 }
 
-/** The state a run finds each node in: what a node the run executes made of its runs, what any other holds. A node comes after the ones it reads. */
-export function statesOf(results: RunResults, graph: LoadedGraph, rerunIds: ReadonlySet<string>): Record<string, NodeExecutionState> {
+/** The state a run finds each node in: what a node the run executes made of its runs, what any other holds, or was left by the run it goes on from. A node comes after the ones it reads. */
+export function statesOf(results: RunResults, graph: LoadedGraph, rerunIds: ReadonlySet<string>, handedOn?: HandedOn): Record<string, NodeExecutionState> {
   const { nodes, edges } = graph
   const states: Record<string, NodeExecutionState> = {}
   for (const n of nodes) {
     if (n.type === "group" || n.type === "collect") continue
-    if (!isRun(n, rerunIds)) states[n.id] = seededFromSavedData(heldOutputOf(n))
+    if (!isRun(n, rerunIds)) states[n.id] = handedOn?.get(n.id) ?? seededFromSavedData(heldOutputOf(n))
     else if (isTeleportNodeType(n.type)) states[n.id] = { status: "completed", output: executeTeleporterPassthrough(n, resolveNodeInputs(n, edges, states, nodes)) }
     else states[n.id] = madeBy(n, results, planOf(n, graph, states)?.items.length)
   }
@@ -82,10 +82,14 @@ export interface NodeCount {
 }
 
 /** Each node that the run executes, with the runs a price counts of it and those the server makes. */
-export function countedAndMade(graph: Pick<StartGraph, "nodes" | "wires"> & RunResults, rerunIds: ReadonlySet<string> = new Set(graph.nodes.map((n) => n.id))): readonly NodeCount[] {
+export function countedAndMade(
+  graph: Pick<StartGraph, "nodes" | "wires"> & RunResults,
+  rerunIds: ReadonlySet<string> = new Set(graph.nodes.map((n) => n.id)),
+  handedOn?: HandedOn,
+): readonly NodeCount[] {
   const server = loaded(graph)
-  const states = statesOf(graph, server, rerunIds)
-  const { nodeRuns } = serverRunsOf(graph.nodes, graph.wires, rerunIds)
+  const states = statesOf(graph, server, rerunIds, handedOn)
+  const { nodeRuns } = serverRunsOf(graph.nodes, graph.wires, rerunIds, undefined, undefined, handedOn)
   return server.nodes.filter((n) => isRun(n, rerunIds)).map((n) => {
     const { count, open } = nodeRuns(n.id)!
     const models = providersOfRun(n, graph.nodes, graph.wires, count)?.length ?? 1
