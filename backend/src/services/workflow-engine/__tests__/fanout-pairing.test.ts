@@ -152,7 +152,7 @@ describe("only an Each wire fans out — the same answer in both engines", () =>
     const nodes = [table(rows), genImage()]
     const bundle = edge("e-n", "list1", "col_b", "gi1", "negative", { outputMode: "all" })
     const fanOut = getListFanOutForNode(nodes[1], [bundle, PROMPT_EDGE], {}, nodes)
-    expect(fanOut).toEqual({ items: ["PROMPT-1", "PROMPT-2", "PROMPT-3"], rowIndices: [0, 1, 2], targetHandle: "prompt" })
+    expect(fanOut).toEqual({ items: ["PROMPT-1", "PROMPT-2", "PROMPT-3"], rowIndices: [0, 1, 2], targetHandle: "prompt", wireIds: expect.any(Array) })
   })
 })
 
@@ -256,7 +256,7 @@ describe("an empty entry of ANY list source contributes nothing — it never fal
     const target = node("i2v", "image-to-video", { label: "I2V", prompt: "slow push in" })
     const wires = [edge("e-i", "gen", "image", "i2v", "image", { outputMode: "each" })]
     const fanOut = getListFanOutForNode(target, wires, states, [upstream, target])
-    expect(fanOut).toEqual({ items: ["https://cdn/u1.png", "https://cdn/u3.png"], rowIndices: [0, 2], targetHandle: "image" })
+    expect(fanOut).toEqual({ items: ["https://cdn/u1.png", "https://cdn/u3.png"], rowIndices: [0, 2], targetHandle: "image", wireIds: ["e-i"] })
     const plan = planFanOut(fanOut, target.type, target.data)!
     const urls = plan.items.map((_, k) =>
       (resolveFanOutIterationInputs(target, plan, k, wires, states, [upstream, target]) as unknown as Record<string, unknown>).imageUrl,
@@ -388,7 +388,7 @@ describe("LLM JSON -> 2x Extract Field -> one Generate Image", () => {
     const { fanOut, iterations } = runFanOut(target, [...llmEdges, ...direct], [llm, exP, exN, target], states)
     // Read through its compact list the prompt list would have 2 rows, fall out of
     // the negatives' 3-row space, and the NEGATIVE list would drive the fan-out.
-    expect(fanOut).toEqual({ items: ["PROMPT-1", "", "PROMPT-3"], rowIndices: [0, 1, 2], targetHandle: "prompt" })
+    expect(fanOut).toEqual({ items: ["PROMPT-1", "", "PROMPT-3"], rowIndices: [0, 1, 2], targetHandle: "prompt", wireIds: expect.any(Array) })
     expect(iterations.map((i) => i.overridePrompt)).toEqual(["PROMPT-1", undefined, "PROMPT-3"])
     expect(iterations.map((i) => i.negativePrompt)).toEqual(["NEG-1", "NEG-2", "NEG-3"])
   })

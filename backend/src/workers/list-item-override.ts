@@ -1,19 +1,18 @@
-import { fanOutTextFeedsPrompt, fanOutUrlItemIsText } from "@nodaro/shared/workflow"
-import { drivingLinkMedium } from "@nodaro/render-rules"
+import { fanOutTextFeedsPrompt, isFanOutUrlItem } from "@nodaro/shared/workflow"
+import { linkLandsAs } from "@nodaro/render-rules"
 import type { ResolvedInputs } from "../services/workflow-engine/types.js"
 
-/** Apply a single list fan-out item to resolved inputs. Text items set both
- *  `prompt` (legacy wire path) and `overridePrompt` (highest-precedence for the
- *  typed-primary helper); URL items set the matching media field and MUST NOT
- *  set overridePrompt. Caller handles REPEAT_PLACEHOLDER / provider sentinels
+/** The words of a fan-out item, as the run's prompt: both `prompt` (what the wires
+ *  bring) and `overridePrompt` (above a typed prompt). An item that is a link to a
+ *  file writes nothing: the wire's own reading placed it on the input the wire is on
+ *  (`resolveNodeInputs`). Caller handles REPEAT_PLACEHOLDER / provider sentinels
  *  before calling.
  *
- *  `lane` is where the DRIVING list is wired: the target node's type and the
- *  handle on it. A text list that drives through a lane the resolver routes
- *  elsewhere (`negative`, `system-prompt`, an avatar's `script`, …) is NOT a
- *  prompt: the per-row resolution already delivered it to its own input, and
- *  writing it into `prompt` too generated every image FROM the negative text.
- *  Omitted (older callers) = a prompt, as before. */
+ *  `lane` is where the DRIVING list is wired: the target node's type and the handle
+ *  on it. It says whether a link is a file there (on Save to Collection's `in` it is
+ *  the record, on Generate Text's prompt a page to read), and whether words are a
+ *  prompt at all: on `negative`, `system-prompt`, an avatar's `script`, … they are
+ *  not, and the wire's own reading delivered them. Omitted (older callers) = a prompt. */
 export function overrideInputWithListItem(
   inputs: ResolvedInputs,
   item: string,
@@ -21,13 +20,9 @@ export function overrideInputWithListItem(
 ): void {
   // An empty cell overrides nothing — the row simply has no value for this input.
   if (item.trim().length === 0) return
-  // On a lane where a link IS the item (Save to Collection's `in`), it stays
-  // the item: the record's link, not a picture to attach.
-  const medium = lane && fanOutUrlItemIsText(lane.nodeType, lane.targetHandle) ? undefined : drivingLinkMedium(item)
-  if (medium === "video") inputs.videoUrl = item
-  else if (medium === "audio") inputs.audioUrl = item
-  else if (medium === "image") inputs.imageUrl = item
-  else if (!lane || fanOutTextFeedsPrompt(lane.nodeType, lane.targetHandle)) {
+  const { nodeType, targetHandle } = lane ?? { nodeType: undefined, targetHandle: "prompt" }
+  if (isFanOutUrlItem(item) && linkLandsAs(item, { type: nodeType ?? "", handle: targetHandle }, true).file) return
+  if (!lane || fanOutTextFeedsPrompt(nodeType, targetHandle)) {
     inputs.prompt = item
     inputs.overridePrompt = item
   }

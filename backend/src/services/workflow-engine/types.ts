@@ -10,7 +10,7 @@ import type { NodeExecutionStatus, NodeExecutionStateWire, NodeSkipReason } from
 import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
 import type { VideoOverlayWarning } from "@nodaro/shared/video"
 import type { RenderQuality, RunResultRowStamp } from "@nodaro/shared/nodes"
-import type { UnitInputValue, UseCaseCamerasReport } from "@nodaro/render-rules"
+import type { UnitInputValue, UseCaseCamerasReport, WiredPicture } from "@nodaro/render-rules"
 
 // ---------------------------------------------------------------------------
 // Node execution state (stored in workflow_executions.node_states JSONB)
@@ -656,6 +656,12 @@ export interface SimpleEdge {
 // ---------------------------------------------------------------------------
 
 export interface ResolvedInputs {
+  /** Every picture the wires brought as a frame, the main picture or a reference, with the wire and the
+   *  drawn source of each, in wire order. What an order set by hand, a picture's name and `{image:N}`
+   *  are read against, so no source is asked again. */
+  wiredPictures?: readonly WiredPicture[]
+  /** The wires whose lists make this node's runs, the driving one last (`FanOutPlan.wireIds`). */
+  drivingWires?: readonly string[]
   /** Slideshow: transition pick from a wired transition PARAMETER node
    *  (value routing, not a prompt hint — the suno-voice personaId precedent).
    *  Resolved to the combine/xfade vocabulary in the payload builder. */

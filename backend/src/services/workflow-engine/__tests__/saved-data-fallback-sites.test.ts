@@ -42,16 +42,16 @@ const FIELD_SCOPE = (where: string) =>
 /** File → how many reads of saved node data it makes, and why each is allowed. */
 const EXPECTED: Record<string, { count: number; why: string }> = {
   "services/workflow-engine/input-resolver.ts": {
-    count: 8,
+    count: 5,
     why: [
-      "calls: getSavedNodeOutput (its one caller asks savedDataAllowed), fan-out steps 5b and 6 (after the !savedOk branch), Suno ids (behind savedDataAllowed), Split into Chunks' parts x2 — a wire's value and fan-out step 3a (splitMediaPartsFor reads this run's output first, its saved parts only behind savedDataAllowed)",
+      "calls: getSavedNodeOutput (its one caller asks savedDataAllowed), Suno ids (behind savedDataAllowed), what a wire with no pip from Split into Chunks counts as (splitMediaPartsFor reads this run's output first, its saved parts only behind savedDataAllowed)",
       "fields: readSunoIdsFromData itself (its caller asks), producedVideoIn (behind savedDataAllowed)",
     ].join("; "),
   },
   "services/workflow-engine/wire-lists.ts": {
-    count: 7,
+    count: 9,
     why: [
-      "calls: usecasePlanListFor's usecaseSavedNodeOutput (a use-case node's reviewed plan list, behind savedDataAllowed), a connected List column's accumulated results (behind savedDataAllowed; Extract Field / JSON Process go through savedListFor instead), Split into Chunks' parts x2 — a wire's list and a connected List column (as in input-resolver.ts)",
+      "calls: usecasePlanListFor's usecaseSavedNodeOutput (a use-case node's reviewed plan list, behind savedDataAllowed), a connected List column's accumulated results (behind savedDataAllowed; Extract Field / JSON Process go through savedListFor instead), Split into Chunks' parts x4 — a wire's list for an estimate and for a run, a connected List column, and the part a wire shows (splitMediaPartsFor, as in input-resolver.ts)",
       "fields: Selector picked/rest (selectorChannelFor) and Generate Text items (resolveLlmChatItems), all behind savedDataAllowed",
     ].join("; "),
   },
@@ -63,7 +63,6 @@ const EXPECTED: Record<string, { count: number; why: string }> = {
     count: 12,
     why: "the saved-output reader itself (usecaseSavedNodeOutput), reached only through extractSavedNodeOutput — fields: its generatedVideoUrl / generatedAudioUrl / generatedText reads, a no-plan type's (Speaker Layout's) generatedJson as held (the edit its render drew; no review applies), and a list-result node's saved deliveries (__listResults, Trailer's formats); calls: editPlanSavedOutput (a use-case node's plan with the person's review applied)",
   },
-  "services/workflow-engine/node-ref-map.ts": { count: 1, why: "fields: Split Text's split for a list ref (behind savedDataAllowed)" },
   "services/workflow-engine/payload-builder.ts": {
     count: 3,
     why: [

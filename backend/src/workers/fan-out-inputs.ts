@@ -14,10 +14,11 @@ import { overrideInputWithListItem } from "./list-item-override.js"
  * testable without a queue, a database or a provider.
  *
  *   - every wire is resolved on the iteration's ROW (`plan.rows[k]`), not on its
- *     iteration number: with Repeat xN the copies of a row share that row, and a
- *     row the driving list skipped (empty cell) keeps its number for the others;
- *   - the driving item is then applied as an override through the handle the
- *     driving list is wired to (`plan.targetHandle`).
+ *     iteration number: with Repeat xN the copies of a row share that row, a row
+ *     the driving list skipped (empty cell) keeps its number for the others, and an
+ *     iteration that no list makes has none. A file lands there, on its own input;
+ *   - the words of the driving item are then the run's prompt, where the handle the
+ *     driving list is wired to (`plan.targetHandle`) feeds it.
  *
  * Repeat / provider sentinels carry no value — the normal upstream inputs stand.
  */
@@ -30,7 +31,7 @@ export function resolveFanOutIterationInputs(
   allNodes: SimpleNode[],
   triggerData?: Record<string, unknown>,
 ): ResolvedInputs {
-  const inputs = resolveNodeInputs(node, edges, nodeStates, allNodes, triggerData, plan.rows[k] ?? k)
+  const inputs = resolveNodeInputs(node, edges, nodeStates, allNodes, triggerData, plan.rows[k], plan.wireIds)
   const item = plan.items[k]
   if (item === REPEAT_PLACEHOLDER) return inputs
   // Provider-fanout sentinel — the provider swap happens at the executeNode call

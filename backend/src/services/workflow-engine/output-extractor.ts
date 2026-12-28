@@ -110,6 +110,15 @@ export interface ExtractContext {
   /** This run's node states: a Group / Collect member that ran or was gated
    *  is read from here, never from its saved data (saved-data.ts). */
   nodeStates: Record<string, NodeExecutionState>
+  /** What a wire into a Collect hands on, by its own pip and mode (wire-lists.ts); without it, the value its source shows. */
+  valuesOn?: (edge: SimpleEdge, source: SimpleNode) => readonly string[]
+}
+
+/** What a Group or a Collect holds of each kind, in order. */
+export function aggregateBuckets(node: SimpleNode, context: ExtractContext): AggregationBuckets {
+  return node.type === "group"
+    ? computeBackendGroupBuckets(node, context.nodes, context.nodeStates)
+    : computeBackendCollectBuckets(node, context)
 }
 
 /**
@@ -150,9 +159,7 @@ function computeBackendGroupBuckets(
  */
 function computeBackendCollectBuckets(
   collect: SimpleNode,
-  allNodes: SimpleNode[],
-  edges: SimpleEdge[],
-  nodeStates: Record<string, NodeExecutionState>,
+  { nodes: allNodes, edges, nodeStates, valuesOn }: ExtractContext,
 ): AggregationBuckets {
   const incoming = edges.filter(
     (e) => e.target === collect.id && isCollectInEdge(e),
@@ -169,11 +176,9 @@ function computeBackendCollectBuckets(
     if (!src) continue
     const t = getOutputType(src.type)
     if (!isAggregateableType(t)) continue
-    const out = memberOutput(src, nodeStates)
-    if (!out) continue
-    const val = out.text ?? out.imageUrl ?? out.videoUrl ?? out.audioUrl
-    if (!val) continue
-    members.push({ nodeId: src.id, type: t, value: val })
+    const out = valuesOn ? undefined : memberOutput(src, nodeStates)
+    const shown = out && (out.text ?? out.imageUrl ?? out.videoUrl ?? out.audioUrl)
+    for (const value of valuesOn?.(e, src) ?? (shown ? [shown] : [])) members.push({ nodeId: src.id, type: t, value })
   }
   return aggregateByType(members)
 }
@@ -194,7 +199,7 @@ function extractPrimaryNodeOutput(node: SimpleNode): NodeOutput | undefined {
 }
 
 /** A Group / Collect member's value in this run: its state's output, else (only when allowed) its saved one. */
-function memberOutput(node: SimpleNode, nodeStates: Record<string, NodeExecutionState>): NodeOutput | undefined {
+export function memberOutput(node: SimpleNode, nodeStates: Record<string, NodeExecutionState>): NodeOutput | undefined {
   const state = nodeStates[node.id]
   if (state?.output) return state.output
   return savedDataAllowed(state) ? extractPrimaryNodeOutput(node) : undefined
@@ -433,9 +438,7 @@ export function extractSourceNodeOutput(
 
   if (type === "group" || type === "collect") {
     if (!context) return undefined
-    const buckets = type === "group"
-      ? computeBackendGroupBuckets(node, context.nodes, context.nodeStates)
-      : computeBackendCollectBuckets(node, context.nodes, context.edges, context.nodeStates)
+    const buckets = aggregateBuckets(node, context)
     const requestedType = parseGroupHandle(sourceHandle)
     if (!requestedType) return undefined
     const firstItem = buckets[requestedType][0]
@@ -644,9 +647,7 @@ export function extractSourceNodeOutputAsList(
 
   if (type === "group" || type === "collect") {
     if (!context) return undefined
-    const buckets = type === "group"
-      ? computeBackendGroupBuckets(node, context.nodes, context.nodeStates)
-      : computeBackendCollectBuckets(node, context.nodes, context.edges, context.nodeStates)
+    const buckets = aggregateBuckets(node, context)
     const requestedType = parseGroupHandle(sourceHandle)
     if (!requestedType) return undefined
     const items = buckets[requestedType]

@@ -181,7 +181,10 @@ describe("a List fed by a List that hands on exactly one item", () => {
     expect(runs).toBeUndefined()
   })
 
-  it("still gives the lines of a table's one typed cell, one run each", () => {
-    expect(read("generate-image", "prompt", list("a", [["a fox\nan owl"]], words), { into: words }).runs).toEqual(["a fox", "an owl"])
+  // A row of a List is one item, as the editor reads it: only a plain text splits into the rows of a column.
+  it("hands on a table's one typed cell whole, lines and all, in one run", () => {
+    const { inputs, runs } = read("generate-image", "prompt", list("a", [["a fox\nan owl"]], words), { into: words })
+    expect(inputs.prompt).toBe("a fox\nan owl")
+    expect(runs).toBeUndefined()
   })
 })
