@@ -271,19 +271,21 @@ export function runModelIds(
   executable: WorkflowNode[],
   allNodes: WorkflowNode[],
   rawEdges: WorkflowEdge[],
+  /** Who makes the run (`estimateRunCreditLines`): the prices it reads are asked for. */
+  engine: RunEngine = "server",
 ): string[] {
   // A use-case node: its chain's ids on the expanded graph, and its fee's.
   const expanded = expandedForEditor(allNodes, rawEdges)
   if (expanded) {
     return [...new Set([
-      ...runModelIds(expandedRun(executable, expanded), expanded.nodes, expanded.edges),
+      ...runModelIds(expandedRun(executable, expanded), expanded.nodes, expanded.edges, engine),
       ...executable.flatMap((n) => (isUseCaseNodeType(n.type) && paysFee(expanded, n.id) ? [usecaseFeeCreditId(n.type)] : [])),
     ])]
   }
   // The wires the lines are priced on, so each id they read is asked for.
   const edges = carriedEdges(allNodes, rawEdges)
   const runs = previewRunnable(executable, allNodes, edges)
-  const rerunIds = new Set(executable.map((n) => n.id))
+  const rerunIds = runIdsOf(executable, engine)
   return [...new Set([
     ...runs.flatMap((n) => {
       const quantity = getCostFactors(n, allNodes, edges, rerunIds)
@@ -590,5 +592,5 @@ export function usecaseNodeCredits(
 ): number {
   const node = nodes.find((n) => n.id === nodeId)
   if (!node || !isUseCaseNodeType(node.type)) return 0
-  return estimateRunCreditLines([node], nodes, edges, cachedCost).find((l) => l.nodeId === nodeId)?.credits ?? 0
+  return estimateRunCreditLines([node], nodes, edges, cachedCost, "browser").find((l) => l.nodeId === nodeId)?.credits ?? 0
 }
