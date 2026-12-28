@@ -10426,6 +10426,7 @@ export const en = {
   "ugc.price.unchecked": "The video's price could not be checked. This is the editor's own estimate, and the video may cost more.",
   "ugc.price.uncheckedHeld": "The video's price could not be checked again. This is the last price the server gave, and the video may cost more.",
   "ugc.price.uncheckedLength": "The saved script's length could not be read, so this price is for the length set on UGC Script. The video may cost more.",
+  "component.price.unchecked": "What a component in this run costs could not be checked in time. This counts the last price known for it, and the run may cost more.",
   "ugc.price.uncheckedTitle": "Run without a checked price?",
   "ugc.price.holdNote": "While the clips render, about twice their price is held. The part not used comes back when they finish.",
   "ugc.price.reuseNote": "Clips that have not changed are reused at no cost, so the run may cost less.",

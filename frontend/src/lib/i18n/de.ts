@@ -10141,6 +10141,7 @@ export const de: ChromeDict = {
   "ugc.price.unchecked": "Der Preis des Videos konnte nicht geprüft werden. Dies ist die eigene Schätzung des Editors, und das Video kann mehr kosten.",
   "ugc.price.uncheckedHeld": "Der Preis des Videos konnte nicht erneut geprüft werden. Dies ist der letzte Preis vom Server, und das Video kann mehr kosten.",
   "ugc.price.uncheckedLength": "Die Länge des gespeicherten Skripts konnte nicht gelesen werden, daher gilt dieser Preis für die im Node „UGC-Skript“ eingestellte Länge. Das Video kann mehr kosten.",
+  "component.price.unchecked": "Der Preis einer Komponente in diesem Lauf konnte nicht rechtzeitig geprüft werden. Gezählt wird der zuletzt bekannte Preis, der Lauf kann mehr kosten.",
   "ugc.price.uncheckedTitle": "Ohne geprüften Preis ausführen?",
   "ugc.price.holdNote": "Während die Clips gerendert werden, wird etwa das Doppelte ihres Preises reserviert. Der nicht genutzte Teil wird nach Abschluss zurückgebucht.",
   "ugc.price.reuseNote": "Unveränderte Clips werden kostenlos wiederverwendet, daher kann die Ausführung weniger kosten.",

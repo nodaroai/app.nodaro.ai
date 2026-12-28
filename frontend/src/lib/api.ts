@@ -11137,11 +11137,13 @@ export async function getMyLanes(opts: { workflowId?: string; signal?: AbortSign
 
 /** What a component's run costs at the given settings. */
 export interface ComponentEstimate {
-  /** With each of its picture inputs given. */
+  /** With each of its inputs given: the texts in `exposedSettings` as they are, any other as one line. */
   estimatedCredits: number
   /** With `emptyInputs` left empty; present only when that costs more. */
   estimatedCreditsWithoutPictures?: number
   estimatedCreditsIsEstimate?: boolean
+  /** The price grows with the length of a recording the run is given, which neither figure knows. */
+  estimatedCreditsGrowWithLength?: boolean
   /** What this caller's run pays the creator on top, in neither figure; absent when it pays nothing. */
   creatorFee?: { flatFee: number; percent: number }
 }
@@ -11151,8 +11153,9 @@ export async function estimateComponentCredits(
   params: {
     appSlug: string
     pinnedVersion?: number
+    /** What is set on its nodes, and the texts its inputs are known to be given. */
     exposedSettings?: Record<string, unknown>
-    /** The picture inputs the run leaves empty, by id; absent, all of them. */
+    /** The inputs the run leaves empty, by id; absent, all of them that no setting fills. */
     emptyInputs?: string[]
   },
   opts: { readonly signal?: AbortSignal } = {},

@@ -95,6 +95,7 @@ import {
   resolveVideoDepthProvider,
   VIDEO_DEPTH_LIMITS,
 } from "@nodaro/shared/media"
+import { HANDLE_PORT_SEPARATOR } from "@nodaro/shared/apps"
 import { PARAMETER_NODE_TYPES } from "@nodaro/shared/catalogs"
 import { pricedAsId } from "../../lib/retired-price-id.js"
 import { claimAnalysisOffer } from "../lib/analysis-offers.js"
@@ -5041,7 +5042,7 @@ export interface ChargedPriceTable {
   readonly uploadClipSec?: ReadonlyMap<string, number>
   /** The picture inputs filled before the run starts, by an app's user, a template's cloner or the workflow a
    *  component runs in: a video that starts from one is priced from a picture, though the saved graph holds none.
-   *  A List or a prompt among them is filled in (`runsGiven`). */
+   *  A List, a prompt or a port of a component (`ComponentHandle.id`) among them is filled in (`runsGiven`). */
   readonly givenPictureIds?: ReadonlySet<string>
   /** The Lists whose rows an app's user or a component's caller writes: each row counts as an item, though it is blank now.
    *  An app's are among `givenPictureIds` too: its user writes them, where a component's caller leaves its creator's. */
@@ -7257,9 +7258,9 @@ export type WorkflowEstimateOptions = {
    *  2026-11-12): each such finalize is priced exactly, as its gate prices it,
    *  never at the provider's bare row. Absent: priced as before. */
   existingDrafts?: ExistingSeedanceDrafts
-  /** A component's picture inputs (`componentPictureInputIds`), each priced as given: the workflow that
-   *  uses the component fills them before the run starts. Absent: the pictures the graph holds. */
-  pictureInputNodeIds?: ReadonlySet<string>
+  /** The inputs of a component that are given (`componentRunOf`), by `ComponentHandle.id`: the workflow that uses
+   *  the component fills them before the run starts, with a picture or with words. Absent: what the graph holds. */
+  givenInputIds?: ReadonlySet<string>
 }
 
 /**
@@ -7367,7 +7368,7 @@ const STATIC_BASE_PRICES: ChargedPriceTable = {
   charge: (_identifier, baseCredits) => baseCredits,
 }
 
-/** The price table of a run that has these picture inputs filled before it starts too. */
+/** The price table of a run that has these inputs filled before it starts too. */
 const withGivenPictures = (prices: ChargedPriceTable, inputs: ReadonlySet<string> | undefined): ChargedPriceTable =>
   inputs?.size ? { ...prices, givenPictureIds: new Set([...(prices.givenPictureIds ?? []), ...inputs]) } : prices
 
@@ -7535,7 +7536,7 @@ function sumWorkflowEstimate(
   /** Told each priced node's figure, when a detailed estimate is asked for. */
   onNode?: NodeTally,
 ): number {
-  const prices = withGivenPictures(table, options?.pictureInputNodeIds)
+  const prices = withGivenPictures(table, options?.givenInputIds)
   // A use-case node is priced as the chain it builds, wired to its real
   // source, plus its fee (decided 2026-10-13): the one expansion every
   // estimator shares. The expanded graph holds no use-case node.
@@ -7746,9 +7747,9 @@ function runWireReadersOf(
 
 /**
  * The runs of a graph's nodes (`serverRunsOf`) whose `given` inputs are filled before it starts: a picture in each, words
- * in a prompt saved without any, and in a List a value in every cell of the rows it was saved with. How many of those
- * there are says whether its pictures run a video, each as what its run starts from, or a single one goes where its wire
- * lands.
+ * in a prompt saved without any, in a port of a component what the port is for, and in a List a value in every cell of
+ * the rows it was saved with. How many of those there are says whether its pictures run a video, each as what its run
+ * starts from, or a single one goes where its wire lands.
  */
 function runsGiven(
   nodes: ReadonlyArray<EstimateNode>,
@@ -7756,10 +7757,31 @@ function runsGiven(
   rerunIds: ReadonlySet<string>,
   given: ReadonlySet<string> = new Set(),
 ): GraphRuns {
-  const written = new Set(nodes.flatMap((n) => (n.id && given.has(n.id) && (n.type === "list" || n.type === "text-prompt") ? [n.id] : [])))
-  const writtenIn = ({ type, data }: EstimateNode) => (type === "list" ? withEveryCell(data) : { ...data, text: String(data?.text ?? "").trim() || WRITTEN_IN })
-  const filled = written.size === 0 ? nodes : nodes.map((n) => (n.id && written.has(n.id) ? { ...n, data: writtenIn(n) } : n))
-  return serverRunsOf(listingGateNodes(filled), edges && listingGateEdges(edges), rerunIds, (id) => given.has(id) && !written.has(id))
+  const written = new Set<string>()
+  const filled = given.size === 0 ? nodes : nodes.map((n) => {
+    const data = filledIn(n, given)
+    if (!data) return n
+    written.add(n.id!)
+    return { ...n, data }
+  })
+  return serverRunsOf(listingGateNodes(written.size === 0 ? nodes : filled), edges && listingGateEdges(edges), rerunIds, (id) => given.has(id) && !written.has(id))
+}
+
+/** What a node holds once the run's `given` inputs are filled in, where that is more than one picture on each of its outputs. */
+function filledIn({ id, type, data }: EstimateNode, given: ReadonlySet<string>): Record<string, unknown> | undefined {
+  if (!id) return undefined
+  if (type === "sub-workflow-input" && !given.has(id)) return withPortsFilledIn(id, data, given)
+  if (!given.has(id)) return undefined
+  if (type === "list") return withEveryCell(data)
+  return type === "text-prompt" ? { ...data, text: String(data?.text ?? "").trim() || WRITTEN_IN } : undefined
+}
+
+/** A Sub-workflow Input's data with a value in each port that is `given` (`ComponentHandle.id`), beside those the run is known to bring it. Undefined where none is. */
+function withPortsFilledIn(id: string, data: Record<string, unknown> | undefined, given: ReadonlySet<string>): Record<string, unknown> | undefined {
+  const ports: readonly ({ readonly id?: unknown; readonly mediaType?: unknown } | null)[] = Array.isArray(data?.ports) ? data.ports : []
+  const filled = ports.flatMap((port) => (port && given.has(`${id}${HANDLE_PORT_SEPARATOR}${port.id}`) ? [[port.id, NOT_WRITTEN_YET[String(port.mediaType)] ?? WRITTEN_IN] as const] : []))
+  if (filled.length === 0) return undefined
+  return { ...data, __injectedPortValues: { ...Object.fromEntries(filled), ...(data?.__injectedPortValues as Record<string, unknown> | undefined) } }
 }
 
 /** A graph whose recordings the app user replaces say nothing of their file's size or rate (`withoutMediaShape`). */

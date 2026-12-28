@@ -47,8 +47,8 @@ import {
 import { angleTagGrowth, applyPromptAffixes, sentDialogueChars, sentSpeechText } from "@nodaro/prompts/prompt-fields"
 
 export const SPEECH_NODE_TYPES: ReadonlySet<string> = new Set(["text-to-speech", "text-to-dialogue"])
-/** A `{Label}` reference — resolved at run time, so its length is unknown now. */
-const REFERENCE = /\{[^{}]+\}/
+/** A `{Label}` reference — resolved at run time, so its length (and its words) are unknown now. */
+export const REFERENCE = /\{[^{}]+\}/
 const NO_REFS: ReadonlyMap<string, string> = new Map()
 
 /** Whether a price identifier is a speech model's RATE row (`:per-100-chars`, or `:per-1k-chars` for a model quoted per 1,000) — priced by this estimator, never a variant of the model (the model pickers' range skips it). */

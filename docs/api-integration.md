@@ -7550,18 +7550,24 @@ it. It reads prices only: no job is created and nothing is held.
 |---|---|
 | `appSlug` | The component's slug (required). |
 | `pinnedVersion` | The version to price; the latest without it. |
-| `exposedSettings` | Your values for its settings, keyed `"<nodeId>:<field>"`; the creator's saved values without them. |
-| `emptyInputs` | The picture inputs your run leaves empty, by `id` (the component's `componentMetadata.inputs`); all of them without it. |
+| `exposedSettings` | Your values for its settings, keyed `"<nodeId>:<field>"`; the creator's saved values without them. A text you already know goes here too, keyed `"<id>:<fieldKey>"` as its input has them in the component's `componentMetadata.inputs`. |
+| `emptyInputs` | The inputs your run leaves empty, by `id` (`componentMetadata.inputs`); without it, all of them that `exposedSettings` does not fill. |
 
-`estimatedCredits` is the price of a run that is given every picture the component
-asks for. Some video models charge more for a video made from text: when a run
-without the pictures named in `emptyInputs` costs more, the answer also carries
-that price as `estimatedCreditsWithoutPictures`. An input the creator saved a sample
-picture in keeps that picture when your run leaves it out, so it changes nothing.
+`estimatedCredits` is the price of a run that is given everything the component
+asks for: the texts in `exposedSettings` as they are, and every other input with a
+picture or a line of text that is not known yet. A text that fills a List inside the
+component makes a run of each of its lines, so a component is priced for the lines you
+send. Some video models charge more for a video made from text, and a List whose text
+is left out runs the rows its creator saved: when a run without the inputs named in
+`emptyInputs` costs more, the answer also carries that price as
+`estimatedCreditsWithoutPictures`. An input the creator saved a sample in keeps that
+sample when your run leaves it out, so it changes nothing.
 `estimatedCreditsIsEstimate: true` marks a price that holds a text model charged by
-its use. The creator's fee is in neither price. When your run pays one, the answer
-carries it as `creatorFee: { flatFee, percent }`: `flatFee` credits plus `percent` %
-of the run's credits, rounded up, on top of the price.
+its use, and `estimatedCreditsGrowWithLength: true` one that grows with the length of
+a recording you give the component: that length is not known here, and the component's
+listing says what each minute adds (`perMinuteCredits`). The creator's fee is in neither
+price. When your run pays one, the answer carries it as `creatorFee: { flatFee, percent }`:
+`flatFee` credits plus `percent` % of the run's credits, rounded up, on top of the price.
 
 ### How long a component run may take
 

@@ -921,7 +921,7 @@ export function ConfigPanel() {
   // A use-case node (any type): its chain on its real source plus its fee —
   // the node's own pill figure — never the bare fee its credit id names.
   const _usecaseCredits = useUseCaseCredits(isUseCaseNodeType(_earlyType) && displayNode ? displayNode.id : "")
-  // A Component: its stored price, or a run's without the pictures its inputs are not given.
+  // A Component: its stored price, or that of the run its inputs make.
   const _componentCredits = useComponentCredits(displayNode?.id ?? "", nodeOf(displayNode, "component")?.data)
   // A per-unit node (minutes of a render, seconds of a retake, …): its model
   // cost is a RATE, so the Run button prices every unit it will reserve — as

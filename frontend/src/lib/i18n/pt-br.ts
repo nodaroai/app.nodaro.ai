@@ -10141,6 +10141,7 @@ export const ptBR: ChromeDict = {
   "ugc.price.unchecked": "Não foi possível verificar o preço do vídeo. Esta é a estimativa do próprio editor, e o vídeo pode custar mais.",
   "ugc.price.uncheckedHeld": "Não foi possível verificar o preço do vídeo de novo. Este é o último preço informado pelo servidor, e o vídeo pode custar mais.",
   "ugc.price.uncheckedLength": "Não foi possível ler a duração do roteiro salvo, então este preço considera a duração definida no nó “Roteiro UGC”. O vídeo pode custar mais.",
+  "component.price.unchecked": "Não foi possível verificar a tempo quanto custa um componente desta execução. O valor usa o último preço conhecido, e a execução pode custar mais.",
   "ugc.price.uncheckedTitle": "Executar sem um preço verificado?",
   "ugc.price.holdNote": "Enquanto os clipes renderizam, cerca do dobro do preço deles fica retido. A parte não usada volta quando eles terminam.",
   "ugc.price.reuseNote": "Clipes sem alteração são reaproveitados sem custo, então a execução pode custar menos.",

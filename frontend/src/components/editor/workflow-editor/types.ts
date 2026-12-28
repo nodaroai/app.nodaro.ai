@@ -648,10 +648,10 @@ export function estimateNodeCredits(
   if (unitCreditId !== undefined) {
     return getCachedCredits(unitCreditId) ?? NODE_CREDIT_COSTS[unitCreditId] ?? NODE_CREDIT_COSTS[nodeType] ?? 0
   }
-  // Component nodes: the published price stored on the node data, or a run's without the pictures it is not given
+  // Component nodes: the published price stored on the node data, or that of its own run where the server is asked for it
   if (nodeType === "component" && node.data) {
     const component = expectNodeOf({ ...node, id: node.id ?? "" } as WorkflowNode, "component")
-    return getCachedComponentCredits(component.id, component.data, edges)
+    return getCachedComponentCredits(component.id, component.data, edges as readonly WorkflowEdge[] | undefined, nodes as readonly WorkflowNode[] | undefined)
   }
   // 3D Render Pro aggregates several paid stages and has no flat price, so the
   // estimate is the LIVE configured cost or nothing. A constant here would be

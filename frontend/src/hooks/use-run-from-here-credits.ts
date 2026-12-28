@@ -143,7 +143,7 @@ export function useRunSetPrice(
   }, [executable, nodes, edges, readOnly])
 
   const answers = useUgcRunAnswers(executable, nodes, edges)
-  const componentPrices = useComponentPrices(executable, edges)
+  const componentPrices = useComponentPrices(executable, nodes, edges)
 
   return useMemo(() => {
     if (!hasCredits()) return NO_PRICE
@@ -158,7 +158,7 @@ export function useRunSetPrice(
       ...(figure.unpriced ? { unpriced: figure.unpriced } : {}),
     }
     // `pricesLoaded` re-reads the cache once fetched prices land; `availability` once the install's answer does;
-    // `componentPrices` once the price of a component left without a picture does.
+    // `componentPrices` once the price of a component's own run does.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [executable, nodes, edges, pricesLoaded, answers, componentPrices, availability])
 }
