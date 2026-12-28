@@ -3423,7 +3423,9 @@ fixed part and `per_minute_credits` the credits per minute of the recording,
 for example `82` and `14` for "82 + 14 per minute of episode". It is `0` (or
 absent) when the price does not depend on a recording's length. When the app
 has a list input its user fills, `per_item_credits` is the credits each item
-beyond the creator's saved items adds (`0` or absent when none).
+beyond the creator's saved items adds (`0` or absent when none). A text input
+that fills a list counts the same way, a line at a time: every line is a run of
+its own. With several such inputs it is the dearest.
 
 The listed price is a range. The fields above are "from" (the app's saved
 settings); `max_estimated_credits`, `max_per_minute_credits` and

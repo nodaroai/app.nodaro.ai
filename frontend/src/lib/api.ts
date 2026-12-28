@@ -10643,7 +10643,7 @@ export interface PublishedApp {
    *  Plan the way the run reserves it. Absent (an older server): the steps. */
   editPlanPerMinute?: boolean
   /** Credits per item beyond the saved count of a List the app user fills
-   *  (decided 2026-10-07); 0 or absent: none. */
+   *  (decided 2026-10-07), or per line of a text that fills one; 0 or absent: none. */
   perItemCredits?: number
   /** "Up to" (decided 2026-10-14): the most a run can cost over the choices the app's user has; present only when above the "from" figures. */
   maxEstimatedCredits?: number
@@ -10690,7 +10690,7 @@ export interface AppBrowseCard {
   estimatedCreditsIsEstimate?: boolean
   /** Credits per minute of the recording the app is given; 0 or absent: none. */
   perMinuteCredits?: number
-  /** Credits per item beyond the saved count of a List the app user fills; 0 or absent: none. */
+  /** Credits per item beyond the saved count of a List the app user fills, or per line of a text that fills one; 0 or absent: none. */
   perItemCredits?: number
   /** "Up to" (decided 2026-10-14): the most a run can cost over the choices the app's user has; present only when above the "from" figures. */
   maxEstimatedCredits?: number

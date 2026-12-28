@@ -6314,7 +6314,7 @@ export const de: ChromeDict = {
   "credits.perMinuteTitle": "{fixed} {u} plus {n} {u} pro Minute der Aufnahme",
   "credits.plusPerItem": "+ {n}/Element",
   "credits.rangeFromUpTo": "von {from} bis {to}",
-  "credits.perItemTitle": "{n} {u} für jedes Element über die gespeicherte Liste hinaus",
+  "credits.perItemTitle": "{n} {u} für jedes Element oder jede Zeile über die gespeicherten hinaus",
   "run.noExecutableNodes": "Keine ausführbaren Nodes gefunden. Füge die Nodes „Bild erstellen“, „Bild zu Video“ oder „Video zu Video“ hinzu.",
   "run.saveBeforeRunning": "Speichere den Workflow vor dem Ausführen.",
   "run.executingWorkflow": "Workflow wird ausgeführt…",

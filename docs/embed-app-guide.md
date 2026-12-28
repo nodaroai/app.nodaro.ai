@@ -72,7 +72,8 @@ The response is JSON. The fields you care about (others omitted for brevity):
   "estimatedCredits": 5,               // the listed price: a run (with any Render final after it)
   "perMinuteCredits": 0,               // credits per minute of the recording the app is given; 0 when the price does not depend on it
                                        // (with it, the price is estimatedCredits + perMinuteCredits × minutes)
-  "perItemCredits": 0,                 // credits per item beyond the creator's saved items of a list input the user fills; 0 when none
+  "perItemCredits": 0,                 // credits per item beyond the creator's saved items of a list input the user fills, or per
+                                       // line of a text of theirs that fills a list (each line is a run of its own); 0 when none
   "maxEstimatedCredits": 9,            // "up to": the most a run can cost over the choices the app's user has (with
   "maxPerMinuteCredits": 0,            // maxPerMinuteCredits / maxPerItemCredits); present only when it differs from the
   "maxPerItemCredits": 0,              // "from" figures above (the saved settings) — show "from 5 – up to 9"

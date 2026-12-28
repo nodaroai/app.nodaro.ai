@@ -426,7 +426,8 @@ export async function appRunnerRoutes(app: FastifyInstance) {
       runEstimatedCredits: runPrice.fixed,
       runPerMinuteCredits: runPrice.perMinute,
       // Per item beyond the saved count of a List the app user fills (decided
-      // 2026-10-07): the listed figure and the run's part of it; 0 when none.
+      // 2026-10-07), or per line of a text of theirs that fills one: the listed
+      // figure and the run's part of it; 0 when none.
       perItemCredits: perMinuteOf(appRow, "per_item_credits"),
       runPerItemCredits: runPrice.perItem,
       // "Up to" (decided 2026-10-14): present only when a choice the app's user has can cost more.

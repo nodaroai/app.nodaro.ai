@@ -111,7 +111,13 @@ again.
   step runs once per item of the longer of the two, so the figure is what an item
   adds once your list is the longer one: until then a further item adds nothing,
   and a step whose other list is at least as long as yours can get adds nothing
-  to the figure. Where a longer list of the creator's runs the step once you give
+  to the figure. A text you type that fills a column of a
+  [List](nodes/input/list.md) is listed the same way, a line at a time: the List
+  makes a row of each line (or of each part, where its creator chose another
+  delimiter), and every row is a run of its own. The figure is then what one more
+  line than the creator saved adds, and an app with several such lists and texts
+  names the dearest. A text whose lines run nothing more adds nothing to it.
+  Where a longer list of the creator's runs the step once you give
   yours fewer than two items (prompts that reach a video through a Text Prompt),
   the "up to" figure counts that run too. It also counts a run that leaves empty an
   input wired into a column of a List: what you give there stands in for the cells

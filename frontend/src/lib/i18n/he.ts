@@ -6456,7 +6456,7 @@ export const he: ChromeDict = {
   "credits.perMinuteTitle": "{fixed} {u} ועוד {n} {u} לכל דקה של ההקלטה",
   "credits.plusPerItem": "+ {n} לפריט",
   "credits.rangeFromUpTo": "החל מ־{from} ועד {to}",
-  "credits.perItemTitle": "{n} {u} לכל פריט מעבר לרשימה השמורה",
+  "credits.perItemTitle": "{n} {u} לכל פריט או שורה מעבר לשמורים",
 
   // Workflow run toasts
   "run.noExecutableNodes": "לא נמצאו רכיבים להרצה. הוסיפו רכיב \"יצירת תמונה\", \"תמונה לווידאו\" או \"וידאו לווידאו\".",

@@ -476,8 +476,11 @@ it, at the length setting. The listed price is a range: the price at the saved s
 `maxEstimatedCredits` / `maxEstimatedPerMinuteCredits`) are "up to" — the most a
 run can cost over the choices its user has: every exposed field, at the
 publisher's restricted values (`allowedValues`) where set, each model's own
-options, and a reference clip the user supplies at its longest. A UGC video is
-priced again for each combination, so a script length or language the user can
+options, and a reference clip the user supplies at its longest. `perItemCredits`
+is what one item more than the creator saved adds, in a List the app's user fills,
+or one line more in a text of theirs that fills a column of a List (each line is a
+row, and each row a run of its own): the dearest of them where an app has several.
+A UGC video is priced again for each combination, so a script length or language the user can
 choose counts at its priciest. A node whose list of results is as long as a
 setting that decides the count, when the user types that setting freely (the
 object names of a

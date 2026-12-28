@@ -6314,7 +6314,7 @@ export const es: ChromeDict = {
   "credits.perMinuteTitle": "{fixed} {u} más {n} {u} por minuto de grabación",
   "credits.plusPerItem": "+ {n}/elemento",
   "credits.rangeFromUpTo": "de {from} hasta {to}",
-  "credits.perItemTitle": "{n} {u} por cada elemento más allá de la lista guardada",
+  "credits.perItemTitle": "{n} {u} por cada elemento o línea más allá de los guardados",
   "run.noExecutableNodes": "No se encontraron nodos ejecutables. Añade nodos «Generar imagen», «Imagen a video» o «Video a video».",
   "run.saveBeforeRunning": "Guarda el flujo de trabajo antes de ejecutar.",
   "run.executingWorkflow": "Ejecutando flujo de trabajo…",

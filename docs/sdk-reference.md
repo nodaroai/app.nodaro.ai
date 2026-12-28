@@ -7282,7 +7282,8 @@ render of a whole episode), `perMinuteCredits` is above 0: the price is then
 `estimatedCredits` plus `perMinuteCredits` per minute of the recording (both
 optional on `PublishedApp`). When the app has a list input its user fills,
 `perItemCredits` is above 0: each item beyond the creator's saved items adds
-that many credits.
+that many credits. So does each further line of a text input that fills a list,
+where every line is a run of its own; with several such inputs it is the dearest.
 
 The listed price is a range when a choice the app's user has can cost more:
 `maxEstimatedCredits` (with `maxPerMinuteCredits` and `maxPerItemCredits`) is
