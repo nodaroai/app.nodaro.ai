@@ -24,8 +24,9 @@ import { z } from "zod"
 import { supabase } from "../../lib/supabase.js"
 import { getStripe } from "../billing/stripe-client.js"
 import { createCheckoutSession, createPortalSession } from "../billing/stripe-english.js"
-import { ON_SALE_PRICE_TO_PLAN, getTierFromPriceId, TIER_CREDITS, TIER_STORAGE_LIMITS } from "../billing/stripe-config.js"
-import { creditsForLoadUsd, loadAmountRule, LOAD_CURRENCY, LOAD_RATE_METADATA, MIN_LOAD_USD, MAX_LOAD_USD } from "../billing/load-rate.js"
+import { observe, offerFor, plansFor, pricesFor } from "../billing/pricing-experiment.js"
+import { getTierFromPriceId, TIER_CREDITS, TIER_STORAGE_LIMITS } from "../billing/stripe-config.js"
+import { SUBSCRIBER_PACK, subscriberLoad, creditsForLoadUsd, loadAmountRule, LOAD_CURRENCY, LOAD_RATE_METADATA, MIN_LOAD_USD, MAX_LOAD_USD } from "../billing/load-rate.js"
 import { MIN_PURCHASE_USD, packOnSale } from "../billing/packs-on-sale.js"
 import { loadsSellable, NOT_SOLD_HERE, planPriceSellable } from "../billing/sale-check.js"
 import { readBillingPlans } from "../billing/plans.js"
@@ -258,9 +259,10 @@ export async function billingRoutes(app: FastifyInstance) {
           })
     }
     // The same for every caller only where everyone may buy; otherwise the answer depends on who asked.
-    const cache = runtimeSurfaceProfile().billing.selfServe ? "no-store" : "private, max-age=300"
+    const choice = await offerFor(req, reply)
+    const cache = choice.revision >= 0 || runtimeSurfaceProfile().billing.selfServe ? "no-store" : "private, max-age=300"
     // The key the in-page payment form mounts with, read per answer (not cached with the prices); null = hosted page only.
-    return reply.header("Cache-Control", cache).send({ ...result.plans, stripePublishableKey: stripePublishableKey() })
+    return reply.header("Cache-Control", cache).send({ ...plansFor(result.plans, choice), stripePublishableKey: stripePublishableKey() })
   })
 
   // Get current subscription for a user
@@ -382,11 +384,13 @@ export async function billingRoutes(app: FastifyInstance) {
     }
 
     const { priceId, mode, embedded, returnPath, uiMode, replacesSessionId, gaClientId, gaSessionId } = parsed.data
-    const checkoutMode = mode ?? (ON_SALE_PRICE_TO_PLAN[priceId] ? "subscription" : "payment")
+    const choice = await offerFor(req, reply)
+    const available = pricesFor(choice)
+    const checkoutMode = mode ?? (available[priceId] ? "subscription" : "payment")
     const visit = checkoutVisitMetadata(req, { gaClientId, gaSessionId }, "checkout")
 
     // Validate price ID
-    if (checkoutMode === "subscription" && !ON_SALE_PRICE_TO_PLAN[priceId]) {
+    if (checkoutMode === "subscription" && !Object.hasOwn(available, priceId)) {
       return reply.status(400).send({ error: "Invalid subscription price ID" })
     }
     if (checkoutMode === "payment" && !packOnSale(priceId)) {
@@ -464,7 +468,7 @@ export async function billingRoutes(app: FastifyInstance) {
       // A new customer's first month (first-month.ts), read before the session
       // this one replaces is expired: a failed read leaves that one usable.
       // Stripe takes a coupon or a promotion code on one session, never both.
-      const plan = checkoutMode === "subscription" ? ON_SALE_PRICE_TO_PLAN[priceId] : undefined
+      const plan = checkoutMode === "subscription" ? available[priceId] : undefined
       const firstMonth = plan ? await firstMonthFor(userId, plan.plan, plan.interval) : null
 
       // Read (and kept) before the replaced page is expired: a tax that cannot be read leaves that one usable.
@@ -490,6 +494,7 @@ export async function billingRoutes(app: FastifyInstance) {
         ...(uiMode === "embedded" ? embeddedSessionParams() : hostedReturn()),
       })
 
+      if (plan) void observe(choice, "checkout", userId)
       trackJourneyStep(userId, "checkout_started", { kind: checkoutMode === "subscription" ? "plan" : "pack", priceId, livemode: session.livemode }, { log: req.log })
       if (uiMode === "embedded") return reply.send({ data: embeddedSessionAnswer(session) })
       return reply.send({ data: { url: session.url } })
@@ -516,9 +521,11 @@ export async function billingRoutes(app: FastifyInstance) {
     // B4 — see selfServePurchaseAllowed. Refused BEFORE Stripe is touched.
     if (!selfServePurchaseAllowed(userId)) return reply.status(403).send(SELF_SERVE_DISABLED)
 
+    const choice = await offerFor(req, reply)
+    const minimum = choice.pack ? SUBSCRIBER_PACK.usd : MIN_PURCHASE_USD
     const parsed = z
       .object({
-        amountUsd: z.number().int().min(MIN_PURCHASE_USD).max(MAX_LOAD_USD),
+        amountUsd: z.number().int().min(minimum).max(MAX_LOAD_USD),
         embedded: z.boolean().optional(),
         returnPath: returnPathSchema,
         uiMode: uiModeSchema,
@@ -529,7 +536,7 @@ export async function billingRoutes(app: FastifyInstance) {
       .safeParse(req.body)
     if (!parsed.success) {
       return reply.status(400).send({
-        error: bodyProblem(parsed.error.issues, loadAmountRule(MIN_PURCHASE_USD)),
+        error: bodyProblem(parsed.error.issues, loadAmountRule(minimum)),
       })
     }
     const { amountUsd, embedded, returnPath, uiMode, replacesSessionId, gaClientId, gaSessionId } = parsed.data
@@ -544,7 +551,7 @@ export async function billingRoutes(app: FastifyInstance) {
     const replacing = replacesSessionId === undefined ? null : await beginReplacement(userId, replacesSessionId, { kind: "load", amountUsd }, reply, "Failed to create load session")
     if (replacing === REPLACEMENT_HANDLED) return reply
     const expireFirst = replacing?.expire ?? null
-    const credits = creditsForLoadUsd(amountUsd)
+    const credits = choice.pack ? subscriberLoad(amountUsd) : creditsForLoadUsd(amountUsd)
 
     try {
       const stripeCustomerId = await ensureUserStripeCustomer(userId)
@@ -595,7 +602,7 @@ export async function billingRoutes(app: FastifyInstance) {
             quantity: 1,
           },
         ],
-        metadata: { userId, kind: "load", loadUsd: String(amountUsd), ...LOAD_RATE_METADATA, ...checkoutVisitMetadata(req, { gaClientId, gaSessionId }, "credit-load") },
+        metadata: { userId, kind: "load", loadUsd: String(amountUsd), ...(choice.pack ? { loadRate: "subscriber-v1" } : LOAD_RATE_METADATA), ...checkoutVisitMetadata(req, { gaClientId, gaSessionId }, "credit-load") },
         // Save the card for off-session auto-recharge (design §5.1), and
         // have Stripe email the charge receipt (Billing-UX, 2026-08-12);
         // grant sizing never reads PI metadata from here.
@@ -777,7 +784,8 @@ export async function billingRoutes(app: FastifyInstance) {
     const { newPriceId } = parsed.data
 
     // Only allow known subscription price IDs (reject topup IDs)
-    if (!ON_SALE_PRICE_TO_PLAN[newPriceId]) {
+    const choice = await offerFor(req, reply)
+    if (!Object.hasOwn(pricesFor(choice), newPriceId)) {
       return reply.status(400).send({ error: "Invalid price ID" })
     }
     if ((await planPriceSellable(newPriceId)) === "differs") return reply.status(503).send(NOT_SOLD_HERE)
@@ -959,6 +967,7 @@ export async function billingRoutes(app: FastifyInstance) {
         }
       }
 
+      if (isUpgrade) void observe(choice, "upgrade", userId)
       console.log(`[billing] change-plan: user=${userId}, tier=${newTier}, isUpgrade=${isUpgrade}`)
 
       return reply.send({

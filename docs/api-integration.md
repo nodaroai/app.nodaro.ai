@@ -7227,6 +7227,8 @@ account's runs. The shape, with placeholders for the figures:
 | `503` | `stripe_not_configured` | The deployment takes no card payments. |
 | `503` | `plan_prices_unavailable` | The prices could not be read; retry shortly. Once read, the last prices keep being served for up to an hour while they cannot be read again. |
 
+During a pricing experiment the plans and one-time credit packs can vary by visitor or account. Read them again after sign-in and before a new purchase. Never reuse another account’s answer. The optional subscriber pack has no fixed Stripe price ID. Use a custom load at its displayed amount. When enabled for active subscribers it grants 3,000 credits for $10, with linear interpolation to 8,000 credits at $25. Auto-recharge keeps the regular minimum and rates. An already opened payment retains its quoted credits.
+
 Buying stays in the app (the first-party routes in [§12](#12-credits-cloud-edition)):
 to sell a plan, send the user to the Nodaro app's pricing page.
 

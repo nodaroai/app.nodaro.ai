@@ -18,6 +18,7 @@ import { isModelDenied } from "../../../lib/surface-deny.js"
 import { makerLogoUrls } from "../../../lib/maker-logos.js"
 import { chargedCredits, getChargedPriceTable, type ChargedPriceTable } from "../credits.js"
 import { signupGrantsEnabled } from "../free-grant-scope.js"
+import { plansFor, type Offer } from "../pricing-experiment.js"
 import { readBillingPlans, type BillingPlans } from "../plans.js"
 import { readPricingPageContent, type PricingPageContent, type StoredPricingPageContent } from "./content.js"
 import { comparisonOf } from "./comparison.js"
@@ -159,43 +160,47 @@ export function assemblePricingPage(inputs: PricingPageInputs, content: PricingP
 
 export type PricingPageRead = { readonly ok: true; readonly page: PricingPage } | { readonly ok: false; readonly code: PricingPageFailure }
 
-let memo: { readonly at: number; readonly page: PricingPage } | null = null
-let building: Promise<PricingPageRead> | null = null
+const memo = new Map<string, { at: number; page: PricingPage }>()
+const building = new Map<string, Promise<PricingPageRead>>()
 /** Moves on every drop: a build started before it is answered once, never kept. */
 let generation = 0
 
 /** Drops the built answer: the next request builds it again (after a save on the admin screen). */
 export function forgetPricingPage(): void {
   generation += 1
-  memo = null
-  building = null
+  memo.clear()
+  building.clear()
 }
 
 /** The public answer, built at most once a minute per process. A failure is never kept. */
-export async function readPricingPage(now: number = Date.now()): Promise<PricingPageRead> {
-  const hit = memo
+export async function readPricingPage(now: number = Date.now(), offer?: Offer): Promise<PricingPageRead> {
+  const key = offer ? offer.variant + String(offer.pack) : "default"
+  const hit = memo.get(key)
   if (hit && now - hit.at < PRICING_PAGE_CACHE_MS) {
     // The last full grant or the start of a new month can change the offer before prices expire.
     if ((hit.page.freePlan !== null) === await signupGrantsEnabled()) return { ok: true, page: hit.page }
   }
-  if (building) return building
+  const pending = building.get(key)
+  if (pending) return pending
   const started = generation
   const run = (async (): Promise<PricingPageRead> => {
     const read = await readPricingPageInputs(now)
     if (!read.ok) return read
     const stored = await readPricingPageContent(now)
     try {
-      const { page } = assemblePricingPage(read.inputs, effectiveContent(stored, read.inputs).content, now)
-      if (started === generation) memo = { at: now, page }
+      const inputs = offer ? { ...read.inputs, plans: plansFor(read.inputs.plans, offer) } : read.inputs
+      const { content } = effectiveContent(stored, inputs)
+      const { page } = assemblePricingPage(inputs, offer?.variant === "A" ? { ...content, recommendedPlanId: "standard" } : content, now)
+      if (started === generation) memo.set(key, { at: now, page })
       return { ok: true, page }
     } catch (error) {
       console.error("[pricing-page] the page could not be put together:", error instanceof Error ? error.message : error)
       return { ok: false, code: "price_list_unavailable" }
     }
   })()
-  building = run
+  building.set(key, run)
   const clear = () => {
-    if (building === run) building = null
+    if (building.get(key) === run) building.delete(key)
   }
   run.then(clear, clear)
   return run

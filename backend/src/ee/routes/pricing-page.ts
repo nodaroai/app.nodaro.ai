@@ -24,6 +24,7 @@ import type { PricingPage } from "@nodaro/shared/pricing-page"
 import { rateLimitAddressKey } from "../../lib/client-address.js"
 import { formatZodError } from "../../lib/zod-error.js"
 import { runtimeSurfaceProfile } from "../../lib/surface-profile.js"
+import { observe, offerFor } from "../billing/pricing-experiment.js"
 import { readPricingPage, type PricingPageFailure } from "../billing/pricing-page/build.js"
 import { selfServePurchaseAllowed } from "./billing.js"
 
@@ -70,6 +71,13 @@ function takesGzip(header: string | string[] | undefined): boolean {
 }
 
 export async function pricingPageRoutes(app: FastifyInstance): Promise<void> {
+  app.post("/v1/billing/pricing-step", { config: RATE_LIMIT }, async (req, reply) => {
+    const event = z.object({ step: z.enum(["shown", "mounted", "closed", "fallback", "failed"]) }).safeParse(req.body)
+    if (!event.success) return reply.status(400).send({ error: "Invalid pricing event" })
+    const choice = await offerFor(req, reply)
+    await observe(choice, event.data.step, req.userId, req)
+    return { ok: true }
+  })
   app.get("/v1/billing/pricing-page", { config: RATE_LIMIT }, async (req, reply) => {
     reply.header("Vary", "Authorization, Accept-Encoding")
     const query = querySchema.safeParse(req.query ?? {})
@@ -79,10 +87,11 @@ export async function pricingPageRoutes(app: FastifyInstance): Promise<void> {
         error: { code: "self_serve_disabled", message: "This deployment does not sell credits to its users. Credits are purchased by the deployment's billing account." },
       })
     }
-    const read = await readPricingPage()
+    const choice = await offerFor(req, reply)
+    const read = choice.revision < 0 ? await readPricingPage() : await readPricingPage(Date.now(), choice)
     if (!read.ok) return reply.status(503).header("Cache-Control", "no-store").send({ error: { code: read.code, message: FAILURES[read.code] } })
-    const cache = runtimeSurfaceProfile().billing.selfServe ? "no-store" : "private, max-age=60"
-    const body = encodedOf(read.page)
+    const cache = choice.revision >= 0 || runtimeSurfaceProfile().billing.selfServe ? "no-store" : "private, max-age=60"
+    const body = encodedOf(choice.revision < 0 ? read.page : Object.assign({}, read.page, { experiment: { variant: choice.variant, revision: choice.revision } }))
     reply.header("Cache-Control", cache).type("application/json; charset=utf-8")
     if (takesGzip(req.headers["accept-encoding"])) return reply.header("Content-Encoding", "gzip").send(body.gzip)
     return reply.send(body.json)

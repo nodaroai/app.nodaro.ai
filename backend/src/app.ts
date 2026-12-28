@@ -292,6 +292,7 @@ import { transcribeRoutes } from "./routes/transcribe.js"
 import { adminCreditsRoutes } from "./ee/routes/admin-credits.js"
 import { adminPriceSheetRoutes } from "./ee/routes/admin-price-sheet.js"
 import { adminPricingPageRoutes } from "./ee/routes/admin-pricing-page.js"
+import { pricingExperimentAdmin } from "./ee/routes/admin-pricing-experiment.js"
 import { adminJobsRoutes } from "./ee/routes/admin-jobs.js"
 import { adminCastSwapStepsRoutes } from "./ee/routes/admin-cast-swap-steps.js"
 import { adminMotionPriceCheckRoutes } from "./ee/routes/admin-motion-price-check.js"
@@ -1031,6 +1032,7 @@ if (hasCredits()) await app.register(imageRouteInternalRoutes)
   if (hasAdmin() && hasCredits()) await app.register(adminPriceSheetRoutes)
   // Admin → Pricing page: the pricing block's content, its live figures and its history.
   if (hasAdmin() && hasCredits()) await app.register(adminPricingPageRoutes)
+  if (hasAdmin() && hasCredits()) await app.register(pricingExperimentAdmin)
   await app.register(workflowCostRoutes)
   // B2: core billing surface/account routes (all editions — none provider is inert).
   await app.register(billingSurfaceRoutes)

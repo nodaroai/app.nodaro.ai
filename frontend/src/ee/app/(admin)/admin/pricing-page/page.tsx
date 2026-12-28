@@ -1,3 +1,4 @@
+import { PricingExperiment } from "./experiment"
 import { useMemo, useState } from "react"
 import { Link } from "react-router-dom"
 import { NumbersLanguageFrom, useNumbersLanguage } from "@/ee/components/admin/numbers/language"
@@ -99,6 +100,7 @@ function PricingPageScreen() {
       <Loaded isLoading={isLoading} error={error} ready={data !== undefined}>
         {content && (
           <div className="space-y-5">
+            <PricingExperiment />
             <div role="note" className="space-y-1.5 rounded-xl border border-blue-200 bg-blue-50 px-5 py-3.5 text-sm dark:border-blue-900 dark:bg-blue-950/40">
               <p>{say(CONTROLS)}</p>
               <p>
