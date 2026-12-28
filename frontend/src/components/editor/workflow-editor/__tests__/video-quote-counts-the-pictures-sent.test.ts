@@ -103,14 +103,16 @@ describe("a node's own price is asked with the pictures its Run sends", () => {
     ["views named in a Text", [...four, kira, text("t", views("smile", "angry")), video()], [...onReferences(four), kirasWire, wire("t", "text", "prompt")], [7]],
     ["views named in the text before the prompt", [...four, kira, video({ promptPrefix: views("smile", "angry") })], [...onReferences(four), kirasWire], [7]],
     ["a List of prompts, of which the second names more", [...four, kira, shots(["a fox", ""], [views("smile", "angry", "sad"), ""]), video()], [...onReferences(four), kirasWire, wire("l", "p", "prompt")], [5, 8]],
-    ["a List of three pictures beside five", [...five, shots(["", "a"], ["", "b"], ["", "c"]), video()], [...onReferences(five), wire("l", "q")], [7, 7, 7]],
+    // Seven until a row stayed on its own input: it went out as the start frame as well.
+    ["a List of three pictures beside five", [...five, shots(["", "a"], ["", "b"], ["", "c"]), video()], [...onReferences(five), wire("l", "q")], [6, 6, 6]],
     ["a place", [...five, park, video()], [...onReferences(five), wire("park", "locationRef", "assets")], [6]],
     ["pictures on the node itself", [...five, video({ extraRefs: count(2).map((i) => ({ id: `x${i}`, url: link(`x${i}`) })) })], onReferences(five), [7]],
     ["a picture wired twice", [...five, video()], [...onReferences(five), wire("up0", "image")], [6]],
     ["the same put in order by hand", [...five, video({ referenceImageOrder: ["up1"] })], [...onReferences(five), wire("up0", "image")], [5]],
     ["the same beside a character", [...five, kira, video()], [...onReferences(five), wire("up0", "image"), kirasWire], [6]],
     ["an end frame alone beside five", [...five, frame, video()], [...onReferences(five), wire("frame0", "image", "endFrame")], [6]],
-    ["a Group on the end frame, which starts the clip as well", [...five, workflowNode("g", "group", { label: "Group" }), { ...frame, parentId: "g" }, video()], [...onReferences(five), wire("g", "out-image", "endFrame")], [7]],
+    // Seven until its picture stayed on the input it is wired to: it went out as the start frame as well.
+    ["a Group on the end frame", [...five, workflowNode("g", "group", { label: "Group" }), { ...frame, parentId: "g" }, video()], [...onReferences(five), wire("g", "out-image", "endFrame")], [6]],
     ["more than the model takes", [...uploads(12), video()], onReferences(uploads(12)), [9]],
     ["an older node with no frame", [...four, kira, video({ prompt: views("smile", "angry") }, "text-to-video")], [...four.map(({ id }) => wire(id, "image", "references")), kirasWire], [7]],
   ])("%s", async (_, nodes, wires, pictures) => {

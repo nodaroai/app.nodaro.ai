@@ -853,6 +853,8 @@ interface PlacedWire {
 /** A place for a file and for nothing else. */
 const isOnlyForAFile = (type: string, handle: string | null | undefined): boolean =>
   !linkLandsAs("https://file.invalid/a.png", { type, handle }, false).words;
+/** The ticket of a clip, which UGC Clips hands UGC Clip where another node takes a file. */
+const isJson = (value: string): boolean => value.trimStart().startsWith("{");
 const UPLOAD_TYPE: Readonly<Record<"image" | "video" | "audio", WorkflowNode["type"]>> = { image: "upload-image", video: "upload-video", audio: "upload-audio" };
 /** Lists of words that are no text step to the connection rules. */
 const HOLDS_WORDS: ReadonlySet<string> = new Set(["list", "filter-list", "sort-list", "merge-lists", "deduplicate", "selector", "json-process", "extract-field", "split-text", "text-prompt"]);
@@ -2661,7 +2663,7 @@ export function resolveNodeInputs(
   };
 
   // One value of a wire in a run with a row: an input for a file takes a file.
-  const isRefused = (value: string, handle: string | null | undefined): boolean => hasRow && (handle === "audio-style" || isOnlyForAFile(consumerType, handle)) && !fileAddress(value);
+  const isRefused = (value: string, handle: string | null | undefined): boolean => hasRow && (handle === "audio-style" || isOnlyForAFile(consumerType, handle)) && !fileAddress(value) && !(UGC_NODE_TYPES.has(consumerType) && isJson(value));
   const placedByWire = new Map<string, readonly PlacedValue[]>();
   let sceneWords: string | undefined;
   let hasScenes = false;
@@ -2711,7 +2713,8 @@ export function resolveNodeInputs(
 
     if (reading.kind === "shown") {
       const value = shown();
-      if (!value) place(inputs, value, wireAs(as), 0);
+      // An empty value means what the node it comes from says it means (a clip without speech has an empty transcript).
+      if (!value) place(inputs, value, { edge, pip, source }, 0);
       else if (!isRefused(value, handle)) placedByWire.set(edge.id, placeWire(inputs, [value], (into, one, index) => place(into, one, wireAs(as), index)));
       return;
     }

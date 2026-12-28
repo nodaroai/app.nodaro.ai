@@ -3017,7 +3017,7 @@ describe("split-text", () => {
     const sourceNode: WorkflowNode = nodeOf("src1", retiredNodeType("ai-writer"), { label: "W" })
     mockNodes = [makeNode("split-text", { separator: "===NEXT===" }), sourceNode]
     mockEdges = [{ id: "e1", source: "src1", target: "n1" }]
-    mockResolveNodeInputs.mockReturnValue({ inputs: ["part one===NEXT===part two===NEXT===part three"] })
+    mockResolveNodeInputs.mockReturnValue({ inputs: ["part one===NEXT===part two===NEXT===part three"], listsByWire: [["part one===NEXT===part two===NEXT===part three"]] })
     await executeNode(makeNode("split-text", { separator: "===NEXT===" }), makeCtx())
     expect(mockUpdateNodeData).toHaveBeenCalledWith(
       "n1",
@@ -3034,7 +3034,7 @@ describe("split-text", () => {
     const sourceNode: WorkflowNode = nodeOf("src1", retiredNodeType("ai-writer"), { label: "W" })
     mockNodes = [makeNode("split-text", { separator: "newline" }), sourceNode]
     mockEdges = [{ id: "e1", source: "src1", target: "n1" }]
-    mockResolveNodeInputs.mockReturnValue({ inputs: ["line1\nline2\nline3"] })
+    mockResolveNodeInputs.mockReturnValue({ inputs: ["line1\nline2\nline3"], listsByWire: [["line1\nline2\nline3"]] })
     await executeNode(makeNode("split-text", { separator: "newline" }), makeCtx())
     expect(mockUpdateNodeData).toHaveBeenCalledWith(
       "n1",
@@ -3050,7 +3050,7 @@ describe("split-text", () => {
     const sourceNode = workflowNode("src1", retiredNodeType("ai-writer"), { label: "W" })
     mockNodes = [makeNode("split-text", { separator: "stars" }), sourceNode]
     mockEdges = [{ id: "e1", source: "src1", target: "n1" }]
-    mockResolveNodeInputs.mockReturnValue({ inputs: ["a***b***c"] })
+    mockResolveNodeInputs.mockReturnValue({ inputs: ["a***b***c"], listsByWire: [["a***b***c"]] })
     await executeNode(makeNode("split-text", { separator: "stars" }), makeCtx())
     expect(mockUpdateNodeData).toHaveBeenCalledWith(
       "n1",
@@ -3068,7 +3068,7 @@ describe("split-text", () => {
       sourceNode,
     ]
     mockEdges = [{ id: "e1", source: "src1", target: "n1" }]
-    mockResolveNodeInputs.mockReturnValue({ inputs: ["a###b###c"] })
+    mockResolveNodeInputs.mockReturnValue({ inputs: ["a###b###c"], listsByWire: [["a###b###c"]] })
     await executeNode(
       makeNode("split-text", { separator: "custom", customSeparator: "###" }),
       makeCtx(),
@@ -3099,7 +3099,7 @@ describe("split-text", () => {
     const sourceNode: WorkflowNode = nodeOf("src1", retiredNodeType("ai-writer"), { label: "W" })
     mockNodes = [makeNode("split-text", { separator: "===NEXT===" }), sourceNode]
     mockEdges = [{ id: "e1", source: "src1", target: "n1" }]
-    mockResolveNodeInputs.mockReturnValue({ inputs: ["  part one  ===NEXT===   ===NEXT===  part two  "] })
+    mockResolveNodeInputs.mockReturnValue({ inputs: ["  part one  ===NEXT===   ===NEXT===  part two  "], listsByWire: [["  part one  ===NEXT===   ===NEXT===  part two  "]] })
     await executeNode(makeNode("split-text", { separator: "===NEXT===" }), makeCtx())
     expect(mockUpdateNodeData).toHaveBeenCalledWith(
       "n1",
