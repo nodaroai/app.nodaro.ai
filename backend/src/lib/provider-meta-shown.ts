@@ -19,6 +19,17 @@ const TASK_KEY = "providerTaskId"
  */
 const RUN_META_KEYS: ReadonlySet<string> = new Set([TASK_KEY, ...PROVIDER_NAMED_KEYS])
 
+/**
+ * What a run's node output keeps beside its results, one entry for each
+ * (`listResults`, `listResultStamps`, `listResultTasks`, …): an entry is served
+ * by the rules of a single output, whichever key it is under, so a key added
+ * later is too.
+ */
+const PER_RESULT_KEY = /^listResult/
+
+/** The one of them that is about the tasks alone: served to nobody who is not served a task. */
+const RESULT_TASKS_KEY = "listResultTasks"
+
 /** The parts of a job row that hold its request and its result. */
 const JOB_ROW_PARTS = ["input_data", "output_data"] as const
 
@@ -83,9 +94,11 @@ const NODE_STATE_COPIES = ["output", "inputs"] as const
  * admin's, a public listing's) then leaves it out too
  * ({@link jobRowRunMetaShownTo}).
  *
- * Only the object's own top-level keys are read: every writer puts them at the
- * top of a job's `output_data`, and a run's node output copies them there (a
- * fan-out's from its first row; its rows' stamps carry no task). For a SERVED
+ * Only the object's own top-level keys are read, and the entries a run's node
+ * output keeps for each of its results ({@link PER_RESULT_KEY}): every writer
+ * puts them at the top of a job's `output_data`, a run's node output copies
+ * them there from its first result, and `listResultTasks` holds each result's
+ * own. An entry keeps its place, and one that is null stays null. For a SERVED
  * copy only: what a run reads (the input resolver, a worker, a recovery) is
  * the stored output, which keeps both keys.
  */
@@ -95,7 +108,8 @@ export function providerMetaShown<T>(value: T): T {
   const kept = Object.fromEntries(
     Object.entries(rest).flatMap(([key, item]): Array<[string, unknown]> => {
       if (PRE_MARKUP_KEYS.includes(key)) return []
-      return [[key, key === CHECKPOINT_KEY ? checkpointShown(item) : item]]
+      if (key === CHECKPOINT_KEY) return [[key, checkpointShown(item)]]
+      return [[key, isPerResult(key, item) ? entriesShown(item, providerMetaShown) : item]]
     }),
   )
   if (isTaskId(kept[TASK_KEY]) || !isTaskId(kieTaskId)) return kept as T
@@ -104,7 +118,19 @@ export function providerMetaShown<T>(value: T): T {
 
 /** Whether a job's input or output carries a key {@link providerMetaShown} changes. */
 function carriesProviderMeta(value: Record<string, unknown>): boolean {
-  return [...PROVIDER_NAMED_KEYS, ...PRE_MARKUP_KEYS, CHECKPOINT_KEY].some((key) => key in value)
+  if ([...PROVIDER_NAMED_KEYS, ...PRE_MARKUP_KEYS, CHECKPOINT_KEY].some((key) => key in value)) return true
+  return Object.entries(value).some(([key, item]) => isPerResult(key, item) && item.some((entry) => isPlainRecord(entry) && carriesProviderMeta(entry)))
+}
+
+/** The entries with `shown` applied to each, in their places: the same list when none changes. */
+function entriesShown(entries: readonly unknown[], shown: (entry: unknown) => unknown): readonly unknown[] {
+  const out = entries.map((entry) => shown(entry))
+  return out.some((entry, i) => entry !== entries[i]) ? out : entries
+}
+
+/** Whether a key of an output holds an entry for each of its results. */
+function isPerResult(key: string, item: unknown): item is unknown[] {
+  return PER_RESULT_KEY.test(key) && Array.isArray(item)
 }
 
 /**
@@ -142,16 +168,24 @@ export function nodeStateProviderMetaShown<T>(state: T): T {
 
 /**
  * A job's request or result without the keys that tell how its run was made
- * ({@link RUN_META_KEYS}: `providerTaskId`, `kieTaskId`, `fallbackUsed`), every
- * other key as it came, in its place. The same value when it carries none, and
+ * ({@link RUN_META_KEYS}: `providerTaskId`, `kieTaskId`, `fallbackUsed`), nor
+ * the tasks of a run's results (`listResultTasks`, whole), every other key as it
+ * came, in its place, an entry it keeps for each result by the same rule. The same value when it carries none, and
  * for anything that is not a plain object. Never mutates, and asks nothing: the
  * caller decides when the task is withheld (the admin Jobs page where the
  * details are hidden, ee/routes/admin-job-provider-details.ts; a read of
  * another person's job, {@link jobRowRunMetaShownTo}).
  */
 export function withoutRunMeta<T>(value: T): T {
-  if (!isPlainRecord(value) || !Object.keys(value).some((key) => RUN_META_KEYS.has(key))) return value
-  return Object.fromEntries(Object.entries(value).filter(([key]) => !RUN_META_KEYS.has(key))) as T
+  if (!isPlainRecord(value) || !carriesRunMeta(value)) return value
+  const kept = Object.entries(value).filter(([key]) => !isRunMetaKey(key))
+  return Object.fromEntries(kept.map(([key, item]) => [key, isPerResult(key, item) ? entriesShown(item, withoutRunMeta) : item])) as T
+}
+
+const isRunMetaKey = (key: string): boolean => RUN_META_KEYS.has(key) || key === RESULT_TASKS_KEY
+
+function carriesRunMeta(value: Record<string, unknown>): boolean {
+  return Object.entries(value).some(([key, item]) => isRunMetaKey(key) || (isPerResult(key, item) && item.some((entry) => isPlainRecord(entry) && carriesRunMeta(entry))))
 }
 
 /**
