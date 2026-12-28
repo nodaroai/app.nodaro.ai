@@ -96,3 +96,10 @@ export function serverRunsOf(canvas: Canvas, asked: string): ServerRun[] {
     }
   })
 }
+
+/** What the wires hand a step that folds a whole list into one run. */
+export function foldedBy(canvas: Canvas, asked: string): readonly string[] {
+  const nodes = canvas.nodes as unknown as SimpleNode[]
+  const edges = canvas.edges as unknown as SimpleEdge[]
+  return resolveNodeInputs(nodes.find((n) => n.id === asked)!, edges, statesOf(nodes, edges, asked), nodes).inputs ?? []
+}

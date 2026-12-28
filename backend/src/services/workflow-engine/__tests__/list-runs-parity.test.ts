@@ -1,0 +1,119 @@
+// @test-watches backend/src/services/workflow-engine/__tests__/fixtures/list-run-server-answers.json
+// @test-units-by-name holds the requests of every node type of the registry
+/**
+ * What each run of a node sends on the server, on every canvas of the case
+ * file: a list's run takes its own row, on the input the list is wired to. The
+ * editor's half:
+ * frontend/src/components/editor/workflow-editor/__tests__/list-runs-parity.test.ts.
+ *
+ * The answers it keeps (`UPDATE_LIST_RUN_ANSWERS=1` writes them) are what both
+ * engines are compared by where no request is written down.
+ */
+import { readFileSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
+
+import { shortNameOf } from "../../../../../packages/render-rules/fixtures/held-results.js"
+import { LIST_RUN_CASES } from "../../../../../packages/render-rules/fixtures/list-run-cases.js"
+import { gatheringCases, inputCases, nameOf, namedByInput, ofList, separate, single, throughTeleports, valueOf, type GeneratedCanvas, type InputCase, type InputsByType } from "../../../../../packages/render-rules/fixtures/list-run-generated.js"
+import { runsDiffer } from "../../../../../packages/render-rules/fixtures/list-run-sent.js"
+import { scaledTimeout } from "../../../../../tools/vitest/ci-limits.mjs"
+import { NODE_HANDLES } from "../../../lib/mcp/generated/node-handles.js"
+import { foldedBy, serverRunsOf } from "./list-run-requests.js"
+
+const FILE = join(__dirname, "fixtures/list-run-server-answers.json")
+const IS_WRITING = process.env.UPDATE_LIST_RUN_ANSWERS === "1"
+
+interface Answers {
+  /** By source and step that folds a whole list into one run: what each way to set the wire hands it. */
+  readonly folded: Readonly<Record<string, string>>
+  /** By node type: a List of three rows, the second blank, on each of its inputs. */
+  readonly lists: Readonly<Record<string, string>>
+}
+
+const inputs: InputsByType = Object.fromEntries(Object.entries(NODE_HANDLES).map(([type, handles]) => [type, handles.inputs]))
+
+/** The steps that fold a list, but for those `gatheringCases` has, by the input that does. */
+const FOLDS: ReadonlyArray<readonly [type: string, input: string]> = [["reduce", "in"], ["content-ideas", "recipes"], ["telegram-account-send", "in"], ["speaker-frames", "edl"], ["ugc-finish-clips", "clips"]]
+const folded = (): Record<string, string> => {
+  const lines: Record<string, string> = {}
+  for (const canvas of gatheringCases().filter(({ line }) => line.endsWith(" into filter-list"))) {
+    for (const [type, input] of FOLDS) {
+      const line = canvas.line.replace("filter-list", type)
+      const took = foldedBy({ nodes: canvas.nodes.map((node) => (node.id === "run" ? { ...node, type } : node)), edges: canvas.edges.map((edge) => ({ ...edge, targetHandle: input })) }, "run")
+      lines[line] = `${lines[line] ? `${lines[line]} ` : ""}${canvas.name}:${took.length}x${shortNameOf(took)}`
+    }
+  }
+  return lines
+}
+const [a, blank, c] = ["a", "", "c"]
+const valuesFor = (of: InputCase): string[] => [a!, blank!, c!].map((name) => (name === "" ? "" : valueOf(of.kind, name)))
+const lists = (): Record<string, string> => namedByInput(inputs, (of) => shortNameOf(serverRunsOf(ofList(of, inputs, valuesFor(of)), "run")))
+const answers = (): Answers => JSON.parse(readFileSync(FILE, "utf8")) as Answers
+
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-01-15T12:00:00Z") })
+  vi.spyOn(Math, "random").mockReturnValue(0.5)
+})
+afterAll(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+if (IS_WRITING) {
+  it("the answers are written down", () => {
+    writeFileSync(FILE, `${JSON.stringify({ folded: folded(), lists: lists() } satisfies Answers, null, 1)}\n`)
+  }, scaledTimeout(300_000))
+}
+
+describe.skipIf(IS_WRITING)("each run of a list sends its own row", () => {
+  it.each(LIST_RUN_CASES.map((of) => [of.name, of] as const))("%s", (_name, of) => {
+    expect(runsDiffer(of, serverRunsOf(of, of.node))).toEqual([])
+  }, scaledTimeout(60_000))
+})
+
+/** Without the typed prompt, which the words of a list that makes the runs replace and one wired text joins. */
+const untyped = (canvas: GeneratedCanvas): GeneratedCanvas => ({
+  ...canvas,
+  nodes: canvas.nodes.map((node) => (node.id === "run" ? { ...node, data: { ...node.data, prompt: "" } } : node)),
+})
+/** The names an engine gives a wire or a node are no part of what is compared. */
+const sent = (canvas: GeneratedCanvas): string[] => serverRunsOf(untyped(canvas), "run").map((run) =>
+  JSON.stringify(run).replaceAll(/"(?:one(?: \d+)?|values|receive \d+)"/g, '"source"'))
+
+describe.skipIf(IS_WRITING)("on every input of every node type", () => {
+  const differing = (canvasOf: (of: InputCase) => GeneratedCanvas, expected: (of: InputCase) => GeneratedCanvas[]): string[] =>
+    inputCases(inputs).flatMap((of) => {
+      const wanted = expected(of).flatMap((canvas) => sent(canvas))
+      const runs = sent(canvasOf(of))
+      return JSON.stringify(runs) === JSON.stringify(wanted) ? [] : [`${nameOf(of)}: ${runs.join(" | ").slice(0, 600)} NOT ${wanted.join(" | ").slice(0, 600)}`]
+    })
+  const one = (of: InputCase, name: string): GeneratedCanvas => single(of, inputs, valueOf(of.kind, name))
+
+  it("run i of a List is the single run with its value", () => {
+    expect(differing((of) => ofList(of, inputs, valuesFor(of)), (of) => [one(of, "a"), one(of, "c")])).toEqual([])
+  }, scaledTimeout(120_000))
+
+  it("Item 2 of a List is the single run with that value", () => {
+    expect(differing((of) => ofList(of, inputs, valuesFor(of), { outputMode: "item", itemIndex: "2" }), (of) => [one(of, "c")])).toEqual([])
+  }, scaledTimeout(120_000))
+
+  it("a Bundle of files is the single run with each on a wire of its own", () => {
+    expect(differing((of) => ofList(of, inputs, valuesFor(of), { outputMode: "all" }), (of) => [separate(of, inputs, [valueOf(of.kind, "a"), valueOf(of.kind, "c")])])).toEqual([])
+  }, scaledTimeout(120_000))
+
+  it.each([true, false])("behind a pair of Teleports it is the same (frozen: %s)", (isFrozen) => {
+    expect(differing((of) => throughTeleports(ofList(of, inputs, valuesFor(of), { outputMode: "item", itemIndex: "2" }), isFrozen), (of) => [one(of, "c")])).toEqual([])
+  }, scaledTimeout(120_000))
+})
+
+describe.skipIf(IS_WRITING)("what is kept", () => {
+  it("what every kind of source hands a step that folds a list", () => {
+    expect(folded()).toEqual(answers().folded)
+  }, scaledTimeout(60_000))
+
+  it("a List on every input of every node type", () => {
+    expect(lists()).toEqual(answers().lists)
+  }, scaledTimeout(120_000))
+})
