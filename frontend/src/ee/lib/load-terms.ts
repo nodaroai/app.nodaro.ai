@@ -24,8 +24,14 @@ export interface LoadTerms {
 }
 
 /** `null` while the list is not here. */
-export function loadTermsOf(plans: BillingPlansResult | undefined): LoadTerms | null {
-  if (!plans) return null
+export function loadTermsOf(input: BillingPlansResult | undefined, recurring = false): LoadTerms | null {
+  if (!input) return null
+  // Subscriber packs are one-time purchases. The recurring minimum and
+  // previously saved recharge amounts keep the standard pack curve.
+  const packs = input.topUps.filter(pack => pack.id !== "subscriber")
+  const plans = recurring && packs.length !== input.topUps.length
+    ? { ...input, topUps: packs, topUpRange: { ...input.topUpRange, min: packs[0]?.price?.amount ?? input.topUpRange.max } }
+    : input
   const { min, max } = plans.topUpRange
   const { custom } = figuresFromPlans(plans)
   return {

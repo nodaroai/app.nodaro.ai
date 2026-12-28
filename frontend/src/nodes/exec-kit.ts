@@ -58,6 +58,11 @@ export interface UnitExecKit {
   /** The node's current data in the store. */
   nodeData(): Readonly<Record<string, unknown>> | undefined
   updateNodeData(patch: Record<string, unknown>): void
+  /**
+   * The id of the run over a list this run is one item of: this node's own, or
+   * that of a nested-workflow step it is inside of. Undefined for a single run.
+   */
+  listRunId(): string | undefined
 }
 
 /** exec.ts — the editor's DAG executor for the unit. */

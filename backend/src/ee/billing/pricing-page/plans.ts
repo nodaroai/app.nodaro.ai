@@ -21,7 +21,7 @@ import { FREE_BLOCKED_VIDEO_MODELS, FREE_BLOCKED_VIDEO_SERIES } from "@nodaro/sh
 import { planIncludesPrivateOutputs } from "../../../lib/private-outputs-plan.js"
 import { applyOrgEntitlements } from "../org-entitlements.js"
 import { FREE_TIER_RESTRICTIONS } from "../stripe-config.js"
-import { LOAD_RATE_ANCHORS } from "../load-rate.js"
+import { SUBSCRIBER_PACK, LOAD_RATE_ANCHORS } from "../load-rate.js"
 import type { BillingPlan, BillingPlans } from "../plans.js"
 import type { PricingPageContent, PricingPageLocalized } from "./content.js"
 import { planRunsEveryModel, textOf, type PriceRowFacts } from "./models.js"
@@ -128,7 +128,7 @@ export function plansPart(list: BillingPlans, content: PricingPageContent, price
     customAmount: {
       min: list.topUpRange.min,
       max: list.topUpRange.max,
-      points: LOAD_RATE_ANCHORS.map((anchor) => ({ price: anchor.usd, credits: anchor.credits })),
+      points: (list.topUps[0]?.id === "subscriber" ? [SUBSCRIBER_PACK, ...LOAD_RATE_ANCHORS] : LOAD_RATE_ANCHORS).map((anchor) => ({ price: anchor.usd, credits: anchor.credits })),
     },
     recommendedPlanId: plans.some((plan) => plan.id === content.recommendedPlanId) ? content.recommendedPlanId : null,
   }

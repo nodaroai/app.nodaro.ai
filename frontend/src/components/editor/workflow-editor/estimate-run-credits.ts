@@ -27,7 +27,7 @@ import { isModelEstimate, isModelRefused, refusedModelMessage } from "@/hooks/us
 import { nodeTypeDefaultLabel } from "@/components/editor/config-panel-label"
 import { NODE_CREDIT_COSTS, countVideoPro, estimateNodeCredits, getCostFactors, isExecutableNode, videoToVideoClipRowOf, type RunCreditLine, type RunCreditQuantity } from "./types"
 import { previewRunnable } from "./preview-gate"
-import { EXTEND_VIDEO_DEFAULT_PROVIDER, geminiOmniExtendEstimateSource, isNodaroVideoUpscaleModeCreditId, nodeProviders, SEEDANCE_EXTEND_4K_MIN_SHORT_SIDE, ownFourKSourceRule, seedanceExtend4kSourceProblem, TOPAZ_VIDEO_UNIT_CREDIT_ID } from "@nodaro/render-rules"
+import { EXTEND_VIDEO_DEFAULT_PROVIDER, geminiOmniExtendEstimateSource, isNodaroVideoUpscaleModeCreditId, movedToCalendar, nodeProviders, SEEDANCE_EXTEND_4K_MIN_SHORT_SIDE, ownFourKSourceRule, seedanceExtend4kSourceProblem, TOPAZ_VIDEO_UNIT_CREDIT_ID } from "@nodaro/render-rules"
 import { canonicalVideoProvider } from "@nodaro/shared/models"
 import { catalogModelLabel } from "@/lib/catalog-model-text"
 import { isExpandedClone } from "@nodaro/shared/workflow"
@@ -100,6 +100,8 @@ export function estimateRunCreditLines(
     // as the WHOLE run the server charges — its `<rate>:<units>u` price, never
     // the one-unit price × the units, which rounds up per unit.
     const quantity = getCostFactors(node, allNodes, edges, rerunIds)
+    // A publishing step whose post was moved to the Calendar step publishes nothing.
+    if (movedToCalendar(node)) return { nodeId: node.id, label: runNodeLabel(node), quantity, credits: 0 }
     // Several providers on one node: each runs, at its own price — the run's
     // own expansion, read through `@nodaro/render-rules`' `providersOfRun`, the
     // rule the stored listing and the server's run estimate read too (decided

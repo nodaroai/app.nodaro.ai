@@ -37,6 +37,7 @@ export const UNIT_JSON_PIPS: ReadonlyArray<readonly [type: string, pips: Readonl
   ["clip-pack", { "json": "edl" }], // unit:clip-pack
   ["speaker-layout", { "json": "edl" }], // unit:speaker-layout
   ["speaker-map", { "edl": "edl", "json": "other" }], // unit:speaker-map
+  ["social-calendar", { "posts": "other" }], // unit:social-calendar
   ["split-into-layers", { "layerData": "other" }], // unit:split-into-layers
   ["shot-cuts", { "firstFrames": "other", "json": "other", "lastFrames": "other" }], // unit:shot-cuts
 ]

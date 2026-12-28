@@ -391,6 +391,8 @@ const HANDLE_LABELS_PT_BR: Record<string, string> = {
   "Instrumental": "Instrumental",
   "Isolated": "Isolado",
   "Layer data": "Dados das camadas",
+  "Videos": "Vídeos",
+  "Picture": "Imagem",
   "Layers": "Camadas",
   "First object": "Primeiro objeto",
   "Marked image": "Imagem marcada",

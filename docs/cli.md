@@ -255,6 +255,14 @@ nodaro saved-posts save --file <post.json|-> [--index <n>] [--note <text>] [--ta
 nodaro saved-posts update <id> [--note <text>] [--tag <t>]... [--clear-tags] [--json]
 nodaro saved-posts delete <id>                         # also removes the copied still
 
+# Social — your connected accounts, and the posts waiting for them
+nodaro social accounts [--json]
+nodaro social posts [--from <date>] [--to <date>] [--status <s>] [--undated] [--limit <n>] [--json]
+nodaro social save --account <id> --action <action> [--text <t>] [--title <t>] [--video <url> | --image <url>] [--at <date>] [--schedule] [--json]
+#   a draft, unless --schedule: then it publishes by itself at --at and is charged; a date with no offset is this computer's local time
+nodaro social update <id> [--text <t>] [--title <t>] [--at <date>] [--schedule | --draft] [--json]
+nodaro social cancel <id>
+
 # Collections — where a workflow's records live (text and links only, never files)
 nodaro collections list [--json]                            # your collections, record counts, your caps
 nodaro collections create <name> [--description <text>] [--json]

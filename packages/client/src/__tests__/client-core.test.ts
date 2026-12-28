@@ -31,7 +31,7 @@ const RESOURCES = [
   "workflows", "projects", "sessions", "jobs", "videoPro", "executions", "nodes", "scene3d",
   "developerApps", "oauth", "webhooks", "apps", "characters", "locations", "objects", "creatures",
   "pipelines", "reduce", "promptHelper", "voices", "llm", "media", "audio", "credits", "billing",
-  "uploads", "library", "gallery", "presets", "savedPosts", "collections", "palettes", "moodboards",
+  "uploads", "library", "gallery", "presets", "savedPosts", "social", "collections", "palettes", "moodboards",
   "competitors", "pickerCatalogs", "catalogs", "models", "shots", "recast", "studio", "copilot",
   "community", "templates", "tutorials", "organizations", "workspaces", "edit",
 ]

@@ -4740,6 +4740,8 @@ export interface SocialConnection {
    * Optional: absent until the column is promoted, and absent means "not it".
    */
   is_default?: boolean
+  /** The owner's usual hours, in their own local time. Absent until the calendar's columns exist. */
+  posting_hours?: ReadonlyArray<{ readonly days: readonly number[]; readonly time: string }> | null
 }
 
 export type SocialPostData = {
@@ -4754,11 +4756,13 @@ export type SocialPostData = {
   tags?: string[]
   privacy?: string
   tiktok?: { privacy?: "public" | "friends" | "followers" | "private"; allowComment?: boolean; allowDuet?: boolean; allowStitch?: boolean; discloseContent?: boolean; yourBrand?: boolean; brandedContent?: boolean; aiGenerated?: boolean } // TikTok only
-  aiGenerated?: boolean  // YouTube and X; on unless false
+  aiGenerated?: boolean  // YouTube, X, Instagram, Facebook reels; on unless false
   madeForKids?: boolean  // YouTube only
   categoryId?: string    // YouTube only
   chatId?: string        // Telegram only
   parseMode?: string     // Telegram only
+  movedAccountId?: string   // the account a move put on the Calendar step
+  movedToCalendar?: boolean  // its post goes through the flow's Calendar step; this one publishes nothing
   fieldMappings: FieldMappings
   executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"
   currentJobProgress?: number

@@ -51,6 +51,7 @@ import { watchCoverColumn } from "./lib/jobs-cover-column.js"
 import { watchShareLocaleColumn } from "./lib/share-links/locale-column.js"
 import { watchFavoritesTables } from "./lib/favorites-tables.js"
 import { watchViewLinksTable } from "./lib/workflow-view/table.js"
+import { watchSocialCalendar } from "./lib/social-calendar-column.js"
 import { ensureStorageBucket } from "./lib/storage.js"
 import { logStorageDeletesAtBoot } from "./lib/storage-deletes-setting.js"
 import { providerDetailsBootLine } from "./lib/provider-details.js"
@@ -244,6 +245,8 @@ async function main() {
   watchFavoritesTables()
   // And a workflow's view links (migration 691, lib/workflow-view/table.ts).
   watchViewLinksTable()
+  // And the social calendar's columns (migration 999018, lib/social-calendar-column.ts).
+  watchSocialCalendar()
 
   // The shared Voice Library (≈21,700 voices over ≈220 pages, what the facet
   // counts read): adopt the Redis snapshot, or start the one walk per

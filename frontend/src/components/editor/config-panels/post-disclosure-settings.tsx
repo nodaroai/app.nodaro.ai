@@ -25,12 +25,12 @@ const CATEGORIES: ReadonlyArray<readonly [id: string, label: MessageKey]> = [
 const DEFAULT_CATEGORY = "22"
 
 interface Props {
-  readonly platform: "youtube" | "x"
+  readonly platform: "youtube" | "x" | "instagram" | "instagram-standalone" | "facebook"
   readonly data: SocialPostData
   readonly onUpdate: (patch: Partial<SocialPostData>) => void
 }
 
-/** What a YouTube upload or an X post says about itself: its category, its audience, and that AI made it. */
+/** What a post says about itself: that AI made it, and on YouTube its category and audience. */
 export function PostDisclosureSettings({ platform, data, onUpdate }: Props) {
   const t = useT()
   return (

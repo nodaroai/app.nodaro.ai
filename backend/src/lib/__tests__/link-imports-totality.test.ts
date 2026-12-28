@@ -337,6 +337,8 @@ const LANES: Readonly<Record<string, Lane>> = {
   "nodes/gif-to-video/route.ts": PROCESSING_INPUT,
   "nodes/remove-audio/route.ts": PROCESSING_INPUT,
   "nodes/shot-cuts/route.ts": PROCESSING_INPUT,
+  "nodes/social-calendar/payload.ts": BODY_OF("a run's Calendar node (services/workflow-engine/node-input-links.ts)", "a node's payload, judged with the node's inputs"),
+  "nodes/social-calendar/route.ts": judged("a post's media, kept on the calendar and read at publish time: judged where the post is written, following imports.inputLinks"),
   "nodes/speaker-map/payload.ts": BODY_OF("a run's Speaker Map node (services/workflow-engine/node-input-links.ts)", "a node's payload, judged with the node's inputs"),
   "nodes/speaker-map/route.ts": PROCESSING_INPUT,
   "nodes/split-into-layers/quote.ts": BODY_OF("POST /v1/split-into-layers (nodes/split-into-layers/route.ts)"),

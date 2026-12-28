@@ -10,6 +10,7 @@ import { NodeComponent as unit_long_image } from "../long-image/node" // unit:lo
 import { NodeComponent as unit_remove_audio } from "../remove-audio/node" // unit:remove-audio
 import { NodeComponent as unit_segment_objects } from "../segment-objects/node" // unit:segment-objects
 import { NodeComponent as unit_shot_cuts } from "../shot-cuts/node" // unit:shot-cuts
+import { NodeComponent as unit_social_calendar } from "../social-calendar/node" // unit:social-calendar
 import { NodeComponent as unit_speaker_layout } from "../speaker-layout/node" // unit:speaker-layout
 import { NodeComponent as unit_speaker_map } from "../speaker-map/node" // unit:speaker-map
 import { NodeComponent as unit_split_into_layers } from "../split-into-layers/node" // unit:split-into-layers
@@ -26,6 +27,7 @@ export const UNIT_COMPONENTS: Readonly<Record<string, UnitNodeComponent>> = Obje
   "remove-audio": unit_remove_audio, // unit:remove-audio
   "segment-objects": unit_segment_objects, // unit:segment-objects
   "shot-cuts": unit_shot_cuts, // unit:shot-cuts
+  "social-calendar": unit_social_calendar, // unit:social-calendar
   "speaker-layout": unit_speaker_layout, // unit:speaker-layout
   "speaker-map": unit_speaker_map, // unit:speaker-map
   "split-into-layers": unit_split_into_layers, // unit:split-into-layers

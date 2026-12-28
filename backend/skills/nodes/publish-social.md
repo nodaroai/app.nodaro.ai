@@ -1,7 +1,7 @@
 ---
 node_type: publish-social
-generated_at: 2026-12-27T12:09:38.822Z
-generated_from: 383009b3e0
+generated_at: 2026-12-27T16:52:53.782Z
+generated_from: 4a4e0a45ad
 ---
 
 # Publish to Social
@@ -32,6 +32,8 @@ generated_from: 383009b3e0
 - `categoryId?: string`
 - `chatId?: string`
 - `parseMode?: string`
+- `movedAccountId?: string`
+- `movedToCalendar?: boolean`
 - `executionStatus?: "idle" | "pending" | "running" | "completed" | "failed"`
 - `currentJobProgress?: number`
 - `errorMessage?: string`

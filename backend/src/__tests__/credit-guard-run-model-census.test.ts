@@ -233,6 +233,7 @@ const RUN_MODEL_EXEMPT: Readonly<Record<string, string>> = {
   "POST /v1/competitor-read": NO_MODEL,
   "POST /v1/web-scrape": NO_MODEL,
   "POST /v1/site-capture": NO_MODEL,
+  "POST /v1/social-calendar": NO_MODEL,
   "POST /v1/social-media-format": NO_MODEL,
   "POST /v1/social/publish": NO_MODEL,
   "POST /v1/telegram-channel/fetch": NO_MODEL,

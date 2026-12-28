@@ -1888,6 +1888,8 @@ jobs:
         run: node backend/scripts/verify-catalog-favorites-cap-concurrency.mjs
       - name: Verify stored file names concurrency
         run: node backend/scripts/verify-stored-file-names-concurrency.mjs
+      - name: Verify Calendar runs at the same moment
+        run: node backend/scripts/verify-social-calendar-concurrency.mjs
       - name: Allow the disposable database to exercise Auth deletion
         # Supabase's postgres login is not a superuser and cannot SET ROLE to
         # the Auth service by default. This grant is confined to the CI service

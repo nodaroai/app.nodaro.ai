@@ -193,6 +193,7 @@ import { BudgetedDeadline, executionBudgetExcessMs } from "../../lib/execution-b
 import { addRunLaneWait, executionQueuedMs } from "../../lib/concurrency-lanes/execution-wait.js"
 import { isParkedJobStatus, PARKED_JOB_STATUSES } from "../../lib/job-status.js"
 import { isSourceNode, isSkipNode } from "./execution-graph.js"
+import { movedToCalendar } from "@nodaro/render-rules"
 import { isSubWorkflowJob, subWorkflowScopeStamp, takeAdoptedJob } from "./adopted-jobs.js"
 import { cancelInFlightChildJobs } from "../../lib/reconcile/cancel-inflight-jobs.js"
 import { DeadSendReplacedError, deadSendRunEndedError, deadSendStatusUnreadError, deadSendStoppedError, isDeadSend, isSweptDeadSend, replaceDeadSend } from "../../lib/reconcile/dead-send.js"
@@ -551,6 +552,9 @@ export async function executeNode(
   if (isSkipNode(node.type)) {
     return { output: {} }
   }
+
+  // A publishing step whose post was moved to the flow's Calendar step posts nothing.
+  if (movedToCalendar(node)) return { output: {} }
 
   // ONE availability door for every lane. Below this point the lanes used to
   // decide for themselves, and most decided nothing: worker-queued nodes hit

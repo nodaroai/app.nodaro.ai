@@ -145,7 +145,7 @@ import { useWorkflowStore } from "@/hooks/use-workflow-store";
 import { UNIT_EXECUTORS } from "@/nodes/_generated/executors";
 import { createUnitExecKit } from "./unit-exec-kit";
 import { runGraph } from "./run-graph";
-import { EXTEND_VIDEO_DEFAULT_PROVIDER, cameraSwitchSpeakerMapProblem, cameraSwitchSpeakerMapProblemText, addedPicturesStayReferences, carriedNodeSettings, modifyImageSources, SCENE3D_BRIEF_MAX_CHARS, GENERATE_VIDEO_PRO_DEFAULT_DURATION_SEC, editPlanSourceKind, isUseCaseNodeType, loopVideoRunFields, nodaroVideoUpscaleModeTierOf, ownTaskInputOf, pickSunoSeparateSource, runOutputTaskFields, savedStringList, seedanceFinalizeResolutionOfNode, topazTargetFpsOf, trimVideoRunFields, videoEditRunSize, videoProSeconds, withAddedPictures, type WirePick } from "@nodaro/render-rules";
+import { EXTEND_VIDEO_DEFAULT_PROVIDER, cameraSwitchSpeakerMapProblem, cameraSwitchSpeakerMapProblemText, addedPicturesStayReferences, carriedNodeSettings, modifyImageSources, SCENE3D_BRIEF_MAX_CHARS, GENERATE_VIDEO_PRO_DEFAULT_DURATION_SEC, editPlanSourceKind, isUseCaseNodeType, loopVideoRunFields, nodaroVideoUpscaleModeTierOf, ownTaskInputOf, pickSunoSeparateSource, runOutputTaskFields, savedStringList, seedanceFinalizeResolutionOfNode, topazTargetFpsOf, trimVideoRunFields, videoEditRunSize, videoProSeconds, withAddedPictures, movedToCalendar, type WirePick } from "@nodaro/render-rules";
 import { videoSelectionSent } from "@/lib/video-selection-sent";
 import { overlayCompositionKey } from "@/lib/image-overlay-platform";
 import { AUDIO_SYNC_MAX_SOURCES, AUDIO_SYNC_MIN_SOURCES, effectiveAudioSyncReference, orderAudioSyncSources } from "@/lib/audio-sync";
@@ -1624,6 +1624,7 @@ function executeNodeCore(
       setUserPromptTemplate,
       getNodeData: (id) => useWorkflowStore.getState().nodes.find((n) => n.id === id)?.data as Readonly<Record<string, unknown>> | undefined,
       updateNodeData: (id, patch) => useWorkflowStore.getState().updateNodeData(id, patch),
+      getNodes: () => useWorkflowStore.getState().nodes,
     }));
   }
 
@@ -10767,6 +10768,12 @@ function executeNodeCore(
   ) {
     const { updateNodeData } = useWorkflowStore.getState();
     const d = expectNodeOf(node, ...SOCIAL_POST_TYPES).data;
+
+    // Its post was moved to the flow's Calendar step: nothing goes out from here.
+    if (movedToCalendar(node)) {
+      updateNodeData(node.id, { ...RUN_START_RESET, executionStatus: "completed" });
+      return Promise.resolve("");
+    }
 
     // Telegram needs an explicit target chat — fail BEFORE credits/API with a
     // human message (the backend's mid-publish error is jargon by comparison).

@@ -7,6 +7,7 @@ import { payload as unit_long_image } from "../long-image/payload.js" // unit:lo
 import { payload as unit_remove_audio } from "../remove-audio/payload.js" // unit:remove-audio
 import { payload as unit_segment_objects } from "../segment-objects/payload.js" // unit:segment-objects
 import { payload as unit_shot_cuts } from "../shot-cuts/payload.js" // unit:shot-cuts
+import { payload as unit_social_calendar } from "../social-calendar/payload.js" // unit:social-calendar
 import { payload as unit_speaker_map } from "../speaker-map/payload.js" // unit:speaker-map
 import { payload as unit_split_into_layers } from "../split-into-layers/payload.js" // unit:split-into-layers
 import { payload as unit_suno_remove_fx } from "../suno-remove-fx/payload.js" // unit:suno-remove-fx
@@ -18,6 +19,7 @@ export const UNIT_PAYLOADS: Readonly<Record<string, UnitPayload>> = Object.assig
   "remove-audio": unit_remove_audio, // unit:remove-audio
   "segment-objects": unit_segment_objects, // unit:segment-objects
   "shot-cuts": unit_shot_cuts, // unit:shot-cuts
+  "social-calendar": unit_social_calendar, // unit:social-calendar
   "speaker-map": unit_speaker_map, // unit:speaker-map
   "split-into-layers": unit_split_into_layers, // unit:split-into-layers
   "suno-remove-fx": unit_suno_remove_fx, // unit:suno-remove-fx

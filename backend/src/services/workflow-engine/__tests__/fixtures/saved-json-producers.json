@@ -20,6 +20,7 @@
   "shot-cuts": "generatedJson",
   "silence-detect": "generatedJson",
   "site-capture": "generatedJson",
+  "social-calendar": "calendarPosts",
   "social-search": "generatedJson",
   "speaker-frames": "generatedJson",
   "speaker-layout": "generatedJson",

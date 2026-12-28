@@ -1,7 +1,0 @@
----
-"@nodaro/shared": minor
----
-
-Speech to Video is priced by the length of its clip at its resolution (`speechToVideoRun` reads a run's settings once, for what is sent and what is charged; above 16 frames a second a clip costs what its frames cost at 16), Gemini Omni Video has prices for each resolution and length, a video edit on it is priced by the seconds of the clip it edits (`geminiOmniEditCreditId`, `geminiOmniEditSec`, `geminiOmniBillsSourceClip`), and InfiniTalk is priced at the longest audio it takes, at the size it renders (`infinitalkResolution`, `infinitalkCreditId`). Also new: `SPEECH_TO_VIDEO_RESOLUTIONS`, `SPEECH_TO_VIDEO_SECONDS`, `SPEECH_TO_VIDEO_FRAMES` and `SPEECH_TO_VIDEO_FPS` (the settings a Speech to Video run takes) from `@nodaro/shared/credits`, and `geminiOmniRenderResolution` (the size a Gemini Omni run renders) from `@nodaro/shared/models`.
-
-`estimateFilmCredits` answers in today's credits: 450 for the plan, 15 for each shot's keyframe, 20 for its critic pass, and each clip at its video model's own listed price, so a one-minute film with no model named is 2,790. `VideoClipCost` has a required `creditId`, the id its price is listed under. New from `@nodaro/shared/credits`: `filmClipCost` (the clip a film on a model is estimated at) and `FILM_KEYFRAME_CREDIT_ID`; `estimateFilmCredits` takes an optional `priceOf`, for a caller that knows the prices its deployment charges.

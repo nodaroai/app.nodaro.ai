@@ -41,6 +41,18 @@ export interface UnitExecKitDeps {
   readonly setUserPromptTemplate: (template: string | undefined) => void
   readonly getNodeData: (nodeId: string) => Readonly<Record<string, unknown>> | undefined
   readonly updateNodeData: (nodeId: string, patch: Record<string, unknown>) => void
+  /** Every node on the canvas now; read only for a step inside a nested workflow. */
+  readonly getNodes?: () => readonly WorkflowNode[]
+}
+
+const listRunIdIn = (data: Readonly<Record<string, unknown>> | undefined): string | undefined =>
+  data?.__listRunning === true && typeof data.__currentRunId === "string" ? data.__currentRunId : undefined
+
+/** The list run of the nested-workflow step `id` is inside of ("__sub_<step>_<node>"), if that step runs over a list. */
+function enclosingListRunId(id: string, nodes: readonly WorkflowNode[]): string | undefined {
+  if (!id.startsWith("__sub_")) return undefined
+  const around = nodes.filter((other) => id !== other.id && id.includes(`__sub_${other.id}_`))
+  return around.map((other) => listRunIdIn(other.data as Readonly<Record<string, unknown>>)).find((found) => found !== undefined)
 }
 
 /** The kit for one run of one unit node. */
@@ -88,5 +100,6 @@ export function createUnitExecKit(deps: UnitExecKitDeps): UnitExecKit {
     setUserPromptTemplate: deps.setUserPromptTemplate,
     nodeData: () => deps.getNodeData(node.id),
     updateNodeData: (patch) => deps.updateNodeData(node.id, patch),
+    listRunId: () => listRunIdIn(deps.getNodeData(node.id)) ?? enclosingListRunId(node.id, deps.getNodes?.() ?? []),
   }
 }

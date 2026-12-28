@@ -3,7 +3,7 @@
 import { useT } from "@/lib/i18n"
 import { memo } from "react"
 import { Position, type NodeProps } from "@xyflow/react"
-import { Instagram, Video, Youtube, Linkedin, Twitter, Facebook, CheckCircle, AlertCircle, Send, Loader2 } from "lucide-react"
+import { Instagram, Video, Youtube, Linkedin, Twitter, Facebook, CheckCircle, AlertCircle, Send, Loader2, CalendarClock } from "lucide-react"
 import { BaseNode } from "./base-node"
 import { EditableNodeLabel } from "./editable-node-label"
 import { HandleIcon } from "./handle-icon"
@@ -32,8 +32,9 @@ function SocialNodeComponent({ id, type, data, selected }: NodeProps) {
   const runSingleNode = useWorkflowStore((s) => s.runSingleNode)
   const platform = nodeData.platform
   const icon = PLATFORM_ICONS[platform] || PLATFORM_ICONS.instagram
+  const moved = nodeData.movedToCalendar === true
   const status = nodeData.executionStatus ?? "idle"
-  const problem = isTiktokPost(type, platform) ? tiktokPostProblem(nodeData) : null
+  const problem = !moved && isTiktokPost(type, platform) ? tiktokPostProblem(nodeData) : null
   const credits = useModelCredits("social-publish", 1)
   const listTotal = (nodeData as Record<string, unknown>).__listTotal as number | undefined
 
@@ -63,6 +64,13 @@ function SocialNodeComponent({ id, type, data, selected }: NodeProps) {
         ]}
       >
         <div className="p-3 flex flex-col items-center justify-center gap-2" style={{ minHeight: '100px' }}>
+          {moved && status !== "running" && (
+            <div className="flex flex-col items-center gap-2 text-muted-foreground">
+              <CalendarClock className="w-8 h-8" />
+              <span className="text-[11px] text-center">{t("cfgext.socialMovedToCalendar")}</span>
+            </div>
+          )}
+
           {status === "running" && (
             <div className="flex flex-col items-center gap-2">
               <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
@@ -71,7 +79,7 @@ function SocialNodeComponent({ id, type, data, selected }: NodeProps) {
             </div>
           )}
 
-          {status === "completed" && (
+          {!moved && status === "completed" && (
             <div className="flex flex-col items-center gap-2">
               <CheckCircle className="w-6 h-6 text-green-500" />
               <span className="text-[11px] font-medium text-green-600 dark:text-green-400">{t("node.published")}</span>
@@ -89,7 +97,7 @@ function SocialNodeComponent({ id, type, data, selected }: NodeProps) {
             </div>
           )}
 
-          {status === "failed" && (
+          {!moved && status === "failed" && (
             <div className="flex flex-col items-center gap-1.5">
               <AlertCircle className="w-6 h-6 text-red-500" />
               <span className="text-[11px] font-medium text-red-500">{t("node.failed")}</span>
@@ -101,7 +109,7 @@ function SocialNodeComponent({ id, type, data, selected }: NodeProps) {
             </div>
           )}
 
-          {status === "idle" && (
+          {!moved && status === "idle" && (
             <div className="flex flex-col items-center gap-2 text-muted-foreground">
               <Send className="w-8 h-8" />
               <span className="text-[11px]">

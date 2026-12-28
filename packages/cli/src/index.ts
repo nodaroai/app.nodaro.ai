@@ -18,6 +18,7 @@ import { mediaCommand } from "./commands/media.js"
 import { audioCommand } from "./commands/audio.js"
 import { presetsCommand } from "./commands/presets.js"
 import { savedPostsCommand } from "./commands/saved-posts.js"
+import { socialCommand } from "./commands/social.js"
 import { collectionsCommand } from "./commands/collections.js"
 import { palettesCommand } from "./commands/palettes.js"
 import { moodboardsCommand } from "./commands/moodboards.js"
@@ -85,6 +86,7 @@ program.addCommand(mediaCommand())
 program.addCommand(audioCommand())
 program.addCommand(presetsCommand())
 program.addCommand(savedPostsCommand())
+program.addCommand(socialCommand())
 program.addCommand(collectionsCommand())
 program.addCommand(palettesCommand())
 program.addCommand(moodboardsCommand())

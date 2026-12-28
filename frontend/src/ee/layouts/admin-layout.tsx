@@ -10,6 +10,7 @@ import type { MessageKey } from "@/lib/i18n/en"
 import {
   BarChart3,
   Users,
+  Lightbulb,
   Ban,
   Briefcase,
   Activity,
@@ -123,6 +124,7 @@ const ADMIN_NAV = [
   { href: "/admin/credit-anomalies", label: "Credit Anomalies", icon: AlertTriangle },
   { href: "/admin/picker-gaps", label: "Picker Gaps", icon: Puzzle },
   ...(hasCredits() ? [{ href: "/admin/copilot-gaps", label: "Copilot Gaps", icon: GraduationCap }] : []),
+  ...(hasCredits() ? [{ href: "/admin/agent-suggestions", label: "Suggestions from agents", words: { en: "Suggestions from agents", he: "הצעות מסוכנים" }, isNew: true, icon: Lightbulb }] : []),
   { href: "/admin/app-reports", label: "App Reports", icon: Inbox },
   { href: "/admin/complaints", label: "Complaints", icon: Gavel },
   { href: "/admin/kie-credits", label: "KIE Credits", icon: Wallet },

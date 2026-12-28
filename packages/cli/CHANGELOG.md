@@ -1,5 +1,68 @@
 # @nodaro/cli
 
+## 1.63.0
+
+### Minor Changes
+
+- 0575985: Each command that starts a job or a run sends an `Idempotency-Key` of its own, so a request that reaches the server twice on its way is one job and one charge; two commands are still two jobs. (A few commands send no key, because their route reads none: `nodes run reduce`, and approving or re-captioning a character, location or object. `recast start` sends none either: the run itself keeps it to one start.) `nodaro nodes run` takes `--idempotency-key <key>` (8 or more characters): the same key twice answers the job already started, which makes a retry of your own safe too.
+- 3e46b88: `client.social` and `nodaro social`: your connected social accounts, and saving, scheduling, changing and canceling posts.
+
+### Patch Changes
+
+- Updated dependencies [9461ab0]
+- Updated dependencies [cc7ff93]
+- Updated dependencies [7d5568c]
+- Updated dependencies [3e7ff0b]
+- Updated dependencies [61cf58f]
+- Updated dependencies [cf7b08c]
+- Updated dependencies [e8cd0b6]
+- Updated dependencies [29889ea]
+- Updated dependencies [1ef7170]
+- Updated dependencies [631bd49]
+- Updated dependencies [e8cd0b6]
+- Updated dependencies [e8cd0b6]
+- Updated dependencies [29889ea]
+- Updated dependencies [a01c8c8]
+- Updated dependencies [62dd569]
+- Updated dependencies [e8cd0b6]
+- Updated dependencies [4e31150]
+- Updated dependencies [8ca2bbe]
+- Updated dependencies [4e31150]
+- Updated dependencies [9461ab0]
+- Updated dependencies [0575985]
+- Updated dependencies [4066422]
+- Updated dependencies [928889d]
+- Updated dependencies [813cdd3]
+- Updated dependencies [813cdd3]
+- Updated dependencies [d47a952]
+- Updated dependencies [85c069e]
+- Updated dependencies [85c069e]
+- Updated dependencies [85c069e]
+- Updated dependencies [9461ab0]
+- Updated dependencies [631bd49]
+- Updated dependencies [e0fa2f5]
+- Updated dependencies [d47a952]
+- Updated dependencies [e42bc24]
+- Updated dependencies [8585051]
+- Updated dependencies [813e007]
+- Updated dependencies [7ac3b3b]
+- Updated dependencies [1651e4c]
+- Updated dependencies [84378d7]
+- Updated dependencies [84378d7]
+- Updated dependencies [e42bc24]
+- Updated dependencies [3e46b88]
+- Updated dependencies [d947adb]
+- Updated dependencies [631bd49]
+- Updated dependencies [8b8a383]
+- Updated dependencies [383009b]
+- Updated dependencies [631bd49]
+- Updated dependencies [d7be962]
+- Updated dependencies [249ec95]
+- Updated dependencies [63d756b]
+  - @nodaro/shared@3.96.0
+  - @nodaro/prompts@1.67.1
+  - @nodaro/sdk@2.100.0
+
 ## 1.62.0
 
 ### Minor Changes
