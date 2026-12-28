@@ -12,11 +12,10 @@ const change = z.object({
   bPercent: z.number().int().min(0).max(100),
   subscriberPack: z.boolean(),
 }).strict()
-const path = "/v1/admin/pricing-page/experiment"
 const unavailable = { error: { code: "experiment_unavailable", message: "Pricing controls are unavailable on this deployment." } }
 
 export async function pricingExperimentAdmin(app: FastifyInstance) {
-  app.get(path, { preHandler: requireAdmin }, async (req, reply) => {
+  app.get("/v1/admin/pricing-page/experiment", { preHandler: requireAdmin }, async (req, reply) => {
     reply.header("Cache-Control", "no-store")
     if (!experimentAvailable()) return reply.status(503).send(unavailable)
     const env = getRuntimeEnv()
@@ -31,7 +30,7 @@ export async function pricingExperimentAdmin(app: FastifyInstance) {
     }
   })
   // An append is both the audit log and an optimistic lock. Each split starts a fresh report.
-  app.put(path, { preHandler: requirePlatformOperator }, async (req, reply) => {
+  app.put("/v1/admin/pricing-page/experiment", { preHandler: requirePlatformOperator }, async (req, reply) => {
     const parsed = change.safeParse(req.body)
     if (!parsed.success) return reply.status(400).send({ error: "Invalid pricing split" })
     if (!experimentAvailable()) return reply.status(503).send(unavailable)

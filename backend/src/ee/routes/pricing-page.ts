@@ -29,7 +29,7 @@ import { readPricingPage, type PricingPageFailure } from "../billing/pricing-pag
 import { selfServePurchaseAllowed } from "./billing.js"
 
 /** The page takes no parameters; one sent anyway (a cache-buster) is ignored. */
-const querySchema = z.looseObject({})
+const querySchema = z.object({})
 
 const FAILURES: Readonly<Record<PricingPageFailure, string>> = {
   stripe_not_configured: "Card payment is not configured on this deployment.",
