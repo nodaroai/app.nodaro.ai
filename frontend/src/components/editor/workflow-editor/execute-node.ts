@@ -2886,9 +2886,9 @@ function executeNodeCore(
     const i2vScene3DCaptions = scene3DLayoutVideoCaptions(i2vScene3D, prompt);
     const i2vMention = resolveI2vMentions(prompt);
     prompt = appendScene3DStillScopingLines(i2vMention.prompt, i2vScene3D);
-    // The start frame the person wired, read before a mentioned picture may
-    // fill an empty start slot below: that picture is not a frame they gave.
-    const i2vWiredStartFrame = !!startFrameUrl;
+    // The start frame the person gave: neither a mentioned picture that fills an
+    // empty start slot below, nor an end frame that stands in for the start.
+    const i2vWiredStartFrame = frames.hasOwnStart;
     // A keyframes model's Image References are its in-between FRAMES: a wired
     // asset's image must not join them. A `character-subjects` model (Kling 4.0)
     // has no frame for a character to fill — its image stays a reference seat

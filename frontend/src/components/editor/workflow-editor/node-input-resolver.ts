@@ -40,7 +40,7 @@ import {
   videoOverlaySlotOfHandle
 } from "@nodaro/shared/video"
 import { SOCIAL_POST_NODE_TYPES, socialSearchPostVideo } from "@nodaro/shared/social"
-import { SUNO_TRACK_SOURCE_TYPES, sunoSeparateHandleIds } from "@nodaro/shared/models"
+import { SUNO_TRACK_SOURCE_TYPES, VIDEO_REFERENCE_FRAME_DELIVERY, sunoSeparateHandleIds } from "@nodaro/shared/models"
 import { hasFeature } from "@nodaro/shared/model-catalog"
 import type { ConnectedReference } from "@nodaro/shared/types"
 import { editPlanTranscriptOrigin } from "@nodaro/shared/edl"
@@ -2785,8 +2785,11 @@ export function resolveNodeInputs(
       if (brought.length > 0) inputs.wiredMedia = [...(inputs.wiredMedia ?? []), ...brought];
     }
     if (pictures.length > 0) {
-      const sourceId = drawnSourceId(edge);
-      inputs.wiredPictures = [...(inputs.wiredPictures ?? []), ...pictures.map((url) => ({ wireId: edge.id, sourceId, targetHandle: edge.targetHandle ?? null, url }))];
+      const source = nodes.find(({ id }) => id === edge.source);
+      // A sheet's panels are a whole set, which an order set by hand counts as the one picture the sheet shows.
+      const shown = source?.type === "reference-sheet" && edge.sourceHandle === "panels" ? extractNodeOutput(source) : undefined;
+      const from = { wireId: edge.id, sourceId: drawnSourceId(edge), targetHandle: edge.targetHandle ?? null, ...(shown && { shown }) };
+      inputs.wiredPictures = [...(inputs.wiredPictures ?? []), ...pictures.map((url) => ({ ...from, url }))];
     }
   }
   if (hasScenes) inputs.sceneWords = inputs.prompt ? null : (sceneWords ?? null);
@@ -2853,30 +2856,36 @@ export function wiredReferencePictures(inputs: FrontendResolvedInputs, provider:
 /**
  * The start and the end frame a video node's Run sends (`framesOfVideoRun`,
  * @nodaro/render-rules): what its wires bring this run, the nodes chosen for the
- * frames in its panel, and the picture an older node keeps.
+ * frames in its panel, and the picture an older node keeps. `hasOwnStart`: the start
+ * is one the person gave, not the end frame standing in for it.
  */
 export function framesOfRun(
   node: WorkflowNode,
   nodes: readonly WorkflowNode[],
   inputs: FrontendResolvedInputs,
   provider: string | undefined,
-): { readonly startFrameUrl?: string; readonly endFrameUrl?: string } {
-  const { selectedStartFrameNodeId, selectedEndFrameNodeId, imageUrl, startFrameUrl } = node.data as {
-    readonly selectedStartFrameNodeId?: string; readonly selectedEndFrameNodeId?: string; readonly imageUrl?: string; readonly startFrameUrl?: string;
+): { readonly startFrameUrl?: string; readonly endFrameUrl?: string; readonly hasOwnStart: boolean } {
+  const { selectedStartFrameNodeId, selectedEndFrameNodeId, imageUrl, startFrameUrl, frameDelivery } = node.data as {
+    readonly selectedStartFrameNodeId?: string; readonly selectedEndFrameNodeId?: string; readonly imageUrl?: string; readonly startFrameUrl?: string; readonly frameDelivery?: string;
   };
   const shownBy = (id: string | undefined): string | undefined => {
     const source = id ? nodes.find((n) => n.id === id) : undefined;
     return source ? extractNodeOutput(source) : undefined;
   };
-  return framesOfVideoRun({
+  const starts = {
     start: inputs.startFrameUrl,
-    end: inputs.endFrameUrl,
     main: inputs.imageUrl,
     pickedStart: shownBy(selectedStartFrameNodeId),
-    pickedEnd: shownBy(selectedEndFrameNodeId),
     stored: node.type === "generate-video-pro" ? startFrameUrl : imageUrl,
+  };
+  const frames = framesOfVideoRun({
+    ...starts,
+    end: inputs.endFrameUrl,
+    pickedEnd: shownBy(selectedEndFrameNodeId),
+    sentAsReferences: frameDelivery === VIDEO_REFERENCE_FRAME_DELIVERY && !!provider && hasFeature(provider, "reference-image"),
     provider,
   });
+  return { ...frames, hasOwnStart: Object.values(starts).some(Boolean) };
 }
 
 /**

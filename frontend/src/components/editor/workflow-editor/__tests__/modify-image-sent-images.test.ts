@@ -105,8 +105,7 @@ describe("modifyImageSentImages — the count is the request the run sends", () 
     expect(orderedImageUrls).toStrictEqual(["https://cdn.example/photo-1.png"])
   })
 
-  // The panels of a sheet go as the whole set they are, put in an order or not.
-  it("every panel of a Reference Sheet among media put in an order counts, in the run and in the Kling Image 4.0 price", () => {
+  it("a Reference Sheet among media put in an order is one image, in the run and in the Kling Image 4.0 price", () => {
     const sheet = {
       id: "sheet", type: "reference-sheet", position: { x: 0, y: 0 },
       data: { label: "Sheet", generatedResults: [{ url: "https://cdn.example/sheet.png" }], panelUrls: ["front", "back", "side"].map((name) => `https://cdn.example/${name}.png`) },
@@ -114,8 +113,8 @@ describe("modifyImageSentImages — the count is the request the run sends", () 
     const { node, nodes } = graph(1, { provider: "kling-image-4-i2i", maskUrl: undefined, connectedMediaOrder: ["up1", "sheet"] }, [sheet])
     const panels = { id: "e-sheet", source: "sheet", target: "mi", sourceHandle: "panels", targetHandle: "image" } as WorkflowEdge
     for (const edges of [[panels, wire(1)], [wire(1), panels]]) {
-      expect(routeCount(node, nodes, edges)).toBe(4)
-      expect(klingImage4EstimatedItems("kling-image-4-i2i", node.data as Record<string, unknown>, "mi", nodes, edges)).toBe(4)
+      expect(routeCount(node, nodes, edges)).toBe(2)
+      expect(klingImage4EstimatedItems("kling-image-4-i2i", node.data as Record<string, unknown>, "mi", nodes, edges)).toBe(2)
     }
   })
 
