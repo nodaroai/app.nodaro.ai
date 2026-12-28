@@ -889,7 +889,7 @@ export async function processWorkflowExecution(job: Job<WorkflowExecutionJob>): 
     // this workflow: a task is never read off another account's, nor off a
     // node of the same id in another workflow. Nothing is asked when no node
     // needs it.
-    const repaired = await withRepairedProVideoTakes(carriedNodes, userId)
+    const repaired = await withRepairedProVideoTakes([...carriedNodes], userId)
     const nodes: SimpleNode[] = [...(await withLegacyExtensionOutputs(repaired, edges, { userId, workflowId }))]
 
     // Pass workflow settings (character definitions, prompt templates) to context
