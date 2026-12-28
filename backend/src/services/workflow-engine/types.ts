@@ -16,6 +16,9 @@ import type { UnitInputValue, UseCaseCamerasReport, WiredPicture } from "@nodaro
 // Node execution state (stored in workflow_executions.node_states JSONB)
 // ---------------------------------------------------------------------------
 
+/** The supplier's ids of one result. */
+export type ResultTask = Pick<NodeOutput, "kieTaskId" | "sunoTrackId" | "sunoTaskId" | "sunoStemIds">
+
 export interface NodeOutput {
   imageUrl?: string
   /** What the production of a Scene made, by the pip that hands it on. */
@@ -119,6 +122,8 @@ export interface NodeOutput {
   /** The resolution the job recorded beside its task (`input_data.resolution`, as stored). */
   recordedResolution?: string
   paramOutputs?: Record<string, string>
+  /** What the supplier calls each of `listResults`, by position; null where it names none. Read by a step that works on one of them (Extend, Upscale, the Suno steps). */
+  listResultTasks?: ReadonlyArray<ResultTask | null>
   /** Accumulated results from fan-out (list/loop/split-text) execution */
   listResults?: string[]
   /** content-ideas: the own brand whose lessons the run leaned on, and how
@@ -131,6 +136,7 @@ export interface NodeOutput {
   /**
    * The same list ROW-ALIGNED with the array it was cut from: one entry per
    * element, "" where the element has no value (Extract Field, List output).
+   * Of a node that ran once per row of a list with blank rows, its results by row.
    * Read ONLY by the fan-out, so two lists cut from one array pair by row.
    * `listResults` stays the public list — the values that exist — which is what
    * item / item:N / range / Bundle and every list node index.

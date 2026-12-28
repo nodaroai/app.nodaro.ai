@@ -115,7 +115,7 @@
   "extract-audio": "in/image:xeqmej4sm,xeqmej4sm in/video:qry7ixl4dl,qry7ixl4dl in/audio:xeqmej4sm,xeqmej4sm in/text:xeqmej4sm,xeqmej4sm",
   "extract-field": "in/image:1leidbauv18,1leidbauv18 in/video:1leidbauv18,1leidbauv18 in/audio:1leidbauv18,1leidbauv18 in/text:kbjroopar,kbjroopar",
   "extract-frame": "in/image:xeqmej4sm,xeqmej4sm in/video:7wzkn6exgp,7wzkn6exgp in/audio:xeqmej4sm,xeqmej4sm in/text:xeqmej4sm,xeqmej4sm",
-  "face": "in/image:24v1e9p1rfc,24v1e9p1rfc in/video:24v1e9p1rfc,24v1e9p1rfc in/audio:24v1e9p1rfc,24v1e9p1rfc in/text:24v1e9p1rfc,24v1e9p1rfc",
+  "face": "in/image:1612io5j7hb,1612io5j7hb in/video:24v1e9p1rfc,24v1e9p1rfc in/audio:24v1e9p1rfc,24v1e9p1rfc in/text:24v1e9p1rfc,24v1e9p1rfc",
   "face-swap": "face/image:ejks0tzmnz,ejks0tzmnz video/video:1b5sx832147,1b5sx832147",
   "facebook-post": "in/image:t3x72diz9i,t3x72diz9i in/video:7xpq10a8uw,7xpq10a8uw in/audio:1hkanxrq2j3,1hkanxrq2j3 in/text:qakrg1odwl,qakrg1odwl",
   "fade-video": "video/video:2ad9soutfbb,2ad9soutfbb",
@@ -530,6 +530,9 @@
   "twenty Lists filled one from another",
   "a Group of two pictures into a List's column, on Selected",
   "a clip of a List picked for a component's port, on Item 2",
+  "a script's Images on Start Frame, beside a List of words on Prompt",
+  "a script's Images on Start Frame, beside a Text on Prompt",
+  "the transcript of a render that ran once per row, on Each into Add Captions, beside a clip",
   "ten pictures of a List on the References of a model that takes four"
  ]
 }

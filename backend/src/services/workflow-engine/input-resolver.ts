@@ -177,6 +177,30 @@ const LANDS_BY_ITS_KIND: ReadonlySet<string> = new Set(["group", "collect", "met
 const landsOnItsInput = (type: string, target: string, handle: string | null | undefined): boolean =>
   !LANDS_BY_ITS_KIND.has(type) || (VIDEO_GENERATION_TYPES.has(target) && (referenceModalityForHandle(handle) !== null || FRAME_TARGET_HANDLES.has(handle ?? "")))
 
+/**
+ * A node that ran several times, as the run that made `file`: the supplier's ids it
+ * hands on are those kept with that result, and none where none are kept. Undefined
+ * for a node that holds one result, or none that is this file.
+ */
+function asMakerOf(file: string, source: SimpleNode, nodeStates: Record<string, NodeExecutionState>): { readonly source: SimpleNode; readonly nodeStates: Record<string, NodeExecutionState> } | undefined {
+  const none = { kieTaskId: undefined, outputKieTaskId: undefined, sunoTrackId: undefined, sunoTaskId: undefined }
+  const state = nodeStates[source.id]
+  const as = (ids: object, sunoStemIds?: Record<string, string>) => ({
+    source: { ...source, data: { ...source.data, ...none } },
+    nodeStates: { ...nodeStates, [source.id]: { ...state!, output: { ...state!.output, ...none, sunoStemIds, ...ids } } },
+  })
+  if (state?.output && !savedDataAllowed(state)) {
+    const made = state.output.listResults?.indexOf(file) ?? -1
+    return made < 0 ? undefined : as(state.output.listResultTasks?.[made] ?? {})
+  }
+  const results = Array.isArray(source.data.generatedResults) ? (source.data.generatedResults as ReadonlyArray<Record<string, unknown> | null>) : []
+  const made = results.length > 1 ? results.findIndex((result) => result?.url === file) : -1
+  if (made < 0) return undefined
+  const { kieTaskId, outputKieTaskId, sunoTrackId, sunoTaskId } = results[made]!
+  const data = { ...source.data, kieTaskId, outputKieTaskId, sunoTrackId, sunoTaskId, activeResultIndex: made }
+  return { source: { ...source, data }, nodeStates: state ? as({}, state.output?.sunoStemIds).nodeStates : nodeStates }
+}
+
 /** One wire, with what it is placed as. */
 interface PlacedWire {
   readonly edge: SimpleEdge
@@ -243,8 +267,10 @@ export function resolveNodeInputs(
   // flow into inputs.prompt (no double). The one rule both engines read.
   const leavesOut = promptWiresLeftOut(targetNode, promptPlacementField(targetType))
 
-  const place = (into: ResolvedInputs, output: string | undefined, wire: PlacedWire, index: number): PlacedSlot | void =>
-    placeOnInput(into, output, wire, targetNode, graph, index)
+  const place = (into: ResolvedInputs, output: string | undefined, wire: PlacedWire, index: number): PlacedSlot | void => {
+    const made = hasRow && output ? asMakerOf(output, wire.source, nodeStates) : undefined
+    return placeOnInput(into, output, made ? { ...wire, source: made.source } : wire, targetNode, made ? { ...graph, nodeStates: made.nodeStates } : graph, index)
+  }
   // One value of a wire in a run with a row: an input for a file takes a file.
   const isRefused = (value: string, handle: string | null | undefined): boolean =>
     hasRow && (handle === AUDIO_STYLE || isOnlyForAFile(targetType, handle)) && !fileAddress(value) && !(UGC_NODE_TYPES.has(targetType) && isJson(value))

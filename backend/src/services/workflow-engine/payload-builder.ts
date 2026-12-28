@@ -67,7 +67,7 @@ import {
   asEditPlanTier,
   transcriptDurationSec
 } from "@nodaro/shared/edl"
-import { addedPicturesStayReferences, framesOfVideoRun, LOCATION_VARIANT_BUCKETS, pickSmartVariant, placePhotos, cameraSwitchSpeakerMapProblem, SCENE3D_BRIEF_MAX_CHARS, cameraSwitchSpeakerMapProblemText, editPlanSourceKind, EXTEND_VIDEO_DEFAULT_PROVIDER, geminiOmniExtendAddedCreditId, isGeminiOmniExtendProvider, isSeedanceExtendPricedBySecondsSent, loopVideoRunFields, nodaroVideoUpscaleModeCreditId, nodaroVideoUpscaleModeTierOf, ownTaskInputOf, pickSunoSeparateSource, seedanceExtendRateCreditId, switchXMaxResolutionOf, TOPAZ_VIDEO_UNIT_CREDIT_ID, topazTargetFpsOf, trimVideoRunFields, withAddedPictures, type UpstreamTaskGraph } from "@nodaro/render-rules"
+import { addedPicturesStayReferences, drivingLinkMedium, fileAddress, framesOfVideoRun, LOCATION_VARIANT_BUCKETS, pickSmartVariant, placePhotos, cameraSwitchSpeakerMapProblem, SCENE3D_BRIEF_MAX_CHARS, cameraSwitchSpeakerMapProblemText, editPlanSourceKind, EXTEND_VIDEO_DEFAULT_PROVIDER, geminiOmniExtendAddedCreditId, isGeminiOmniExtendProvider, isSeedanceExtendPricedBySecondsSent, loopVideoRunFields, nodaroVideoUpscaleModeCreditId, nodaroVideoUpscaleModeTierOf, ownTaskInputOf, pickSunoSeparateSource, seedanceExtendRateCreditId, switchXMaxResolutionOf, TOPAZ_VIDEO_UNIT_CREDIT_ID, topazTargetFpsOf, trimVideoRunFields, withAddedPictures, type UpstreamTaskGraph } from "@nodaro/render-rules"
 import {
   assembleVideoOverlayRequest,
   formatVideoOverlayError,
@@ -309,7 +309,7 @@ import {
   knownEntitySlugsFromRefs,
 } from "@nodaro/shared/entities"
 import { resolveVideoAnalysisModel, buildLlmCreditIdentifier, motionGraphicsFeature, LLM_FEATURE_DEFAULTS } from "@nodaro/shared/llm-models"
-import { extractReferencedLabels, canonicalVarName, resolveNodeRefs, countRefModalityEdges, type ReferenceModality, unresolvedRefTokens, classifyRefToken, parseNodeRef, replaceNodeRefTokens } from "@nodaro/shared/workflow"
+import { extractReferencedLabels, isFanOutUrlItem, canonicalVarName, resolveNodeRefs, countRefModalityEdges, type ReferenceModality, unresolvedRefTokens, classifyRefToken, parseNodeRef, replaceNodeRefTokens } from "@nodaro/shared/workflow"
 import { VIDEO_ONLY_PARAMETER_NODE_TYPES, EXECUTION_GRAPH_COMPOSED_PARAMETER_TYPES } from "@nodaro/shared/catalogs"
 import { captionRoutesToRemotion, normalizeCaptionNumericLevers, styleCaptionPlan } from "@nodaro/shared/captions"
 import { composeNegative, computeNodePrompt, appendPromptHints, joinSentences, computeScriptTopic, applyPromptAffixes, NODE_PROMPT_CANDIDATE_FIELDS, speechTextBeforeCap, dialogueTextBeforeCap } from "@nodaro/prompts/prompt-fields"
@@ -389,6 +389,8 @@ import { AUDIO_SYNC_MAX_SOURCES, AUDIO_SYNC_MIN_SOURCES } from "../../providers/
 import { buildNodeRefMap } from "./node-ref-map.js"
 import { extractSavedNodeOutput, extractSourceNodeOutput, getPrimaryOutput } from "./output-extractor.js"
 import { savedDataAllowed, listFor } from "./saved-data.js"
+import { readsItsWire, valuesOnWire, wireReader } from "./wire-in-run.js"
+import { outputListOf, wireGraph } from "./wire-lists.js"
 import {
   appendScene3DStillScopingLines,
   collectScene3DLayoutReferences,
@@ -1037,15 +1039,15 @@ function collectAncestorRefs(
   nodes: SimpleNode[],
   edges: SimpleEdge[],
   nodeStates: Record<string, NodeExecutionState>,
-  visited = new Set<string>(),
+  row: number | undefined,
 ): string[] {
-  return sharedCollectAncestorRefs(
-    nodeId,
-    nodes,
-    edges,
-    (src) => getNodeImageUrl(src, nodeStates),
-    visited,
-  )
+  const graph = wireGraph(nodes, edges, nodeStates)
+  // A node that ran once per row gives the picture of this run's row.
+  const pictureOf = (source: SimpleNode): string | undefined => {
+    const rows = row === undefined ? undefined : outputListOf(source, undefined, graph)?.rows
+    return row !== undefined && rows && rows.length > 1 ? fileAddress(rows[row]) : getNodeImageUrl(source, nodeStates)
+  }
+  return sharedCollectAncestorRefs(nodeId, nodes, edges, pictureOf)
 }
 
 // ---------------------------------------------------------------------------
@@ -1801,6 +1803,7 @@ function collectAudioStyleHints(
 ): SoundComposition {
   const allNodes = ctx?.nodes ?? []
   const allEdges = ctx?.edges ?? []
+  const words = audioStyleWords(consumerNode.id, ctx)
   return composeSoundHintFromConnections(
     { id: consumerNode.id, type: consumerNode.type, data: consumerNode.data },
     consumerType,
@@ -1813,7 +1816,25 @@ function collectAudioStyleHints(
         targetHandle: e.targetHandle ?? null,
       })),
     },
+    words,
   )
+}
+
+/**
+ * The words that lists wired to Audio Style bring the run of a row. A picker and a
+ * Text are read from the node by the composition itself; without a list's run, none.
+ */
+function audioStyleWords(consumerId: string, ctx: PayloadBuildContext | undefined): string[] {
+  if (ctx?.listRow === undefined || !ctx.nodes || !ctx.edges || !ctx.nodeStates) return []
+  const { nodes } = ctx
+  const onWire = wireReader(nodes, ctx.edges, ctx.nodeStates, ctx.listRow)
+  return ctx.edges.flatMap((edge) => {
+    if (edge.target !== consumerId || edge.targetHandle !== "audio-style") return []
+    const source = nodes.find((node) => node.id === edge.source)
+    const words = source && !getParameterPromptHint(source) ? onWire(edge) : undefined
+    // The address of a sound is a sound, no words about one.
+    return words && !isFanOutUrlItem(words) ? [words] : []
+  })
 }
 
 /**
@@ -2165,8 +2186,13 @@ function applyEdlPlanBasis(node: SimpleNode, buildCtx: PayloadBuildContext | und
  * again without one. The editor reads it the same way (`sound-page-links.ts`).
  * Undefined outside a run's graph, or when no such node holds a track.
  */
-function videoLinkTrackInto(nodeId: string, buildCtx: PayloadBuildContext | undefined): string | undefined {
+function videoLinkTrackInto(nodeId: string, buildCtx: PayloadBuildContext | undefined, drivingWires: readonly string[] | undefined): string | undefined {
+  // The sound of the list that makes the runs is what this run is about.
   if (!buildCtx?.edges || !buildCtx.nodes || !buildCtx.nodeStates) return undefined
+  if (buildCtx.listRow !== undefined && drivingWires?.length) {
+    const onWire = wireReader(buildCtx.nodes, buildCtx.edges, buildCtx.nodeStates, buildCtx.listRow)
+    if (buildCtx.edges.some((edge) => drivingWires.includes(edge.id) && fileAddress(onWire(edge)) !== undefined)) return undefined
+  }
   for (const edge of buildCtx.edges) {
     if (edge.target !== nodeId) continue
     const source = buildCtx.nodes.find((n) => n.id === edge.source)
@@ -2175,6 +2201,16 @@ function videoLinkTrackInto(nodeId: string, buildCtx: PayloadBuildContext | unde
     if (track) return track
   }
   return undefined
+}
+
+/**
+ * The files of a node by the order set on it: each source keeps the files it brings
+ * together, in their order, and a source the order does not name comes last. The
+ * editor orders them the same way (`applyMediaOrder`).
+ */
+function inSavedOrder<T extends { readonly nodeId: string }>(files: readonly T[], order: readonly string[]): T[] {
+  const named = [...new Set(order)]
+  return [...named.flatMap((id) => files.filter(({ nodeId }) => nodeId === id)), ...files.filter(({ nodeId }) => !named.includes(nodeId))]
 }
 
 /** The voice lock's dispatch backstop: throws the coded refusal the route answers with. */
@@ -2493,7 +2529,7 @@ function buildPayloadOf(
 
       // Ancestor refs fallback
       const ancestorRefs = directRefs.length === 0 && buildCtx?.nodes && buildCtx?.edges && buildCtx?.nodeStates
-        ? collectAncestorRefs(node.id, buildCtx.nodes, buildCtx.edges, buildCtx.nodeStates)
+        ? collectAncestorRefs(node.id, buildCtx.nodes, buildCtx.edges, buildCtx.nodeStates, buildCtx.listRow)
         : []
 
       let rawPrompt = promptFor("generate-image", true)
@@ -6118,7 +6154,7 @@ function buildPayloadOf(
       // uploadUrl: "", which is equally falsy here). A Video URL node wired in
       // gives the track it fetched (videoLinkTrackInto), never its page link.
       const coverUploadUrl =
-        videoLinkTrackInto(node.id, buildCtx) || resolvedInputs.uploadUrl || resolvedInputs.audioUrl || data.uploadUrl || data.audioUrl
+        videoLinkTrackInto(node.id, buildCtx, resolvedInputs.drivingWires) || resolvedInputs.uploadUrl || resolvedInputs.audioUrl || data.uploadUrl || data.audioUrl
       // A wired Suno track carries its ids beside its URL. Which of the two the
       // run covers is decided with the route's rule before the reservation
       // (lib/suno-id-source.ts, node-executor's stamp): the URL, while the gate
@@ -6361,7 +6397,7 @@ function buildPayloadOf(
       const provider = (data.provider as string) ?? DEFAULT_TRANSCRIBE_NODE_PROVIDER
       // A Video URL node wired in gives the track it fetched (videoLinkTrackInto).
       const transcribeAudioUrl =
-        videoLinkTrackInto(node.id, buildCtx) || resolvedInputs.audioUrl || resolvedInputs.videoUrl || data.audioUrl
+        videoLinkTrackInto(node.id, buildCtx, resolvedInputs.drivingWires) || resolvedInputs.audioUrl || resolvedInputs.videoUrl || data.audioUrl
 
       // Word timings only make the `json` (Transcript) handle useful, and the
       // two whisper providers omit them unless asked (elevenlabs-stt is always
@@ -6427,18 +6463,11 @@ function buildPayloadOf(
       const sourceEntries = resolvedInputs.videoUrlsWithSourceIds
       let upstreamDurations: Array<number | undefined> | undefined
       if (clipOrder?.length && sourceEntries?.length) {
-        const ordered: string[] = []
-        const orderedDurations: Array<number | undefined> = []
-        for (const nodeId of clipOrder) {
-          const entry = sourceEntries.find((e) => e.nodeId === nodeId)
-          if (entry) {
-            ordered.push(entry.url)
-            orderedDurations.push(entry.duration)
-          }
-        }
+        // A clip the order does not name is left out, unless fewer than two are named.
+        const ordered = inSavedOrder(sourceEntries.filter(({ nodeId }) => clipOrder.includes(nodeId)), clipOrder)
         if (ordered.length >= 2) {
-          combineVideoUrls = ordered
-          upstreamDurations = orderedDurations
+          combineVideoUrls = ordered.map(({ url }) => url)
+          upstreamDurations = ordered.map(({ duration }) => duration)
         }
       } else if (sourceEntries?.length) {
         upstreamDurations = sourceEntries.map((e) => e.duration)
@@ -6610,15 +6639,8 @@ function buildPayloadOf(
       // sources append in edge order. Mirrors frontend execute-node.ts.
       const collageImageOrder = data.imageOrder as string[] | undefined
       if (collageImageOrder?.length && withSourceIds?.length === collageImageUrls.length) {
-        const listed = new Set(collageImageOrder)
-        const ordered = [
-          ...collageImageOrder.flatMap((nodeId) => withSourceIds!.filter((e) => e.nodeId === nodeId)),
-          ...withSourceIds!.filter((e) => !listed.has(e.nodeId)),
-        ]
-        if (ordered.length === collageImageUrls.length) {
-          withSourceIds = ordered
-          collageImageUrls = ordered.map((e) => e.url)
-        }
+        withSourceIds = inSavedOrder(withSourceIds, collageImageOrder)
+        collageImageUrls = withSourceIds.map((e) => e.url)
       }
       // Per-image size hints (0 auto / 1 big / 2 medium / 3 small). Editor
       // workflows key them by SOURCE NODE ID (data.imageSizeBySource) — align
@@ -7253,16 +7275,8 @@ function buildPayloadOf(
       // emit them in the same order as audioUrls (the worker expects a plain
       // number[] aligned with audioUrls indexing).
       const sourceEntries = resolvedInputs.audioUrlsWithSourceIds ?? []
-      let orderedEntries: Array<{ nodeId: string; url: string }> = sourceEntries
       const trackOrder = data.trackOrder as string[] | undefined
-      if (trackOrder?.length && sourceEntries.length) {
-        const ordered: Array<{ nodeId: string; url: string }> = []
-        for (const nodeId of trackOrder) {
-          const entry = sourceEntries.find((e) => e.nodeId === nodeId)
-          if (entry) ordered.push(entry)
-        }
-        if (ordered.length >= 2) orderedEntries = ordered
-      }
+      const orderedEntries = trackOrder?.length ? inSavedOrder(sourceEntries, trackOrder) : sourceEntries
 
       // If the frontend only gave us raw audioUrls (no source IDs), fall back.
       const fallbackUrls = resolvedInputs.audioUrls || (data.audioUrls as string[] | undefined) || []
@@ -7323,17 +7337,7 @@ function buildPayloadOf(
       // from the unordered source list — so a workflow run concatenated segments
       // in edge-arrival order instead of the user's chosen order.
       if (segmentOrder?.length && resolvedInputs.audioUrlsWithSourceIds?.length) {
-        const entries = resolvedInputs.audioUrlsWithSourceIds
-        const ordered: Array<{ nodeId: string; url: string }> = []
-        const seen = new Set<string>()
-        for (const nodeId of segmentOrder) {
-          const entry = entries.find((e) => e.nodeId === nodeId)
-          if (entry && !seen.has(nodeId)) { ordered.push(entry); seen.add(nodeId) }
-        }
-        for (const entry of entries) {
-          if (!seen.has(entry.nodeId)) ordered.push(entry)
-        }
-        if (ordered.length >= 1) sourceEntries = ordered
+        sourceEntries = inSavedOrder(resolvedInputs.audioUrlsWithSourceIds, segmentOrder)
       }
       const segmentSettings = (data.segmentSettings ?? {}) as Record<string, { startTime?: number; endTime?: number }>
       const segments = sourceEntries.map((entry) => {
@@ -7468,15 +7472,17 @@ function buildPayloadOf(
         entityPrompt = resolveRefs(data.description as string | undefined, refMap)
           ?? resolveRefs(data.prompt as string | undefined, refMap)
       }
+      // The face's own photo, else the picture wired in, as in the editor's own Run.
+      const sourceImageUrl = (data.sourceImageUrl as string | undefined) || resolvedInputs.imageUrl
       assertImagePromptLongEnough(provider, entityPrompt)
       return {
         jobName: "generate-face",
         queueName: "video-generation",
-        modelIdentifier: plainEntityCreditIdentifier(provider, data.sourceImageUrl ? 1 : 0),
+        modelIdentifier: plainEntityCreditIdentifier(provider, sourceImageUrl ? 1 : 0),
         payload: {
           jobId,
           prompt: entityPrompt,
-          sourceImageUrl: data.sourceImageUrl,
+          sourceImageUrl,
           provider,
           referenceImageUrls: resolvedInputs.referenceImageUrls,
           // W1-a — the DAG twin of POST /v1/generate-face. Same entity-image
@@ -7959,7 +7965,7 @@ function buildPayloadOf(
         // Auto-composition fallback: if no plan found, collect media assets and
         // build a simple scene graph (matches frontend buildAutoComposition)
         if (!resolvedPlan && !resolvedSceneGraph) {
-          const assets = collectMediaAssetsForRender(node, buildCtx.edges, buildCtx.nodes, buildCtx.nodeStates)
+          const assets = collectMediaAssetsForRender(node, buildCtx.edges, buildCtx.nodes, buildCtx.nodeStates, buildCtx.listRow)
           if (assets.length > 0) {
             const renderFps = (data.fps as number) ?? 30
             const renderDuration = (data.durationSeconds as number) ?? 10
@@ -8016,29 +8022,36 @@ function scene3DGraphReferences(
 ): Scene3DReference[] {
   const references: Scene3DReference[] = []
   const seen = new Set<string>()
+  const graph = wireGraph(ctx?.nodes ?? [], ctx?.edges ?? [], ctx?.nodeStates ?? {})
   const roles = (data.referenceRoles ?? {}) as Record<string, string>
   const objectIds = (data.referenceObjectIds ?? {}) as Record<string, string>
   for (const edge of ctx?.edges ?? []) {
-    if (edge.target !== node.id || edge.targetHandle !== "references" || seen.has(edge.source)) continue
+    if (edge.target !== node.id || edge.targetHandle !== "references") continue
     const source = ctx?.nodes?.find((candidate) => candidate.id === edge.source)
     if (!source) continue
     const sourceState = ctx?.nodeStates?.[source.id]
     const output = sourceState?.output ?? (savedDataAllowed(sourceState) ? (extractSourceNodeOutput(source) ?? extractSavedNodeOutput(source)) : undefined)
-    const url = output ? getPrimaryOutput(output, source.type, edge.sourceHandle) : undefined
-    if (!url || !/^https?:\/\//.test(url)) continue
-    seen.add(source.id)
-    // A shot still is an IMAGE even though the node that produced it is a video
-    // producer — the type-only fallback below would otherwise file a still as a
-    // MOTION reference, which is the opposite of what it shows. Decided from
-    // the output's own data rather than from the handle id, so it stays right
-    // wherever a still URL arrives from.
-    const isShotStill = pro3DRenderShotStills(output).some((still) => still.url === url)
-    const kind = !isShotStill
-      && (output?.videoUrl === url || inputs.referenceVideoUrls?.includes(url) || VIDEO_SOURCE_TYPES.has(source.type))
-      ? "video" : "image"
-    const role = roles[source.id] ?? (kind === "video" ? "motion" : "appearance")
-    references.push({ id: source.id, url, kind, role: role as Scene3DReference["role"],
-      ...(objectIds[source.id] ? { objectId: objectIds[source.id] } : {}) })
+    // A second wire of a source tells of the same file, unless each names its own.
+    if (seen.has(source.id) && !readsItsWire(edge, source) && ctx?.listRow === undefined) continue
+    const ofSource = () => references.filter(({ id }) => id === source.id || id.startsWith(`${source.id}-`))
+    for (const url of valuesOnWire(edge, graph, ctx?.listRow)) {
+      if (!/^https?:\/\//.test(url) || ofSource().some((reference) => reference.url === url)) continue
+      seen.add(source.id)
+      // A shot still is an IMAGE even though the node that produced it is a video
+      // producer — the type-only fallback below would otherwise file a still as a
+      // MOTION reference, which is the opposite of what it shows. Decided from
+      // the output's own data rather than from the handle id, so it stays right
+      // wherever a still URL arrives from.
+      const isShotStill = pro3DRenderShotStills(output).some((still) => still.url === url)
+      const kind = !isShotStill
+        && (output?.videoUrl === url || inputs.referenceVideoUrls?.includes(url) || VIDEO_SOURCE_TYPES.has(source.type) || drivingLinkMedium(url) === "video")
+        ? "video" : "image"
+      const role = roles[source.id] ?? (kind === "video" ? "motion" : "appearance")
+      const place = ofSource().length
+      // What is set for the source holds for each file it brings; an id names one.
+      references.push({ id: place === 0 ? source.id : `${source.id}-${place + 1}`, url, kind, role: role as Scene3DReference["role"],
+        ...(objectIds[source.id] ? { objectId: objectIds[source.id] } : {}) })
+    }
   }
   return references
 }
@@ -8131,7 +8144,9 @@ function collectMediaAssetsForRender(
   edges: SimpleEdge[],
   allNodes: SimpleNode[],
   nodeStates: Record<string, NodeExecutionState>,
+  row?: number,
 ): Array<{ id: string; type: "image" | "video" | "audio"; url: string }> {
+  const onWire = row === undefined ? undefined : wireReader(allNodes, edges, nodeStates, row)
   const assets: Array<{ id: string; type: "image" | "video" | "audio"; url: string }> = []
   const seen = new Set<string>()
   const incomingEdges = edges.filter((e) => e.target === node.id)
@@ -8145,7 +8160,9 @@ function collectMediaAssetsForRender(
 
     let output: string | undefined
     const state = nodeStates[srcNode.id]
-    if (state?.output) {
+    if (onWire) {
+      output = onWire(edge)
+    } else if (state?.output) {
       output = getPrimaryOutput(state.output, srcType, edge.sourceHandle)
     } else if (isSourceNode(srcType)) {
       const srcOutput = extractSourceNodeOutput(srcNode)
@@ -8158,6 +8175,8 @@ function collectMediaAssetsForRender(
     if (IMAGE_SOURCE_TYPES.has(srcType)) assetType = "image"
     else if (VIDEO_SOURCE_TYPES.has(srcType)) assetType = "video"
     else if (AUDIO_SOURCE_TYPES.has(srcType)) assetType = "audio"
+    // A list holds files of any kind: its row's address says which.
+    else if (onWire) assetType = drivingLinkMedium(output)
 
     if (assetType) {
       assets.push({ id: srcNode.id, type: assetType, url: output })

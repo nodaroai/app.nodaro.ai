@@ -43,6 +43,22 @@ const namesValues = (pick: WirePick | undefined): boolean =>
 /** What is set on a wire. */
 export const pickOf = (edge: SimpleEdge): WirePick | undefined => (edge.data ?? undefined) as WirePick | undefined
 
+/** The values a wire brings the run of `row`, each its own: several for a Bundle and a Group. Without a row, a wire on which nothing is set brings what its source shows. */
+export function valuesOnWire(edge: SimpleEdge, graph: WireGraph, row: number | undefined): readonly string[] {
+  if (row === undefined && !readsItsWire(edge, graph.nodeById.get(edge.source))) {
+    const source = graph.nodeById.get(edge.source)
+    const shown = source && shownOutput(source, edge.sourceHandle, graph)
+    return shown ? [shown] : []
+  }
+  const origin = behindTeleports(edge, graph)
+  if (!origin) return []
+  const reading = readWire(outputListOf(origin.source, origin.sourceHandle, graph), pickOf(edge), listWireDefault(origin.source.type, origin.sourceHandle), row)
+  if (reading.kind === "none") return []
+  if (reading.kind === "values") return reading.values.filter(Boolean)
+  const shown = shownOutput(origin.source, origin.sourceHandle, graph)
+  return shown ? [shown] : []
+}
+
 /**
  * The value a wire brings the run of `row`; undefined where it brings none. What is
  * set on the wire counts, whatever its source shows; `unset` is how a wire is read

@@ -129,7 +129,7 @@
   "extract-audio": "in/image:kxgb9c1q82,kxgb9c1q82 in/video:2cks5zgpqkh,2cks5zgpqkh in/audio:kxgb9c1q82,kxgb9c1q82 in/text:kxgb9c1q82,kxgb9c1q82",
   "extract-field": "in/image:httblaoywc,httblaoywc in/video:1oj9oaba17w,1oj9oaba17w in/audio:1fik64ys3mo,1fik64ys3mo in/text:se7xiiu1k7,se7xiiu1k7",
   "extract-frame": "in/image:kxgb9c1q82,kxgb9c1q82 in/video:scspkgjq4k,scspkgjq4k in/audio:kxgb9c1q82,kxgb9c1q82 in/text:kxgb9c1q82,kxgb9c1q82",
-  "face": "in/image:2glf1xg9cll,2glf1xg9cll in/video:2glf1xg9cll,2glf1xg9cll in/audio:2glf1xg9cll,2glf1xg9cll in/text:2glf1xg9cll,2glf1xg9cll",
+  "face": "in/image:1d9u08bs2y5,1d9u08bs2y5 in/video:2glf1xg9cll,2glf1xg9cll in/audio:2glf1xg9cll,2glf1xg9cll in/text:2glf1xg9cll,2glf1xg9cll",
   "face-swap": "face/image:h0lmvek62s,h0lmvek62s video/video:y1ow9vbhpm,y1ow9vbhpm",
   "facebook-post": "in/image:ye6me79d4y,ye6me79d4y in/video:240sx0hfuid,240sx0hfuid in/audio:28a4ixf7m3z,28a4ixf7m3z in/text:21g2o25v52z,21g2o25v52z",
   "fade-video": "video/video:18agbqsvooo,18agbqsvooo",

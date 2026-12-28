@@ -12,7 +12,8 @@
  * Written anew where a run now reads what its wire carries, as an own Run does:
  * the list steps take every row of a List, every member of a Group and every
  * earlier take; a Split Text outside the run hands on all its parts, so a
- * Selector behind it picks among them; SwitchX sends the picture on its Reference.
+ * Selector behind it picks among them; SwitchX sends the picture on its Reference,
+ * and Face the picture wired to it.
  */
 import { readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
