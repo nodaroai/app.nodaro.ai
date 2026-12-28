@@ -158,7 +158,7 @@ const SCENE_FILE: Readonly<Record<string, string>> = { last_frame: UPLOAD_OF.ima
 /** Nodes that change the first picture on Image and look at the others. */
 const TAKES_FURTHER_PICTURES: ReadonlySet<string> = new Set(["modify-image", "image-to-image"])
 /** A place for a file and for nothing else. */
-const isOnlyForAFile = (type: string, handle: string | null | undefined): boolean =>
+export const isOnlyForAFile = (type: string, handle: string | null | undefined): boolean =>
   !linkLandsAs("https://file.invalid/a.png", { type, handle }, false).words
 /** The ticket of a clip, which UGC Clips hands UGC Clip where another node takes a file. */
 const isJson = (value: string): boolean => value.trimStart().startsWith("{")

@@ -5886,6 +5886,13 @@ function buildPayloadOf(
       // What its price reads (lib/generate-video-pro-run.ts): the executor prices the payload these
       // are written on, and a workflow's estimate prices the same levers.
       const gvpLevers = generateVideoProLevers(data)
+      const gvpFrames = framesOfVideoRun({
+        start: resolvedInputs.startFrameUrl,
+        end: resolvedInputs.endFrameUrl,
+        main: resolvedInputs.imageUrl,
+        stored: data.startFrameUrl as string | undefined,
+        provider: gvpLevers.provider,
+      })
       // FULL generate-video prompt assembly (parity by construction): user
       // prompt + look/elements cinematography hints + identity-lock clause,
       // then @mention/assets resolution numbering AFTER the leading image
@@ -5925,7 +5932,7 @@ function buildPayloadOf(
         prompt: gvpPrompt,
         ...gvpLevers,
         noBackgroundMusic: typeof data.noBackgroundMusic === "boolean" ? data.noBackgroundMusic : undefined,
-        startFrameUrl: resolvedInputs.startFrameUrl || resolvedInputs.imageUrl || (data.startFrameUrl as string | undefined),
+        ...gvpFrames,
         referenceImageUrls: gvpRefs || (data.referenceImageUrls as string[] | undefined),
         // Typed-handle levers (resolved generically by targetHandle in
         // input-resolver.ts): panel-typed + wired negative composed exactly
@@ -5934,7 +5941,6 @@ function buildPayloadOf(
         // reference audio. Inert on plugin versions predating their
         // consumption (extra payload keys are ignored by the handler).
         negativePrompt: composeNegative(resolveRefs(data.negativePrompt as string | undefined, refMap), resolvedInputs.negativePrompt) || undefined,
-        endFrameUrl: resolvedInputs.endFrameUrl,
         extendVideoUrl: resolvedInputs.referenceVideoUrls?.[0],
         audioUrl: resolvedInputs.audioUrl,
         referenceAudioUrls: resolvedInputs.referenceAudioUrls,

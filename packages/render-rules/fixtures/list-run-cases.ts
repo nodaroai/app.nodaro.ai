@@ -491,6 +491,7 @@ const NAMES = Array.from({ length: 20 }, (_, place) => `L${place}`)
 const pictured = (isBare: readonly boolean[]): ListRunNode => node("script", "generate-script", {
   generatedScript: { scenes: isBare.map((bare, index) => ({ imagePrompt: `owl ${index + 1}`, ...(!bare && { generatedImages: [{ url: address(`scene-${index + 1}`) }] }) })) },
 })
+const CUT_WORDS = { language: "en", words: [{ text: "hello", start: 0, end: 1 }], segments: [{ text: "hello", start: 0, end: 1 }] }
 const FURTHER: readonly ListRunCase[] = [
   about("a script's Images on Start Frame, a scene of it without a picture", [pictured([false, true, false]), video()], [wire("script.images", `${RUN}.startFrame`)],
     [{ prompt: "owl 1", startFrame: address("scene-1") }, { prompt: "owl 2" }, { prompt: "owl 3", startFrame: address("scene-3") }]),
@@ -506,6 +507,14 @@ const FURTHER: readonly ListRunCase[] = [
   about("a Group of two pictures into a List's column, on Selected", (() => { const group = holding("group", (p) => upload("m1", A, p), (p) => upload("m2", B, p)); return [...group.nodes, pictures("L"), video()] })(),
     [wire("all.out-image", "L.P_in", "last"), wire("L.P", `${RUN}.startFrame`)], [{ prompt: TYPED, startFrame: A }]),
   about("a clip of a List picked for a component's port, on Item 2", [L, portNode], [wire("L.V", `${RUN}.in_port`, item("2"))], [{ fields: { "inputOverrides.port.url": KB } }]),
+  about("a script's Images on Start Frame, beside a List of words on Prompt", [node("script", "generate-script", scenes("a harbour", "a hill")), words("L", "one owl", "two owls"), video()],
+    [wire("script.images", `${RUN}.startFrame`), wire("L.W", `${RUN}.prompt`)],
+    ["one owl", "two owls"].map((says, scene) => ({ prompt: says, startFrame: address(`scene-${scene + 1}`) }))),
+  about("a script's Images on Start Frame, beside a Text on Prompt", [node("script", "generate-script", scenes("a harbour", "a hill")), text("T", "a red owl"), video()],
+    [wire("script.images", `${RUN}.startFrame`), wire("T.text", `${RUN}.prompt`)],
+    [1, 2].map((scene) => ({ prompt: typedWith("a red owl"), startFrame: address(`scene-${scene}`) }))),
+  about("the transcript of a render that ran once per row, on Each into Add Captions, beside a clip", [node("cut", "apply-edl", { ...batch(KA, KB), generatedVideoUrl: KA, generatedJson: CUT_WORDS }), clip("K", K), node(RUN, "add-captions", { mode: "auto" })],
+    [wire("K.video", `${RUN}.in`), wire("cut.json", `${RUN}.transcript`, "each")], [{ clip: K, fields: { transcript: JSON.stringify(CUT_WORDS) } }]),
   about("ten pictures of a List on the References of a model that takes four", [pictures("L", ...TEN), image({ provider: "flux-2-pro" })], [wire("L.P", `${RUN}.references`, "all")], [{ prompt: TYPED, images: TEN.slice(0, 4) }]),
 ]
 
