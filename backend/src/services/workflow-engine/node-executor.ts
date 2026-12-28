@@ -602,6 +602,8 @@ export async function executeNode(
       mappableFields,
       node.id,
       edges,
+      listRow,
+      ctx.triggerData,
     )
     node = { ...node, data: resolvedData }
   }
@@ -706,7 +708,7 @@ export async function executeNode(
   const isLottieMotionGraphics =
     node.type === "motion-graphics" && (node.data.engine as string | undefined) === "lottie"
   if (SYNC_HTTP_NODES.has(node.type) && !isLottieMotionGraphics) {
-    return executeSyncHttpNode(node, resolvedInputs, ctx, userPromptTemplate, edges, allNodes, nodeStates, authoredData, iterationIndex, idempotencyScope)
+    return executeSyncHttpNode(node, resolvedInputs, ctx, userPromptTemplate, edges, allNodes, nodeStates, authoredData, iterationIndex, idempotencyScope, listRow)
   }
 
   // Reference Sheet — run Stage A (generate the panels the chosen type needs but
@@ -735,8 +737,9 @@ async function executeInlineNode(
   allNodes: SimpleNode[],
   nodeStates: Record<string, NodeExecutionState>,
   ctx: OrchestratorContext,
-  // The fan-out row this iteration reads (`plan.rows[k]`) — a Webhook Output
-  // run once per item posts that row's values. Undefined when not fanned out.
+  // The fan-out row this iteration reads (`plan.rows[k]`) — a step run once per
+  // item routes, processes or posts that row's values. Undefined when not fanned
+  // out; the steps that gather a whole list run once and take none.
   listRow?: number,
 ): Promise<ExecuteNodeResult> {
   let output: NodeOutput
@@ -752,7 +755,7 @@ async function executeInlineNode(
       output = executeExtractField(node, edges, allNodes, nodeStates)
       break
     case "json-process":
-      output = executeJsonProcess(node, edges, allNodes, nodeStates)
+      output = executeJsonProcess(node, edges, allNodes, nodeStates, listRow)
       break
     case "filter-list":
       output = executeFilterList(node, edges, allNodes, nodeStates, ctx.triggerData)
@@ -770,7 +773,7 @@ async function executeInlineNode(
       output = executeSelector(node, edges, allNodes, nodeStates, ctx.triggerData)
       break
     case "composite":
-      output = executeComposite(node, edges, allNodes, nodeStates)
+      output = executeComposite(node, edges, allNodes, nodeStates, listRow)
       break
     case "webhook-output":
       output = await executeWebhookOutput(node, edges, allNodes, nodeStates, ctx, listRow)
@@ -783,7 +786,7 @@ async function executeInlineNode(
       output = executeTeleporterPassthrough(node, resolvedInputs)
       break
     case "router":
-      output = executeRouter(node, edges, allNodes, nodeStates, ctx.triggerData)
+      output = executeRouter(node, edges, allNodes, nodeStates, ctx.triggerData, listRow)
       break
     default:
       throw new Error(`Unknown inline node type: ${node.type}`)
@@ -861,6 +864,8 @@ async function executeSyncHttpNode(
   authoredData?: Record<string, unknown>,
   iterationIndex?: number,
   idempotencyScope?: readonly string[],
+  /** The row of the list that makes this run: its `{Label}` names are read there. */
+  listRow?: number,
 ): Promise<ExecuteNodeResult> {
   const isScene3D = isScene3DAuthoringType(node.type)
   // A UGC Script or UGC Clip: its route answers with a job of its own, which
@@ -936,7 +941,7 @@ async function executeSyncHttpNode(
     node.type === "llm-chat" || node.type === "lottie-overlay" || collectionRefs ||
     SOCIAL_POST_NODE_TYPES.has(node.type)
   const refMap = needsRefMap
-    ? buildNodeRefMap(node.id, { nodes: allNodes, edges, nodeStates })
+    ? buildNodeRefMap(node.id, { nodes: allNodes, edges, nodeStates }, undefined, listRow)
     : new Map<string, string>()
 
   // describe-to-picker fans its analyzed JSON out to the picker node types wired
@@ -951,7 +956,7 @@ async function executeSyncHttpNode(
   const builtBody = isScene3D
     ? buildScene3DHttpBody(node, resolvedInputs, ctx, {
         settings: ctx.workflowSettings as WorkflowSettings | undefined,
-        nodes: allNodes, edges, nodeStates, authoredData,
+        nodes: allNodes, edges, nodeStates, authoredData, listRow,
         viewer: await viewerForNode(node.type, ctx.userId),
       }, userPromptTemplate)
     : buildSyncHttpBody(node, resolvedInputs, ctx, userPromptTemplate, refMap, downstreamPickerTypes, authoredData)

@@ -1,5 +1,5 @@
 /** What the server sends for each run of one node of a canvas, through the engine's own planning, routing and request building. */
-import { bypassTeleports, isTeleportNodeType } from "@nodaro/render-rules"
+import { bypassTeleports, carriedFieldMappings, isTeleportNodeType } from "@nodaro/render-rules"
 import { applySettingsInput, SETTINGS_INPUT_CONSUMERS, withWiredSettings } from "@nodaro/shared/nodes"
 import { applyHandleInputOverride } from "@nodaro/shared/apps"
 import { planFanOut } from "@nodaro/shared/workflow"
@@ -29,21 +29,21 @@ export interface ServerRun {
 
 const CTX = { userId: "user", executionId: "run", workflowId: null, triggerType: "manual" } as unknown as OrchestratorContext
 
-type Step = (node: SimpleNode, inputs: ReturnType<typeof resolveNodeInputs>, edges: SimpleEdge[], nodes: SimpleNode[], states: Record<string, NodeExecutionState>) => unknown
+type Step = (node: SimpleNode, inputs: ReturnType<typeof resolveNodeInputs>, edges: SimpleEdge[], nodes: SimpleNode[], states: Record<string, NodeExecutionState>, row?: number) => unknown
 /** The steps the engine runs by itself. Webhook Output posts what it reads, so it is not among them. */
 const STEPS: Readonly<Record<string, Step>> = {
   "combine-text": (node, _inputs, edges, nodes, states) => inline.executeCombineText(node, edges, nodes, states),
   "split-text": (node, inputs, edges, nodes, states) => inline.executeSplitText(node, inputs, edges, nodes, states),
   "extract-field": (node, _inputs, edges, nodes, states) => inline.executeExtractField(node, edges, nodes, states),
-  "json-process": (node, _inputs, edges, nodes, states) => inline.executeJsonProcess(node, edges, nodes, states),
+  "json-process": (node, _inputs, edges, nodes, states, row) => inline.executeJsonProcess(node, edges, nodes, states, row),
   "filter-list": (node, _inputs, edges, nodes, states) => inline.executeFilterList(node, edges, nodes, states),
   deduplicate: (node, _inputs, edges, nodes, states) => inline.executeDeduplicateList(node, edges, nodes, states),
   "merge-lists": (node, _inputs, edges, nodes, states) => inline.executeMergeLists(node, edges, nodes, states),
   "sort-list": (node, _inputs, edges, nodes, states) => inline.executeSortList(node, edges, nodes, states),
   selector: (node, _inputs, edges, nodes, states) => inline.executeSelector(node, edges, nodes, states),
-  composite: (node, _inputs, edges, nodes, states) => inline.executeComposite(node, edges, nodes, states),
+  composite: (node, _inputs, edges, nodes, states, row) => inline.executeComposite(node, edges, nodes, states, row),
   preview: (node, _inputs, edges, nodes, states) => inline.executePreview(node, edges, nodes, states),
-  router: (node, _inputs, edges, nodes, states) => inline.executeRouter(node, edges, nodes, states),
+  router: (node, _inputs, edges, nodes, states, row) => inline.executeRouter(node, edges, nodes, states, undefined, row),
 }
 
 /** The states a run of this node alone finds: every other node as it was saved, the Teleports by what enters them. */
@@ -67,22 +67,22 @@ function portsOf(node: SimpleNode, inputs: ReturnType<typeof resolveNodeInputs>)
   return ports
 }
 
-function runOf(asked: SimpleNode, inputs: ReturnType<typeof resolveNodeInputs>, edges: SimpleEdge[], nodes: SimpleNode[], states: Record<string, NodeExecutionState>): ServerRun {
+function runOf(asked: SimpleNode, inputs: ReturnType<typeof resolveNodeInputs>, edges: SimpleEdge[], nodes: SimpleNode[], states: Record<string, NodeExecutionState>, row?: number): ServerRun {
   const step = STEPS[asked.type]
   const fields = NODE_MAPPABLE_FIELDS[asked.type]
-  let data = fields?.length ? resolveFieldMappings(asked.data, states, nodes, inputs.prompt, fields, asked.id, edges) : asked.data
+  let data = fields?.length ? resolveFieldMappings(asked.data, states, nodes, inputs.prompt, fields, asked.id, edges, row) : asked.data
   if (SETTINGS_INPUT_CONSUMERS[asked.type]) data = applySettingsInput(asked.type, asked.id, data, edges, (id) => nodes.find((n) => n.id === id)?.type).data
   const node = { ...asked, data }
-  if (step) return { makes: step(node, inputs, edges, nodes, states) }
+  if (step) return { makes: step(node, inputs, edges, nodes, states, row) }
   if (node.type === "component") return { body: { inputOverrides: portsOf(node, inputs) } }
-  if (SYNC_HTTP_NODES.has(node.type)) return { body: buildSyncHttpBody(node, inputs, CTX, undefined, buildNodeRefMap(node.id, { nodes, edges, nodeStates: states }), [], asked.data) }
-  const { payload, modelIdentifier } = buildPayload(node, "job", inputs, undefined, { nodes, edges, nodeStates: states, authoredData: asked.data })
+  if (SYNC_HTTP_NODES.has(node.type)) return { body: buildSyncHttpBody(node, inputs, CTX, undefined, buildNodeRefMap(node.id, { nodes, edges, nodeStates: states }, undefined, row), [], asked.data) }
+  const { payload, modelIdentifier } = buildPayload(node, "job", inputs, undefined, { nodes, edges, nodeStates: states, authoredData: asked.data, listRow: row })
   return { body: payload, charged: modelIdentifier }
 }
 
 /** Every run of the node, in order. */
 export function serverRunsOf(canvas: Canvas, asked: string): ServerRun[] {
-  const nodes = canvas.nodes as unknown as SimpleNode[]
+  const nodes = [...carriedFieldMappings(canvas.nodes as unknown as SimpleNode[], canvas.edges as unknown as SimpleEdge[])]
   const edges = bypassTeleports(nodes, canvas.edges as unknown as SimpleEdge[]) as SimpleEdge[]
   const node = nodes.find((n) => n.id === asked)!
   const states = statesOf(nodes, edges, asked)
@@ -90,7 +90,7 @@ export function serverRunsOf(canvas: Canvas, asked: string): ServerRun[] {
   return (plan?.items ?? [undefined]).map((_, k) => {
     try {
       const inputs = plan ? resolveFanOutIterationInputs(node, plan, k, edges, states, nodes) : resolveNodeInputs(node, edges, states, nodes)
-      return runOf(node, inputs, edges, nodes, states)
+      return runOf(node, inputs, edges, nodes, states, plan?.rows[k])
     } catch (error) {
       return { refused: error instanceof Error ? error.message : String(error) }
     }

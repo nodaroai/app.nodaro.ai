@@ -104,6 +104,7 @@ import { routeUnitInput } from "./unit-inputs.js"
 import { textAt } from "./node-ref-map.js"
 import { savedDataAllowed, splitMediaPartsFor } from "./saved-data.js"
 import { getNodeOutput, outputListOf, sceneAt, shownOutput, wireGraph, type WireGraph } from "./wire-lists.js"
+import { behindTeleports } from "./wire-in-run.js"
 import { IMAGE_URL_RE, VIDEO_URL_RE, AUDIO_URL_RE } from "./inline-executor.js"
 
 export { getNodeOutput } from "./wire-lists.js"
@@ -404,23 +405,6 @@ export function resolveNodeInputs(
   }
 
   return inputs
-}
-
-/** The node a wire hands on, and its pip: through a Teleport pair that still stands, the one behind it. */
-function behindTeleports(edge: SimpleEdge, { nodeById, wiresInto }: WireGraph): { readonly source: SimpleNode; readonly sourceHandle: string | null | undefined } | undefined {
-  let source = nodeById.get(edge.source)
-  let { sourceHandle } = edge
-  const visited = new Set<string>()
-  while (source && (source.type === "teleport-send" || source.type === "teleport-receive") && !visited.has(source.id)) {
-    visited.add(source.id)
-    const inEdge = wiresInto(source.id)[0]
-    const upstream = inEdge && nodeById.get(inEdge.source)
-    if (!upstream) break
-    // The pip on the real source (a selector's "rest", a List's column), never the Teleport's own.
-    sourceHandle = inEdge.sourceHandle
-    source = upstream
-  }
-  return source && { source, sourceHandle }
 }
 
 /**

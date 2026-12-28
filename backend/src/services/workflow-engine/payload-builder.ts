@@ -2407,7 +2407,7 @@ function buildPayloadOf(
   }
 
   // Build label→output map for resolving {Node Label} refs in text fields
-  const refMap = buildNodeRefMap(node.id, buildCtx)
+  const refMap = buildNodeRefMap(node.id, buildCtx, undefined, buildCtx?.listRow)
   // Pre-resolve refs in the upstream prompt so all downstream code sees clean text
   if (resolvedInputs.prompt && refMap.size > 0) {
     resolvedInputs.prompt = resolveRefs(resolvedInputs.prompt, refMap)

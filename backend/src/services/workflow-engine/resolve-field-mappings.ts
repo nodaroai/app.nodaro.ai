@@ -3,6 +3,7 @@ import { PARAMETER_NODE_TYPES, getParameterValue } from "@nodaro/shared/catalogs
 import { settingsSourceForField } from "@nodaro/shared/nodes"
 export { NODE_MAPPABLE_FIELDS } from "@nodaro/shared/nodes"
 import { getPrimaryOutput } from "./output-extractor.js"
+import { wireReader } from "./wire-in-run.js"
 import type { NodeExecutionState, SimpleNode, SimpleEdge } from "./types.js"
 
 
@@ -14,7 +15,13 @@ export function resolveFieldMappings(
   mappableFieldNames: ReadonlyArray<string>,
   nodeId?: string,
   edges?: ReadonlyArray<SimpleEdge>,
+  /** The row of the list that makes this run: a mapped list is read there. */
+  row?: number,
+  triggerData?: Record<string, unknown>,
 ): Record<string, unknown> {
+  const onWire = row === undefined ? undefined : wireReader([...allNodes], [...(edges ?? [])], nodeStates, row, triggerData)
+  // The wire that sets the field being read, if one does: its own mode and range count.
+  let wire: SimpleEdge | undefined
   return sharedResolve(
     data,
     upstreamText,
@@ -27,6 +34,8 @@ export function resolveFieldMappings(
       if (sourceNode && PARAMETER_NODE_TYPES.has(sourceType)) {
         return getParameterValue(sourceNode.data as Record<string, unknown>, sourceType)
       }
+
+      if (onWire) return onWire(wire ?? { id: "", source: sourceNodeId, target: nodeId ?? "", sourceHandle: sourceHandle ?? null })
 
       const state = nodeStates[sourceNodeId]
       if (!state?.output) return undefined
@@ -41,6 +50,7 @@ export function resolveFieldMappings(
     nodeId && edges
       ? (field) => {
           const edge = edges.find((e) => e.target === nodeId && e.targetHandle === `field-${field}`)
+          wire = edge
           if (edge) return { sourceNodeId: edge.source, sourceHandle: edge.sourceHandle }
           const consumerType = allNodes.find((n) => n.id === nodeId)?.type ?? ""
           return settingsSourceForField(nodeId, consumerType, field, edges, (id) => allNodes.find((n) => n.id === id)?.type)

@@ -242,6 +242,8 @@ const ofAList = (rows: readonly string[]): OutputList => ({ rows, selected: "las
 
 /** Steps whose output is a list of items they made, each a value of its own. */
 const MAKES_ITEMS: ReadonlySet<string> = new Set(["filter-list", "sort-list", "merge-lists", "deduplicate", "content-ideas"])
+/** The list steps. They take the typed cells of a List ahead of its older `in` wire. */
+const LIST_STEPS: ReadonlySet<string> = new Set(["filter-list", "sort-list", "merge-lists", "deduplicate", "selector"])
 /** Steps that join what they gather, and take a script's words scene by scene. */
 const JOINS_WHAT_IT_GATHERS: ReadonlySet<string> = new Set(["combine-text", "split-text", "extract-field"])
 /** The part of a post or an ad that a pip hands on. */
@@ -273,7 +275,7 @@ export function outputListOf(source: SimpleNode, pip: string | null | undefined,
 function readOutputList(source: SimpleNode, pip: string | null | undefined, graph: WireGraph, gatheredBy: string | undefined): OutputList | undefined {
   const { type } = source
   const state = graph.nodeStates[source.id]
-  if (type === "list") return ofAList(columnOf(source, pip, graph))
+  if (type === "list") return ofAList(columnOf(source, pip, graph, LIST_STEPS.has(gatheredBy ?? "")))
   if (type === "group" || type === "collect") {
     const lane = parseGroupHandle(pip)
     return lane ? listed(aggregateBuckets(source, aggregateContext(graph))[lane], "shown", "first") : undefined
@@ -392,9 +394,9 @@ function columnFilledBy(edge: SimpleEdge, columns: readonly Column[], graph: Wir
  * The column of a List that a wire leaves, by row: what the wire into the column
  * brings, else the older `in` wire, else its typed cells, an empty one kept in its
  * place as "" so that two columns of one table pair by row. A wire that names no
- * column reads the first.
+ * column reads the first. `cellsBeforeIn`: typed cells come ahead of the `in` wire.
  */
-function columnOf(list: SimpleNode, pip: string | null | undefined, graph: WireGraph): readonly string[] {
+function columnOf(list: SimpleNode, pip: string | null | undefined, graph: WireGraph, cellsBeforeIn = false): readonly string[] {
   const columns = list.data.columns as readonly Column[] | undefined
   if (!columns) {
     // A List from before columns holds one column, or a line per item.
@@ -407,11 +409,13 @@ function columnOf(list: SimpleNode, pip: string | null | undefined, graph: WireG
   const place = Math.max(0, columns.findIndex(({ handleId }) => handleId === pip))
   const column = columns[place]
   if (!column) return []
+  const typed = liveRowColumn(savedListRows(list.data.rows), place)
+  const cells = typed.some((value) => value.length > 0) ? typed : undefined
   for (const input of [`${column.handleId}_in`, "in"]) {
+    if (input === "in" && cellsBeforeIn && cells) return cells
     const edge = graph.wiresInto(list.id).find(({ targetHandle }) => targetHandle === input)
     const filled = edge && columnFilledBy(edge, columns, graph)
     if (filled) return filled
   }
-  const typed = liveRowColumn(savedListRows(list.data.rows), place)
-  return typed.some((value) => value.length > 0) ? typed : []
+  return cells ?? []
 }
