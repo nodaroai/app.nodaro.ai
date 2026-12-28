@@ -306,6 +306,8 @@ const STEPS_THAT_GATHER: readonly ListRunCase[] = [
   gathering("the words of a List into Combine Text, on Item 2", "combine-text", {}, item("2"), [THREE]),
   gathering("the words of a List into Split Text", "split-text", { separator: "comma" }, undefined, [ONE, THREE]),
   gathering("words with a comma in them into Split Text", "split-text", { separator: "comma" }, undefined, ["a owl", "b owl", "c owl"], words("L", "a owl,b owl", "c owl")),
+  about("two Texts into Split Text: joined, then split", [text("t1", "a owl,b"), text("t2", " owl,c owl"), node(RUN, "split-text", { separator: "comma" })],
+    [wire("t1.prompt", `${RUN}.text`), wire("t2.prompt", `${RUN}.text`)], [{ list: ["a owl", "b owl", "c owl"] }]),
   gathering("the words of a List into Split Text, on Item 2", "split-text", { separator: "comma" }, item("2"), [THREE]),
   gathering("the words of a List into Extract Field", "extract-field", { field: "", outputType: "list" }, undefined, [ONE, THREE]),
   gathering("the words of a List into Extract Field, on Item 2", "extract-field", { field: "", outputType: "list" }, item("2"), [THREE]),
