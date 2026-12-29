@@ -119,7 +119,7 @@ export function placedAs(source: { readonly type: string; readonly data?: unknow
   return column ? UPLOAD_OF[column]! : type
 }
 
-const LISTS_WORDS: ReadonlySet<string> = new Set(["list", "filter-list", "sort-list", "merge-lists", "deduplicate", "selector", "json-process", "extract-field", "split-text", "text-prompt"])
+export const LISTS_WORDS: ReadonlySet<string> = new Set(["list", "filter-list", "sort-list", "merge-lists", "deduplicate", "selector", "json-process", "extract-field", "split-text", "text-prompt"])
 /** Whether what `placedAs` names is words, a link among which may be a file where it lands (`linkLandsAs`). */
 export const countsAsWords = (type: string): boolean => LISTS_WORDS.has(type) || isLoneMediaLinkSource(type)
 

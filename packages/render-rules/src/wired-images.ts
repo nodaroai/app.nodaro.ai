@@ -32,6 +32,7 @@ import { savedScenes, scenePicturesOnWire } from "./script-scenes"
 import { namesTooManyToWrite, selectedItemCount } from "./selected-count"
 import { UNIT_LIST_OUTPUTS } from "./unit-list-outputs.generated"
 import { hasText, readable, runsEachItem } from "./video-start-rows"
+import { LISTS_WORDS } from "./wire-landing"
 import { entityPicturesOf, type WiredImageGraph } from "./wired-entity-pictures"
 
 const IMAGE_NODES: ReadonlySet<string> = new Set(["generate-image", "modify-image", "reference-board"])
@@ -66,19 +67,46 @@ function holdsPictureLink(rows: unknown, column: number): boolean {
   return holds
 }
 
-/** Whether this output hands on a picture, one the run is still to make included. */
-function handsOnPicture(source: EstimateGraphNode, pip: string | null | undefined, graph: WiredImageGraph, met = new Set<string>()): boolean {
+const isPictureLink = (value: unknown): boolean => hasText(value) && drivingLinkMedium(value) === "image"
+const heldLinks = new WeakMap<object, boolean>()
+/** Whether a node that lists words or links holds the link of a picture, in what it found last. Read once, however many wires leave it. */
+function listsPictureLink(data: NodeData): boolean {
+  const holds = heldLinks.get(data) ?? Object.values(data).some((held) => isPictureLink(held) || listOf(held).some(isPictureLink))
+  heldLinks.set(data, holds)
+  return holds
+}
+
+const picturesHandedOn = oncePerGraph((_nodes: readonly unknown[]) => new WeakMap<object, Map<string, boolean>>())
+/** Whether this output hands on a picture, one the run is still to make included: read once for all wires that leave it. */
+function handsOnPicture(source: EstimateGraphNode, pip: string | null | undefined, graph: WiredImageGraph): boolean {
+  const byEdges = picturesHandedOn(graph.nodes)
+  const read = byEdges.get(graph.edges) ?? new Map<string, boolean>()
+  byEdges.set(graph.edges, read)
+  const output = JSON.stringify([source.id, pip ?? null])
+  const hands = read.get(output) ?? isPictureOutput(source, pip, graph, new Set())
+  read.set(output, hands)
+  return hands
+}
+
+function isPictureOutput(source: EstimateGraphNode, pip: string | null | undefined, graph: WiredImageGraph, met: Set<string>): boolean {
   const data = dataOf(source)
+  /** Whether a wire into it brings one. A node that was read before brought none: the first picture ends the walk. */
+  const isBrought = (isRead: (wire: FanOutGraphEdge) => boolean = () => true): boolean => {
+    const output = `${source.id} ${pip}`
+    if (met.has(output)) return false
+    met.add(output)
+    return wiresInto(graph.edges)(source.id).some((wire) => {
+      if (!isRead(wire)) return false
+      const behind = nodesOf(graph.nodes)(wire.source)
+      return behind !== undefined && isPictureOutput(behind, wire.sourceHandle, graph, met)
+    })
+  }
   switch (source.type) {
     case "router":
     case "preview":
-      // One that was read before brought none: the first picture ends the walk.
-      if (met.has(source.id)) return false
-      met.add(source.id)
-      return wiresInto(graph.edges)(source.id).some((wire) => {
-        const behind = nodesOf(graph.nodes)(wire.source)
-        return behind !== undefined && handsOnPicture(behind, wire.sourceHandle, graph, met)
-      })
+    case "teleport-send":
+    case "teleport-receive":
+      return isBrought()
     case "scene":
       return true
     case "generate-script":
@@ -91,9 +119,11 @@ function handsOnPicture(source: EstimateGraphNode, pip: string | null | undefine
     case "list": {
       const named = listOf(data.columns).findIndex((column) => (column as { readonly handleId?: unknown } | null)?.handleId === pip)
       return listColumnMediaType("list", data, pip) === "image" || holdsPictureLink(data.rows, Math.max(named, 0))
+        // What fills a column of words may be links; an older wire fills every column.
+        || isBrought(({ targetHandle }) => targetHandle === `${pip}_in` || !targetHandle?.endsWith("_in"))
     }
     default:
-      return outputMedium(source, pip) === "image"
+      return outputMedium(source, pip) === "image" || (LISTS_WORDS.has(source.type ?? "") && source.type !== "text-prompt" && (listsPictureLink(data) || isBrought()))
   }
 }
 
