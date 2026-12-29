@@ -9,13 +9,13 @@
 import { unitDescriptorOf } from "../../lib/unit-descriptors.js"
 import { unitTakePipOf } from "../../lib/unit-compose.js"
 // @registry-enumerates isUnitTakePip asks the output pip of the one source type it is given (unitDescriptorOf)
-import { extractAllGeneratedResults, liveRowColumn, parseGroupHandle, selectListItems, splitByLoopDelimiter, splitGeneratedItems } from "@nodaro/shared/workflow"
-import { isRenderNodeType, listResultsServeHandle, ownsItsList, rendersLatestBatch } from "@nodaro/shared/nodes"
+import { liveRowColumn, parseGroupHandle, selectListItems, splitByLoopDelimiter, splitGeneratedItems } from "@nodaro/shared/workflow"
+import { isRenderNodeType, listResultsServeHandle, ownsItsList } from "@nodaro/shared/nodes"
 import { featuredInstagramOutputs, featuredMetaAdOutputs } from "@nodaro/shared/social"
-import { columnRows, isUseCaseNodeType, listWireDefault, namesOneValue, readWire, savedListRows, savedStringList, scenePicturesOnWire, scriptSceneList, splitMediaPartAt, type ListRead, type OutputList, type WirePick } from "@nodaro/render-rules"
+import { columnRows, isUseCaseNodeType, listWireDefault, namesOneValue, readWire, savedListRows, savedStringList, scenePicturesOnWire, scriptSceneList, splitMediaPartAt, type OutputList, type WirePick } from "@nodaro/render-rules"
 import { isSourceNode } from "./execution-graph.js"
 import { aggregateBuckets, extractSourceNodeOutput, getPrimaryOutput, heldOutputOf, memberOutput, savedOutputFor, unitListPipItemsFor, unitLookPipJsonFor, unitTakeBatchFor, type ExtractContext } from "./output-extractor.js"
-import { jsonArrayItems, listFor, savedDataAllowed, savedListFor, seededFromSavedData, splitMediaPartsFor } from "./saved-data.js"
+import { jsonArrayItems, listFor, savedDataAllowed, seededFromSavedData, splitMediaPartsFor } from "./saved-data.js"
 import type { NodeExecutionState, SimpleEdge, SimpleNode } from "./types.js"
 import { usecaseSavedNodeOutput } from "./use-case-output.js"
 
@@ -70,85 +70,19 @@ function listedItemsFor(source: SimpleNode, sourceHandle: string | null | undefi
 }
 
 /**
- * The list a List's column takes in through a wire from any node but another
- * List, or the few whose items come whole (resolveLlmChatItems). `keepEmpty`:
- * row-aligned, an empty item kept in its place.
- */
-export function columnListFor(
-  source: SimpleNode,
-  sourceHandle: string | null | undefined,
-  state: NodeExecutionState | undefined,
-  keepEmpty: boolean,
-): string[] | undefined {
-  // As on every other wire: a render's `json`, or any pip a node's batch does not serve, lists nothing.
-  if (!listResultsServeHandle(source.type, sourceHandle) || (isRenderNodeType(source.type) && sourceHandle === "json")) return undefined
-  const isValue = (v: unknown): v is string => typeof v === "string" && (keepEmpty || v.length > 0)
-  // Selector emits picked/rest channels keyed by sourceHandle: it never
-  // populates listResults, so the generic branch below would miss it.
-  if (source.type === "selector") return selectorChannelFor(source, sourceHandle, state)?.filter(isValue)
-  // Split into Chunks: its parts on the pip the column is wired to (this
-  // run's, else its saved ones) — not a generic list, so the branch below
-  // would read only the first part.
-  if (source.type === "split-media") return splitMediaPartsFor(source, state, sourceHandle)
-  // Any other node: prefer completed state's listResults (fan-out output),
-  // fall back to the node's accumulated generatedResults.
-  const output = state?.output
-  if (output?.listResults && output.listResults.length > 0) {
-    return (keepEmpty ? (output.alignedListResults ?? output.listResults) : output.listResults).filter(isValue)
-  }
-  if (!savedDataAllowed(state)) return undefined
-  // Extract Field / JSON Process: their own saved list, never a history.
-  return ownsItsList(source.type) ? savedListFor(source, state) : extractAllGeneratedResults(source.data as Record<string, unknown>)
-}
-
-/**
- * The list a node the run does not execute hands on from this pip, by row, for
- * a price asked before the run: read off the state the orchestrator seeds that
- * node with (`state`: the one an earlier run left it, in a run that goes on from
- * there), as the resolver reads it for `read`. The list half of
- * `heldNodeOutput` (output-extractor.ts). Undefined where the one value is what
- * counts: a node that holds no list, or, in a List's column, no more than one
- * item, which the column splits.
+ * The list a node that the run does not execute holds on this pip, for a price
+ * asked before the run: read off the state the orchestrator seeds that node with
+ * (`state`: the one an earlier run left it, in a run that goes on from there), as
+ * the run reads it (`outputListOf`). The list half of `heldNodeOutput`
+ * (output-extractor.ts); undefined for an output of one value.
  */
 export function heldNodeList(
   node: SimpleNode,
   sourceHandle: string | null | undefined,
-  read: ListRead,
+  gatheredBy?: string,
   state: NodeExecutionState = seededFromSavedData(heldOutputOf(node)),
-): readonly string[] | undefined {
-  // A list step takes in what the node's state lists, never what it saved in runs before that one (collectItemsForEdge, inline-executor.ts).
-  if (read === "gathered") return gatheredListFor(node, sourceHandle, { ...state, fromSavedData: undefined })
-  const items = resolveLlmChatItems(node, sourceHandle, { [node.id]: state })
-  if (items) return items
-  if (read === "column") {
-    const list = columnListFor(node, sourceHandle, state, true)
-    return list && list.length > 1 ? list : undefined
-  }
-  if (read === "runs" && node.type === "generate-script" && sourceHandle === "images") return scenePromptsFor(state)
-  if (read === "runs" && node.type === "split-text") return state.output?.splitResults
-  // The JSON of a render left out of the run is listed by every result the node holds (getListFanOutForNode, input-resolver.ts).
-  if (read === "runs" && rendersLatestBatch(node.type) && sourceHandle === "json" && savedDataAllowed(state)) {
-    return extractAllGeneratedResults(node.data) ?? jsonArrayItems(node.data.generatedJson)
-  }
-  const { rows } = wireListsFor(node, sourceHandle, state)
-  // Runs that left JSON alone (a web scrape's) have no value in their rows: the list is then the JSON they hold. A plan's blank rows are the clips dropped from it.
-  const isJson = read === "runs" && node.type !== "edit-plan" && !savedDataAllowed(state) && rows?.every((row) => row === "")
-  return isJson ? (jsonArrayItems(state.output?.json) ?? rows) : rows
-}
-
-/** What a node's own state lists on this pip, for a node that takes in all of it: the items of Generate Text only where nothing else is listed, and no JSON on a wire that asks for the text. */
-function gatheredListFor(node: SimpleNode, sourceHandle: string | null | undefined, state: NodeExecutionState): string[] | undefined {
-  const { output } = state
-  if (output?.listResults?.length) return listedItemsFor(node, sourceHandle, state)
-  if (node.type === "split-media" || sourceHandle === "text") return undefined
-  return resolveLlmChatItems(node, sourceHandle, { [node.id]: state }) ?? listedItemsFor(node, sourceHandle, state)
-}
-
-/** A script's scenes as its `images` pip hands them on: each scene's picture prompt. */
-export function scenePromptsFor(state: NodeExecutionState | undefined): string[] {
-  const scenes: unknown = (state?.output?.script as Record<string, unknown> | undefined)?.scenes
-  if (!Array.isArray(scenes)) return []
-  return scenes.map((scene: { imagePrompt?: unknown } | null) => (typeof scene?.imagePrompt === "string" ? scene.imagePrompt : ""))
+): OutputList | undefined {
+  return outputListOf(node, sourceHandle, wireGraph([node], [], { [node.id]: state }), gatheredBy)
 }
 
 /** The pictures made for the scenes a wire hands on, the one each of them shows: the `images` pip hands them on together, beside the prompts. */

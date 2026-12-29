@@ -6,11 +6,11 @@
  * counted and never written out. A list whose length nothing says before the
  * run is counted at the fewest items it can have, and marked open.
  */
-import { defaultEdgeOutputMode } from "@nodaro/shared/nodes"
-import { resolveIndex, resolveListFanOut, selectListItems, type SelectorFields } from "@nodaro/shared/workflow"
+import { resolveListFanOut, selectListItems, type SelectorFields } from "@nodaro/shared/workflow"
 import type { FanOutGraphEdge } from "./clip-fan-out"
 import { drivingLinkMedium } from "./driving-item"
 import { keepsAsManyOfLonger, mostSelectedUpTo, namesTooManyToWrite, selectedItemCount } from "./selected-count"
+import { listWireDefault, wireModeOf, type WirePick } from "./wire-reading"
 
 /** A list the run makes: so many items, each of them `item`. */
 export interface MadeRows {
@@ -95,6 +95,9 @@ export function picked(rows: Rows, wire: FanOutGraphEdge): Rows {
   const selector = (wire.data ?? undefined) as SelectorFields | undefined
   return readable((): Rows => {
     if (!isMade(rows)) return pickedOfWritten(rows, selector)
+    // From the second to the first: nothing, but of a list of one item.
+    const longest = Number.MAX_SAFE_INTEGER
+    if (rows.open && selectedItemCount(longest, selector) === 0 && mostSelectedUpTo(longest, selector) <= 1) return { count: 0, item: rows.item }
     const last = rows.held && pickedOfWritten(rows.held, selector)
     const held = last && { held: isMade(last) ? undefined : last }
     // Some of the rows it picks may be blank ones, as they were last time.
@@ -109,26 +112,9 @@ export function picked(rows: Rows, wire: FanOutGraphEdge): Rows {
 /** The mode set on a wire: Selected (`last`), an item, Each or Bundle (`all`). */
 export const modeOf = (wire: FanOutGraphEdge): unknown => (wire.data as { readonly outputMode?: unknown } | null | undefined)?.outputMode
 
-/** Whether a wire picks one item of its list: Selected, or an item by its place. */
-export function picksOne(wire: FanOutGraphEdge): boolean {
-  const mode = modeOf(wire)
-  return mode === "last" || (typeof mode === "string" && mode.startsWith("item"))
-}
-
-/** Whether the node a wire lands on runs once on each item it brings: as both engines read its own mode, else its output's. */
-export function runsEachItem(wire: FanOutGraphEdge, { type }: { readonly type?: string | null }): boolean {
-  // A script's scenes on any mode, Generate Text's items on all but a pick of one.
-  if (isItemsPip(type ?? "", wire.sourceHandle)) return type === "generate-script" || !picksOne(wire)
-  return (modeOf(wire) ?? defaultEdgeOutputMode(type, wire.sourceHandle)) === "each"
-}
-
-/** The item a wire picks by its place (`item` counts from 1 in `itemIndex`, the older `item:N` from 0): the first of the list when it has none there. */
-export function itemOf(rows: Rows, wire: FanOutGraphEdge): string | undefined {
-  const mode = String(modeOf(wire))
-  const { itemIndex } = (wire.data ?? {}) as { readonly itemIndex?: string }
-  const place = mode === "item" ? readable(() => resolveIndex(itemIndex ?? "1", rowCount(rows))) ?? 0 : Number.parseInt(mode.slice("item:".length), 10)
-  return valueAt(rows, place) ?? valueAt(rows, 0)
-}
+/** Whether the node a wire lands on runs once on each item it brings: by what is set on the wire, else its output's own mode. */
+export const runsEachItem = (wire: FanOutGraphEdge, { type }: { readonly type?: string | null }): boolean =>
+  wireModeOf((wire.data ?? undefined) as WirePick | undefined, listWireDefault(type ?? "", wire.sourceHandle)) === "each"
 
 /** A list that runs a node once per item of it, by the input its wire ends on. */
 export interface RowsOnInput {
@@ -143,6 +129,8 @@ export interface ListRuns {
   readonly item: (run: number) => string
   /** The row a run reads its other wires in. */
   readonly row: (run: number) => number
+  /** Which of the lists has the last word on what a run is given. */
+  readonly driver: number
   /** Whether only lists the run makes are behind them: every row has a run, and the same item. */
   readonly made: boolean
 }
@@ -158,11 +146,12 @@ export function runsOfLists(lists: readonly RowsOnInput[], nodeType: string): Li
   if (lists.length === 0) return undefined
   const longest = lists.reduce((best, list) => (valueCount(list.rows) > valueCount(best.rows) ? list : best))
   const count = rowCount(longest.rows)
-  const beside = lists.filter(({ rows }) => rowCount(rows) === count)
+  const beside = lists.flatMap((list, place) => (rowCount(list.rows) === count ? [{ ...list, wireId: String(place) }] : []))
   const written = beside.map(({ rows }) => rows).find((rows): rows is readonly string[] => !isMade(rows))
   const aligned = (rows: Rows): readonly string[] => (isMade(rows) ? (written ?? [""]).map(() => rows.item) : rows)
-  const { items = [], rowIndices = [] } = resolveListFanOut(beside.map(({ targetHandle, rows }) => ({ targetHandle, aligned: aligned(rows) })), nodeType) ?? {}
+  const { items = [], rowIndices = [], wireIds } = resolveListFanOut(beside.map(({ targetHandle, wireId, rows }) => ({ targetHandle, wireId, aligned: aligned(rows) })), nodeType) ?? {}
+  const driver = Number(wireIds?.at(-1) ?? 0)
   return written
-    ? { count: items.length, item: (run) => items[run] ?? "", row: (run) => rowIndices[run] ?? run, made: false }
-    : { count, item: () => items[0] ?? "", row: (run) => run, made: true }
+    ? { count: items.length, item: (run) => items[run] ?? "", row: (run) => rowIndices[run] ?? run, driver, made: false }
+    : { count, item: () => items[0] ?? "", row: (run) => run, driver, made: true }
 }

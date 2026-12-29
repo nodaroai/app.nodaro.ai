@@ -67,7 +67,8 @@ export function takesTheDigest(sourceType: string, pip: string | null | undefine
   return list.length === records.length && list.every((item, place) => item === JSON.stringify(records[place]))
 }
 
-type Mode = "each" | "item" | "last" | "all"
+export type WireMode = "each" | "item" | "last" | "all"
+type Mode = WireMode
 const MODES: ReadonlySet<string> = new Set<Mode>(["each", "item", "last", "all"])
 
 /** The mode a wire runs in and the item it names. `item:N`, the older spelling, counts from 0; a mode nobody knows hands on one value. */
@@ -76,6 +77,9 @@ function modeOf(pick: WirePick | undefined, unset: WireDefault): { readonly mode
   if (saved.startsWith("item:")) return { mode: "item", item: String((parseInt(saved.slice(5), 10) || 0) + 1) }
   return { mode: MODES.has(saved) ? (saved as Mode) : "last", item: String(pick?.itemIndex ?? "1") }
 }
+
+/** The mode a wire runs in: what is set on it, else its source's own. */
+export const wireModeOf = (pick: WirePick | undefined, unset: WireDefault): WireMode => modeOf(pick, unset).mode
 
 const holds = (value: string | undefined): boolean => typeof value === "string" && value.trim().length > 0
 const placesOf = (rows: readonly string[]): number[] => rows.map((_, place) => place)
@@ -160,6 +164,10 @@ const TAKES_WHAT_ITS_WIRE_NAMES: ReadonlySet<string> = new Set(["combine-text", 
 /** Steps that gather a list and read no range of its wire: theirs is on the step. */
 const TAKES_EVERY_ROW: ReadonlySet<string> = new Set(["filter-list", "deduplicate", "merge-lists", "sort-list", "selector"])
 
+/** What such a step takes of the list on a wire: what the wire names, every item whatever is set on it, or those in the wire's range. */
+export const takenBy = (targetType: string): "named" | "every" | "range" =>
+  TAKES_WHAT_ITS_WIRE_NAMES.has(targetType) ? "named" : TAKES_EVERY_ROW.has(targetType) ? "every" : "range"
+
 /**
  * What one wire hands a node that gathers a list in one run: all of it, whatever
  * the wire's mode, after its range (which the list steps do not read either).
@@ -170,12 +178,13 @@ const TAKES_EVERY_ROW: ReadonlySet<string> = new Set(["filter-list", "deduplicat
  */
 export function gatherWire(list: OutputList | undefined, pick: WirePick | undefined, targetType: string, unset: WireDefault = "each"): WireReading {
   if (!list) return SHOWN
-  if (TAKES_WHAT_ITS_WIRE_NAMES.has(targetType)) {
+  const takes = takenBy(targetType)
+  if (takes === "named") {
     return readWire(list, modeOf(pick, unset).mode === "each" ? { ...pick, outputMode: "all" } : pick, unset, undefined)
   }
   const keepsRows = list.itemCounts === "rows"
   const held = keepsRows ? placesOf(list.rows) : filled(list.rows)
-  const isWhole = TAKES_EVERY_ROW.has(targetType)
+  const isWhole = takes === "every"
   const taken = handOn(list, isWhole ? held : named(held, pick), isWhole && keepsRows)
   if (taken.kind !== "none") return taken
   // Nothing is left: the value the source shows. A List shows none of its own.

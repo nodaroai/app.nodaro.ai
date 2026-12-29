@@ -13,7 +13,7 @@
 import { runSelector, spreadJsonArrayIfSingleton, type SelectorConfig, type SelectorFields } from "@nodaro/shared/workflow"
 import { drivingLinkMedium } from "./driving-item"
 import { mostPlacesUpTo, namesTooManyToWrite, selectedPlaces } from "./selected-count"
-import { hasText, isCapped, isMadeRows, isOpen, itemFor, MADE_WORDS, pricedCount, rowCount, valueCount, type MadeRows, type Rows } from "./video-start-rows"
+import { hasText, isCapped, isMadeRows, isOpen, itemFor, MADE_WORDS, pricedCount, rowCount, valueCount, type Rows } from "./video-start-rows"
 
 const LIST_STEP_TYPES: ReadonlySet<string> = new Set(["filter-list", "sort-list", "merge-lists", "deduplicate", "selector"])
 /** Whether a node of this type hands on a list made of the lists wired to it. */
@@ -48,13 +48,19 @@ function spread(rows: Rows): Rows {
   return rows.count === 1 && !rows.open && rows.item === MADE_WORDS ? { ...rows, open: true } : rows
 }
 
-/** The lists one after the other. */
-function joined(lists: readonly Rows[]): Rows {
+/** The lists one after the other, as a Group's members and a Collect's wires are handed on. */
+export function oneAfterAnother(lists: readonly Rows[]): Rows {
   const filled = lists.filter((rows) => rowCount(rows) > 0)
-  if (filled.length < 2) return spread(filled[0] ?? [])
+  if (filled.length < 2) return filled[0] ?? []
   const total = (countOf: (rows: Rows) => number) => bounded(filled.reduce((sum, rows) => sum + countOf(rows), 0))
   if (!filled.some(isMadeRows) && total(rowCount) <= WRITTEN_AT_MOST) return filled.flatMap((rows) => (isMadeRows(rows) ? [] : rows))
   return between(total(valueCount), total(pricedCount), itemIn(filled), filled.some((rows) => isOpen(rows) && !isCapped(rows)))
+}
+
+/** The same, as a step takes them in: a single list that is one JSON is what that JSON lists. */
+function joined(lists: readonly Rows[]): Rows {
+  const filled = lists.filter((rows) => rowCount(rows) > 0)
+  return filled.length < 2 ? spread(filled[0] ?? []) : oneAfterAnother(filled)
 }
 
 /** The lists side by side: as many rows as the longest has, each joined of one item of every list. */

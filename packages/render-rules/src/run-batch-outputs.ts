@@ -7,6 +7,7 @@
  * and a node that writes JSON alone has no value per run at all, so a wire that
  * reads one item per run finds one run's JSON there, or nothing.
  */
+import { getOutputType } from "@nodaro/shared/apps"
 import { COMPOSER_PLAN_MAP } from "@nodaro/shared/models"
 import { FAN_OUT_EACH_HANDLES, listResultsServeHandle, rendersLatestBatch } from "@nodaro/shared/nodes"
 import { UNIT_FIRST_RUN_JSON, UNIT_LIST_OUTPUTS } from "./unit-list-outputs.generated"
@@ -51,3 +52,10 @@ const JSON_ALONE_TYPES: ReadonlySet<string> = new Set([
  * one left out are counted as a value each, the higher of the two numbers.
  */
 export const writesJsonAlone = (type: string): boolean => JSON_ALONE_TYPES.has(type)
+
+/** The nodes whose `json` output is one object beside the clip, sound or text they make: after several runs a wire reads the first run's. */
+const ONE_OBJECT_TYPES: ReadonlySet<string> = new Set(["apply-edl", "collection-write", "content-recipe", "speaker-view", "text-to-dialogue", "transcribe"])
+
+/** Whether this output is one object however often the node runs: such a JSON, or a 3D model, which is no value of a list. A step that gathers takes a value of each run in all the same. */
+export const isOneObject = (type: string, pip: string | null | undefined): boolean =>
+  (pip === "json" && ONE_OBJECT_TYPES.has(type)) || getOutputType(type) === "model3d"

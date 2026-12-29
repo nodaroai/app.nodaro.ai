@@ -12,7 +12,7 @@ import { runsInALevel, TEXT_SOURCE_TYPES } from "../../services/workflow-engine/
 import { extractSourceNodeOutputAsList, heldNodeOutput, heldOutputOf, unitListPipItemsFor } from "../../services/workflow-engine/output-extractor.js"
 import { seededFromSavedData } from "../../services/workflow-engine/saved-data.js"
 import type { SimpleEdge, SimpleNode } from "../../services/workflow-engine/types.js"
-import { heldNodeList, scenePicturesFor, scenePromptsFor, wireListsFor } from "../../services/workflow-engine/wire-lists.js"
+import { heldNodeList, scenePicturesFor, wireListsFor } from "../../services/workflow-engine/wire-lists.js"
 import type { EstimateEdge, EstimateNode } from "./credits.js"
 
 /** What a node hands on through a wire. */
@@ -146,13 +146,13 @@ function heldBy(source: SimpleNode, edge: SimpleEdge): Held {
   const state = seededFromSavedData(heldOutputOf(source))
   // A script's scenes make a run each on any mode. What a run reads besides is all their prompts together, on an input for pictures the first.
   if (source.type === "generate-script" && sourceHandle === "images") {
-    const prompts = picked(scenePromptsFor(state))
+    const prompts = picked(heldNodeList(source, sourceHandle)?.rows)
     return { one: namesNoPlace(edge) ? prompts.join("\n") : one, rows: prompts, named: one }
   }
   // Generate Text's items are a list on any mode but a pick of one.
   const ofText = source.type === "llm-chat" && sourceHandle === "items"
   const mode = outputMode ?? (ofText ? "each" : defaultEdgeOutputMode(source.type, sourceHandle))
-  const rows = ofText || mode === "each" ? picked(heldNodeList(source, sourceHandle, "runs")) : []
+  const rows = ofText || mode === "each" ? picked(heldNodeList(source, sourceHandle)?.rows) : []
   // A wire set to one item, or to all of them, reads the list its node holds: all the results of an image node.
   const listed = ofText ? rows : wireListsFor(source, sourceHandle, state).items ?? []
   const at = mode === "item" ? `item:${resolveIndex(itemIndex ?? "1", listed.length)}` : mode

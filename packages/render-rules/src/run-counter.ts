@@ -3,8 +3,7 @@
  * wire hands a node that takes them all: the one count behind every estimate,
  * listing, quote and shown price, on the server and in the editor.
  *
- * A node runs as the engine that will make the run plans it
- * (`run-engine-reading.ts` says where the two part): once per value of the list
+ * A node runs as both engines plan it: once per value of the list
  * that holds the most of them (`node-run-lists.ts`), each as often as its Repeat
  * says, or once without a list. A node that ran several times hands on a value
  * of each run (`video-start-outputs.ts`), so the count goes on through the steps
@@ -18,8 +17,9 @@
  */
 import type { FanOutGraphEdge } from "./clip-fan-out"
 import { itemsBundled, listsRunning, listWireOf, nodeRunsBy, outputsListed, runListsOf, type NodeRuns } from "./node-run-lists"
+import { dearestStartOf, groupsOf, type RunGroup } from "./run-groups"
 import type { StartGraph, VideoStartGraphNode } from "./video-start-outputs"
-import { modeOf } from "./video-start-rows"
+import type { VideoRunStart } from "./video-start-place"
 
 export interface RunCounter {
   /** How often a node runs: 0 where nothing is left for it to run on. Undefined when the wires, or the node, are not known. */
@@ -28,10 +28,14 @@ export interface RunCounter {
   readonly itemsOnWire: (wire: FanOutGraphEdge) => number
   /** How often the list on a wire would run the node it lands on, were it the only one. */
   readonly runsOnWire: (wire: FanOutGraphEdge) => number
+  /** The runs of a node by what they get, as far as a price can tell (`run-groups.ts`): they add up to `nodeRuns`. `alike` tells more of them apart, by their row. None when the node is not known, or does not run. */
+  readonly groups: (nodeId: string, alike?: (row: number | undefined) => string) => readonly RunGroup[]
+  /** The dearest start of a video's runs. For a node's default size and its menus only, never for a price: that is `groups`. */
+  readonly dearestStart: (nodeId: string) => VideoRunStart | undefined
 }
 
 /** The counter of a graph whose wires are not known: each caller keeps its answer for that. */
-export const NO_WIRES_COUNTED: RunCounter = { nodeRuns: () => undefined, itemsOnWire: () => 1, runsOnWire: () => 1 }
+export const NO_WIRES_COUNTED: RunCounter = { nodeRuns: () => undefined, itemsOnWire: () => 1, runsOnWire: () => 1, groups: () => [], dearestStart: () => undefined }
 
 /** The runs that are priced of a node. */
 export function pricedRuns({ count, open }: NodeRuns): NodeRuns {
@@ -58,14 +62,26 @@ function runsIn(graph: StartGraph, nodeId: string | undefined): NodeRuns | undef
 /** `graphOf`: the graph, read when it is first asked for. A node's runs are counted once, however often they are asked for. */
 export function runCounterOf(graphOf: () => StartGraph): RunCounter {
   const counted = new Map<string, NodeRuns>()
+  const nodeRuns = (nodeId: string | undefined): NodeRuns | undefined => {
+    const known = nodeId === undefined ? undefined : counted.get(nodeId)
+    const runs = known ?? runsIn(graphOf(), nodeId)
+    if (nodeId !== undefined && runs) counted.set(nodeId, runs)
+    return runs
+  }
+  const grouped = new Map<string, readonly RunGroup[]>()
+  /** Of a node that does not run too: what its runs would get. */
+  const groupsIn = (nodeId: string, alike?: (row: number | undefined) => string): readonly RunGroup[] => {
+    const [node, runs] = [graphOf().nodeOf(nodeId), nodeRuns(nodeId)]
+    const known = alike ? undefined : grouped.get(nodeId)
+    const groups = known ?? (node && runs ? groupsOf(graphOf(), node, runs.count, alike) : [])
+    if (!alike) grouped.set(nodeId, groups)
+    return groups
+  }
   return {
-    nodeRuns: (nodeId) => {
-      const known = nodeId === undefined ? undefined : counted.get(nodeId)
-      const runs = known ?? runsIn(graphOf(), nodeId)
-      if (nodeId !== undefined && runs) counted.set(nodeId, runs)
-      return runs
-    },
-    itemsOnWire: (drawn) => (modeOf(drawn) === "all" ? itemsBundled(graphOf(), drawn) : 1),
+    nodeRuns,
+    groups: (nodeId, alike) => (nodeRuns(nodeId)?.count ? groupsIn(nodeId, alike) : []),
+    dearestStart: (nodeId) => (graphOf().nodeOf(nodeId)?.type === "generate-video" ? dearestStartOf(groupsIn(nodeId)) : undefined),
+    itemsOnWire: (drawn) => itemsBundled(graphOf(), drawn),
     runsOnWire: (drawn) => {
       const graph = graphOf()
       const wire = graph.wireOf(drawn)

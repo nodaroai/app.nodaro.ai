@@ -36,10 +36,10 @@ const SHAPES: Readonly<Record<string, (count: number) => Shape>> = {
   "a chain": (count) => chain(count, false),
   "a ring": (count) => chain(count, true),
   "steps side by side, all into one node and out of it again": (count) => ({
-    nodes: [LIST, ...times(count, (i) => node(`a${i}`, "modify-image")), node("hub", "combine-text"), node("all", "image-collage"), ...times(count, (i) => node(`b${i}`, "modify-image"))],
+    nodes: [LIST, ...times(count, (i) => node(`a${i}`, "modify-image")), node("hub", "llm-chat"), node("all", "image-collage"), ...times(count, (i) => node(`b${i}`, "modify-image"))],
     wires: [
       ...times(count, (i) => wire("list", `a${i}`, "prompt", undefined, "c1")),
-      ...times(count, (i) => wire(`a${i}`, "hub", "in", EACH)),
+      ...times(count, (i) => wire(`a${i}`, "hub", "prompt", EACH)),
       ...times(count, (i) => wire(`a${i}`, "all", "in", { outputMode: "all" })),
       ...times(count, (i) => wire("hub", `b${i}`, "prompt", EACH)),
       // And a ring through all of it.
@@ -72,8 +72,7 @@ const SHAPES: Readonly<Record<string, (count: number) => Shape>> = {
   "list steps one after another, each into a step": (count) => ({
     nodes: [LIST, ...times(count, (i) => node(`l${i}`, i % 2 ? "merge-lists" : "filter-list")), ...times(count, (i) => node(`n${i}`, "modify-image"))],
     wires: [...times(count, (i) => wire(i ? `l${i - 1}` : "list", `l${i}`, "in", undefined, i ? null : "c1")), ...times(count, (i) => wire(`l${i}`, `n${i}`, "prompt"))],
-    // A filter takes in a List's first cell.
-    runs: { n0: 1, [`n${count - 1}`]: 1 },
+    runs: { n0: 3, [`n${count - 1}`]: 3 },
   }),
 }
 

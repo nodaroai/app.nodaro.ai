@@ -68,6 +68,8 @@ import {
 import { overlayHandleIndex } from "../../providers/image/overlay-contract.js"
 import { editPlanTranscriptOrigin } from "@nodaro/shared/edl"
 import {
+  countsAsWords,
+  isOnlyForAFile,
   CAMERA_SWITCH_SPEAKER_MAP_HANDLE,
   cameraSwitchSpeakerMapLanding,
   drawnSourceId,
@@ -159,16 +161,11 @@ const LOOKED_AT_ON: ReadonlyMap<string, string> = new Map([[UPLOAD_OF.image, "re
 const SCENE_FILE: Readonly<Record<string, string>> = { last_frame: UPLOAD_OF.image, audio_track: UPLOAD_OF.audio }
 /** Nodes that change the first picture on Image and look at the others. */
 const TAKES_FURTHER_PICTURES: ReadonlySet<string> = new Set(["modify-image", "image-to-image"])
-/** A place for a file and for nothing else. */
-export const isOnlyForAFile = (type: string, handle: string | null | undefined): boolean =>
-  !linkLandsAs("https://file.invalid/a.png", { type, handle }, false).words
 /** A record on an input for a file: the ticket of a clip, which UGC Clips hands UGC Clip, or a post, whose video Video Analysis reads. */
 const isRecordFor = (type: string, value: string): boolean => (UGC_NODE_TYPES.has(type) || type === "video-analysis") && value.trimStart().startsWith("{")
 /** Inputs whose words are a setting of the node, read where its settings are (`resolveFieldMappings`, the sound of a video), never its prompt. */
 const isFieldInput = (handle: string | null | undefined): boolean => handle?.startsWith("field-") === true
 const AUDIO_STYLE = "audio-style"
-/** Lists of words that are no text step to the connection rules. */
-const HOLDS_WORDS: ReadonlySet<string> = new Set(["list", "filter-list", "sort-list", "merge-lists", "deduplicate", "selector", "json-process", "extract-field", "split-text", "text-prompt"])
 const VIDEO_GENERATION_TYPES: ReadonlySet<string> = new Set(["generate-video", "generate-video-pro", "image-to-video", "text-to-video"])
 /**
  * Sources whose picture, clip or words go, in a run that no list makes, to the main
@@ -368,7 +365,7 @@ export function resolveNodeInputs(
       return
     }
 
-    const holdsWords = HOLDS_WORDS.has(as) || isLoneMediaLinkSource(as)
+    const holdsWords = countsAsWords(as)
     // A post takes a lone link out of a text step by its own rule, where its words are placed.
     const isItsOwn = SOCIAL_POST_NODE_TYPES.has(targetType) && isLoneMediaLinkSource(source.type)
     const lands = values.map((value): { readonly value: string; readonly file?: Medium; readonly words: boolean } => {

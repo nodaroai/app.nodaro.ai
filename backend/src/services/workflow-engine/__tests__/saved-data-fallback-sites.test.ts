@@ -49,9 +49,9 @@ const EXPECTED: Record<string, { count: number; why: string }> = {
     ].join("; "),
   },
   "services/workflow-engine/wire-lists.ts": {
-    count: 12,
+    count: 9,
     why: [
-      "calls: a render's JSON listed by the results it holds, for a price asked before the run (behind savedDataAllowed), usecasePlanListFor's usecaseSavedNodeOutput (a use-case node's reviewed plan list, behind savedDataAllowed), a connected List column's accumulated results (behind savedDataAllowed; Extract Field / JSON Process go through savedListFor instead), Split into Chunks' parts x4 — a wire's list for an estimate and for a run, a connected List column, and the part a wire shows (splitMediaPartsFor, as in input-resolver.ts)",
+      "calls: usecasePlanListFor's usecaseSavedNodeOutput (a use-case node's reviewed plan list, behind savedDataAllowed), Split into Chunks' parts x3 — a wire's list of a node's items, its list for any reader, and the part a wire shows (splitMediaPartsFor, as in input-resolver.ts)",
       "fields: Selector picked/rest (selectorChannelFor) and Generate Text items (resolveLlmChatItems), and the last batch by its rows (byRow), all behind savedDataAllowed",
     ].join("; "),
   },

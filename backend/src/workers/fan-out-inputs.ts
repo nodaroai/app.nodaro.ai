@@ -1,5 +1,6 @@
 import { REPEAT_PLACEHOLDER, decodeProviderItem, fanOutTextFeedsPrompt, type FanOutPlan } from "@nodaro/shared/workflow"
-import { isOnlyForAFile, resolveNodeInputs } from "../services/workflow-engine/input-resolver.js"
+import { isOnlyForAFile } from "@nodaro/render-rules"
+import { resolveNodeInputs } from "../services/workflow-engine/input-resolver.js"
 import type {
   SimpleNode,
   SimpleEdge,

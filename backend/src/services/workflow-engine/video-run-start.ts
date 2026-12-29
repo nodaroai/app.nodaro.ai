@@ -6,11 +6,12 @@
  * picture, any other hands on what the orchestrator seeds it with: what it
  * holds, or, in a run that goes on from an earlier one, what that run left it.
  */
-import { graphRunsOf, SERVER_READING, videoWireSources, type FanOutGraphEdge, type GraphRuns, type VideoRuns, type VideoRunStart, type VideoStartGraphNode, type VideoStartReaders } from "@nodaro/render-rules"
+import { graphRunsOf, scenePicture, videoWireSources, type FanOutGraphEdge, type GraphRuns, type VideoRuns, type VideoRunStart, type VideoStartGraphNode, type VideoStartReaders } from "@nodaro/render-rules"
 import { runsInALevel } from "./execution-graph.js"
-import { heldNodeOutput } from "./output-extractor.js"
+import { heldNodeOutput, heldOutputOf } from "./output-extractor.js"
+import { seededFromSavedData } from "./saved-data.js"
 import type { NodeExecutionState, SimpleNode } from "./types.js"
-import { heldNodeList } from "./wire-lists.js"
+import { heldNodeList, sceneAt, shownOutput, wireGraph } from "./wire-lists.js"
 
 const simpleNode = (n: VideoStartGraphNode): SimpleNode => ({ id: n.id, type: n.type ?? "", data: (n.data ?? {}) as Record<string, unknown> })
 
@@ -18,10 +19,13 @@ const simpleNode = (n: VideoStartGraphNode): SimpleNode => ({ id: n.id, type: n.
 export type HandedOn = ReadonlyMap<string, NodeExecutionState>
 
 const readersOf = (handedOn?: HandedOn): VideoStartReaders => ({
-  engine: SERVER_READING,
   makesOutput: runsInALevel,
-  heldOutput: (source, sourceHandle) => heldNodeOutput(simpleNode(source), sourceHandle, handedOn?.get(source.id)),
-  heldList: (source, sourceHandle, read) => heldNodeList(simpleNode(source), sourceHandle, read, handedOn?.get(source.id)),
+  heldOutput: (source, sourceHandle) => {
+    const [node, state] = [simpleNode(source), handedOn?.get(source.id)]
+    return node.type === "split-media" ? shownOutput(node, sourceHandle, wireGraph([node], [], { [node.id]: state ?? seededFromSavedData(heldOutputOf(node)) })) : heldNodeOutput(node, sourceHandle, state)
+  },
+  heldList: (source, sourceHandle, gatheredBy) => heldNodeList(simpleNode(source), sourceHandle, gatheredBy, handedOn?.get(source.id)),
+  scenePicture: (script, scene) => scenePicture(sceneAt(handedOn?.get(script.id) ?? seededFromSavedData(heldOutputOf(simpleNode(script))), scene)),
 })
 const READERS = readersOf()
 

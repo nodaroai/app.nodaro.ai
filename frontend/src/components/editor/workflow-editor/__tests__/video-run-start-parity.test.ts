@@ -164,10 +164,10 @@ describe("a node's own Run is quoted for the runs the browser makes, from what t
   beforeEach(() => useWorkflowStore.setState({ nodes: [], edges: [] }))
 
   it.each(START_CASES)("$name", async (graph) => {
-    const { starts, browserSends = starts.own } = graph
+    const { starts } = graph
     const quoted = quotedRuns(graph)
     const sent = await sentRuns(graph)
-    expect({ quoted: quoted.start, sent: sent?.start }).toEqual({ quoted: starts.own, sent: browserSends })
+    expect({ quoted: quoted.start, sent: sent?.start }).toEqual({ quoted: starts.own, sent: starts.own })
     if (!quoted.open) expect(quoted.count, "how many").toBe(sent?.count)
     // A server run is quoted here as the server's own tests hold it to what it sends.
     expect(quotedRuns(graph, SERVER_RUNS.alone()).start, "a server run of it").toBe(starts.alone)

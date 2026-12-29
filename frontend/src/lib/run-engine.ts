@@ -2,10 +2,10 @@
  * Which run a price is for. Every price and default size the editor shows is
  * asked with the ids of the nodes its run executes (`rerunIds`), and the set
  * says which engine runs them too: a node's own Run is the browser's, every
- * other run the server's, and the two read a few wires another way
- * (`RunEngineReading`, `@nodaro/render-rules`). Whoever prices the run says
- * which it is. The number of its nodes does not: a toolbar's run may have one
- * node to execute as well.
+ * other run the server's. The two read a canvas alike, but the server keeps
+ * nothing of a Teleport or a Preview that its run leaves out. Whoever prices the
+ * run says which it is. The number of its nodes does not: a toolbar's run may
+ * have one node to execute as well.
  */
 import type { WorkflowNode } from "@/types/nodes"
 

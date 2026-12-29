@@ -26,7 +26,7 @@ const LEFT_OUT: Readonly<Record<string, string>> = {
 const types = Object.keys(ALL_NODE_HANDLES).filter((type) => runsInALevel(type) && !isFanInNodeType(type) && !Object.hasOwn(LEFT_OUT, type))
 
 /** The nodes with an output that lists what the run finds, so that nothing counts it before: a step on its Each wire is counted once at least. */
-const FOUND_BY_THE_RUN = new Set(["episode-chapters", "extract-field", "generate-script", "instagram-scrape", "json-process", "llm-chat", "meta-ads-scrape", "shot-cuts", "site-capture", "split-text", "ugc-clips", "web-scrape"])
+const FOUND_BY_THE_RUN = new Set(["episode-chapters", "generate-script", "instagram-scrape", "json-process", "llm-chat", "meta-ads-scrape", "shot-cuts", "site-capture", "ugc-clips", "web-scrape"])
 
 /** A List of `items` rows into one node, one of its outputs into a step on Each and into a List's column, and a step after that List. */
 function after(type: string, data: Record<string, unknown>, pip: string | null, items: number) {
@@ -35,13 +35,13 @@ function after(type: string, data: Record<string, unknown>, pip: string | null, 
     nodes: [
       list("items", Array.from({ length: items }, (_, i) => [`row ${i}`])),
       { id: "node", type, data },
-      { id: "each", type: "combine-text", data: {} },
+      { id: "each", type: "llm-chat", data: {} },
       list("column", [[""]], "node"),
       { id: "byRow", type: "text-to-speech", data: {} },
     ],
     wires: [
       { id: "1", source: "items", sourceHandle: "c1", target: "node", targetHandle: ALL_NODE_HANDLES[type]?.inputs[0] ?? "in" },
-      { id: "2", source: "node", sourceHandle: pip, target: "each", targetHandle: "text", data: { outputMode: "each" } },
+      { id: "2", source: "node", sourceHandle: pip, target: "each", targetHandle: "prompt", data: { outputMode: "each" } },
       { id: "3", source: "node", sourceHandle: pip, target: "column", targetHandle: "c1_in" },
       { id: "4", source: "column", sourceHandle: "c1", target: "byRow", targetHandle: "prompt" },
     ],

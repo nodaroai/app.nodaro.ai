@@ -4,7 +4,7 @@
  * where an input holds one.
  */
 import { outputPipSourceType } from "@nodaro/shared/entities"
-import { loneMediaUrlKind } from "@nodaro/shared/nodes"
+import { isLoneMediaLinkSource, loneMediaUrlKind } from "@nodaro/shared/nodes"
 import { listColumnMediaType } from "@nodaro/shared/video"
 import { FRAME_TARGET_HANDLES, REFERENCE_HANDLE_MAP, fanOutUrlItemIsText, isFanOutUrlItem, parseGroupHandle, referenceModalityForHandle } from "@nodaro/shared/workflow"
 import { drivingLinkMedium } from "./driving-item"
@@ -103,7 +103,7 @@ const AGGREGATES: ReadonlySet<string> = new Set(["group", "collect"])
  * What a source counts as on the input its wire is on: a plain upload of its kind,
  * or a Text, where its pip or its column names a kind; else its own type. The
  * picture pip of a node unit is the engine's to tell, and so is an older wire that
- * names no pip.
+ * names no pip, but for a Site Capture's, which hands on its still.
  */
 export function placedAs(source: { readonly type: string; readonly data?: unknown }, pip: string | null | undefined): string {
   const { type, data } = source
@@ -112,11 +112,16 @@ export function placedAs(source: { readonly type: string; readonly data?: unknow
   const lane = AGGREGATES.has(type) ? parseGroupHandle(pip) : undefined
   if (lane) return UPLOAD_OF[lane]!
   if (pip && PIP_NAMES_ITS_KIND.get(type)?.includes(pip)) return UPLOAD_OF[pip]!
+  if (type === "site-capture" && !pip) return "upload-image"
   // The panels of a sheet and a render's stills are whole sets, which the engines place as such.
   if (type === "reference-sheet" && pip === "sheet") return "upload-image"
   const column = listColumnMediaType(type, data, pip)
   return column ? UPLOAD_OF[column]! : type
 }
+
+const LISTS_WORDS: ReadonlySet<string> = new Set(["list", "filter-list", "sort-list", "merge-lists", "deduplicate", "selector", "json-process", "extract-field", "split-text", "text-prompt"])
+/** Whether what `placedAs` names is words, a link among which may be a file where it lands (`linkLandsAs`). */
+export const countsAsWords = (type: string): boolean => LISTS_WORDS.has(type) || isLoneMediaLinkSource(type)
 
 const TAKES_FILES_AND_WORDS: ReadonlySet<string> = new Set(["", "prompt", "in", "assets", "look"])
 /** The inputs for a file that `REFERENCE_HANDLE_MAP` and `FRAME_TARGET_HANDLES` do not name; those below may carry a number. */
@@ -165,6 +170,9 @@ export function fileAddress(value: string | undefined): string | undefined {
   const address = value?.trim()
   return address && (isFanOutUrlItem(address) || /^(?:data:|blob:|\/)\S*$/.test(address)) ? address : undefined
 }
+
+/** Whether an input takes a file and nothing else. */
+export const isOnlyForAFile = (type: string, handle: string | null | undefined): boolean => !linkLandsAs("https://file.invalid/a.png", { type, handle }, false).words
 
 /** The nodes that hold references by the kind; they share the names of their inputs. */
 const HOLDS_REFERENCES: ReadonlySet<string> = new Set(["generate-video", "generate-video-pro", "image-to-video"])

@@ -1060,10 +1060,9 @@ export { promptWiresLeftOut } from "./prompt-wires"
 export { drivingLinkMedium, drivingPictureOf } from "./driving-item"
 // A saved list read back, by both engines and by a price; and which of a node's lists a price asks an engine for.
 export { firstListCell, savedListRows, savedStringList } from "./saved-string-list"
-export { scenePicture, scenePicturesOnWire, scenesOnWire, scriptSceneList } from "./script-scenes"
-export type { ListRead } from "./video-start-outputs"
-// The runs of a node, as the engine that makes them reads the graph: how often its lists run it, and what a Generate Video starts from.
-export { BROWSER_READING, SERVER_READING, type RunEngineReading } from "./run-engine-reading"
+export { savedScenes, scenePicture, scenePicturesOnWire, scenesOnWire, scriptSceneList } from "./script-scenes"
+// The runs of a node, as both engines make them of the graph: how often its lists run it, what each gets, and what a Generate Video starts from.
+export { pickedFrames, type RunGroup } from "./run-groups"
 export type { NodeRuns } from "./node-run-lists"
 export type { RunCounter } from "./run-counter"
 export { withSettingsWired } from "./wired-settings"
@@ -1475,7 +1474,7 @@ export { LOCATION_VARIANT_BUCKETS, pickSmartVariant, placePhotos } from "./place
 // What a wire hands one run of a node, by the run's row, and where it lands: both run engines and the prices read it here.
 export { columnRows, gatherWire, listFanOutOf, listWireDefault, namesAPart, namesOneValue, readWire, rowsThatRun, takesTheDigest } from "./wire-reading"
 export type { OutputList, WireDefault, WireIntoNode, WirePick, WireReading } from "./wire-reading"
-export { fileAddress, linkLandsAs, pickOnWire, pictureWithNoPlace, placeWire, placedAs, writePlaced } from "./wire-landing"
+export { countsAsWords, fileAddress, isOnlyForAFile, linkLandsAs, pickOnWire, pictureWithNoPlace, placeWire, placedAs, writePlaced } from "./wire-landing"
 export type { PlacedSlot, PlacedValue } from "./wire-landing"
 export { sceneOutput } from "./scene-output"
 export { framesOfVideoRun, type VideoRunFramesGiven } from "./video-run-frames"

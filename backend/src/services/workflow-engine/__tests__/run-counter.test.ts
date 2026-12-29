@@ -17,7 +17,7 @@ import type { NodeOutput } from "../types.js"
 import { serverRunsOf } from "../video-run-start.js"
 import review from "./fixtures/edit-plan-review.json"
 import { ONE_RUN, picture } from "./one-run-outputs.js"
-import { countedAndMade, loaded, statesOf } from "./server-run-plan.js"
+import { countedAndMade, loaded, pickingOfFound, statesOf } from "./server-run-plan.js"
 
 const GRAPHS = 3000
 
@@ -30,7 +30,7 @@ const goesByValue = ({ type, data }: StartGraphNode): boolean => {
 }
 /** The nodes behind such a step: a price counts as many of their runs as there can be. */
 const behindOne = ({ nodes, wires }: StartGraph): ReadonlySet<string> => {
-  const behind = new Set(nodes.filter(goesByValue).map((n) => n.id))
+  const behind = new Set([...nodes.filter(goesByValue).map((n) => n.id), ...pickingOfFound({ nodes, wires })])
   // The set grows while it is walked. A Group hands on what its members do.
   for (const id of behind) {
     for (const { source, target } of wires) if (source === id) behind.add(target)
@@ -127,10 +127,6 @@ const CANVASES: Readonly<Record<string, Canvas>> = {
   "a column that another List fills": {
     nodes: [list("from", rows(5)), list("list", [""]), IMAGE], wires: [wire("from.c1 -> list.c1_in"), wire("list.c1 -> image.prompt")], runs: { image: 5 },
   },
-  "a column that a scrape's picture fills": {
-    nodes: [node("scrape", "instagram-scrape"), list("list", [""]), node("video", "image-to-video")], wires: [wire("scrape.image -> list.c1_in"), wire("list.c1 -> video.image")],
-    runs: { scrape: 1, video: 1 },
-  },
   "a column that a step fills, once per item": {
     nodes: [list("from", rows(3)), IMAGE, list("list", [""]), node("video", "image-to-video")],
     wires: [wire("from.c1 -> image.prompt"), wire("image -> list.c1_in"), wire("list.c1 -> video.image")],
@@ -163,14 +159,16 @@ const CANVASES: Readonly<Record<string, Canvas>> = {
   "a Text Prompt that a List fills in": {
     nodes: [list("list", rows(3)), node("text", "text-prompt", { text: "a fox" }), IMAGE], wires: [wire("list.c1 -> text.variables"), wire("text -> image.prompt")], runs: { image: 3 },
   },
+  // Variables names the values of the words of a node: only a Text is written once per row of it.
   "a List on a Router's variables": {
-    nodes: [list("list", rows(3)), node("router", "router", { routes: [{ id: "a", active: true }] })], wires: [wire("list.c1 -> router.variables")], runs: { router: 3 },
+    nodes: [list("list", rows(3)), node("router", "router", { routes: [{ id: "a", active: true }] })], wires: [wire("list.c1 -> router.variables")], runs: { router: 1 },
   },
   "a List on a node that gathers its lists": {
     nodes: [list("list", rows(3)), node("filter", "filter-list"), node("best", "reduce")], wires: [wire("list.c1 -> filter.in"), wire("list.c1 -> best.in")], runs: { filter: 1, best: 1 },
   },
-  "Combine Text once per row, and a step on each of its texts": {
-    nodes: [list("list", rows(3)), node("text", "combine-text"), IMAGE], wires: [wire("list.c1 -> text.in"), wire("text -> image.prompt", EACH)], runs: { text: 3, image: 3 },
+  // It joins the rows into one text, so there is one text to run on.
+  "Combine Text over a List, and a step on each of its texts": {
+    nodes: [list("list", rows(3)), node("text", "combine-text"), IMAGE], wires: [wire("list.c1 -> text.in"), wire("text -> image.prompt", EACH)], runs: { text: 1, image: 1 },
   },
   "a clips plan, its cameras switched per clip": {
     nodes: [node("plan", "edit-plan", { mode: "clips", count: 4 }), node("cameras", "camera-switch"), node("render", "apply-edl"), node("notes", "combine-text")],
@@ -180,8 +178,8 @@ const CANVASES: Readonly<Record<string, Canvas>> = {
   },
   "a clips plan of which two clips are kept": { nodes: [reviewed("twoKept"), node("render", "apply-edl")], wires: [wire("plan.edl -> render.edl")], rerunIds: ["render"], runs: { render: 2 } },
   "a split picture's layers, over every picture": {
-    nodes: [list("list", rows(2)), node("split", "split-into-layers", { maxLayers: 2 }), node("layer", "modify-image"), node("data", "combine-text"), node("base", "modify-image")],
-    wires: [wire("list.c1 -> split.image"), wire("split.layers -> layer.image"), wire("split.layerData -> data.in", EACH), wire("split.base -> base.image", EACH)],
+    nodes: [list("list", rows(2)), node("split", "split-into-layers", { maxLayers: 2 }), node("layer", "modify-image"), node("data", "llm-chat"), node("base", "modify-image")],
+    wires: [wire("list.c1 -> split.image"), wire("split.layers -> layer.image"), wire("split.layerData -> data.prompt", EACH), wire("split.base -> base.image", EACH)],
     runs: { split: 2, layer: 4, data: 4, base: 2 },
   },
   "a Trailer's formats and a Clip Pack's clips": {
@@ -190,14 +188,15 @@ const CANVASES: Readonly<Record<string, Canvas>> = {
     runs: { trailer: 1, captions: 2, pack: 1, cut: 2 },
   },
   "a search's posts, and some of them": {
-    nodes: [node("search", "social-search", { pickTop: 2 }), node("all", "combine-text"), node("some", "combine-text")],
-    wires: [wire("search.text -> all.in", EACH), wire("search.text -> some.in", { ...EACH, rangeFrom: "2" })],
-    runs: { search: 1, all: 2, some: 1 },
+    nodes: [node("search", "social-search", { pickTop: 2 }), node("all", "llm-chat"), node("some", "llm-chat"), node("joined", "combine-text")],
+    wires: [wire("search.text -> joined.in", EACH), wire("search.text -> all.prompt", EACH), wire("search.text -> some.prompt", { ...EACH, rangeFrom: "2" })],
+    runs: { search: 1, all: 2, some: 1, joined: 1 },
   },
+  // Each of its members is one of the group's items.
   "a Group on Each": {
     nodes: [node("group", "group"), node("a", "upload-image", { url: picture(1) }, "group"), node("b", "upload-image", { url: picture(2) }, "group"), node("video", "image-to-video")],
     wires: [wire("group.out-image -> video.image", EACH)],
-    runs: { video: 1 },
+    runs: { video: 2 },
   },
   "a step left out of the run, with the batch it holds": {
     nodes: [node("image", "generate-image", BATCH), node("video", "image-to-video")], wires: [wire("image -> video.image", EACH)], rerunIds: ["video"], runs: { video: 3 },
@@ -236,20 +235,23 @@ const CANVASES: Readonly<Record<string, Canvas>> = {
     wires: [...INTO_FIVE, wire("image -> select.in"), wire("select.picked -> some.references"), wire("select.rest -> rest.references")],
     runs: { some: 3, rest: 2 },
   },
+  // It takes in every row, as it would of a List that another node fills.
   "a list step that takes in a List with cells of its own": {
-    nodes: [list("list", rows(4)), node("sort", "sort-list"), IMAGE], wires: [wire("list.c1 -> sort.in"), wire("sort -> image.prompt")], runs: { image: 1 },
+    nodes: [list("list", rows(4)), node("sort", "sort-list"), IMAGE], wires: [wire("list.c1 -> sort.in"), wire("sort -> image.prompt")], runs: { image: 4 },
   },
   "list steps one after another, behind a List that hands on what it is wired to": {
     nodes: [...FIVE_PICTURES, list("pass", [""]), node("sort", "sort-list"), node("merge", "merge-lists"), node("after", "generate-image")],
     wires: [...INTO_FIVE, wire("image -> pass.in"), wire("pass.c1 -> sort.in"), wire("sort -> merge.in"), wire("merge -> after.references")],
     runs: { after: 5 },
   },
+  // It takes in every picture that the step holds, as it does when the step runs with it.
   "a list step behind a step left out of the run": {
-    nodes: [node("image", "generate-image", BATCH), node("sort", "sort-list"), node("after", "generate-image")], wires: [wire("image -> sort.in"), wire("sort -> after.references")], rerunIds: ["sort", "after"], runs: { after: 1 },
+    nodes: [node("image", "generate-image", BATCH), node("sort", "sort-list"), node("after", "generate-image")], wires: [wire("image -> sort.in"), wire("sort -> after.references")], rerunIds: ["sort", "after"], runs: { after: 3 },
   },
-  "the JSON of a render left out of the run, by every clip it holds": {
+  // The transcript of its edit is one, however many clips it holds.
+  "the JSON of a render left out of the run": {
     nodes: [node("render", "apply-edl", { generatedResults: [1, 2, 3].map((i) => ({ url: `https://cdn.example.com/${i}.mp4` })), generatedVideoUrl: "https://cdn.example.com/1.mp4", generatedJson: { words: [] } }), IMAGE],
-    wires: [wire("render.json -> image.prompt", EACH)], rerunIds: ["image"], runs: { image: 3 },
+    wires: [wire("render.json -> image.prompt", EACH)], rerunIds: ["image"], runs: { image: 1 },
   },
   "the parts of a recording, by its length": {
     nodes: [node("take", "upload-video", { url: "https://cdn.example.com/1.mp4", duration: 23 }), node("split", "split-media", { chunkDuration: 5 }), node("trim", "trim-video")],
@@ -345,6 +347,16 @@ describe("a list that nothing counts before the run", () => {
     expect(counted([render, list("list", rows(1)), IMAGE], wires)).toEqual({ count: 1, open: false })
   })
 
+  it("the pictures of the posts a scrape finds, in a List: a row each, so as many as it found last time", () => {
+    const wires = [wire("from.image -> list.c1_in"), wire("list.c1 -> image.references")]
+    const post = (i: number) => ({ images: [picture(i)] })
+    for (const [found, count] of [[undefined, 1], [[post(1), post(2)], 2]] as const) {
+      const nodes = [node("from", "instagram-scrape", { ...(found && { generatedJson: found }) }), list("list", [""]), IMAGE]
+      expect(counted(nodes, wires)).toEqual({ count, open: true })
+      expect(counted(nodes, wires, ["image"])).toEqual({ count, open: false })
+    }
+  })
+
   it("fills a List: as many as the List has rows", () => {
     const nodes = [node("from", "llm-chat"), list("list", rows(8)), IMAGE]
     expect(counted(nodes, [wire("from.items -> list.c1_in"), wire("list.c1 -> image.prompt")])).toEqual({ count: 8, open: true })
@@ -419,7 +431,7 @@ describe("a Bundle is counted for the items the server hands on over it", () => 
     ["the pictures of a step repeated for each item", [list("list", rows(3)), node("image", "generate-image", { repeatCount: 2 }), COLLAGE], [wire("list.c1 -> image.prompt"), wire("image -> all.in", BUNDLE)], 6],
     ["the layers of every picture split", [list("list", rows(3)), node("split", "split-into-layers", { maxLayers: 2 }), COLLAGE], [wire("list.c1 -> split.image"), wire("split.layers -> all.in", BUNDLE)], 6],
     ["the clips of a Clip Pack", [node("pack", "clip-pack", { count: 2 }), node("all", "combine-videos")], [wire("pack.clips -> all.in", BUNDLE)], 2],
-    ["the first row of a List", [list("list", [1, 2, 3].map(picture)), COLLAGE], [wire("list.c1 -> all.in", BUNDLE)], 1],
+    ["the rows of a List that have a value", [list("list", [picture(1), "", picture(3)]), COLLAGE], [wire("list.c1 -> all.in", BUNDLE)], 2],
     [
       "the pictures of a step behind a Teleport pair",
       [...perRow, node("send", "teleport-send", { teleportId: "t" }), node("receive", "teleport-receive", { sourceTeleportId: "t", teleportId: "t" })],
@@ -449,7 +461,7 @@ describe("a Bundle is counted for the items the server hands on over it", () => 
         const into = (target: string, data: Data): StartGraphWire => ({ id: target, source: id, sourceHandle: pip, target, targetHandle: "in", data: { ...data, ...range } })
         // The parts of a Split into Chunks are tracks of a mix, and nothing that another node gathers.
         const gathers = nodes.find((n) => n.id === id)?.type === "split-media" ? "mix-audio" : INTO[medium]
-        const graph = { nodes: [...nodes, node("each", "combine-text"), node("all", gathers)], wires: [...wires, into("each", EACH), into("all", BUNDLE)], made }
+        const graph = { nodes: [...nodes, node("each", "llm-chat"), node("all", gathers)], wires: [...wires, into("each", EACH), into("all", BUNDLE)], made }
         const rerunIds = new Set(idsOf(graph).filter(() => random() < 0.7))
         if (serverRunsOf(graph.nodes, graph.wires, rerunIds).nodeRuns("each")!.open) continue
         const { counted, made: handed } = bundled(graph, rerunIds)

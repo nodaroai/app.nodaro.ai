@@ -6,7 +6,6 @@ import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 
 import {
-  SERVER_READING,
   videoRunStarts,
   type EstimateGraphEdge,
   type VideoRunStart,
@@ -155,13 +154,15 @@ describe("a source that hands its picture on by the output the wire leaves", () 
   const member = { nodes: [node("up", "upload-image", { url: PICTURE }, "pic")] }
   const collected = { nodes: [node("up", "upload-image", { url: PICTURE })], edges: [wire("up", "pic", "in")] }
 
-  it("a group's pictures, a sheet and a scraped image are the start frame wherever they land", () => {
+  // On a reference input they are references: both run engines read the input first.
+  it("a group's pictures, a sheet and a scraped image are references on Image References, and the start frame anywhere else", () => {
     for (const targetHandle of ["startFrame", "imageReferences", "prompt", null]) {
-      expect(leaving("group", "out-image", targetHandle, {}, member)).toBe("frame")
-      expect(leaving("collect", "out-image", targetHandle, {}, collected)).toBe("frame")
-      expect(leaving("reference-sheet", "sheet", targetHandle)).toBe("frame")
-      expect(leaving("instagram-scrape", "image", targetHandle)).toBe("frame")
-      expect(leaving("meta-ads-scrape", "image", targetHandle)).toBe("frame")
+      const start = targetHandle === "imageReferences" ? "images" : "frame"
+      expect(leaving("group", "out-image", targetHandle, {}, member)).toBe(start)
+      expect(leaving("collect", "out-image", targetHandle, {}, collected)).toBe(start)
+      expect(leaving("reference-sheet", "sheet", targetHandle)).toBe(start)
+      expect(leaving("instagram-scrape", "image", targetHandle)).toBe(start)
+      expect(leaving("meta-ads-scrape", "image", targetHandle)).toBe(start)
     }
   })
 
@@ -202,7 +203,7 @@ describe("the walk behind a wire", () => {
   it("asks each source once, however many ways lead to it", () => {
     const { nodes, edges } = ladder(60)
     let asked = 0
-    const startOf = videoRunStarts(nodes, edges, NONE, { engine: SERVER_READING, makesOutput: () => false, heldOutput: () => { asked++; return undefined } })
+    const startOf = videoRunStarts(nodes, edges, NONE, { makesOutput: () => false, heldOutput: () => { asked++; return undefined } })
     expect(startOf("video")).toBe("text")
     expect(asked).toBeLessThanOrEqual(nodes.length)
   })
@@ -356,30 +357,42 @@ describe("a video is quoted for the runs the server makes of it, from what their
     expect(quotedAndSent(["v", "w", "x", "y", "z"])).toEqual([quoted, 5])
   })
 
+  /** The three topics into a step, whose list fills a List's column, whose rows run the video. */
+  const throughAList = (type: string, data: Record<string, unknown>, made: (items: string[]) => Record<string, unknown>, before: string[] | undefined): StartGraph => ({
+    nodes: [
+      topics,
+      { id: "words", type, data: { ...data, ...(before && made(before)) } },
+      { id: "lines", type: "list", data: { columns: [{ handleId: "c1", type: "text", connectedSourceId: "words" }], rows: [[""]] } },
+      { id: VIDEO_ID, type: "generate-video", data: { prompt: "a fox" } },
+    ],
+    wires: [
+      { id: "a", source: "topics", sourceHandle: "c1", target: "words", targetHandle: "in" },
+      { id: "b", source: "words", sourceHandle: null, target: "lines", targetHandle: "c1_in" },
+      { id: "c", source: "lines", sourceHandle: "c1", target: VIDEO_ID, targetHandle: "prompt" },
+    ],
+    made: { words: made(before ?? ["x", "y"]) },
+  })
+  const FOUND_BEFORE = [undefined, ["x"], ["x", "y"], ["v", "w", "x", "y", "z"]]
+
+  it("a JSON Process that runs three times fills three rows of a List, whatever one run of it found before", () => {
+    for (const before of FOUND_BEFORE) {
+      const graph = throughAList("json-process", {}, (items) => ({ processedResult: items, __listResults: items }), before)
+      expect([quotedRuns(graph, "whole"), sentRuns(graph, "whole")], `${before?.length ?? "no"} parts from before`)
+        .toEqual([{ start: "text", count: 3, open: false }, { start: "text", count: 3 }])
+    }
+  })
+
+  // These two ran once for each topic; a list step takes the whole list in one run now, so a List behind it has a row for each part that run finds.
   it.each([
     { name: "a Split Text", type: "split-text", made: (items: string[]) => ({ splitResults: items, __listResults: items }) },
-    { name: "a JSON Process", type: "json-process", made: (items: string[]) => ({ processedResult: items, __listResults: items }) },
     { name: "an Extract Field", type: "extract-field", data: { outputType: "list" }, made: (items: string[]) => ({ extractedText: items.join("\n"), __listResults: items }) },
-  ])("$name that runs three times fills three rows of a List, whatever one run of it found before", ({ type, data, made }) => {
-    for (const before of [undefined, ["x"], ["x", "y"], ["v", "w", "x", "y", "z"]]) {
-      const graph: StartGraph = {
-        nodes: [
-          topics,
-          { id: "words", type, data: { ...data, ...(before && made(before)) } },
-          { id: "lines", type: "list", data: { columns: [{ handleId: "c1", type: "text", connectedSourceId: "words" }], rows: [[""]] } },
-          { id: VIDEO_ID, type: "generate-video", data: { prompt: "a fox" } },
-        ],
-        wires: [
-          { id: "a", source: "topics", sourceHandle: "c1", target: "words", targetHandle: "in" },
-          { id: "b", source: "words", sourceHandle: null, target: "lines", targetHandle: "c1_in" },
-          { id: "c", source: "lines", sourceHandle: "c1", target: VIDEO_ID, targetHandle: "prompt" },
-        ],
-        made: { words: made(before ?? ["x", "y"]) },
-      }
-      // Before its first run nothing says whether an Extract Field will have a row for every record, which are those of one run.
-      const quoted = type === "extract-field" && !before ? { count: 1, open: true } : { count: 3, open: false }
-      expect([quotedRuns(graph, "whole"), sentRuns(graph, "whole")], `${before?.length ?? "no"} parts from before`)
-        .toEqual([{ start: "text", ...quoted }, { start: "text", count: 3 }])
+  ])("$name behind a List runs once and fills a row of the next List for each part it finds", ({ type, data, made }) => {
+    for (const before of FOUND_BEFORE) {
+      const graph = throughAList(type, data ?? {}, made, before)
+      const [quoted, sent] = [quotedRuns(graph, "whole"), sentRuns(graph, "whole")]
+      // As many as the last run found, and one at least before the first: how many it finds this time is not known.
+      expect({ quoted, sent }, `${before?.length ?? "no"} parts from before`)
+        .toEqual({ quoted: { start: "text", count: before?.length ?? 1, open: true }, sent: { start: "text", count: before?.length ?? 2 } })
     }
   })
 
@@ -387,8 +400,8 @@ describe("a video is quoted for the runs the server makes of it, from what their
     { name: "its Repeat of three", data: { repeatCount: 3 }, beside: 0, into: "startFrame", least: 3, ofFour: 12 },
     { name: "its two models", data: { providers: ["nano-banana", "seedream"] }, beside: 0, into: "startFrame", least: 2, ofFour: 4 },
     { name: "its Repeat for each of two prompts beside it", data: { repeatCount: 3 }, beside: 2, into: "startFrame", least: 6, ofFour: 12 },
-    { name: "its Repeat, a picture to start from each, on Image References too", data: { repeatCount: 3 }, beside: 0, into: "imageReferences", least: 3, ofFour: 12 },
-  ])("an image behind a script that is not written yet hands on at least $name", ({ data, beside, into, least, ofFour }) => {
+    { name: "its Repeat, a reference each on Image References", data: { repeatCount: 3 }, beside: 0, into: "imageReferences", least: 3, ofFour: 12, start: "images" },
+  ])("an image behind a script that is not written yet hands on at least $name", ({ data, beside, into, least, ofFour, start = "frame" }) => {
     const quotedAndSent = (scenes: number) => {
       const graph: StartGraph = {
         nodes: [
@@ -409,9 +422,9 @@ describe("a video is quoted for the runs the server makes of it, from what their
       }
       return [quotedRuns(graph, "whole"), sentRuns(graph, "whole")]
     }
-    const quoted = { start: "frame", count: least, open: true }
-    expect(quotedAndSent(1)).toEqual([quoted, { start: "frame", count: least }])
-    expect(quotedAndSent(4)).toEqual([quoted, { start: "frame", count: ofFour }])
+    const quoted = { start, count: least, open: true }
+    expect(quotedAndSent(1)).toEqual([quoted, { start, count: least }])
+    expect(quotedAndSent(4)).toEqual([quoted, { start, count: ofFour }])
   })
 
   it("a script of one scene leaves the runs to the lines of a Text Prompt", () => {
@@ -433,9 +446,10 @@ describe("a video is quoted for the runs the server makes of it, from what their
   })
 
   it.each([
-    { name: "it holds, while the wire into it brings none", typed: [[""]], between: [[""]], count: 3 },
-    { name: "the List before it holds, whose wire brings it one blank row", typed: [[PICTURE, "day"], ["", "night"]], pick: { selectorMode: "list", listExpression: "2" }, between: [[PICTURE]], count: 2 },
-  ])("a List hands on the pictures $name: the server clears no cell when it starts a run", ({ typed, pick, between, count }) => {
+    { name: "it holds, while the wire into it brings none", typed: [[""]], between: [[""]], count: 3, start: "frame" },
+    // The row picked is blank, so the column is one blank row: its own old picture no longer stands in for it.
+    { name: "the List before it was given, one blank row", typed: [[PICTURE, "day"], ["", "night"]], pick: { selectorMode: "list", listExpression: "2" }, between: [[PICTURE]], count: 2, start: "text" },
+  ])("a List hands on the pictures $name: the server clears no cell when it starts a run", ({ typed, pick, between, count, start }) => {
     const list = (id: string, rows: string[][], connectedSourceId?: string) => ({ id, type: "list", data: { columns: [{ handleId: "c1", type: "image-url", connectedSourceId }, { handleId: "c2", type: "text" }], rows } })
     const graph: StartGraph = {
       nodes: [
@@ -453,7 +467,7 @@ describe("a video is quoted for the runs the server makes of it, from what their
       ],
       made: {},
     }
-    for (const run of RUN_KINDS) expect([quotedRuns(graph, run), sentRuns(graph, run)], run).toEqual([{ start: "frame", count, open: false }, { start: "frame", count }])
+    for (const run of RUN_KINDS) expect([quotedRuns(graph, run), sentRuns(graph, run)], run).toEqual([{ start, count, open: false }, { start, count }])
   })
 
   const recordsOf = (count: number) => ({ generatedJson: Array.from({ length: count }, (_, i) => ({ name: `name ${i}` })) })
@@ -462,8 +476,7 @@ describe("a video is quoted for the runs the server makes of it, from what their
   it.each([
     { name: "the records of a scrape", from: { sourceHandle: "json" } },
     { name: "the JSON an Extract Field takes of them", field: { outputType: "json" }, made: (count: number) => ({ extractedText: names(count).join("\n"), generatedJson: names(count) }) },
-    { name: "the text an Extract Field takes of each", field: { field: "name" }, mode: { outputMode: "each" }, made: () => ({ extractedText: "a name" }) },
-  ])("$name, on an Each wire beside three pictures: a run each, as many as the last run found at least", ({ from, field, mode, made }) => {
+  ])("$name, on an Each wire beside three pictures: a run each, as many as the last run found at least", ({ from, field, made }) => {
     const quotedAndSent = (count: number, held?: number) => {
       const graph: StartGraph = {
         nodes: [
@@ -473,7 +486,7 @@ describe("a video is quoted for the runs the server makes of it, from what their
           { id: VIDEO_ID, type: "generate-video", data: { prompt: "a fox" } },
         ],
         wires: [
-          { id: "a", source: "scrape", sourceHandle: "json", target: "field", targetHandle: "in", data: mode },
+          { id: "a", source: "scrape", sourceHandle: "json", target: "field", targetHandle: "in" },
           { id: "b", source: from ? "scrape" : "field", sourceHandle: from?.sourceHandle ?? null, target: VIDEO_ID, targetHandle: "prompt", data: { outputMode: "each" } },
           { id: "c", source: "pictures", sourceHandle: "c1", target: VIDEO_ID, targetHandle: "imageReferences" },
         ],
@@ -485,8 +498,8 @@ describe("a video is quoted for the runs the server makes of it, from what their
     expect(quotedAndSent(5, 5)).toEqual([{ start: "images", count: 5, open: true }, { start: "images", count: 5 }])
   })
 
-  it("the text an Extract Field takes of all the records is one run's, and a List's column takes the records as one", () => {
-    const quotedAndSent = (source: string, sourceHandle: string | null, list: boolean) => {
+  it("the text an Extract Field takes of all the records is one run's, on an Each wire too, and a List's column takes a row for each record", () => {
+    const quotedAndSent = (source: string, sourceHandle: string | null, list: boolean, mode?: Record<string, unknown>) => {
       const graph: StartGraph = {
         nodes: [
           { id: "scrape", type: "web-scrape", data: {} },
@@ -495,7 +508,7 @@ describe("a video is quoted for the runs the server makes of it, from what their
           { id: VIDEO_ID, type: "generate-video", data: { prompt: "a fox" } },
         ],
         wires: [
-          { id: "a", source: "scrape", sourceHandle: "json", target: "field", targetHandle: "in" },
+          { id: "a", source: "scrape", sourceHandle: "json", target: "field", targetHandle: "in", data: mode },
           { id: "b", source, sourceHandle, target: list ? "lines" : VIDEO_ID, targetHandle: list ? "c1_in" : "prompt", data: { outputMode: "each" } },
           { id: "c", source: "lines", sourceHandle: "c1", target: VIDEO_ID, targetHandle: "negative" },
         ],
@@ -505,7 +518,9 @@ describe("a video is quoted for the runs the server makes of it, from what their
     }
     const one = [{ start: "text", count: 1, open: false }, { start: "text", count: 1 }]
     expect(quotedAndSent("field", null, false)).toEqual(one)
-    expect(quotedAndSent("scrape", "json", true)).toEqual(one)
+    expect(quotedAndSent("field", null, false, { outputMode: "each" })).toEqual(one)
+    // The column took all of them as one text before.
+    expect(quotedAndSent("scrape", "json", true)).toEqual([{ start: "text", count: 1, open: true }, { start: "text", count: 4 }])
   })
 
   it("the one idea of a run picked twice makes two runs, before the run and from the idea it holds", () => {
@@ -545,9 +560,9 @@ describe("a video is quoted for the runs the server makes of it, from what their
   })
 
   it.each([
-    { name: "words on Negative", items: true, start: "images", more: "images" },
-    { name: "pictures on Image References", items: false, start: "frame", more: "frame" },
-  ] as const)("$name that may outnumber three pictures on Image References: from the dearest start of any number", ({ items, start, more }) => {
+    { name: "words on Negative", items: true },
+    { name: "pictures on Image References", items: false },
+  ])("$name that may outnumber three pictures on Image References: references all, whatever drives the runs", ({ items }) => {
     const quotedAndSent = (count: number) => {
       const graph: StartGraph = {
         nodes: [
@@ -565,13 +580,18 @@ describe("a video is quoted for the runs the server makes of it, from what their
       }
       return [quotedRuns(graph, "whole"), sentRuns(graph, "whole")]
     }
-    const quoted = { start, count: 3, open: true }
-    expect(quotedAndSent(2)).toEqual([quoted, { start: "frame", count: 3 }])
-    expect(quotedAndSent(5)).toEqual([quoted, { start: more, count: 5 }])
+    const quoted = { start: "images", count: 3, open: true }
+    expect(quotedAndSent(2)).toEqual([quoted, { start: "images", count: 3 }])
+    expect(quotedAndSent(5)).toEqual([quoted, { start: "images", count: 5 }])
   })
 
+  /** Steps that find their items, or keep some of those they are given. */
+  const FINDS: ReadonlySet<string> = new Set(["deduplicate", "extract-field", "filter-list", "merge-lists", "preview", "selector", "sort-list"])
   /** The graphs whose runs are not the ones quoted. */
   const NAMED: NamedDifferences = {
+    // Words are no file, and before its first run nothing says whether such a step finds words or links: its runs are quoted at the dearer start.
+    "what a step finds is words or links to files": ({ graph, quoted, sent }) =>
+      !quoted.open && quoted.count === sent.count && noDearer(sent, quoted) && graph.nodes.some(({ type }) => FINDS.has(type)),
     // It may turn out to hold one item or several, and pictures that each start a run: the dearest start is quoted, and as many runs as any other node is counted for.
     "a list nothing measures before the run": ({ quoted, sent }) => quoted.open && noDearer(sent, quoted),
   }

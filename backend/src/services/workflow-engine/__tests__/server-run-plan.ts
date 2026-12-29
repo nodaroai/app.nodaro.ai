@@ -107,3 +107,9 @@ export function countedAndMade(
     return { id: n.id, type: n.type, counted: count * models, open, made: planOf(n, server, states)?.items.length ?? 1 }
   })
 }
+
+/** The nodes with a wire that picks some of the records a scrape finds anew: it may find fewer than the last time, and then the pick keeps fewer than a price counts. */
+export function pickingOfFound({ nodes, wires }: Pick<StartGraph, "nodes" | "wires">): readonly string[] {
+  const scrapes = new Set(nodes.filter(({ type }) => type === "web-scrape").map((n) => n.id))
+  return wires.filter(({ source, data }) => scrapes.has(source) && (data as { selectorMode?: string } | undefined)?.selectorMode !== undefined).map(({ target }) => target)
+}

@@ -6,15 +6,14 @@
  * server's estimate reads. Every quote and every default size the editor shows
  * for a Generate Video reads it here.
  */
-import { BROWSER_READING, graphRunsOf, isTeleportNodeType, savedStringList, SERVER_READING, type GraphRuns, type ListRead, type VideoRuns, type VideoRunStart, type VideoStartGraphNode, type VideoStartReaders } from "@nodaro/render-rules"
-import { isListOutputHandle, ownsItsList, rendersLatestBatch } from "@nodaro/shared/nodes"
-import { extractAllGeneratedResults, TELEGRAM_ACCOUNT_TRIGGER_NODE_TYPE, TELEGRAM_TRIGGER_NODE_TYPE } from "@nodaro/shared/workflow"
-import { editPlanOutputOf, unitSourceJsonOf } from "@/lib/edit-plan-saved-output"
+import { graphRunsOf, isTeleportNodeType, savedScenes, scenePicture, type GraphRuns, type VideoRuns, type VideoRunStart, type VideoStartGraphNode, type VideoStartReaders } from "@nodaro/render-rules"
+import { TELEGRAM_ACCOUNT_TRIGGER_NODE_TYPE, TELEGRAM_TRIGGER_NODE_TYPE } from "@nodaro/shared/workflow"
+import { editPlanOutputOf } from "@/lib/edit-plan-saved-output"
 import { pricedGraph, type PricedGraph } from "@/lib/priced-graph"
+import { outputListOf } from "@/lib/output-list"
 import { registerRunCounter } from "@/lib/run-counts"
 import { RUN_WAITS_FOR_INPUT } from "@/lib/run-engine"
 import { extractNodeOutput } from "./execution-graph"
-import { heldNodeList } from "./node-input-resolver"
 import { NO_RERUNS, RUN_READS_SAVED_CELLS, runsInBrowser } from "./priced-run"
 import { EXECUTABLE_TYPES } from "./types"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
@@ -24,63 +23,22 @@ export { RUN_WAITS_FOR_INPUT }
 /** Whether a priced view of a graph carries this mark on the node. */
 const isMarked = ({ data }: VideoStartGraphNode, mark: string): boolean => (data as Record<string, unknown> | undefined)?.[mark] === true
 
-/** The outputs the server reads nothing of: a frozen Teleport pair's (a live one is the wire behind it), a Preview's and a Scene's last frame. */
-const isEmptyOnServer = ({ type }: VideoStartGraphNode, sourceHandle: string | null | undefined): boolean =>
-  isTeleportNodeType(type) || type === "preview" || (type === "scene" && sourceHandle === "last_frame")
-
 /** What a server run finds in a Telegram trigger that shows no message: one will have started it. */
 const messageToCome = ({ type }: VideoStartGraphNode): string | undefined =>
   type === TELEGRAM_TRIGGER_NODE_TYPE || type === TELEGRAM_ACCOUNT_TRIGGER_NODE_TYPE ? "a message" : undefined
 
-/** The nodes whose list is a text split into parts, or the records of a scrape. */
-const LISTS_BESIDE_ITS_RESULTS: ReadonlySet<string> = new Set(["split-text", "web-scrape", "meta-ads-scrape", "instagram-scrape"])
-
-/** The lists a server run takes only the first item of into a List's column: those, and what one run made on an output of its own (the layers of a split image, the frames of a cut list). */
-const isOneInColumnOnServer = (source: WorkflowNode, sourceHandle: string | null | undefined): boolean =>
-  LISTS_BESIDE_ITS_RESULTS.has(source.type ?? "") || isListOutputHandle(source.type, sourceHandle) || unitSourceJsonOf(source, sourceHandle) !== undefined
-
-/** What a list step takes in, in a server run, from a node that holds its results: the list of the last run, never every result it ever had, nor the parts of a recording. */
-function gatheredOnServer(source: WorkflowNode, sourceHandle: string | null | undefined): readonly string[] | undefined {
-  const { type, data } = source as { readonly type?: string; readonly data: Record<string, unknown> }
-  const hasList = (savedStringList(data.__listResults)?.length ?? 0) > 0
-  if (!hasList && (type === "split-media" || sourceHandle === "text")) return undefined
-  const isHistory = !hasList && Array.isArray(data.generatedResults) && data.generatedResults.length > 0 && !ownsItsList(type) && !isListOutputHandle(type, sourceHandle)
-  return isHistory ? undefined : heldNodeList(source, sourceHandle, "gathered")
-}
-
-/** The list a node hands on in a server run. */
-function listOnServer(source: WorkflowNode, sourceHandle: string | null | undefined, read: ListRead): readonly string[] | undefined {
-  if (isEmptyOnServer(source, sourceHandle) || (read === "column" && isOneInColumnOnServer(source, sourceHandle))) return undefined
-  if (read === "gathered") return gatheredOnServer(source, sourceHandle)
-  // The JSON of a render is listed by every result the node holds.
-  if (read === "runs" && sourceHandle === "json" && rendersLatestBatch(source.type)) {
-    const results = extractAllGeneratedResults(source.data as Record<string, unknown>)
-    if (results) return results
-  }
-  return heldNodeList(source, sourceHandle, read === "row" ? "runs" : read)
-}
-
 /**
- * What each run knows of the nodes. A node's own Run is the browser's: every
- * other node hands on what the canvas holds. Any other run is the server's, a
- * run of this node alone too, which reads a few nodes another way: some hand
- * nothing on (`isEmptyOnServer`); a Telegram message is there by then
- * (`messageToCome`); the rows of a batch are the results its node holds (a
- * failed one is no row); and a List's column takes one item of some lists
- * (`isOneInColumnOnServer`). How each reads the wires is `RunEngineReading`.
+ * What each run knows of the nodes, which both engines read alike. A node's own
+ * Run is the browser's. Any other run is the server's, a run of this node alone
+ * too, and by then a Telegram message is there (`messageToCome`).
  */
 function readersOf(onServer: boolean): VideoStartReaders {
   return {
-    engine: onServer ? SERVER_READING : BROWSER_READING,
     makesOutput: (type) => EXECUTABLE_TYPES.has(type),
-    heldOutput: (source, sourceHandle) => {
-      if (onServer && isEmptyOnServer(source, sourceHandle)) return undefined
-      return extractNodeOutput(source as WorkflowNode, sourceHandle ?? undefined) ?? (onServer ? messageToCome(source) : undefined)
-    },
-    heldList: (held, sourceHandle, read) => {
-      const source = held as WorkflowNode
-      return onServer ? listOnServer(source, sourceHandle, read) : heldNodeList(source, sourceHandle, read)
-    },
+    // Of a Teleport or a Preview left out of its run the server keeps nothing.
+    heldOutput: (source, sourceHandle) => onServer && (isTeleportNodeType(source.type) || source.type === "preview") ? undefined : extractNodeOutput(source as WorkflowNode, sourceHandle ?? undefined) ?? (onServer ? messageToCome(source) : undefined),
+    heldList: (source, sourceHandle, gatheredBy) => outputListOf(source as WorkflowNode, sourceHandle, { nodes: [source as WorkflowNode], edges: [], seen: new Map() }, gatheredBy),
+    scenePicture: ({ data }, scene) => scenePicture(savedScenes((data ?? {}) as Record<string, unknown>)[scene]),
     filledBeforeRun: (source) => isMarked(source, RUN_WAITS_FOR_INPUT),
     clearsCells: (list) => !isMarked(list, RUN_READS_SAVED_CELLS),
     planOutputOf: editPlanOutputOf,

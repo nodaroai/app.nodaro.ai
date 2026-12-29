@@ -38,11 +38,11 @@ export const WAYS_TO_A_VIDEO = {
     ],
     clips: (runs, layers) => runs * layers,
   },
-  // A column takes one layer of each picture that is split.
+  // A column takes every layer of every picture that is split, a row each.
   "through a List's column": {
     nodes: [list("rows", "image-url", "")],
     wires: (layers) => [{ ...layers, target: "rows", targetHandle: "c1_in" }, startFrame({ source: "rows", sourceHandle: "c1" })],
-    clips: (runs) => runs,
+    clips: (runs, layers) => runs * layers,
   },
   // A picture is made of every layer; of a Collect the server hands on the first there is in it.
   "through a Collect": {

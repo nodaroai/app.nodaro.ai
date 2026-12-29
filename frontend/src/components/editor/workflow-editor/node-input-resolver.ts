@@ -2,7 +2,7 @@ import { useWorkflowStore } from "@/hooks/use-workflow-store";
 import { outputListOf, scenesOf, type ListGraph } from "@/lib/output-list";
 import { behindTeleports } from "@/lib/wire-in-run";
 import { readWordsInRow } from "@/lib/node-output-reader";
-export { extractNodeOutputAsList, heldNodeList, resolveEdgeValuesForTableColumn, resolveLoopColumnValues } from "@/lib/output-list";
+export { extractNodeOutputAsList, resolveEdgeValuesForTableColumn, resolveLoopColumnValues } from "@/lib/output-list";
 import { UNIT_NODE_DEFINITIONS, unitDefinitionOf } from "@/lib/unit-definitions";
 import { composeSet, unitPipIsImage, unitsWith } from "@/lib/unit-compose";
 // @registry-enumerates ENTITY_SUBJECT_TARGET_TYPES carries every node unit with the "input:entity-subject" capability
@@ -15,7 +15,7 @@ import { PERSON_FIELD_BY_DIMENSION } from "@nodaro/prompts/person"
 import { SUBJECT_CUSTOM_AGE_KEY } from "@nodaro/prompts/prompt-builder"
 import { UGC_CREATOR_PICKER_TYPES, UGC_NODE_TYPES } from "@nodaro/shared/ugc"
 import { outputPipSourceType, wiredCharacterNamesOf, wiredCharacterKey, type EntityKind } from "@nodaro/shared/entities"
-import { bypassTeleports, drawnSourceId, editPlanProducerKind, fileAddress, framesOfVideoRun, gatherWire, handedOnTaskOf, linkLandsAs, listFanOutOf, listWireDefault, outputMedium, pickOnWire, picturesInHandOrder, pictureWithNoPlace, placedAs, placeWire, promptWiresLeftOut, readWire, scenePicture, splitMediaParts, takesTheDigest, writePlaced, type PlacedSlot, type PlacedValue, type WiredPicture, type WirePick } from "@nodaro/render-rules"
+import { bypassTeleports, countsAsWords, drawnSourceId, editPlanProducerKind, fileAddress, framesOfVideoRun, gatherWire, handedOnTaskOf, isOnlyForAFile, linkLandsAs, listFanOutOf, listWireDefault, outputMedium, pickOnWire, picturesInHandOrder, pictureWithNoPlace, placedAs, placeWire, promptWiresLeftOut, readWire, scenePicture, splitMediaParts, takesTheDigest, writePlaced, type PlacedSlot, type PlacedValue, type WiredPicture, type WirePick } from "@nodaro/render-rules"
 import {
   AUDIO_PRODUCER_TYPES,
   DYNAMIC_PRODUCER_TYPES,
@@ -853,14 +853,9 @@ interface PlacedWire {
   readonly pip: string | null | undefined;
 }
 
-/** A place for a file and for nothing else. */
-const isOnlyForAFile = (type: string, handle: string | null | undefined): boolean =>
-  !linkLandsAs("https://file.invalid/a.png", { type, handle }, false).words;
 /** A record on an input for a file: the ticket of a clip, which UGC Clips hands UGC Clip, or a post, whose video Video Analysis reads. */
 const isRecordFor = (type: string, value: string): boolean => (UGC_NODE_TYPES.has(type) || type === "video-analysis") && value.trimStart().startsWith("{");
 const UPLOAD_TYPE: Readonly<Record<"image" | "video" | "audio", WorkflowNode["type"]>> = { image: "upload-image", video: "upload-video", audio: "upload-audio" };
-/** Lists of words that are no text step to the connection rules. */
-const HOLDS_WORDS: ReadonlySet<string> = new Set(["list", "filter-list", "sort-list", "merge-lists", "deduplicate", "selector", "json-process", "extract-field", "split-text", "text-prompt"]);
 /**
  * Sources whose picture, clip or words went, in a run that no list makes, to the
  * main input of their kind whatever input the wire is on. Such a run stays as it is,
@@ -2730,7 +2725,7 @@ export function resolveNodeInputs(
       return;
     }
 
-    const holdsWords = as === "list" || HOLDS_WORDS.has(as) || isLoneMediaLinkSource(as);
+    const holdsWords = countsAsWords(as);
     const lands = values.map((value) => {
       // A post takes a lone link out of a text step by its own rule, where its words are placed.
       const isItsOwn = SOCIAL_POST_NODE_TYPES.has(consumerType) && isLoneMediaLinkSource(source.type);

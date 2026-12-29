@@ -13,7 +13,7 @@ import { seeded, type StartGraph, type StartGraphNode, type StartGraphWire } fro
 import { continuationSeeds, type ContinuationSource } from "../run-continuation.js"
 import type { NodeExecutionState, SimpleNode } from "../types.js"
 import { serverRunsOf, type HandedOn } from "../video-run-start.js"
-import { countedAndMade, loaded, statesOf } from "./server-run-plan.js"
+import { countedAndMade, loaded, pickingOfFound, statesOf } from "./server-run-plan.js"
 
 const GRAPHS = 3000
 
@@ -33,8 +33,9 @@ it(`over ${GRAPHS} random graphs, of which an earlier run made every node`, () =
     const rerunIds = new Set([...all].filter(() => random() < 0.5))
     const handedOn = seededBy(graph.nodes, statesOf(graph, loaded(graph), all), rerunIds)
     const { nodeRuns } = serverRunsOf(graph.nodes, graph.wires, rerunIds)
+    const mayBeFewer = new Set(pickingOfFound(graph))
     for (const { id, type, counted, open, made } of countedAndMade(graph, rerunIds, handedOn)) {
-      if (open) continue
+      if (open || (counted > made && mayBeFewer.has(id))) continue
       if (counted !== made) apart.push(`seed ${seed}, ${id} ${type}: ${counted} counted, ${made} made`)
       if (nodeRuns(id)!.count !== made) fromIt++
     }

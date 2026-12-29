@@ -10,8 +10,8 @@ import { jsonListItems, unitOutputPip } from "@/lib/unit-compose"
 import { unitDefinitionOf } from "@/lib/unit-definitions"
 import { editPlanOutputOf, unitSourceJsonOf, unitSourceListOf, usecaseJsonOf } from "@/lib/edit-plan-saved-output"
 import { loopColInputHandle, type LoopNodeData, type WorkflowEdge, type WorkflowNode } from "@/types/nodes"
-import { columnRows, isUseCaseNodeType, namesOneValue, savedListRows, savedStringList, scriptSceneList, splitMediaParts, type ListRead, type OutputList, type WirePick } from "@nodaro/render-rules"
-import { FAN_OUT_EACH_HANDLES, FAN_OUT_EACH_TYPES, isRenderDataHandle, listResultsServeHandle, ownsItsList, rendersLatestBatch, savedRenderBatchUrls } from "@nodaro/shared/nodes"
+import { columnRows, isUseCaseNodeType, namesOneValue, savedListRows, savedStringList, scriptSceneList, splitMediaParts, type OutputList, type WirePick } from "@nodaro/render-rules"
+import { FAN_OUT_EACH_HANDLES, isRenderDataHandle, listResultsServeHandle, ownsItsList, rendersLatestBatch, savedRenderBatchUrls } from "@nodaro/shared/nodes"
 import { featuredInstagramOutputs, featuredMetaAdOutputs } from "@nodaro/shared/social"
 import { ugcClipSavedList } from "@nodaro/shared/ugc"
 import { extractAllGeneratedResults, extractGeneratedJsonAsList, liveRowColumn, parseGroupHandle, resolveIndex, selectListItems, splitByLoopDelimiter, splitGeneratedItems, type SelectorFields } from "@nodaro/shared/workflow"
@@ -143,17 +143,6 @@ function alignedListOf(node: { data: Record<string, unknown> }): string[] | unde
   return aligned && aligned.length > 0 ? aligned : undefined;
 }
 
-/** The list a List's column takes in whole through a wire from any node but
- *  another List; undefined where the column splits the node's one value.
- *  Already-structured sources produce logical items — preserve them even when
- *  there's a single item, so downstream doesn't re-split by newline. Matches
- *  resolveEdgeValuesForTableColumn. The Generate Text `items` handle is
- *  structured too (handle-aware), so a single ===NEXT=== block survives. */
-function columnListOf(source: WorkflowNode, sourceHandle: string | null | undefined, keepEmpty: boolean): string[] | undefined {
-  const raw = (keepEmpty ? alignedListOf(source) : undefined) ?? extractNodeOutputAsList(source, sourceHandle ?? undefined);
-  return raw && (isStructuredListSource(source, sourceHandle) || raw.length > 1) ? raw : undefined;
-}
-
 /** The rows of a List's column that a wire fills it with; undefined when the wire brings nothing. */
 function columnFilledBy(source: WorkflowNode, edge: EdgeLike, graph: ListGraph, columns: SplitColumns): string[] | undefined {
   const pick = (edge.data ?? undefined) as WirePick | undefined
@@ -165,7 +154,9 @@ function columnFilledBy(source: WorkflowNode, edge: EdgeLike, graph: ListGraph, 
   if (reading.kind === "values") return reading.values.map((value) => value.trim())
   const shown = readNodeOutput(source, edge.sourceHandle ?? undefined)
   if (!shown) return undefined
-  return (namesOneValue(pick) ? [shown] : splitByLoopDelimiter(shown, columns)).map((value) => value.trim())
+  // Its parts are the rows, and a range on the wire counts those.
+  const parts = namesOneValue(pick) ? [shown] : selectListItems(splitByLoopDelimiter(shown, columns), pick)
+  return parts.length > 0 ? parts.map((value) => value.trim()) : undefined
 }
 
 /**
@@ -376,89 +367,11 @@ export function scenesOf(script: WorkflowNode): ReadonlyArray<Record<string, unk
 }
 const wordsOfScene = (scene: { readonly imagePrompt?: unknown } | null): string => (typeof scene?.imagePrompt === "string" ? scene.imagePrompt : "");
 
-/** A script's scenes as its `images` handle hands them on: each scene's picture prompt. */
-const scenePromptsOf = (script: WorkflowNode): string[] => scenesOf(script).map(wordsOfScene);
-
 /** Extract the active GeneratedScript from generate-script node data. */
 export function getActiveScriptFromData(data: Record<string, unknown>): Record<string, unknown> | undefined {
   const results = data.generatedResults as Array<{ script: unknown }> | undefined;
   const activeIndex = (data.activeResultIndex as number | undefined) ?? 0;
   return (results?.[activeIndex]?.script ?? data.generatedScript) as Record<string, unknown> | undefined;
-}
-
-/** The list a wire from this pip reads. */
-function wireListOf(src: WorkflowNode, resolvedSourceHandle: string | null | undefined): string[] | undefined {
-  const srcData = src.data as Record<string, unknown>;
-  // Split into Chunks: its parts on the wire's pip (extractNodeOutputAsList);
-  // a wire in no list mode reads the part its "Output Chunk" names.
-  // Group + Collect: route through extractNodeOutputAsList (no __listResults on data).
-  // Selector: dual-output list — picked vs rest channel selected by edge.sourceHandle.
-  //   Falls back to the in-store mirrors (pickedResults/restResults) if the
-  //   runtime `__*` arrays aren't populated yet.
-  // A per-handle fan-out node (Camera Switch): its "each" handle reads the
-  // LAST batch only and its other handles never read a list, in any mode —
-  // both decided in extractNodeOutputAsList, NOT the generic `__listResults`
-  // read below, which would hand the transcript handle the clips' EDLs.
-  return Object.prototype.hasOwnProperty.call(FAN_OUT_EACH_HANDLES, src.type ?? "")
-    ? extractNodeOutputAsList(src, resolvedSourceHandle ?? undefined)
-    // A render lists its latest batch only, on every handle — the backend's
-    // listFor (savedListFor) reads it the same way.
-    : rendersLatestBatch(src.type)
-    ? savedRenderBatchUrls(srcData)
-    : src.type === "group" || src.type === "collect"
-    ? extractNodeOutputAsList(src, resolvedSourceHandle ?? undefined)
-    : src.type === "split-media"
-      ? extractNodeOutputAsList(src, resolvedSourceHandle ?? undefined)
-      // A node unit whose media take carries side outputs: its list pip lists
-      // its items, its media take's pip nothing — never the take history.
-      : unitSourceListOf(src, resolvedSourceHandle ?? undefined)
-      ? extractNodeOutputAsList(src, resolvedSourceHandle ?? undefined)
-      // A node unit's look pip lists its own output, never another output's
-      // (the backend's unitLookPipJsonFor).
-      : unitSourceJsonOf(src, resolvedSourceHandle ?? undefined)
-      ? extractNodeOutputAsList(src, resolvedSourceHandle ?? undefined)
-      // An Edit Plan's list is its reviewed clips (extractNodeOutputAsList),
-      // read BEFORE the generic `__listResults` below, which may still hold
-      // the planner's clips from an older server run.
-      : src.type === "edit-plan"
-      ? extractNodeOutputAsList(src, resolvedSourceHandle ?? undefined)
-      // A use-case node's `json` pip: its reviewed plan's items (the
-      // backend's usecasePlanListFor), in every list mode.
-      : isUseCaseNodeType(src.type) && resolvedSourceHandle === "json"
-      ? extractNodeOutputAsList(src, "json")
-      : src.type === "selector"
-        ? selectorChannelOf(srcData, resolvedSourceHandle)
-        : (() => {
-            // UGC Clip: its last batch, else exactly the take it shows —
-            // never its earlier takes (the shared reader both engines use).
-            if (src.type === "ugc-clip") return ugcClipSavedList(srcData);
-            // Extract Field / JSON Process: their own list only, never a
-            // stale history (ownsItsList, @nodaro/shared).
-            const fromState = savedStringList(srcData.__listResults)
-              ?? (ownsItsList(src.type) ? undefined : extractAllGeneratedResults(srcData));
-            if (fromState && fromState.length > 0) return fromState;
-            // Data-only list-family sources (rows typed straight into the
-            // table, node never "ran"): an explicit edge mode (Bundle) must
-            // still see every row — slideshow/image-collage accumulate from
-            // it. Without this, a data list under Bundle degraded to its
-            // first row via the single-value fallback.
-            return FAN_OUT_EACH_TYPES.has(src.type ?? "")
-              ? extractNodeOutputAsList(src, resolvedSourceHandle ?? undefined)
-              : fromState;
-          })();
-}
-
-/**
- * The list a node hands on now from this pip, by row, for a price asked before
- * the run: read as the fan-out counts its runs, as an iteration takes its row,
- * or as a List's column takes it in. Undefined where the one value is what
- * counts (extractNodeOutput).
- */
-export function heldNodeList(node: WorkflowNode, sourceHandle: string | null | undefined, read: ListRead): readonly string[] | undefined {
-  if (node.type === "llm-chat" && sourceHandle === "items") return extractNodeOutputAsList(node, sourceHandle);
-  if (read === "column") return columnListOf(node, sourceHandle, true);
-  if (read === "runs" && node.type === "generate-script" && sourceHandle === "images") return scenePromptsOf(node);
-  return alignedListOf(node) ?? (read === "row" ? wireListOf(node, sourceHandle) : extractNodeOutputAsList(node, sourceHandle ?? undefined));
 }
 
 /** The canvas a list is read on. */
