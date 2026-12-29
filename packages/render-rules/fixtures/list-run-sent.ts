@@ -24,7 +24,7 @@ const PART_OF: Readonly<Record<string, keyof CaseSent>> = {
   audioUrl: "sound", referenceAudioUrls: "sounds", uploadUrlList: "sounds", audioTracks: "sounds", audioUrls: "sounds",
 }
 /** Values that repeat what stands elsewhere in the request, or that say who sends it. */
-const LEFT_OUT = new Set(["resultCompositionKey", "userPrompt", "userId", "jobId", "nodeId", "usageLogId"])
+const LEFT_OUT = new Set(["resultCompositionKey", "userPrompt", "userId", "jobId", "nodeId", "usageLogId", "thumbnailUrl"])
 
 /** Every value of a request with its path (`layers.0.imageUrl`). */
 export function valuesOf(value: unknown, path = ""): Array<readonly [path: string, value: unknown]> {
@@ -108,7 +108,7 @@ const partOf = (type: string, path: string): string => {
   const part = PART_OF[name]
   return part === "image" && STARTS_FROM_ITS_IMAGE.has(type) ? "startFrame" : (part ?? SAID_AS[path] ?? path)
 }
-const shortly = (value: unknown): string => String(value).replaceAll("https://cdn.example.com/", "").trim()
+const shortly = (value: unknown): string => String(value).replaceAll("https://cdn.example.com/", "").replaceAll(/\s+/g, " ").replaceAll(/ (?=[,.])/g, "").trim()
 
 /**
  * What one run carries of its canvas, as one line: every file and every word that

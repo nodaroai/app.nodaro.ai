@@ -9,9 +9,8 @@
  * The answers it keeps (`UPDATE_LIST_RUN_ANSWERS=1` writes them) are what both
  * engines are compared by where no request is written down.
  */
-import { readdirSync, readFileSync, writeFileSync, writeSync } from "node:fs"
+import { readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { gzipSync } from "node:zlib"
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 
@@ -65,14 +64,14 @@ const carried = (canvas: Parameters<typeof serverRunsOf>[0], asked: string): str
   return serverRunsOf(canvas, asked, true).map((run) => saysOf(type, run)).join(" | ")
 }
 const one = (): Record<string, string> => Object.fromEntries(readyCases(inputs).map((of) => [nameOf(of), carried(single(of, inputs, valueOf(of.kind, "a")), "run")]))
-const rows = (): Record<string, string> => Object.fromEntries(readyCases(inputs).map((of) => [nameOf(of), carried(ofList(of, inputs, valuesFor(of)), "run")]))
+const rows = (): Record<string, string> => Object.fromEntries(readyCases(inputs).map((of) => [nameOf(of), shortNameOf(carried(ofList(of, inputs, valuesFor(of)), "run"))]))
 
 const TEMPLATES = join(__dirname, "../../../lib/tutorial-seed/templates")
 type Template = { slug: string; nodes: Array<{ id: string; type: string; data: Record<string, unknown> }>; edges: Array<{ source: string; target: string }> }
 const templates = (): Record<string, string> => Object.fromEntries(readdirSync(TEMPLATES).filter((file) => file.endsWith(".json")).map((file) => {
   const { slug, nodes, edges } = JSON.parse(readFileSync(join(TEMPLATES, file), "utf8")) as Template
   const held = holdingResults(nodes)
-  return [slug, held.filter(({ type }) => type !== "sticky-note" && type !== "group").map(({ id }) => `${id}:${carried({ nodes: held, edges }, id)}`).join("\n")]
+  return [slug, held.filter(({ type }) => type !== "sticky-note" && type !== "group").map(({ id }) => `${id}:${shortNameOf(carried({ nodes: held, edges }, id))}`).join(" ")]
 }))
 const answers = (): Answers => JSON.parse(readFileSync(FILE, "utf8")) as Answers
 
@@ -155,20 +154,6 @@ describe.skipIf(IS_WRITING)("on every input of every node type", () => {
   }, scaledTimeout(120_000))
 })
 
-/** Prints what a run on GitHub made, to be read off its log. */
-const print = (label: string, value: unknown): void => {
-  const packed = gzipSync(JSON.stringify(value)).toString("base64").match(/.{1,4000}/g) ?? []
-  // The setup file silences the console.
-  for (const [k, part] of packed.entries()) writeSync(1, `\n@@${label}#${k}/${packed.length}#${part}@@\n`)
-}
-it("prints what the server sends", () => {
-  print("server-one", one())
-  print("server-rows", rows())
-  print("server-templates", templates())
-  print("server-lists", lists())
-  print("server-settings", Object.fromEntries(Object.keys(inputs).map((type) => [type, serverRunsOf({ nodes: [{ id: "run", type, data: { prompt: "a typed fox" } }], edges: [] }, "run")])))
-}, scaledTimeout(300_000))
-
 describe.skipIf(IS_WRITING)("what is kept", () => {
   it("what every kind of source hands a step that folds a list", () => {
     expect(folded()).toEqual(answers().folded)
@@ -176,5 +161,17 @@ describe.skipIf(IS_WRITING)("what is kept", () => {
 
   it("a List on every input of every node type", () => {
     expect(lists()).toEqual(answers().lists)
+  }, scaledTimeout(120_000))
+
+  it("one value on every input of a node that is ready to run", () => {
+    expect(one()).toEqual(answers().one)
+  }, scaledTimeout(120_000))
+
+  it("a List on every input of a node that is ready to run", () => {
+    expect(rows()).toEqual(answers().rows)
+  }, scaledTimeout(120_000))
+
+  it("every node of every template", () => {
+    expect(templates()).toEqual(answers().templates)
   }, scaledTimeout(120_000))
 })

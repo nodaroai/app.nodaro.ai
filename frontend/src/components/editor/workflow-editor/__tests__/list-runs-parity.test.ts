@@ -7,7 +7,6 @@
  */
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
-import { gzipSync } from "node:zlib"
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 
@@ -124,7 +123,6 @@ describe("on every input of every node type", () => {
 const FOLDS: ReadonlyArray<readonly [type: string, input: string]> = [["reduce", "in"], ["content-ideas", "recipes"], ["telegram-account-send", "in"], ["speaker-frames", "edl"], ["ugc-finish-clips", "clips"]]
 
 it("what every kind of source hands a step that folds a list is what a workflow run hands it", () => {
-  const { folded } = JSON.parse(readFileSync(join(__dirname, "../../../../../../backend/src/services/workflow-engine/__tests__/fixtures/list-run-server-answers.json"), "utf8")) as { folded: Record<string, string> }
   const lines: Record<string, string> = {}
   for (const canvas of gatheringCases().filter(({ line }) => line.endsWith(" into filter-list"))) {
     for (const [type, input] of FOLDS) {
@@ -136,7 +134,7 @@ it("what every kind of source hands a step that folds a list is what a workflow 
     }
   }
   // One picture is one value here, whichever rows its wire names; a workflow run hands it once for each of them.
-  const expected = Object.fromEntries(Object.entries(folded).map(([line, took]) => [line, line.startsWith("one image into ") ? took.replace(/(?<=rows-1,3:).*/, took.slice("unset:".length, took.indexOf(" "))) : took]))
+  const expected = Object.fromEntries(Object.entries(ANSWERS.folded).map(([line, took]) => [line, line.startsWith("one image into ") ? took.replace(/(?<=rows-1,3:).*/, took.slice("unset:".length, took.indexOf(" "))) : took]))
   expect(lines).toEqual(expected)
 }, scaledTimeout(60_000))
 
@@ -145,29 +143,71 @@ const carried = async (canvas: Parameters<typeof browserRunsOf>[0], asked: strin
   const type = canvas.nodes.find(({ id }) => id === asked)!.type!
   return (await browserRunsOf(canvas, asked)).map((run) => saysOf(type, run)).join(" | ")
 }
-/** Prints what a run on GitHub made, to be read off its log. */
-const print = (label: string, value: unknown): void => {
-  const packed = gzipSync(JSON.stringify(value)).toString("base64").match(/.{1,4000}/g) ?? []
-  console.log(packed.map((part, k) => `@@${label}#${k}/${packed.length}#${part}@@`).join("\n"))
-}
-const TEMPLATES = join(__dirname, "../../../../../../backend/src/lib/tutorial-seed/templates")
+const ANSWERS = JSON.parse(readFileSync(join(__dirname, "../../../../../../backend/src/services/workflow-engine/__tests__/fixtures/list-run-server-answers.json"), "utf8")) as Readonly<Record<"folded" | "one" | "rows" | "templates", Readonly<Record<string, string>>>>
 
-it("prints what an own Run sends", async () => {
-  const [one, rows, templates, settings]: Array<Record<string, unknown>> = [{}, {}, {}, {}]
-  for (const of of readyCases(inputs).filter(({ type }) => EXECUTABLE_TYPES.has(type))) {
-    one![nameOf(of)] = await carried(single(of, inputs, valueOf(of.kind, "a")), "run")
-    rows![nameOf(of)] = await carried(ofList(of, inputs, ["a", "", "c"].map((name) => (name === "" ? "" : valueOf(of.kind, name)))), "run")
+/**
+ * Where an own Run says something else than a workflow run on a ready node, by the
+ * beginning of the case's name, and why. One that no longer differs has to go.
+ */
+const DIFFERS_ON: ReadonlyArray<readonly [cases: RegExp, why: string]> = [
+  [/^switchx, image on prompt, beside every/, "beside a picture on Reference the own Run sends that one, a workflow run the one on Prompt"],
+  [/^video-retake, text on look/, "the own Run says the words of a Text on Look, a workflow run leaves them out"],
+  [/^suno-(?:cover|extend), audio on voice/, "no file can be wired to that input; a workflow run says its address"],
+  [/^suno-generate, text on field-midiUrl/, "the own Run refuses words where the address of a file belongs"],
+  [/^(?:generate-3d-scene|pro-3d-render), text on references/, "words on an input for files"],
+  [/^describe-to-picker, /, "the own Run asks for a picker behind the node, which the canvas does not have"],
+  [/^ugc-finish-clips, /, "the own Run asks for the clips of a UGC Clip, which the canvas does not have"],
+  [/^(?:combine-videos|image-collage|mix-audio), /, "the own Run asks for two files, or hands the only one on, before it sends a request"],
+  [/^slideshow, audio on audio/, "the own Run asks for two files, or hands the only one on, before it sends a request"],
+  [/^voice-changer, /, "beside a clip the request of a workflow run names the sound too, which the step does not read"],
+  [/^(?:adjust-volume|video-composer), /, "the request of a workflow run names the file under two names, and that of the own Run asks for one"],
+  [/^(?:character|object|creature|location|face|scene), /, "the own Run asks by name and description, the workflow run hands the typed prompt on as well"],
+  [/^json-process, /, "the link of an upload is data to the own Run and nothing to a workflow run"],
+  [/^teleport-/, "a workflow run has no step for it: its wires are joined before"],
+]
+/** The same of the templates, by template and node. */
+const TEMPLATES_DIFFER: ReadonlyArray<readonly [nodes: RegExp, why: string]> = [
+  [/^one-character-any-scene node_(?:9|11|14|15|16)$/, "the own Run writes what each named picture is for before the prompt"],
+  [/^podcast-\S+-one-node /, "the own Run asks for the length of the recording before it builds its steps"],
+  [/^podcast-trailer-formats trailer-combine$/, "the own Run asks for two clips"],
+  [/^ugc-\S+ (?:finish|join)$/, "the own Run asks for clips that no node of the canvas holds yet"],
+  [/^steal-the-format script$/, "Content Ideas without its ideas: the own Run reads the text it shows"],
+]
+/** The names in `differing` that no line covers, and the lines that cover none. */
+const unexplained = (differing: readonly string[], lines: ReadonlyArray<readonly [RegExp, string]>): readonly string[] => [
+  ...differing.filter((name) => !lines.some(([names]) => names.test(name))),
+  ...lines.filter(([names]) => !differing.some((name) => names.test(name))).map(([names]) => `no longer differs: ${names.source}`),
+]
+
+/** What the runs of one node carry of its canvas, a run after the other. */
+const carried = async (canvas: Parameters<typeof browserRunsOf>[0], asked: string): Promise<string> => {
+  const type = canvas.nodes.find(({ id }) => id === asked)!.type!
+  return (await browserRunsOf(canvas, asked)).map((run) => saysOf(type, run)).join(" | ")
+}
+
+it("every input of a node that is ready to run is told what a workflow run tells it", async () => {
+  const differing = new Set<string>()
+  const compared = readyCases(inputs).filter((of) => EXECUTABLE_TYPES.has(of.type) && ANSWERS.one[nameOf(of)] !== undefined)
+  for (const of of compared) {
+    const name = nameOf(of)
+    if ((await carried(single(of, inputs, valueOf(of.kind, "a")), "run")) !== ANSWERS.one[name]) differing.add(name)
+    const row = ofList(of, inputs, ["a", "", "c"].map((value) => (value === "" ? "" : valueOf(of.kind, value))))
+    if (shortNameOf(await carried(row, "run")) !== ANSWERS.rows[name]) differing.add(name)
   }
-  print("editor-one", one)
-  print("editor-rows", rows)
+  expect(compared.length).toBeGreaterThan(1000)
+  expect(unexplained([...differing], DIFFERS_ON)).toEqual([])
+}, scaledTimeout(300_000))
+
+const TEMPLATES = join(__dirname, "../../../../../../backend/src/lib/tutorial-seed/templates")
+it("every node of every template carries what it carries in a workflow run", async () => {
+  const differing: string[] = []
   for (const file of readdirSync(TEMPLATES).filter((name) => name.endsWith(".json"))) {
     const { slug, nodes, edges } = JSON.parse(readFileSync(join(TEMPLATES, file), "utf8")) as { slug: string; nodes: Array<{ id: string; type: string; data: Record<string, unknown> }>; edges: Array<{ source: string; target: string }> }
     const held = holdingResults(nodes)
-    const lines: string[] = []
-    for (const { id, type } of held) if (EXECUTABLE_TYPES.has(type)) lines.push(`${id}:${await carried({ nodes: held, edges }, id)}`)
-    templates![slug] = lines.join("\n")
+    const onServer = new Map((ANSWERS.templates[slug] ?? "").split(" ").map((one) => [one.slice(0, one.lastIndexOf(":")), one.slice(one.lastIndexOf(":") + 1)]))
+    for (const { id, type } of held) {
+      if (EXECUTABLE_TYPES.has(type) && shortNameOf(await carried({ nodes: held, edges }, id)) !== onServer.get(id)) differing.push(`${slug} ${id}`)
+    }
   }
-  print("editor-templates", templates)
-  for (const type of Object.keys(inputs)) if (EXECUTABLE_TYPES.has(type)) settings![type] = await browserRunsOf({ nodes: [{ id: "run", type, data: { prompt: "a typed fox" } }], edges: [] }, "run")
-  print("editor-settings", settings)
-}, scaledTimeout(600_000))
+  expect(unexplained(differing, TEMPLATES_DIFFER)).toEqual([])
+}, scaledTimeout(300_000))
