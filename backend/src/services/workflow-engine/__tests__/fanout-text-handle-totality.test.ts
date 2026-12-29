@@ -39,7 +39,7 @@ function laneOf(nodeType: string, handle: string, inARun = true): { lane: Lane; 
   const edge = { id: "e", source: "src", sourceHandle: "text", target: "tgt", targetHandle: handle } as SimpleEdge
   let inputs: Record<string, unknown>
   try {
-    inputs = resolveNodeInputs(target, [edge], {}, [source, target], undefined, ...(inARun ? [0, ["e"]] as const : [])) as unknown as Record<string, unknown>
+    inputs = resolveNodeInputs(target, [edge], {}, [source, target], undefined, inARun ? 0 : undefined, inARun ? ["e"] : undefined) as unknown as Record<string, unknown>
   } catch {
     return { lane: "not-a-text-lane" }
   }

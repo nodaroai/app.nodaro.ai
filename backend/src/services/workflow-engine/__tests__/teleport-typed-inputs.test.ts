@@ -72,10 +72,7 @@ describe("the orchestrator's graph through a Teleport pair", () => {
     const t = teleported(listCase)
     const through = getListFanOutForNode(consumer, t.edges, {}, t.nodes)
     expect(direct?.items).toEqual(["a red fox", "a blue whale", "a green frog"])
-    // A picture's source is the node its wire was drawn from: an order set by hand names the Teleport.
-      const drawnFrom = ({ wiredPictures, ...rest }: ResolvedInputs, id: string) => ({ ...rest, ...(wiredPictures && { wiredPictures: wiredPictures.map((picture) => ({ ...picture, sourceId: id })) }) })
-      if (through.wiredPictures) expect(through.wiredPictures.map(({ sourceId }) => sourceId)).toEqual(["r"])
-      expect(drawnFrom(through, "o")).toEqual(drawnFrom(direct, "o"))
+    expect(through).toEqual(direct)
   })
 
   it("merge-video-audio track settings saved for the Receive reach the payload", () => {
