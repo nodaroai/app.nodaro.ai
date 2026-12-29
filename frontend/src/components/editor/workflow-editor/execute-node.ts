@@ -1413,22 +1413,6 @@ function hasWordsOfItsOwn(node: WorkflowNode, drivingWires: readonly string[] | 
   return edges.some((e) => drivingWires?.slice(0, -1).includes(e.id) && fanOutTextFeedsPrompt(node.type, e.targetHandle));
 }
 
-/** What the node picked in a panel brings this run: on its own wire where it is wired, else what it shows. */
-function pickedMedia(
-  node: WorkflowNode,
-  nodes: readonly WorkflowNode[],
-  edges: readonly WorkflowEdge[],
-  inputs: FrontendResolvedInputs,
-  pickedId: string | undefined,
-  field: "imageUrl" | "videoUrl" | "audioUrl",
-): string | undefined {
-  if (!pickedId) return undefined;
-  const brought = inputs.wiredMedia?.filter((media) => media.sourceId === pickedId && media.field === field).at(-1);
-  if (brought || edges.some((e) => e.target === node.id && e.source === pickedId)) return brought?.url;
-  const picked = nodes.find((n) => n.id === pickedId);
-  return picked ? extractNodeOutput(picked) : undefined;
-}
-
 /** The Social Media Post node types: one run branch publishes every one of them. */
 const SOCIAL_POST_TYPES = [
   "instagram-post",
@@ -2472,7 +2456,7 @@ function executeNodeCore(
     }
     const gvpMention = resolveVideoPromptMentions(prompt, node.id, nodes, edges, gvpData.extraRefs as never, {
       referenceOrder: gvpData.referenceImageOrder,
-      suppressedCanonicalCharacterIds: gvpData.suppressedCanonicalCharacterIds,
+      suppressedCanonicalCharacterIds: savedStringList(gvpData.suppressedCanonicalCharacterIds),
       ordinalOffset: countRefModality("image"),
       includeWiredEntities: true,
       videoRefCount: countRefModality("video"),
@@ -2486,7 +2470,7 @@ function executeNodeCore(
 
     // startFrame is OPTIONAL (Seedance-2 is t2v-capable) — never hard-fail on
     // a missing one. The frames follow image-to-video's own rule.
-    const { startFrameUrl, endFrameUrl } = framesOfRun(node, nodes, inputs, gvpProvider);
+    const { startFrameUrl, endFrameUrl } = framesOfRun(node, inputs, gvpProvider);
 
     // Merge upstream image refs with mention/asset-resolved URLs (appended,
     // deduped) — NO mention→frame promotion, deliberately unlike
@@ -2746,7 +2730,7 @@ function executeNodeCore(
     const i2vData = expectNodeOf(node, "image-to-video").data;
     const nodeProvider = i2vData.provider;
 
-    const frames = framesOfRun(node, nodes, inputs, nodeProvider);
+    const frames = framesOfRun(node, inputs, nodeProvider);
     let startFrameUrl = frames.startFrameUrl;
     const endFrameUrl = frames.endFrameUrl;
 
@@ -2766,16 +2750,8 @@ function executeNodeCore(
     // `referenceImageOrder`) honors it.
     const referenceImageUrls = referencePicturesOfRun(node, inputs, nodeProvider);
 
-    // The sound its Audio wire brings this run, else the node chosen for it.
-    let audioUrl = inputs.audioUrl;
-    if (!audioUrl && i2vData.selectedAudioNodeId) {
-      const audioNode = nodes.find(
-        (n) => n.id === i2vData.selectedAudioNodeId,
-      );
-      if (audioNode) audioUrl = extractNodeOutput(audioNode);
-    }
-
-    if (audioUrl && !audioUrl.startsWith("http")) audioUrl = undefined;
+    // The sound its Audio wire brings this run, else the node picked for it.
+    const audioUrl = inputs.audioUrl?.startsWith("http") ? inputs.audioUrl : undefined;
 
     // Manual wins — see gen-image note above. i2v's candidate-field list
     // (`["prompt","motionPrompt"]`) also covers Kling 3 Studio, which stores
@@ -6247,12 +6223,8 @@ function executeNodeCore(
     const lsData = expectNodeOf(node, "lip-sync").data;
     const lsProvider = lsData.provider || "kling-avatar";
 
-    // A node picked in the panel says which wire is read; its value is that wire's in this run.
-    const imageUrl = pickedMedia(node, nodes, edges, inputs, lsData.selectedImageNodeId, "imageUrl") || inputs.imageUrl;
-
-    const videoUrl = pickedMedia(node, nodes, edges, inputs, lsData.selectedVideoNodeId, "videoUrl") || inputs.videoUrl;
-
-    const audioUrl = pickedMedia(node, nodes, edges, inputs, lsData.selectedAudioNodeId, "audioUrl") || inputs.audioUrl;
+    // A node picked in the panel says which wire is read (`takePickedNodes`).
+    const { imageUrl, videoUrl, audioUrl } = inputs;
 
     // Validate required inputs based on provider
     const needsVideo = VIDEO_INPUT_LIP_SYNC_PROVIDERS.has(lsProvider as never);
@@ -6342,10 +6314,8 @@ function executeNodeCore(
   if (runType === "speech-to-video") {
     const s2vData = expectNodeOf(node, "speech-to-video").data;
 
-    // A node picked in the panel says which wire is read; its value is that wire's in this run.
-    const imageUrl = pickedMedia(node, nodes, edges, inputs, s2vData.selectedImageNodeId, "imageUrl") || inputs.imageUrl;
-
-    const audioUrl = pickedMedia(node, nodes, edges, inputs, s2vData.selectedAudioNodeId, "audioUrl") || inputs.audioUrl;
+    // A node picked in the panel says which wire is read (`takePickedNodes`).
+    const { imageUrl, audioUrl } = inputs;
 
     // Manual wins — see gen-image note above.
     let prompt: string = promptOf("speech-to-video");
@@ -9467,10 +9437,11 @@ function executeNodeCore(
       if (edge.targetHandle !== "lottie") continue;
       const sourceNode = nodes.find((n) => n.id === edge.source);
       if (!sourceNode) continue;
-      // Pass the sourceHandle so a motion-graphics `lottie` source resolves to
-      // its authored Lottie URL (data.lottieUrl) instead of the plan marker
-      // (default handle). Mirrors backend input-resolver's lottie routing.
-      const output = extractNodeOutput(sourceNode, edge.sourceHandle ?? undefined);
+      // Read by the wire's own output, so a motion-graphics `lottie` source resolves
+      // to its authored Lottie URL (data.lottieUrl) instead of the plan marker
+      // (default handle), and a list to the item of this run. Mirrors the backend
+      // input-resolver's lottie routing.
+      const output = onWire(edge);
       if (output && (output.startsWith("http") || output.startsWith("/"))) {
         lottieAssets.push({
           id: sourceNode.id,
@@ -10229,7 +10200,7 @@ function executeNodeCore(
       } else {
         const parsed = tryParseJson(inputValue ?? "")
         const raw = inputValue ?? ""
-        const variables = buildConditionVariables(node.id, currentEdges, currentNodes, (n) => extractNodeOutput(n))
+        const variables = buildConditionVariables(node.id, currentEdges, currentNodes, (n, edge) => (listRowIndex === undefined ? extractNodeOutput(n) : onWire(edge)))
         const opts = { variables }
         const union = new Set<string>()
         for (const group of groups) {

@@ -17,6 +17,7 @@
  * bucket, so a longer audio needs that balance when the run reaches the node.
  */
 import { aiAvatarCreditIdOf } from "./probed-credit-ids"
+import { lipSyncAudioSourceId } from "./lip-sync-audio-source"
 import { MADE_CLIP_OVERSHOOT_SEC } from "./made-clip-overshoot"
 
 /**
@@ -28,28 +29,12 @@ import { MADE_CLIP_OVERSHOOT_SEC } from "./made-clip-overshoot"
 export const AI_AVATAR_PLANNED_CLIP_SLACK_SEC = MADE_CLIP_OVERSHOOT_SEC.container
 
 /**
- * Which node's audio an AI Avatar run plays, by the engine that runs it: the
- * server (a workflow, app or API run; `input-resolver.ts`) the
- * dropdown-selected node (`selectedAudioNodeId`) when it is wired to `audio`,
- * else the LAST wired `audio` edge, else the selected node; the editor's own Run of the node (`execute-node.ts`) the last wired `audio`
- * edge only. `undefined`: it plays no other node's audio (its own link, or
- * none), whose length nothing knows before the run.
+ * Which node's audio an AI Avatar run plays: as a Lip Sync's, the picked node
+ * where it is wired to `audio`, else the last wired one, else the picked node.
+ * `undefined`: it plays no other node's audio (its own link, or none), whose
+ * length nothing knows before the run.
  */
-export function aiAvatarAudioSourceId(
-  node: { readonly id?: string; readonly data?: unknown },
-  nodes: ReadonlyArray<{ readonly id?: string }>,
-  edges: ReadonlyArray<{ readonly source?: string; readonly target?: string; readonly targetHandle?: string | null }> | undefined,
-  engine: "server" | "editor",
-): string | undefined {
-  const sources = node.id === undefined
-    ? []
-    : (edges ?? []).filter((e) => e.target === node.id && e.targetHandle === "audio" && typeof e.source === "string").map((e) => e.source)
-  const wired = sources.at(-1)
-  if (engine === "editor") return wired
-  const raw = (node.data as { selectedAudioNodeId?: unknown } | null | undefined)?.selectedAudioNodeId
-  const selected = typeof raw === "string" && raw !== "" && nodes.some((n) => n.id === raw) ? raw : undefined
-  return sources.includes(selected) ? selected : wired ?? selected
-}
+export const aiAvatarAudioSourceId = lipSyncAudioSourceId
 
 /** Does this AI Avatar run on audio (`speechMode: "audio"`, the mode its run measures its audio in)? */
 export function aiAvatarPlaysAudio(data: unknown): boolean {

@@ -71,7 +71,6 @@ describe("resolveNodeInputs through a Teleport pair (frontend engine)", () => {
       const drawnFrom = (inputs: typeof direct, source: string) => ({
         ...inputs,
         ...(inputs.wiredPictures && { wiredPictures: inputs.wiredPictures.map((picture) => ({ ...picture, sourceId: source, wireId: `${source}->c` })) }),
-        ...(inputs.wiredMedia && { wiredMedia: inputs.wiredMedia.map((file) => ({ ...file, sourceId: source })) }),
       })
       expect(teleported).toEqual(drawnFrom(direct, "r"))
     })

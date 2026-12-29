@@ -17,6 +17,7 @@ import { UGC_CREATOR_PICKER_TYPES, UGC_NODE_TYPES } from "@nodaro/shared/ugc"
 import { outputPipSourceType, wiredCharacterNamesOf, wiredCharacterKey, type EntityKind } from "@nodaro/shared/entities"
 import { bypassTeleports, drawnSourceId, editPlanProducerKind, fileAddress, framesOfVideoRun, gatherWire, handedOnTaskOf, linkLandsAs, listFanOutOf, listWireDefault, outputMedium, pickOnWire, picturesInHandOrder, pictureWithNoPlace, placedAs, placeWire, promptWiresLeftOut, readWire, scenePicture, splitMediaParts, writePlaced, type PlacedSlot, type PlacedValue, type WiredPicture, type WirePick } from "@nodaro/render-rules"
 import {
+  AUDIO_PRODUCER_TYPES,
   DYNAMIC_PRODUCER_TYPES,
   VIDEO_PRODUCER_TYPES,
   isFanInEdge,
@@ -52,6 +53,7 @@ import type {
 import { OVERLAY_HANDLE_IDS } from "@/types/nodes";
 import { isNodeOf } from "@/lib/workflow-node";
 import { extractNodeOutput, IMAGE_URL_RE, VIDEO_URL_RE, AUDIO_URL_RE } from "./execution-graph";
+import { takePickedNodes } from "./picked-nodes";
 import { TEXT_PRODUCER_TYPES, IDENTITY_TYPES } from "@/lib/generate-image-handles";
 import { ANALYSIS_PRODUCER_TYPES } from "@/lib/data-handles";
 import { isVisualPickerType } from "@/lib/parameter-picker-types";
@@ -349,6 +351,9 @@ export const VIDEO_OUTPUT_NODE_TYPES = new Set(
   ),
 );
 
+/** The node units that make a sound: each lands like the other sound nodes, with no mention here. */
+const AUDIO_UNIT_TYPES: ReadonlySet<string> = new Set([...AUDIO_PRODUCER_TYPES].filter((type) => unitDefinitionOf(type)));
+
 /** Resolved inputs from upstream node outputs — shared return type for resolveNodeInputs */
 /** A use-case node's recordings (`useCaseMedia`), music bed (`useCaseMusic`), intro card
  *  (`useCaseIntroCard`) and master audio (`useCaseMasterAudio`) — use-case-io.ts;
@@ -420,8 +425,6 @@ export interface FrontendResolvedInputs extends UseCaseResolvedInputs, UnitResol
    * the run's, or null when another wire brings the run its words.
    */
   sceneWords?: string | null;
-  /** Every main picture, clip and sound, by the node its wire comes from: a node picked in a panel is read here. */
-  wiredMedia?: ReadonlyArray<{ readonly sourceId: string; readonly field: "imageUrl" | "videoUrl" | "audioUrl"; readonly url: string }>;
   /** The wires whose lists make the runs (`FanOutPlan.wireIds`), the driving one last. */
   drivingWires?: readonly string[];
   referenceVideoUrls?: string[];
@@ -869,10 +872,6 @@ const landsOnItsInput = (type: string, target: string, handle: string | null | u
 
 /** Steps whose words go on as any text does, though the connection rules call them no text source. */
 const HANDS_ON_WORDS: ReadonlySet<string> = new Set(["reduce", "json-process"]);
-
-/** Nodes whose panel picks the node a picture, a clip or a sound is taken from. */
-const PICKS_ITS_MEDIA: ReadonlySet<string> = new Set(["lip-sync", "speech-to-video"]);
-const MAIN_MEDIA = ["imageUrl", "videoUrl", "audioUrl"] as const;
 
 /**
  * What the wires bring one run of the node. `listRow` is the ROW of the list that
@@ -2365,7 +2364,7 @@ export function resolveNodeInputs(
       if (stemUrl) placeStem(inputs, stemUrl, src.id);
     } else if (
       routedType === "text-to-speech" ||
-      routedType === "suno-speech" ||
+      AUDIO_UNIT_TYPES.has(routedType) ||
       routedType === "generate-music" ||
       routedType === "text-to-audio" ||
       routedType === "audio-isolation" ||
@@ -2780,13 +2779,6 @@ export function resolveNodeInputs(
     if (added.length > 0 && referenceModalityForHandle(edge.targetHandle) === "image") inputs.imageReferenceHandleUrls = [...(inputs.imageReferenceHandleUrls ?? []), ...added];
     const single = [inputs.startFrameUrl !== before.startFrameUrl && inputs.startFrameUrl, inputs.endFrameUrl !== before.endFrameUrl && inputs.endFrameUrl, inputs.imageUrl !== before.imageUrl && inputs.imageUrl];
     const pictures = [...single.flatMap((url) => url || []), ...added];
-    if (PICKS_ITS_MEDIA.has(consumerType)) {
-      const brought = MAIN_MEDIA.flatMap((field) => {
-        const url = inputs[field];
-        return typeof url === "string" && url !== before[field] ? [{ sourceId: drawnSourceId(edge), field, url }] : [];
-      });
-      if (brought.length > 0) inputs.wiredMedia = [...(inputs.wiredMedia ?? []), ...brought];
-    }
     if (pictures.length > 0) {
       const source = nodes.find(({ id }) => id === edge.source);
       // A sheet's panels are a whole set, which an order set by hand counts as the one picture the sheet shows.
@@ -2798,6 +2790,10 @@ export function resolveNodeInputs(
   if (hasScenes) inputs.sceneWords = inputs.prompt ? null : (sceneWords ?? null);
   if (inputs.sceneWords) inputs.prompt = inputs.sceneWords;
   for (const id of drivingWires) writePlaced(inputs, placedByWire.get(id) ?? []);
+  takePickedNodes(node, inputs, incomingEdges, placedByWire, (id) => {
+    const picked = nodes.find((n) => n.id === id);
+    return picked && extractNodeOutput(picked);
+  }, hasRow);
 
   return inputs;
 }
@@ -2858,33 +2854,24 @@ export function wiredReferencePictures(inputs: FrontendResolvedInputs, provider:
 
 /**
  * The start and the end frame a video node's Run sends (`framesOfVideoRun`,
- * @nodaro/render-rules): what its wires bring this run, the nodes chosen for the
- * frames in its panel, and the picture an older node keeps. `hasOwnStart`: the start
+ * @nodaro/render-rules): what its wires and the nodes picked in its panel bring this
+ * run (`takePickedNodes`), and the picture an older node keeps. `hasOwnStart`: the start
  * is one the person gave, not the end frame standing in for it.
  */
 export function framesOfRun(
   node: WorkflowNode,
-  nodes: readonly WorkflowNode[],
   inputs: FrontendResolvedInputs,
   provider: string | undefined,
 ): { readonly startFrameUrl?: string; readonly endFrameUrl?: string; readonly hasOwnStart: boolean } {
-  const { selectedStartFrameNodeId, selectedEndFrameNodeId, imageUrl, startFrameUrl, frameDelivery } = node.data as {
-    readonly selectedStartFrameNodeId?: string; readonly selectedEndFrameNodeId?: string; readonly imageUrl?: string; readonly startFrameUrl?: string; readonly frameDelivery?: string;
-  };
-  const shownBy = (id: string | undefined): string | undefined => {
-    const source = id ? nodes.find((n) => n.id === id) : undefined;
-    return source ? extractNodeOutput(source) : undefined;
-  };
+  const { imageUrl, startFrameUrl, frameDelivery } = node.data as { readonly imageUrl?: string; readonly startFrameUrl?: string; readonly frameDelivery?: string };
   const starts = {
     start: inputs.startFrameUrl,
     main: inputs.imageUrl,
-    pickedStart: shownBy(selectedStartFrameNodeId),
     stored: node.type === "generate-video-pro" ? startFrameUrl : imageUrl,
   };
   const frames = framesOfVideoRun({
     ...starts,
     end: inputs.endFrameUrl,
-    pickedEnd: shownBy(selectedEndFrameNodeId),
     sentAsReferences: frameDelivery === VIDEO_REFERENCE_FRAME_DELIVERY && !!provider && hasFeature(provider, "reference-image"),
     provider,
   });
@@ -2896,7 +2883,7 @@ export function framesOfRun(
  * by dragging (`picturesInHandOrder`, @nodaro/render-rules). With an order set, Text
  * to Video, which has no frame, sends a picture on any of its inputs.
  */
-export function referencePicturesOfRun(node: WorkflowNode, inputs: FrontendResolvedInputs, provider: string | undefined): readonly string[] | undefined {
+export function referencePicturesOfRun(node: WorkflowNode, inputs: FrontendResolvedInputs, provider: string | undefined): string[] | undefined {
   const brought = wiredReferencePictures(inputs, provider);
   const { connectedRefImageOrder, referenceImageOrder } = node.data as HandOrders;
   const order = connectedRefImageOrder ?? referenceImageOrder;
@@ -2906,7 +2893,7 @@ export function referencePicturesOfRun(node: WorkflowNode, inputs: FrontendResol
   const wired = (inputs.wiredPictures ?? []).filter(({ targetHandle, url }) =>
     isKeyframes ? referenceModalityForHandle(targetHandle) === "image" : isAnyInput ? !FRAME_TARGET_HANDLES.has(targetHandle ?? "") : brought?.includes(url) && !FRAME_TARGET_HANDLES.has(targetHandle ?? ""));
   const pictures = picturesInHandOrder(wired, order);
-  return pictures.length > 0 ? (isAnyInput ? [...new Set(pictures)] : pictures) : brought;
+  return pictures.length > 0 ? [...(isAnyInput ? new Set(pictures) : pictures)] : brought;
 }
 
 /** The nodes whose picture Text to Video lists for its user to put in order. */

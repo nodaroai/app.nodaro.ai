@@ -50,9 +50,10 @@ describe("a server run's Lip Sync plays the audio its estimate prices", () => {
     expect(played(target, edges)).toBe(source)
   })
 
-  it("the editor's own Run plays the picked audio over a wire, so its estimate reads that one", () => {
+  // The editor's own Run used to play the picked node over the wired one; now every run plays the wire.
+  it("a picked audio that is not wired takes no wire's place, whoever runs the node", () => {
     const target = lipSync({ selectedAudioNodeId: "b" })
-    expect(lipSyncAudioSourceId(target, [...nodes, target], [wire("a")], "editor")).toBe("b")
+    expect(lipSyncAudioSourceId(target, [...nodes, target], [wire("a")], "editor")).toBe("a")
     expect(lipSyncAudioSourceId(target, [...nodes, target], [wire("a")], "server")).toBe("a")
   })
 

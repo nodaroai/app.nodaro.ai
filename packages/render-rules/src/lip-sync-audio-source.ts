@@ -3,16 +3,10 @@ import { LIP_SYNC_UNMEASURED_ESTIMATE_SECONDS, lipSyncEstimateSeconds, type LipS
 /**
  * Which node's audio a Lip Sync run plays (decided 2026-11-13): the one rule
  * the server's estimate and the editor's estimate read, so an estimate prices
- * the audio its own engine's run plays. Of several wired nodes both play the one
- * selected in the dropdown. They differ on a selected node that is not wired:
- *
- *  - `server` (a workflow, app or API run; `input-resolver.ts`): the
- *    dropdown-selected node (`selectedAudioNodeId`) when it is wired to
- *    `audio`; else the LAST wired `audio` edge; with none wired, the selected
- *    node.
- *  - `editor` (the editor's own Run of the node; `execute-node.ts`): the
- *    dropdown-selected node when it is on the canvas; else the LAST wired
- *    `audio` edge (the editor's input resolver overwrites the same way).
+ * the audio its run plays. Every run, the editor's own and a workflow's, plays
+ * the same: the dropdown-selected node (`selectedAudioNodeId`) when it is wired
+ * to `audio`; else the LAST wired `audio` edge; with none wired, the selected
+ * node when it is on the canvas. The engine a caller names changes nothing.
  *
  * `undefined` when the node plays no other node's audio: its estimate then
  * knows no length.
@@ -23,14 +17,14 @@ export function lipSyncAudioSourceId(
   node: { readonly id?: string; readonly data?: unknown },
   nodes: ReadonlyArray<{ readonly id?: string }>,
   edges: ReadonlyArray<{ readonly source?: string; readonly target?: string; readonly targetHandle?: string | null }> | undefined,
-  engine: LipSyncRunEngine,
+  _engine?: LipSyncRunEngine,
 ): string | undefined {
   const sources = node.id === undefined
     ? []
     : (edges ?? []).filter((e) => e.target === node.id && e.targetHandle === "audio" && typeof e.source === "string").map((e) => e.source)
   const raw = (node.data as { selectedAudioNodeId?: unknown } | null | undefined)?.selectedAudioNodeId
   const selected = typeof raw === "string" && raw !== "" && nodes.some((n) => n.id === raw) ? raw : undefined
-  return engine === "server" && !sources.includes(selected) ? sources.at(-1) ?? selected : selected ?? sources.at(-1)
+  return selected !== undefined && sources.includes(selected) ? selected : sources.at(-1) ?? selected
 }
 
 /**

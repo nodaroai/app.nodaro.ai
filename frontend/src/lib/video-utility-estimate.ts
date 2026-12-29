@@ -624,7 +624,7 @@ export function videoUpscalePricingUnits(
  * The length, in seconds, of the audio a Lip Sync priced by its audio's length
  * is QUOTED on, or `undefined` when it is not known yet: the audio the
  * editor's own Run of the node plays (`lipSyncAudioSourceId`, decided
- * 2026-11-13: the dropdown-selected node, else the last wired `audio`) as the
+ * 2026-11-13: of the wired nodes the dropdown-selected one, else the last) as the
  * measured walk reads it ({@link measuredInputReader}: an upload at the length
  * the platform recorded for it, the container slack on audio a node makes in
  * the run, and a voice made again in the run at the take it holds — a
@@ -650,7 +650,7 @@ export function lipSyncQuotedAudioSec(
  * The length, in seconds, of the audio an AI Avatar in audio mode is QUOTED
  * on, or `undefined` when it is not known (the 120-second default, a minimum):
  * the audio the editor's own Run of the node plays (`aiAvatarAudioSourceId`:
- * its last wired `audio`) as the measured walk reads it, with the step's
+ * the picked node where it is wired, else the last wired `audio`) as the measured walk reads it, with the step's
  * slack (`AI_AVATAR_PLANNED_CLIP_SLACK_SEC`) — the server's estimate reads the
  * same walk for the audio its run plays. Never a length the node carries. The
  * run measures the real audio before it holds.
