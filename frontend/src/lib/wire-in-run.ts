@@ -3,7 +3,7 @@
  * instead of taking what `resolveNodeInputs` placed. One rule with it: `readWire`
  * (@nodaro/render-rules) on the list that the wire's own output holds.
  */
-import { listWireDefault, readWire, type WirePick } from "@nodaro/render-rules"
+import { listWireDefault, readWire, type WireDefault, type WirePick } from "@nodaro/render-rules"
 import { isFanOutUrlItem } from "@nodaro/shared/workflow"
 
 import { readNodeOutput, readWordsInRow } from "@/lib/node-output-reader"
@@ -28,12 +28,15 @@ export function behindTeleports(edge: WorkflowEdge, { nodes, edges }: Pick<ListG
   return source && { source, pip }
 }
 
-/** The value a wire brings the run of `row`; undefined where it brings none. What is set on the wire counts, whatever its source shows. */
-export function valueOnWire(edge: WorkflowEdge, graph: ListGraph, row: number | undefined): string | undefined {
+/**
+ * The value a wire brings the run of `row`; undefined where it brings none. What is set on the wire counts, whatever
+ * its source shows; `unset` is how a wire is read on which nothing is set, where the step has a way of its own.
+ */
+export function valueOnWire(edge: WorkflowEdge, graph: ListGraph, row: number | undefined, unset?: WireDefault): string | undefined {
   const from = behindTeleports(edge, graph)
   if (!from) return undefined
   const { source, pip } = from
-  const reading = readWire(outputListOf(source, pip, graph), (edge.data ?? undefined) as WirePick | undefined, listWireDefault(source.type ?? "", pip), row)
+  const reading = readWire(outputListOf(source, pip, graph), (edge.data ?? undefined) as WirePick | undefined, unset ?? listWireDefault(source.type ?? "", pip), row)
   if (reading.kind === "none") return undefined
   if (reading.kind === "shown") return (row !== undefined && source.type === "text-prompt" ? readWordsInRow(source, row, graph) : readNodeOutput(source, pip ?? undefined)) || undefined
   // Of several files the first: their addresses in one string are none.
@@ -52,11 +55,11 @@ export const readsItsWire = (edge: WorkflowEdge, source: WorkflowNode | undefine
  * run that no list makes, a wire with an item, a Bundle or a range set on it brings
  * that and a List the value of the wired column; any other wire what its source shows.
  */
-export function wireReader(nodes: readonly WorkflowNode[], edges: readonly WorkflowEdge[], row: number | undefined): (edge: WorkflowEdge) => string | undefined {
+export function wireReader(nodes: readonly WorkflowNode[], edges: readonly WorkflowEdge[], row: number | undefined, unset?: WireDefault): (edge: WorkflowEdge) => string | undefined {
   const graph: ListGraph = { nodes, edges, seen: new Map() }
   return (edge) => {
     const source = nodes.find((n) => n.id === edge.source)
-    if (row !== undefined || readsItsWire(edge, source)) return valueOnWire(edge, graph, row)
+    if (row !== undefined || readsItsWire(edge, source)) return valueOnWire(edge, graph, row, row === undefined ? undefined : unset)
     return source ? readNodeOutput(source, edge.sourceHandle ?? undefined) : undefined
   }
 }

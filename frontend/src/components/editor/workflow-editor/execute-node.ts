@@ -10674,19 +10674,21 @@ function executeNodeCore(
     // Build payload from upstream connections
     const payload: Record<string, unknown> = {};
     const incomingEdges = currentEdges.filter((e) => e.target === node.id);
+    // One request per item: a wire on which nothing is set goes by the row too, as in a workflow run.
+    const valueOf = wireReader(currentNodes, currentEdges, listRowIndex, "each");
 
     if (params.length > 0) {
       for (const param of params) {
         const edge = incomingEdges.find((e) => e.targetHandle === param.id);
         if (!edge) continue;
-        const output = onWire(edge);
+        const output = valueOf(edge);
         if (output) payload[param.name] = output;
       }
     } else {
       for (const edge of incomingEdges) {
         const sourceNode = currentNodes.find((n) => n.id === edge.source);
         if (!sourceNode) continue;
-        const output = onWire(edge);
+        const output = valueOf(edge);
         if (output) payload[sourceNode.type ?? "data"] = output;
       }
     }
