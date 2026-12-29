@@ -124,9 +124,10 @@ describe("NOT_GENERIC_RECOVERABLE", () => {
   // a picture; its own delivery names the format) to 81, and Calendar (a worker
   // unit declaring finalize:own-writer: it makes no media, it saves posts) to 82, and Merge Layers (a worker unit
   // declaring finalize:own-writer: local compositing that writes its own
-  // completion, like Image Overlay) to 83.
-  it("has exactly 82 members", () => {
-    expect(NOT_GENERIC_RECOVERABLE.size).toBe(83)
+  // completion, like Image Overlay) to 83, and Texture a Mesh (a 3D model
+  // result, delivered as Image to 3D's is) to 84.
+  it("has exactly 84 members", () => {
+    expect(NOT_GENERIC_RECOVERABLE.size).toBe(84)
   })
 
   it("denies generate-script and no other entity handler key", () => {

@@ -18,6 +18,7 @@ import { labels as unit_speaker_map } from "../speaker-map/labels.generated" // 
 import { labels as unit_split_into_layers } from "../split-into-layers/labels.generated" // unit:split-into-layers
 import { labels as unit_suno_remove_fx } from "../suno-remove-fx/labels.generated" // unit:suno-remove-fx
 import { labels as unit_suno_speech } from "../suno-speech/labels.generated" // unit:suno-speech
+import { labels as unit_texture_a_mesh } from "../texture-a-mesh/labels.generated" // unit:texture-a-mesh
 import { labels as unit_tighten_episode } from "../tighten-episode/labels.generated" // unit:tighten-episode
 
 export const UNIT_LABELS: Readonly<Record<string, UnitLabels>> = Object.assign(Object.create(null), {
@@ -37,5 +38,6 @@ export const UNIT_LABELS: Readonly<Record<string, UnitLabels>> = Object.assign(O
   "split-into-layers": unit_split_into_layers, // unit:split-into-layers
   "suno-remove-fx": unit_suno_remove_fx, // unit:suno-remove-fx
   "suno-speech": unit_suno_speech, // unit:suno-speech
+  "texture-a-mesh": unit_texture_a_mesh, // unit:texture-a-mesh
   "tighten-episode": unit_tighten_episode, // unit:tighten-episode
 } satisfies Readonly<Record<string, UnitLabels>>)

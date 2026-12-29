@@ -18,6 +18,7 @@ import { price as unit_speaker_map } from "../../../nodes/speaker-map/price.ee.j
 import { price as unit_split_into_layers } from "../../../nodes/split-into-layers/price.ee.js" // unit:split-into-layers
 import { price as unit_suno_remove_fx } from "../../../nodes/suno-remove-fx/price.ee.js" // unit:suno-remove-fx
 import { price as unit_suno_speech } from "../../../nodes/suno-speech/price.ee.js" // unit:suno-speech
+import { price as unit_texture_a_mesh } from "../../../nodes/texture-a-mesh/price.ee.js" // unit:texture-a-mesh
 import { price as unit_tighten_episode } from "../../../nodes/tighten-episode/price.ee.js" // unit:tighten-episode
 
 export const UNIT_PRICES: Readonly<Record<string, UnitPrice>> = Object.assign(Object.create(null), {
@@ -37,5 +38,6 @@ export const UNIT_PRICES: Readonly<Record<string, UnitPrice>> = Object.assign(Ob
   "split-into-layers": unit_split_into_layers, // unit:split-into-layers
   "suno-remove-fx": unit_suno_remove_fx, // unit:suno-remove-fx
   "suno-speech": unit_suno_speech, // unit:suno-speech
+  "texture-a-mesh": unit_texture_a_mesh, // unit:texture-a-mesh
   "tighten-episode": unit_tighten_episode, // unit:tighten-episode
 } satisfies Readonly<Record<string, UnitPrice>>)

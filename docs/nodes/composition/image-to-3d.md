@@ -36,7 +36,7 @@ Each photo is sent as a PNG or JPEG of at most 10 MB; another file type (WebP, H
 |--------|------|-------------|
 | 3D model | 3D model | The model file. |
 
-A 3D model is a kind of result of its own: it is not an image, a video or audio, so the **3D model** output connects only to an input that takes a 3D model. No node takes one yet; download the file, or find it in your Library.
+A 3D model is a kind of result of its own: it is not an image, a video or audio, so the **3D model** output connects only to an input that takes a 3D model: today, [Texture a Mesh](./texture-a-mesh.md), which paints a texture onto a model made as `glb`. Otherwise download the file, or find it in your Library.
 
 ## Configuration
 

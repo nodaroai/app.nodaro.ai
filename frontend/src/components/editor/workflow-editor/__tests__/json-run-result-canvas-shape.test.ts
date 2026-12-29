@@ -82,6 +82,7 @@ vi.mock("@/nodes/speaker-map/api", () => ({ speakerMapApi: vi.fn(startJob) }))
 vi.mock("@/nodes/shot-cuts/api", () => ({ shotCutsApi: vi.fn(startJob) }))
 vi.mock("@/nodes/image-to-3d/api", () => ({ imageTo3dApi: vi.fn(startJob) }))
 vi.mock("@/nodes/social-calendar/api", () => ({ socialCalendarApi: vi.fn(startJob) }))
+vi.mock("@/nodes/texture-a-mesh/api", () => ({ textureAMeshApi: vi.fn(startJob) }))
 vi.mock("../poll-job", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../poll-job")>()),
   getJobStatusLeanForNode: vi.fn(() => Promise.resolve({ status: "completed", output_data: job.row })),
@@ -172,6 +173,8 @@ const SCENARIOS: Record<string, Scenario> = {
   "image-to-3d": { inputs: { unitInputs: { front: "https://media.example.test/front.png" } }, data: { geometryQuality: "medium", texture: "4k", fileFormat: "glb" } },
   // Calendar: a text for one account, the clock already kept.
   "social-calendar": { inputs: { prompt: "Hello" }, data: { accounts: [{ id: "c0ffee00-0000-4000-8000-0000000000a1", name: "Mine", platform: "linkedin", when: "usual" }], timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone } },
+  // Texture a Mesh (a worker unit whose result is a 3D model file too): its model and its front photo on their lanes.
+  "texture-a-mesh": { inputs: { unitInputs: { model: "https://media.example.test/models/j1.glb", front: "https://media.example.test/front.png" } }, data: { textureResolution: "4k", fileFormat: "glb" } },
   // Speaker Frames: the edit folded onto its `edl` wire (one JSON string per edit).
   "speaker-frames": {
     inputs: {

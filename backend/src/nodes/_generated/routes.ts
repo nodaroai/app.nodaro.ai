@@ -14,6 +14,7 @@ import { route as unit_speaker_map } from "../speaker-map/route.js" // unit:spea
 import { route as unit_split_into_layers } from "../split-into-layers/route.js" // unit:split-into-layers
 import { route as unit_suno_remove_fx } from "../suno-remove-fx/route.js" // unit:suno-remove-fx
 import { route as unit_suno_speech } from "../suno-speech/route.js" // unit:suno-speech
+import { route as unit_texture_a_mesh } from "../texture-a-mesh/route.js" // unit:texture-a-mesh
 
 export const UNIT_ROUTES: Readonly<Record<string, UnitRoute>> = Object.assign(Object.create(null), {
   "gif-to-video": unit_gif_to_video, // unit:gif-to-video
@@ -28,4 +29,5 @@ export const UNIT_ROUTES: Readonly<Record<string, UnitRoute>> = Object.assign(Ob
   "split-into-layers": unit_split_into_layers, // unit:split-into-layers
   "suno-remove-fx": unit_suno_remove_fx, // unit:suno-remove-fx
   "suno-speech": unit_suno_speech, // unit:suno-speech
+  "texture-a-mesh": unit_texture_a_mesh, // unit:texture-a-mesh
 } satisfies Readonly<Record<string, UnitRoute>>)

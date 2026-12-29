@@ -14,6 +14,7 @@ import { payload as unit_speaker_map } from "../speaker-map/payload.js" // unit:
 import { payload as unit_split_into_layers } from "../split-into-layers/payload.js" // unit:split-into-layers
 import { payload as unit_suno_remove_fx } from "../suno-remove-fx/payload.js" // unit:suno-remove-fx
 import { payload as unit_suno_speech } from "../suno-speech/payload.js" // unit:suno-speech
+import { payload as unit_texture_a_mesh } from "../texture-a-mesh/payload.js" // unit:texture-a-mesh
 
 export const UNIT_PAYLOADS: Readonly<Record<string, UnitPayload>> = Object.assign(Object.create(null), {
   "gif-to-video": unit_gif_to_video, // unit:gif-to-video
@@ -28,4 +29,5 @@ export const UNIT_PAYLOADS: Readonly<Record<string, UnitPayload>> = Object.assig
   "split-into-layers": unit_split_into_layers, // unit:split-into-layers
   "suno-remove-fx": unit_suno_remove_fx, // unit:suno-remove-fx
   "suno-speech": unit_suno_speech, // unit:suno-speech
+  "texture-a-mesh": unit_texture_a_mesh, // unit:texture-a-mesh
 } satisfies Readonly<Record<string, UnitPayload>>)

@@ -18,6 +18,7 @@ import { option as unit_speaker_map } from "../speaker-map/option" // unit:speak
 import { option as unit_split_into_layers } from "../split-into-layers/option" // unit:split-into-layers
 import { option as unit_suno_remove_fx } from "../suno-remove-fx/option" // unit:suno-remove-fx
 import { option as unit_suno_speech } from "../suno-speech/option" // unit:suno-speech
+import { option as unit_texture_a_mesh } from "../texture-a-mesh/option" // unit:texture-a-mesh
 import { option as unit_tighten_episode } from "../tighten-episode/option" // unit:tighten-episode
 
 export const UNIT_OPTIONS: Readonly<Record<string, UnitOption>> = Object.assign(Object.create(null), {
@@ -37,5 +38,6 @@ export const UNIT_OPTIONS: Readonly<Record<string, UnitOption>> = Object.assign(
   "split-into-layers": unit_split_into_layers, // unit:split-into-layers
   "suno-remove-fx": unit_suno_remove_fx, // unit:suno-remove-fx
   "suno-speech": unit_suno_speech, // unit:suno-speech
+  "texture-a-mesh": unit_texture_a_mesh, // unit:texture-a-mesh
   "tighten-episode": unit_tighten_episode, // unit:tighten-episode
 } satisfies Readonly<Record<string, UnitOption>>)

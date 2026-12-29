@@ -403,6 +403,7 @@ const HANDLE_LABELS_KO: Record<string, string> = {
   "Top photo": "위쪽 사진",
   "Bottom photo": "아래쪽 사진",
   "3D model": "3D 모델",
+  "Textured 3D model": "텍스처가 입혀진 3D 모델",
   "Objects": "객체",
   "Product image 1": "제품 이미지 1",
   "Product image 2": "제품 이미지 2",

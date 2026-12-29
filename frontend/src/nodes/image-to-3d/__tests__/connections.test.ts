@@ -1,8 +1,8 @@
 // @test-watches frontend/src/nodes/** backend/src/nodes/**
 /**
  * A 3D model is a kind of its own (decided 2026-12-27): its output connects
- * only to an input declared to take a 3D model, and the node's photo inputs
- * take pictures only.
+ * only to an input declared to take a 3D model (the texturing node's, the one
+ * such input today), and the node's photo inputs take pictures only.
  */
 import { describe, expect, it } from "vitest"
 import { isValidWorkflowConnection } from "@/lib/connection-validation"
@@ -27,14 +27,14 @@ describe("the 3D model output", () => {
     expect(Object.entries(colours).filter(([kind, c]) => kind !== "model3d" && c === colours.model3d)).toEqual([])
   })
 
-  it("connects to no input of any node today: none is declared to take a 3D model", () => {
+  it("connects only to an input declared to take a 3D model: Texture a Mesh's model input, and nothing else", () => {
     const accepted: string[] = []
     for (const def of NODE_DEFINITIONS) {
       for (const handle of [...def.inputs, null] as ReadonlyArray<string | null>) {
         if (connect(TYPE, "model", def.type, handle)) accepted.push(`${def.type}:${handle}`)
       }
     }
-    expect(accepted).toEqual([])
+    expect(accepted).toEqual(["texture-a-mesh:model"])
     // The sweep is over real inputs: the node's own photo inputs are among them.
     expect(NODE_DEFINITIONS.find((d) => d.type === TYPE)?.inputs).toEqual([...IMAGE_MODEL3D_IMAGE_INPUTS])
   })

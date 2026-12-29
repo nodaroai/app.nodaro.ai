@@ -213,6 +213,8 @@ export const TYPED_HANDLE_IDS: ReadonlySet<string> = new Set([
   "images", "transition",
   // Calendar's videos, one per shape.
   "videos",
+  // A 3D model input (a GLB file from a node that makes one).
+  "model",
   // llm-chat secondary inputs (Batch 3).
   "references", "system-prompt",
   // Processing handles (Batch 4, non-ffmpeg-overlapping). `text` is

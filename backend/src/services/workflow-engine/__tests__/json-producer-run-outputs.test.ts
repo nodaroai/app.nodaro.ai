@@ -129,6 +129,8 @@ function computeOutputs(): Record<string, unknown> {
       "image-to-3d": fromJobRow("image-to-3d"),
       // Calendar (a worker unit): what it put on the calendar, on its own output.
       "social-calendar": fromJobRow("social-calendar"),
+      // Texture a Mesh (a worker unit whose result is a 3D model file too): the same model fields.
+      "texture-a-mesh": fromJobRow("texture-a-mesh"),
       "extract-field:text": inline("extract-field", { field: "title" }, (n, e, ns, s) => executeExtractField(n, e, ns, s)),
       "extract-field:list": inline("extract-field", { field: "title", outputType: "list" }, (n, e, ns, s) => executeExtractField(n, e, ns, s)),
       // A list of links: a lane must not add them to the node's results either.
