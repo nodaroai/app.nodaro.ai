@@ -3,7 +3,7 @@
  * leads to the one the text belongs to, by the node's label.
  *
  * The run resolves its texts with this map (payload-builder.ts), and an estimate
- * that reads a prompt before the run does too (ee/billing/known-video-prompts.ts).
+ * that reads a prompt before the run does too (ee/billing/known-video-runs.ts).
  */
 import { listWireDefault, readWire, type WirePick } from "@nodaro/render-rules"
 import { PARAMETER_NODE_TYPES } from "@nodaro/shared/catalogs"

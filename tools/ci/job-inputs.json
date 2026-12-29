@@ -337,7 +337,7 @@
         "backend/src/ee/billing/kling-45-preview-pricing.ts",
         "backend/src/ee/billing/kling-image-4-pricing.ts",
         "backend/src/ee/billing/kling-pricing.ts",
-        "backend/src/ee/billing/known-video-prompts.ts",
+        "backend/src/ee/billing/known-video-runs.ts",
         "backend/src/ee/billing/known-video-wires.ts",
         "backend/src/ee/billing/listing-left-out-pictures.ts",
         "backend/src/ee/billing/listing-range.ts",
