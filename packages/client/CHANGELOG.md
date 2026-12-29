@@ -1,5 +1,25 @@
 # @nodaro/sdk
 
+## 2.101.0
+
+### Minor Changes
+
+- 7ec8565: 3D model results: `Model3dJobOutput` and `Model3dFormat` (`@nodaro/sdk/jobs`) type the `output_data` of a job that made a 3D model file, a node's `OutputType` gains `"model3d"`, and `LibraryAsset.type` and the `type` filter of `client.library.list` gain `"model3d"`. A favorite generation's `mediaType` gains `"model3d"`, with its download as `url`.
+- aff254c: `sessions.list({ q })` finds sessions by title: only those whose title contains `q`, in any letter case, over all of your sessions and with the other filters. An untitled session never matches. A blank `q` is not sent, and a server older than this ignores it and lists as before.
+
+### Patch Changes
+
+- 7ec8565: `ImageToImageParams.referenceImageUrls` names Ideogram 4.6 Dev's limit: 4 reference images beside the source (5 in all). The `defaultResolution` note on a listed model names its `2K`.
+- 68f8ed0: Split into Layers: a layer's `name` and `description` are delivered in English where they could be translated (the model's own words otherwise). `SplitLayer` gains the optional `nameOriginal` and `descriptionOriginal`, the model's own words, present only where one was translated.
+- Updated dependencies [7ec8565]
+- Updated dependencies [7ec8565]
+- Updated dependencies [7ec8565]
+- Updated dependencies [7ec8565]
+- Updated dependencies [7ec8565]
+- Updated dependencies [7ec8565]
+  - @nodaro/shared@3.97.0
+  - @nodaro/prompts@1.68.0
+
 ## 2.100.0
 
 ### Minor Changes
