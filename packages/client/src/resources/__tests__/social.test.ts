@@ -40,6 +40,16 @@ describe("social resource", () => {
     expect(Object.keys(sent().headers).map((h) => h.toLowerCase())).not.toContain("idempotency-key")
   })
 
+  it("asks for a recommended time, and for the countries it can be for", async () => {
+    const time = { scheduledAt: "2027-01-01T01:00:00.000Z", timeZone: "America/New_York", withinHorizon: true, tableVersion: "1" }
+    const one = setup({ recommendation: time })
+    expect(await one.social.recommendedTime(ID, { country: "US", action: "post-reel" })).toEqual(time)
+    expect(one.sent()).toMatchObject({ method: "GET", url: `/v1/social/connections/${ID}/recommended-time?country=US&action=post-reel` })
+    const countries = setup({ countries: [{ code: "US", timeZone: "America/New_York" }] })
+    expect(await countries.social.audienceCountries()).toHaveLength(1)
+    expect(countries.sent().url).toBe("/v1/social/audience-countries")
+  })
+
   it("saves several together", async () => {
     const { social, sent } = setup({ groupId: "g", scheduledPosts: [] })
     expect(await social.savePosts([{ connectionId: ID, action: "post-text" }])).toEqual({ groupId: "g", scheduledPosts: [] })
@@ -56,5 +66,16 @@ describe("social resource", () => {
     const hours = setup({ data: {} })
     await hours.social.setPostingHours(ID, [{ days: [0], time: "18:00" }])
     expect(hours.sent()).toMatchObject({ method: "PUT", url: `/v1/social/connections/${ID}/posting-hours`, body: { postingHours: [{ days: [0], time: "18:00" }] } })
+  })
+
+  it("reads and answers invitations to a shared post", async () => {
+    const list = setup({ invites: [{ id: "17", from: "dana" }] })
+    expect(await list.social.collabInvites(ID)).toEqual([{ id: "17", from: "dana" }])
+    const answer = setup({ data: {} })
+    await answer.social.answerCollabInvite(ID, "17", true)
+    expect(answer.sent()).toMatchObject({ method: "POST", url: `/v1/social/connections/${ID}/collab-invites/17`, body: { accept: true } })
+    const auto = setup({ data: {} })
+    await auto.social.setCollabAutoAccept(ID, ["dana"])
+    expect(auto.sent()).toMatchObject({ method: "PUT", url: `/v1/social/connections/${ID}/collab-auto-accept`, body: { usernames: ["dana"] } })
   })
 })

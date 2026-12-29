@@ -13,6 +13,8 @@ import {
 import type { PublishRequest } from "../services/social/platforms/index.js"
 import { providerIds } from "../services/social/providers/registry.js"
 import { BadBodyError, NotPublishedError, RefreshTokenError } from "../services/social/providers/types.js"
+import { saveFirstComment } from "../services/social/first-comment.js"
+import { postRulesProblem } from "../services/social/post-rules.js"
 import { postSettingsFields } from "../services/social/post-settings.js"
 import { tiktokChoiceProblem, tiktokSettingsSchema } from "../services/social/tiktok-settings.js"
 import { extractWorkflowId, extractForcePrivate } from "../lib/request-helpers.js"
@@ -57,6 +59,7 @@ const publishSchema = z.object({
   privacy: z.enum(["private", "unlisted", "public"]).optional(),
   tiktok: tiktokSettingsSchema.optional(),
   ...postSettingsFields,
+  thumbnailUrl: safeUrlSchema.nullish(),
   chatId: z.string().optional(),
   parseMode: z.enum(["Markdown", "HTML"]).optional(),
 })
@@ -85,13 +88,16 @@ export async function socialPublishRoutes(app: FastifyInstance) {
       return reply.status(400).send({ error: { code: "validation_error", message: parsed.error.message } })
     }
 
-    const { platform, action, connectionId, caption, mediaUrl, mediaItems, title, description, tags, privacy, tiktok, aiGenerated, madeForKids, categoryId, chatId, parseMode } = parsed.data
+    const { platform, action, connectionId, caption, mediaUrl, mediaItems, title, description, tags, privacy, tiktok, aiGenerated, paidPromotion, madeForKids, categoryId, collaborators, thumbnailUrl, replySettings, linkUrl, firstComment, firstCommentDelayMinutes, chatId, parseMode } = parsed.data
 
     if (MEDIA_REQUIRED_ACTIONS.has(action) && !mediaUrl && (!mediaItems || mediaItems.length === 0)) {
       return reply.status(400).send({
         error: { code: "validation_error", message: `Action "${action}" requires media` },
       })
     }
+
+    const rule = postRulesProblem({ platform, action, media: mediaItems ?? [], firstComment })
+    if (rule) return reply.status(400).send({ error: { code: "validation_error", message: rule } })
 
     const tiktokProblem = platform === "tiktok" ? tiktokChoiceProblem(tiktok) : null
     if (tiktokProblem) {
@@ -148,7 +154,7 @@ export async function socialPublishRoutes(app: FastifyInstance) {
     if (reply.sent) return
 
     try {
-      const publishReq: PublishRequest = { action, caption, mediaUrl, mediaItems, title, description, tags, privacy, tiktok, aiGenerated, madeForKids, categoryId }
+      const publishReq: PublishRequest = { action, caption, mediaUrl, mediaItems, title, description, tags, privacy, tiktok, aiGenerated, paidPromotion, madeForKids, categoryId, collaborators, thumbnailUrl, replySettings, linkUrl }
       const extraMetadata: Record<string, unknown> = {}
       if (chatId) extraMetadata.chatId = chatId
       if (parseMode) extraMetadata.parseMode = parseMode
@@ -166,6 +172,20 @@ export async function socialPublishRoutes(app: FastifyInstance) {
         billingContext: req.billingContext,
       })
 
+      // Its first comment waits on the calendar. Never throws: the post is out.
+      const commentProblem = await saveFirstComment({
+        userId,
+        connectionId: result.connectionId,
+        platform,
+        parentId: job.id,
+        platformPostId: result.platformPostId,
+        platformPostUrl: result.platformPostUrl,
+        publishedAt: new Date(),
+        text: firstComment,
+        delayMinutes: firstCommentDelayMinutes,
+      })
+      const warning = [result.warning, commentProblem].filter(Boolean).join(" ")
+
       // Update job as completed
       await supabase
         .from("jobs") // tenant-scope-ignore: job.id is server-generated in this request
@@ -176,6 +196,7 @@ export async function socialPublishRoutes(app: FastifyInstance) {
             platformPostId: result.platformPostId,
             platformPostUrl: result.platformPostUrl,
             ...(result.processing ? { processing: true } : {}),
+            ...(warning ? { warning } : {}),
           },
         })
         .eq("id", job.id)
@@ -199,6 +220,7 @@ export async function socialPublishRoutes(app: FastifyInstance) {
         platformPostId: result.platformPostId,
         platformPostUrl: result.platformPostUrl,
         ...(result.processing ? { processing: true } : {}),
+        ...(warning ? { warning } : {}),
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : "Publish failed"

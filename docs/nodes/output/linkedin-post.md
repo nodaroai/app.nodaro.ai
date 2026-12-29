@@ -10,6 +10,9 @@ The LinkedIn Post node publishes content from your workflow directly to a connec
 |-------|------|---------|-------------|
 | Action | enum | `"post-image"` | Publishing action. Options: `post-text`, `post-image`, `post-video`. |
 | Caption | string | `""` | Post text content. Maximum 3,000 characters. |
+| Link | string | `""` | With `post-text` only. The post shows a card with the page's title, description and picture. A page that cannot be read still gets a card with its address. |
+| First comment | string | `""` | A comment the node adds under the post by itself. Maximum 1,250 characters. It costs nothing more. |
+| How long after the post | hours and minutes | 0 | Counted from the moment the post goes out, up to 30 days. Until then the comment waits on your calendar, where you can cancel it. |
 | Connection | selector | none | Connected LinkedIn account (configured in Integrations). |
 
 ### Content Specifications

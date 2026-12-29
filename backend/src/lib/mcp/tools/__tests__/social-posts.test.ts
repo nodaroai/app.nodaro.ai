@@ -17,7 +17,7 @@ const ACCOUNTS = [account(YOUTUBE, "youtube"), account(X, "x"), account(TIKTOK, 
 
 interface Sent { method: string; url: string; user: unknown; body?: Record<string, any> }
 
-function setup(opts: { scopes?: Scope[]; posts?: Array<Record<string, unknown>>; failWith?: { status: number; code: string } } = {}) {
+function setup(opts: { scopes?: Scope[]; posts?: Array<Record<string, unknown>>; failWith?: { status: number; code: string }; noTime?: boolean } = {}) {
   const fastify = Fastify()
   const writes: Sent[] = []
   const reads: Sent[] = []
@@ -26,6 +26,11 @@ function setup(opts: { scopes?: Scope[]; posts?: Array<Record<string, unknown>>;
   })
   const note = (list: Sent[], req: any) => list.push({ method: req.method, url: req.url, user: req.headers["x-internal-user-id"], body: req.body })
   fastify.get("/v1/social/connections", async (req) => (note(reads, req), { connections: ACCOUNTS }))
+  fastify.get("/v1/social/connections/:id/recommended-time", async (req) => {
+    note(reads, req)
+    const days = ["2027-01-12T17:00:00.000Z", "2027-01-13T17:00:00.000Z"]
+    return { recommendation: opts.noTime ? null : { scheduledAt: days[0], days, timeZone: "America/Chicago" } }
+  })
   fastify.get("/v1/social/scheduled-posts", async (req) => {
     note(reads, req)
     const { status } = req.query as { status?: string }
@@ -58,8 +63,32 @@ describe("social MCP tools", () => {
     const names = async (scopes: Scope[]) => (await listTools(setup({ scopes }).server)).map((t) => t.name).sort()
     expect(await names(["assets:write", "jobs:read"])).toEqual([])
     expect(await names(["workflows:execute"])).toEqual([])
-    expect(await names(["assets:read"])).toEqual(["list_social_accounts", "list_social_posts"])
-    expect(await names(["assets:read", "workflows:execute"])).toHaveLength(5)
+    expect(await names(["assets:read"])).toEqual(["list_social_accounts", "list_social_posts", "recommend_social_times"])
+    expect(await names(["assets:read", "workflows:execute"])).toHaveLength(6)
+  })
+
+  it("recommends each account's time and its other days, by the audience's clock, and saves nothing", async () => {
+    const { call, reads, writes } = setup()
+    const { text } = await call("recommend_social_times", { accounts: [YOUTUBE, X, TELEGRAM], audience: "US-TX", vertical: true })
+    expect(text).toContain("recommended: Tue 2027-01-12T11:00-06:00")
+    expect(text).toContain("other days: Wed 2027-01-13T11:00-06:00")
+    expect(text).toContain("no recommended hours for this network")
+    expect(reads.map((read) => read.url).filter((url) => url.includes("recommended-time"))).toEqual([
+      `/v1/social/connections/${YOUTUBE}/recommended-time?country=US-TX&action=upload-short`,
+      expect.stringContaining(`/v1/social/connections/${X}/recommended-time?country=US-TX`),
+    ])
+    expect(writes).toEqual([])
+    expect((await call("recommend_social_times", { accounts: [X], audience: "Texas" })).isError).toBe(true)
+  })
+
+  it("saves each account at its own recommended time, for New York unless told otherwise", async () => {
+    const { call, writes } = setup()
+    await call("save_social_post", { accounts: [X], text: "Hi", recommended_time: true, schedule: true })
+    expect(writes[0]!.body).toMatchObject({ connectionId: X, status: "queued", scheduledAt: "2027-01-12T17:00:00.000Z", timeChoice: "recommended_48h", audienceCountry: "US-NY" })
+    expect((await call("save_social_post", { accounts: [X], text: "Hi", recommended_time: true, scheduled_at: AT })).isError).toBe(true)
+    const full = setup({ noTime: true })
+    expect((await full.call("save_social_post", { accounts: [X], text: "Hi", recommended_time: true })).text).toContain("no free recommended time")
+    expect([writes.length, full.writes.length]).toEqual([1, 0])
   })
 
   it("lists the accounts, as the session's user", async () => {
@@ -91,6 +120,46 @@ describe("social MCP tools", () => {
     const { call, writes } = setup()
     expect((await call("save_social_post", { accounts: [X], text: "hi", scheduled_at: AT, schedule: true })).text).toContain("SCHEDULED")
     expect(writes[0]!.body).toMatchObject({ status: "queued" })
+  })
+
+  it("invites collaborators on the Instagram post only", async () => {
+    const { call, writes } = setup()
+    await call("save_social_post", { accounts: [INSTAGRAM, X], text: "hi", image_url: VIDEO.replace(/\.\w+$/, ".png"), instagram_collaborators: ["dana"] })
+    const posts = writes[0]!.body!.posts
+    expect(posts[0]).toMatchObject({ action: "post-image", collaborators: ["dana"] })
+    expect(posts[1]).not.toHaveProperty("collaborators")
+  })
+
+  it("discloses a paid promotion on X, and not where there is no such label here", async () => {
+    const { call, writes } = setup()
+    await call("save_social_post", { accounts: [INSTAGRAM, X], text: "hi", image_url: VIDEO.replace(/\.\w+$/, ".png"), paid_promotion: true })
+    const posts = writes[0]!.body!.posts
+    expect(posts[0]).not.toHaveProperty("paidPromotion")
+    expect(posts[1]).toMatchObject({ paidPromotion: true })
+  })
+
+  it("sends a description and a thumbnail to YouTube alone", async () => {
+    const { call, writes } = setup()
+    const thumbnail = VIDEO.replace(/\.\w+$/, ".png")
+    await call("save_social_post", { accounts: [YOUTUBE, INSTAGRAM], text: "hi", video_url: VIDEO, youtube_description: "Links", thumbnail_url: thumbnail })
+    const posts = writes[0]!.body!.posts
+    expect(posts[0]).toMatchObject({ caption: "hi", description: "Links", thumbnailUrl: thumbnail })
+    expect(posts[1]).not.toHaveProperty("description")
+    expect(posts[1]).not.toHaveProperty("thumbnailUrl")
+  })
+
+  it("adds a first comment on X alone, and shows and guards the one that waits", async () => {
+    const { call, writes } = setup()
+    await call("save_social_post", { accounts: [YOUTUBE, X], text: "hi", video_url: VIDEO, first_comment: "Link", first_comment_delay_minutes: 60 })
+    const posts = writes[0]!.body!.posts
+    expect(posts[0]).not.toHaveProperty("firstComment")
+    expect(posts[1]).toMatchObject({ firstComment: "Link", firstCommentDelayMinutes: 60 })
+    const later = setup({ posts: [waiting({ action: "first-comment", payload: { commentText: "Link" } })] })
+    const { text } = await later.call("list_social_posts", {})
+    expect(text).toContain("first comment of a published post")
+    expect(text).toContain("text: Link")
+    expect((await later.call("update_social_post", { post_id: POST, text: "other" })).isError).toBe(true)
+    expect(later.writes).toEqual([])
   })
 
   it("saves several accounts together, each as its network names it", async () => {

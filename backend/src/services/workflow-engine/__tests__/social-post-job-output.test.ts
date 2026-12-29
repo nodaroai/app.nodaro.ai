@@ -23,6 +23,10 @@ describe("buildNodeOutputFromJobData — a social post's job row", () => {
     expect(out.json).toEqual({ platformPostId: "p1", platformPostUrl: "https://x.example.test/p1" })
   })
 
+  it("carries what the network did not take", () => {
+    expect(buildNodeOutputFromJobData({ platformPostId: "p1", warning: "no thumbnail" }, "youtube-upload").json).toMatchObject({ warning: "no thumbnail" })
+  })
+
   it("every social post type reads the row the same way", () => {
     for (const type of SOCIAL_POST_NODE_TYPES) {
       expect(buildNodeOutputFromJobData({ platformPostId: "id-1" }, type).text).toBe("id-1")

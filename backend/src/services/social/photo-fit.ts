@@ -170,6 +170,13 @@ function encodeJpeg(bytes: Buffer, size?: { width: number; height: number }): Pr
   return sized.flatten({ background: "#ffffff" }).jpeg({ quality: PHOTO_JPEG_QUALITY }).toBuffer()
 }
 
+/** A still raster picture of any kind as a JPEG of its own size. Throws for anything else. */
+export async function stillJpeg(bytes: Buffer): Promise<Buffer> {
+  const { format } = await sharp(bytes, { limitInputPixels: DOWNSCALE_INPUT_PIXEL_CEILING }).metadata()
+  if (format === "svg") throw new Error("not a still raster picture")
+  return encodeJpeg(bytes)
+}
+
 /**
  * A JPEG of the photo within `maxBytes`: at its own size when that fits, else
  * scaled down. Undefined for a file that is not a still raster picture.
@@ -247,6 +254,48 @@ export async function fitPhotoUnderBytes(url: string, maxBytes: number, jobId: s
   await takeFitSlot()
   try {
     return await fitInSlot(url, maxBytes, jobId, opts)
+  } finally {
+    giveBackFitSlot()
+  }
+}
+
+/**
+ * A JPEG copy of the photo no larger than the given sides, whichever way it
+ * stands, for a network that takes no other kind. Always a copy, and never the
+ * photo itself: one that cannot be read or stored fails the publish, with
+ * nothing sent. Returns the copy's address, in the scratch folder of `jobId`.
+ */
+export async function photoCopyWithin(
+  url: string,
+  sides: { readonly shortSide: number; readonly longSide: number },
+  jobId: string,
+  opts: FitOptions = {},
+): Promise<string> {
+  await takeFitSlot()
+  try {
+    const left = timeLeftMs(opts)
+    if (left !== undefined && left <= 0) {
+      throw new NotPublishedError("There was no time left to prepare the pictures. Nothing was posted. Try again.")
+    }
+    const bytes = await readPhoto(url, Math.max(1, Math.floor(Math.min(PHOTO_READ_TIMEOUT_MS, left ?? PHOTO_READ_TIMEOUT_MS))))
+    if (!bytes) throw new NotPublishedError("Could not read a picture of this post. Nothing was posted. Try again.")
+    let jpeg: Buffer
+    try {
+      const meta = await sharp(bytes, { limitInputPixels: DOWNSCALE_INPUT_PIXEL_CEILING }).metadata()
+      const width = meta.autoOrient?.width ?? meta.width
+      const height = meta.autoOrient?.height ?? meta.height
+      if (meta.format === "svg" || !width || !height) throw new Error("not a still raster picture")
+      const scale = Math.min(1, sides.shortSide / Math.min(width, height), sides.longSide / Math.max(width, height))
+      jpeg = await encodeJpeg(bytes, { width: Math.max(1, Math.floor(width * scale)), height: Math.max(1, Math.floor(height * scale)) })
+    } catch {
+      throw new BadBodyError("One of the files is not a picture that can be posted. Nothing was posted.")
+    }
+    try {
+      return await uploadJobScratchBuffer(jpeg, "social-photo", "jpg", "image/jpeg", jobId)
+    } catch (err) {
+      console.error(`[social-photo] storing a picture for job ${jobId} failed:`, err)
+      throw new NotPublishedError("A picture of this post could not be prepared. Nothing was posted. Try again.")
+    }
   } finally {
     giveBackFitSlot()
   }

@@ -1514,8 +1514,16 @@ export function buildSyncHttpBody(
         privacy: data.privacy,
         tiktok: data.tiktok,
         aiGenerated: data.aiGenerated,
+        paidPromotion: data.paidPromotion,
         madeForKids: data.madeForKids,
         categoryId: data.categoryId,
+        thumbnailUrl: platform === "youtube" && action !== "upload-short" ? data.youtubeThumbnailUrl : undefined,
+        collaborators: platform === "instagram" && action !== "post-story" ? data.collaborators : undefined,
+        replySettings: platform === "x" ? data.replySettings : undefined,
+        linkUrl: platform === "linkedin" && action === "post-text" ? data.linkUrl || undefined : undefined,
+        ...((platform === "x" || platform === "linkedin") && data.firstComment
+          ? { firstComment: data.firstComment, firstCommentDelayMinutes: data.firstCommentDelayMinutes }
+          : {}),
         chatId: data.chatId,
         parseMode: data.parseMode,
         userId: ctx.userId,

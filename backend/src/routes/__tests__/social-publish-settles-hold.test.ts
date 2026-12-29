@@ -36,6 +36,11 @@ vi.mock("../../services/social/execute-publish.js", () => ({
   UnknownOutcomeError: class UnknownOutcomeError extends Error {},
 }))
 
+const { saveFirstComment } = vi.hoisted(() => ({ saveFirstComment: vi.fn() }))
+vi.mock("../../services/social/first-comment.js", async (original) => ({
+  ...(await original<typeof import("../../services/social/first-comment.js")>()), saveFirstComment,
+}))
+
 const { commitCredits, refundCredits } = vi.hoisted(() => ({ commitCredits: vi.fn(), refundCredits: vi.fn() }))
 vi.mock("../../ee/billing/credits.js", () => ({ CreditsService: { commitCredits, refundCredits } }))
 
@@ -102,16 +107,18 @@ describe("POST /v1/social/publish settles its credit hold", () => {
 
 describe("POST /v1/social/publish hands on what the person declared", () => {
   it("for a YouTube upload", async () => {
-    executePublish.mockResolvedValue({ platformPostId: "p1", platformPostUrl: "https://youtu.be/p1" })
-    const said = { aiGenerated: false, madeForKids: true, categoryId: "27" }
+    executePublish.mockResolvedValue({ platformPostId: "p1", platformPostUrl: "https://youtu.be/p1", warning: "no thumbnail" })
+    const said = { aiGenerated: false, paidPromotion: true, madeForKids: true, categoryId: "27", thumbnailUrl: "https://media.example.com/t.png" }
 
-    await app.inject({
+    const res = await app.inject({
       method: "POST",
       url: "/v1/social/publish",
       payload: { platform: "youtube", action: "upload-video", mediaUrl: "https://media.example.com/a.mp4", ...said },
     })
 
     expect(executePublish).toHaveBeenCalledWith(expect.objectContaining({ request: expect.objectContaining(said) }))
+    // What the network did not take is said, and the post still counts as out.
+    expect(res.json()).toMatchObject({ success: true, warning: "no thumbnail" })
   })
 })
 
@@ -154,5 +161,38 @@ describe("POST /v1/social/publish: the request's Idempotency-Key after a failure
     expect(res.statusCode).toBe(status)
     expect(res.json().error.code).toBe("publish_failed")
     expect(failureWrite()).toEqual([{ output_data: { error: err.message } }])
+  })
+})
+
+describe("a first comment on a post published right away", () => {
+  const send = (over: Record<string, unknown> = {}) =>
+    app.inject({ method: "POST", url: "/v1/social/publish", payload: { platform: "x", action: "post-tweet", caption: "hi", firstComment: "more", firstCommentDelayMinutes: 5, ...over } })
+
+  it("is saved for later under this post, and one publish is charged now", async () => {
+    executePublish.mockResolvedValue({ connectionId: "c1", platformPostId: "99", platformPostUrl: "https://x.com/i/status/99" })
+    saveFirstComment.mockResolvedValue(null)
+    const res = await send()
+    expect(res.json()).not.toHaveProperty("warning")
+    expect(saveFirstComment).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ connectionId: "c1", platform: "x", parentId: "job-1", platformPostId: "99", text: "more", delayMinutes: 5 }))
+    expect(commitCredits).toHaveBeenCalledTimes(1)
+  })
+
+  it("that could not be saved leaves the post published, with a warning", async () => {
+    executePublish.mockResolvedValue({ connectionId: "c1", platformPostId: "99" })
+    saveFirstComment.mockResolvedValue("no comment")
+    const res = await send()
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toMatchObject({ success: true, warning: "no comment" })
+    expect(refundCredits).not.toHaveBeenCalled()
+  })
+
+  it("is not saved for a post that failed, and is refused where there is none, before anything is charged", async () => {
+    executePublish.mockRejectedValue(new BadBodyError("no"))
+    await send()
+    expect(saveFirstComment).not.toHaveBeenCalled()
+    executePublish.mockClear()
+    expect((await send({ platform: "telegram", action: "send-message" })).statusCode).toBe(400)
+    expect((await send({ action: "first-comment" })).statusCode).toBe(400)
+    expect(executePublish).not.toHaveBeenCalled()
   })
 })

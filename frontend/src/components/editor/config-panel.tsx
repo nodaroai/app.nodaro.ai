@@ -606,13 +606,13 @@ function NodeTypeConfig({ node, nodeData, configProps: base, updateNodeData, onE
     case "webhook-output": return <WebhookOutputConfig {...base} data={node.data} />
     case "instagram-post": return <InstagramPostConfig {...base} data={node.data} />
     case "tiktok-post": return <TiktokPostConfig {...base} data={node.data} />
-    case "youtube-upload": return <YoutubeUploadConfig {...base} data={node.data} />
+    case "youtube-upload": return <YoutubeUploadConfig {...base} data={node.data} nodeId={selectedNodeId} />
     case "linkedin-post": return <LinkedinPostConfig {...base} data={node.data} />
     case "x-post": return <XPostConfig {...base} data={node.data} />
     case "facebook-post": return <FacebookPostConfig {...base} data={node.data} />
     case "telegram-post": return <TelegramPostConfig {...base} data={node.data} />
     case "telegram-account-send": return <TelegramAccountSendConfig {...base} data={node.data} />
-    case "publish-social": return <PublishSocialConfig {...base} data={node.data} />
+    case "publish-social": return <PublishSocialConfig {...base} data={node.data} nodeId={selectedNodeId} />
     case "telegram-trigger": return <TelegramTriggerConfig {...base} data={node.data} />
     // Keyed by node: a draft typed for one trigger never lands on another.
     case "telegram-account-trigger": return <TelegramAccountTriggerConfig key={selectedNodeId ?? ""} {...base} data={node.data} onUpdate={updateAccountTrigger} />

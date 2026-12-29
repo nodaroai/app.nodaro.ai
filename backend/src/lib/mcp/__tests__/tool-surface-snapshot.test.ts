@@ -2228,6 +2228,25 @@ const SEND_SUGGESTION_TOOL_BYTES = 1_518
 // RAISED by one phrase in `save_social_post`: `ai_generated` names Instagram and Facebook reels too (decided
 // 2026-12-28). No tool was added, so the membership fixtures do NOT move. 27 B, keeping the 2 B of headroom before it.
 const SOCIAL_AI_LABEL_BYTES = 27
+// RAISED by one optional argument of `save_social_post`, `instagram_collaborators` (decided 2026-12-29): whom an
+// Instagram post invites to share it. No tool was added, so the membership fixtures do NOT move. 173 B, keeping the 2 B
+// of headroom before it.
+const SOCIAL_COLLABORATORS_BYTES = 173
+// RAISED by one optional argument of `save_social_post`, `paid_promotion` (decided 2026-12-29): the disclosure YouTube
+// and X show. No tool was added, so the membership fixtures do NOT move. 143 B, keeping the 2 B of headroom before it.
+const SOCIAL_PAID_PROMOTION_BYTES = 143
+// RAISED by two optional arguments of `save_social_post`, `youtube_description` and `thumbnail_url` (decided 2026-12-29):
+// a YouTube video's own description and its thumbnail. No tool was added, so the membership fixtures do NOT move. 233 B, keeping
+// the 2 B of headroom before it.
+const SOCIAL_YOUTUBE_DETAILS_BYTES = 233
+// RAISED by three optional arguments of `save_social_post`, `link_url`, `first_comment` and `first_comment_delay_minutes`
+// (decided 2026-12-29): a LinkedIn link card, and a comment added under a post on X or LinkedIn once it is out. No tool was
+// added, so the membership fixtures do NOT move. 413 B, keeping the 2 B of headroom before it.
+const SOCIAL_FIRST_COMMENT_BYTES = 413
+// RAISED by one NEW tool, `recommend_social_times`, and two optional arguments of `save_social_post`, `recommended_time` and
+// `audience` (social-posts.ts, decided 2026-12-29): when to post on each account by its audience's clock. Core and read only,
+// so BOTH the cloud/all AND the community/all fixtures move by exactly that name. 1_936 B, keeping the 2 B of headroom before it.
+const SOCIAL_RECOMMENDED_TIMES_BYTES = 1_936
 // RAISED by two optional fields in `split_into_layers`' described output (decided 2026-12-28): a layer's `name` and
 // `description` are in English where they could be translated, with the model's own words then in `nameOriginal` /
 // `descriptionOriginal`. No tool was added and no argument, so the membership fixtures do NOT move
@@ -2542,6 +2561,11 @@ export const TOOL_WIRE_BUDGET = {
     SOCIAL_POSTS_TOOLS_BYTES +
     SEND_SUGGESTION_TOOL_BYTES +
     SOCIAL_AI_LABEL_BYTES +
+    SOCIAL_COLLABORATORS_BYTES +
+    SOCIAL_PAID_PROMOTION_BYTES +
+    SOCIAL_YOUTUBE_DETAILS_BYTES +
+    SOCIAL_FIRST_COMMENT_BYTES +
+    SOCIAL_RECOMMENDED_TIMES_BYTES +
     SPLIT_LAYERS_ENGLISH_NAMES_BYTES +
     SPLIT_LAYERS_FIT_BYTES +
     NANO_BANANA_3_VIDEO_REFERENCE_BYTES,
