@@ -2241,6 +2241,12 @@ const LIP_SYNC_BY_THE_SECOND_WORDING_BYTES = 52
 // (tool-list-wire.json does). Measured by this suite with it: 603_620 B, 221 B more than the list without the two fields
 // (603_399 B), keeping the 2 B of headroom before it. No tool reaches the per-tool budget.
 const SPLIT_LAYERS_ENGLISH_NAMES_BYTES = 221
+// RAISED by one optional field in `split_into_layers`' described output (decided 2026-12-29): a Nano Banana 3 layer's
+// `fit` (where its element belongs in the picture, and the rule to draw the layer by it). No tool was added and no
+// argument, so the membership fixtures do NOT move (tool-list-wire.json does). Measured by this suite with it:
+// 604_317 B, 403 B more than the list without the field (603_914 B), keeping the 6 B of headroom before it. No tool
+// reaches the per-tool budget.
+const SPLIT_LAYERS_FIT_BYTES = 403
 
 // RAISED 2026-12-27 by Ideogram 4.6 Dev (`ideogram-4-6-dev` t2i + `ideogram-4-6-dev-i2i`), and nothing else:
 // the two ids join the catalog-derived model lists generate_image, modify_image and image_to_image
@@ -2544,6 +2550,7 @@ export const TOOL_WIRE_BUDGET = {
     SEND_SUGGESTION_TOOL_BYTES +
     SOCIAL_AI_LABEL_BYTES +
     SPLIT_LAYERS_ENGLISH_NAMES_BYTES +
+    SPLIT_LAYERS_FIT_BYTES +
     NANO_BANANA_3_VIDEO_REFERENCE_BYTES +
     LIP_SYNC_BY_THE_SECOND_WORDING_BYTES,
 }

@@ -1,7 +1,7 @@
 import { memo, useMemo, useState } from "react"
 import { Position, type NodeProps } from "@xyflow/react"
 import { AlertCircle, Braces, Combine, Expand, Image as ImageIcon, Loader2, RotateCcw, X } from "lucide-react"
-import { layerMergePlacement, layerMergePlan, layerMergeRunSettings, type LayerMergeLayer } from "@nodaro/render-rules"
+import { layerMergeFileBox, layerMergePlacement, layerMergePlan, layerMergeRunSettings, type LayerMergeLayer } from "@nodaro/render-rules"
 import { BaseNode } from "@/components/nodes/base-node"
 import { EditableNodeLabel } from "@/components/nodes/editable-node-label"
 import { HandleWithPopover, HANDLE_COLORS } from "@/components/nodes/handle-with-popover"
@@ -42,11 +42,14 @@ export function previewLayers(baseUrl: string | undefined, layerData: string | u
   return "layers" in plan ? plan.layers : []
 }
 
-/** A layer's box as CSS percentages of the base, by the rule the run places it with; null when no part of it is on the base. */
+/** A layer's box as CSS percentages of the base, by the rule the run places it with (a fitted layer's whole file, by its fit); null when no part of it is on the base. */
 export function previewBox(layer: LayerMergeLayer, base: { readonly w: number; readonly h: number }): { left: string; top: string; width: string; height: string } | null {
   const rect = layerMergePlacement(layer, base)
   if (!rect) return null
   const pct = (v: number, of: number) => `${(v / of) * 100}%`
+  // A fitted layer that draws a part of its file: the whole file goes where that part lands in the layer's box (the preview clips the rest).
+  const file = layer.sourceNormalized ? layerMergeFileBox(layer) : undefined
+  if (file) return { left: pct(file.x1, 1000), top: pct(file.y1, 1000), width: pct(file.x2 - file.x1, 1000), height: pct(file.y2 - file.y1, 1000) }
   return { left: pct(rect.left, base.w), top: pct(rect.top, base.h), width: pct(rect.width, base.w), height: pct(rect.height, base.h) }
 }
 

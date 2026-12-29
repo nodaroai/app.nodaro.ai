@@ -15,6 +15,7 @@ import {
   Unavailable,
   UNAVAILABLE,
 } from "../journey/funnel-reads.js"
+import { readPaymentPeriod } from "../journey/payment-period.js"
 import { buildSiteStepsView, SITE_MARKS, siteStepSumsOf, type SiteMark } from "../journey/site-steps-view.js"
 
 /**
@@ -213,6 +214,17 @@ async function uniquePeriods(range: DayRange, internal: readonly string[], log: 
 }
 
 export async function adminFunnelRoutes(app: FastifyInstance) {
+  app.get("/v1/admin/journey/payments", { preHandler: requireAdmin }, async (req, reply) => {
+    const parsed = z.object({ from: isoTime, to: isoTime }).safeParse(req.query)
+    const range = parsed.success && rangeOf(parsed.data.from, parsed.data.to, Date.now())
+    if (!range) return reply.status(400).send({ error: { code: "validation_error", message: "Invalid payment dates" } })
+    try {
+      return await cachedFunnel(JSON.stringify(["payments", range.from, range.to]), () => readPaymentPeriod(range))
+    } catch (err) {
+      return sendInternalError(reply, req, err, "Failed to load payments")
+    }
+  })
+
   app.get("/v1/admin/journey/accounts", { preHandler: requireAdmin }, async (req, reply) => {
     const parsed = accountsQuery.safeParse(req.query ?? {})
     if (!parsed.success) {

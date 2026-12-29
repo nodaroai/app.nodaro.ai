@@ -117,6 +117,7 @@ const NOT_A_SOURCE_READ: Readonly<Record<string, string>> = {
   "providers/image/collage.ts :: createImageCollage": IMAGE,
   "providers/image/overlay.ts :: createImageOverlay": IMAGE,
   "providers/image/merge-layers.ts :: download": IMAGE,
+  "providers/image/layer-fit-files.ts :: fetchTo": IMAGE,
   "providers/video/video-overlay-images.ts :: fetchVideoOverlayImage": IMAGE,
   "nodes/gif-to-video/worker.ts :: worker": IMAGE,
   "providers/video/remove-audio.ts :: removeAudio": "Remove Audio stream-copies the file it is given, as before: a node unit, whose reading of an original would be a capability of its manifest (not decided)",

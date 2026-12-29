@@ -60,7 +60,49 @@ Two models do the splitting. **Seedream 5.5** (the default) lets you set **Max l
 - `url`: the layer's file (the same as its entry in **Layers**).
 - `baseUrl`: the base picture the layer was cut from (the same as **Base**).
 
-**On Nano Banana 3** every layer is the size of the whole picture, with its element at its original place and the rest transparent, so it goes back in place as it is. Its `box` is the whole picture (`{ "x1": 0, "y1": 0, "x2": <width>, "y2": <height> }`, left out when the picture's size cannot be read), `boxNormalized` is `{ "x1": 0, "y1": 0, "x2": 1000, "y2": 1000 }`, `width` and `height` are the picture's, and `zIndex` follows the order the model returned the layers in. Nano Banana 3 returns no `name` or `description`.
+**On Nano Banana 3** every layer is the size of the whole picture, with its element on it and the rest transparent. The model is meant to leave the element at its original place, but it can return it enlarged and moved inside the layer, so each layer also carries a `fit` (below) that says where its element belongs. Its `box` is the whole picture (`{ "x1": 0, "y1": 0, "x2": <width>, "y2": <height> }`, left out when the picture's size cannot be read), `boxNormalized` is `{ "x1": 0, "y1": 0, "x2": 1000, "y2": 1000 }`, `width` and `height` are the picture's, and `zIndex` follows the order the model returned the layers in. Nano Banana 3 returns no `name` or `description`.
+
+### Fitted layers (Nano Banana 3)
+
+After a Nano Banana 3 run, each layer is compared with the picture you split, and its entry gets a `fit`: where the layer's element sits in that picture. Merge Layers draws a placed layer by its fit, so a layer the model returned enlarged or moved goes back on its element. The layer files themselves are not changed, and the fit adds nothing to the price.
+
+```json
+{
+  "zIndex": 1,
+  "width": 1024,
+  "height": 1024,
+  "box": { "x1": 0, "y1": 0, "x2": 1024, "y2": 1024 },
+  "boxNormalized": { "x1": 0, "y1": 0, "x2": 1000, "y2": 1000 },
+  "fit": {
+    "placed": true,
+    "confidence": 0.68,
+    "source": { "x1": 174, "y1": 352, "x2": 848, "y2": 870 },
+    "sourceNormalized": { "x1": 169.922, "y1": 343.75, "x2": 828.125, "y2": 849.609 },
+    "box": { "x1": 158, "y1": 552, "x2": 536, "y2": 842 },
+    "boxNormalized": { "x1": 154.364, "y1": 538.865, "x2": 523.37, "y2": 822.463 }
+  },
+  "url": "https://…/layer.png",
+  "baseUrl": "https://…/base.jpg"
+}
+```
+
+- `fit.placed`: `true` when the element was found in the picture. `false` means the layer could not be placed with confidence: it is flagged, and it is drawn as the model returned it.
+- `fit.confidence`: 0 to 1, how closely the element's pixels match the picture at the place chosen (1 is the same pixels). A layer is placed from 0.5 up.
+- `fit.source`: the bounds of the element's opaque pixels **in the layer's own file**, in that file's pixels. `fit.sourceNormalized` is the same on a 0–1000 scale of the file's width and height.
+- `fit.box`: where those bounds belong **in the picture you split**, in that picture's pixels. `fit.boxNormalized` is the same on a 0–1000 scale of the picture's width and height.
+- `fit.reason`: only on a layer that was not placed. `no-match`: nothing in the picture looks like the element (for example, the model redrew it). `ambiguous`: the element matches two places about equally well (two cups alike, a plain patch on a plain wall). `shape`: the layer's width to height is not the picture's (more than 2% apart), so it does not show the same scene. `empty`: the layer has no opaque pixels. `budget`: the search ran out of time. `error`: the picture or the layer could not be read.
+
+A layer that is already in place has a `fit.box` equal to its `fit.source`.
+
+**Drawing a placed layer yourself.** Everything needed is in `fit`; use the two `…Normalized` boxes, which are shares (0–1000) and so hold for a layer file or a canvas of any pixel size. Let `s = fit.sourceNormalized` and `b = fit.boxNormalized`. The layer file is drawn whole, scaled by `kx = (b.x2 - b.x1) / (s.x2 - s.x1)` across and `ky = (b.y2 - b.y1) / (s.y2 - s.y1)` down (the two are equal but for rounding), with its top-left corner at `left = b.x1 - s.x1 × kx`, `top = b.y1 - s.y1 × ky` and a size of `1000 × kx` by `1000 × ky`, all on the 0–1000 scale of the canvas: multiply the across values by the canvas's width ÷ 1000 and the down values by its height ÷ 1000 to get pixels. Clip at the canvas's edge. On an HTML canvas that is `ctx.drawImage(layer, left × W / 1000, top × H / 1000, 1000 × kx × W / 1000, 1000 × ky × H / 1000)`, with `W` and `H` the canvas's size. Draw the layers in `zIndex` order on the base. A layer with `fit.placed` false, or with no `fit`, is drawn by its `boxNormalized` (for a Nano Banana 3 layer, over the whole canvas). Worked example, with the `fit` above: `kx = (523.37 - 154.364) / (828.125 - 169.922) = 0.5606`, `left = 154.364 - 169.922 × 0.5606 = 59.1`, `top = 538.865 - 343.75 × 0.5606 = 346.2`, size `560.6` by `560.6`; on a 1024×1024 canvas the layer is drawn 574 pixels wide with its corner at (61, 354).
+
+The boxes are measured on the picture you split, and the base a Nano Banana 3 run returns has that picture's framing, so they are drawn as shares of the base. On a base of another shape the places no longer hold.
+
+How a layer is found: the element (the layer's opaque pixels) is compared with the picture at every place and at sizes from 0.3 to 3 times its size in the layer, and the closest match is kept. The layer's own place wins when it matches about as well as the best one found. When a second, far-off place matches about as well as the best one (within a quarter of its difference), neither is chosen. Elements that are cut off by the picture's edge after the model enlarged them, turned, or redrawn cannot be placed and are flagged.
+
+Time: one layer's search has 6 seconds of its own, and the fit of a run's layers has 90 seconds in all, from start to answer, downloads and any wait included; a layer not answered by then is flagged `budget`. A run is never failed or re-priced by the fit.
+
+A Seedream 5.5 layer has no `fit`: its `box` already says where it goes.
 
 ### Several pictures in one run
 

@@ -51,11 +51,13 @@ export function Deltas({
   current,
   earlier,
   rate,
+  rateBase,
   compare = "count",
   className,
 }: {
   readonly current: Comparable
   readonly earlier: readonly EarlierValue[]
+  readonly rateBase?: string
   readonly rate?: EarlierRate
   readonly compare?: EarlierCompare
   readonly className?: string
@@ -69,7 +71,7 @@ export function Deltas({
         const then = rated ? (rated.earlier.find((r) => r.offset === e.offset)?.value ?? null) : e.value
         const change = changeOf(rated ? rated.current : current, then)
         const count = e.value === null ? "not counted over these days" : fmt(e.value)
-        const title = rated ? `${offsetLabel(e.offset)}: ${then === null ? "no rate of the same step" : rateText(then)}; count ${count}` : `${offsetLabel(e.offset)}: ${count}`
+        const title = rated ? `${offsetLabel(e.offset)}: ${then === null ? "no rate of the same step" : rateText(then, rateBase)}; count ${count}` : `${offsetLabel(e.offset)}: ${count}`
         return (
           <span key={e.offset} className={changeTone(change)} title={title}>
             <span className="text-muted-foreground">{e.offset}d </span>
