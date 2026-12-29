@@ -4,8 +4,17 @@
  * a wire, a result of a step further up, straight or through a Teleport pair.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { act, render, screen } from "@testing-library/react"
+import { act, render, screen, waitFor } from "@testing-library/react"
 
+const asked = vi.hoisted((): string[][] => [])
+// A clip costs ten credits a second.
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
+  fetchBatchModelCreditCosts: vi.fn(async (ids: string[]) => {
+    asked.push(ids)
+    return { data: Object.fromEntries(ids.map((id) => [id, 10 * Number(/:(\d+)s/.exec(id)?.[1] ?? 0)])), missing: [] }
+  }),
+}))
 vi.mock("@/lib/edition", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/edition")>()), hasCredits: () => true }))
 vi.mock("../node-settings-button", () => ({ NodeSettingsButton: () => null }))
 
@@ -40,5 +49,40 @@ describe("the price on a Run button follows the runs one press makes", () => {
     )
     render(<RunNodeButton nodeId="image" credits={10} isRunning={false} onRun={() => {}} />)
     expect(button()).toBe("Run(30 CR)")
+  })
+})
+
+describe("the price on a Run button where the runs do not all cost the same", () => {
+  const PICTURE = "https://cdn.example/a.png"
+  const table = (...rows: Array<readonly [picture: string, seconds: string]>) =>
+    node("list", "list", { columns: [{ id: "p", handleId: "p", name: "Picture", type: "image-url" }, { id: "s", handleId: "s", name: "Seconds", type: "text" }], rows: rows.map((row) => [...row]) })
+  const video = node("video", "generate-video", { provider: "kling-3.0", prompt: "a fox", duration: 5 })
+  const wires = (outputMode?: string) => [wire("list", "p", "video", "startFrame", outputMode), { ...wire("list", "s", "video", "field-duration", outputMode), id: "seconds" }]
+  const draw = (rows: Array<readonly [string, string]>, outputMode?: string) => canvas([table(...rows), video], wires(outputMode))
+
+  it("is their sum, and follows a row that is added, a cell that is filled or emptied, and the mode of a wire", async () => {
+    draw([[PICTURE, "5"], [PICTURE, "10"]])
+    render(<RunNodeButton nodeId="video" credits={50} isRunning={false} onRun={() => {}} />)
+    const shows = (credits: number) => waitFor(() => expect(button()).toBe(`Run(${credits} CR)`))
+    await shows(50 + 100)
+    draw([[PICTURE, "5"], [PICTURE, "10"], [PICTURE, "15"]])
+    await shows(50 + 100 + 150)
+    // A blank cell leaves the node's own five seconds.
+    draw([[PICTURE, "5"], [PICTURE, ""], [PICTURE, "15"]])
+    await shows(50 + 50 + 150)
+    draw([[PICTURE, "5"], [PICTURE, "10"], ["", ""]])
+    await shows(50 + 100)
+    draw([[PICTURE, "5"], [PICTURE, "10"], [PICTURE, "15"]], "item")
+    await shows(50)
+  })
+
+  it("asks no price where one stands for every run: that of the node, which its card has asked", () => {
+    asked.length = 0
+    canvas([list("a", "b", "c"), video], [wire("list", "c1", "video", "prompt")])
+    render(<RunNodeButton nodeId="video" credits={50} isRunning={false} onRun={() => {}} />)
+    expect(button()).toBe("Run(150 CR)")
+    canvas([video], [])
+    expect(button()).toBe("Run(50 CR)")
+    expect(asked).toEqual([])
   })
 })
