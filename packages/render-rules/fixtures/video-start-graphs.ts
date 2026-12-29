@@ -38,11 +38,6 @@ export interface StartGraph {
   readonly made: Readonly<Record<string, Record<string, unknown>>>
 }
 
-export interface RandomStartGraph extends StartGraph {
-  /** Whether a scraped picture is wired to Image References, where the two engines put it in different places. */
-  readonly scrapedReference: boolean
-}
-
 /** The video node every graph ends in. */
 export const VIDEO_ID = "video"
 
@@ -71,7 +66,7 @@ export function seeded(seed: number): () => number {
   }
 }
 
-export function randomStartGraph(seed: number): RandomStartGraph {
+export function randomStartGraph(seed: number): StartGraph {
   const random = seeded(seed)
   const chance = (odds: number): boolean => random() < odds
   const upTo = (most: number): number => 1 + Math.floor(random() * most)
@@ -80,7 +75,6 @@ export function randomStartGraph(seed: number): RandomStartGraph {
   const nodes: StartGraphNode[] = []
   const wires: StartGraphWire[] = []
   const made: Record<string, Record<string, unknown>> = {}
-  let scrapedReference = false
   let links = 0
   const link = (): string => `https://cdn.example.com/${++links}.png`
   const pictures = (count: number, blank = 0): string[] => Array.from({ length: count }, () => (chance(blank) ? "" : link()))
@@ -257,7 +251,6 @@ export function randomStartGraph(seed: number): RandomStartGraph {
   const intoVideo = (from: Output, input: string | null): void => {
     const type = typeOf(from)
     connect(throughTeleport(from), VIDEO_ID, input, { ...pick(MODES[type] ?? [{}]), ...rowsPicked() })
-    if ((type === "meta-ads-scrape" || type === "instagram-scrape") && input === "imageReferences") scrapedReference = true
   }
 
   for (let i = upTo(2); i > 0; i--) intoVideo(pick(PICTURE_SOURCES)(), pick(VIDEO_INPUTS))
@@ -272,7 +265,7 @@ export function randomStartGraph(seed: number): RandomStartGraph {
   const named = pick(nodes).data.label as string
   const prompt = chance(0.15) ? `a fox, {${named}}` : "a fox in the snow"
   nodes.push({ id: VIDEO_ID, type: "generate-video", data: { label: "Clip", prompt, ...(chance(0.1) && { injectPrompt: false }) } })
-  return { nodes, wires, made, scrapedReference }
+  return { nodes, wires, made }
 }
 
 /** The runs a video's lists make of it, of one model: what the dearest of them starts from (`VideoRunStart`), and how many there are. */
@@ -292,7 +285,7 @@ export const noDearer = (runs: RunsOfVideo, than: RunsOfVideo): boolean => DEARE
 
 /** One run of one graph whose requests are not the ones quoted. */
 export interface RunDifference {
-  readonly graph: RandomStartGraph
+  readonly graph: StartGraph
   readonly quoted: QuotedRuns
   readonly sent: RunsOfVideo
 }

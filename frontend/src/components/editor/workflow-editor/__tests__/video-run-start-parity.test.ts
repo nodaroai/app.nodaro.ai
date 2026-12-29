@@ -28,10 +28,8 @@ import serverAnswers from "../../../../../../backend/src/services/workflow-engin
 import { START_CASES } from "../../../../../../packages/render-rules/fixtures/video-start-cases"
 import {
   answerOf,
-  namesOf,
   randomStartGraph,
   VIDEO_ID,
-  type NamedDifferences,
   type QuotedRuns,
   type RunsOfVideo,
   type StartGraph,
@@ -174,27 +172,17 @@ describe("a node's own Run is quoted for the runs the browser makes, from what t
     expect(quotedRuns(graph, SERVER_RUNS.whole(graph)).start, "a run of every node").toBe(starts.whole)
   })
 
-  /** The graphs whose own Run is not the one quoted. */
-  const NAMED: NamedDifferences = {
-    // The browser sends a Meta Ads or Instagram picture wired there as a reference; the server, and the quote, take it as the start frame.
-    "a scraped picture on Image References": ({ graph, quoted, sent }) => graph.scrapedReference && quoted.start === "frame" && sent.start === "images" && quoted.count === sent.count,
-  }
-
   /** In three parts, so that no test runs long. */
   it.each([1, 2, 3])(`over ${GRAPHS} random graphs, but for the one in ten that sends nothing: part %i of 3`, async (part) => {
-    const met = new Set<string>()
-    const unnamed: string[] = []
+    const apart: string[] = []
     for (let seed = part; seed <= GRAPHS; seed += 3) {
       const graph = randomStartGraph(seed)
       const quoted = quotedRuns(graph)
       const sent = await sentRuns(graph)
       if (!sent || (quoted.start === sent.start && quoted.count === sent.count)) continue
-      const names = namesOf(NAMED, { graph, quoted, sent })
-      names.forEach((name) => met.add(name))
-      if (names.length === 0) unnamed.push(`seed ${seed}: ${quoted.count} from ${quoted.start} quoted, ${sent.count} from ${sent.start} sent`)
+      apart.push(`seed ${seed}: ${quoted.count} from ${quoted.start} quoted, ${sent.count} from ${sent.start} sent`)
     }
-    expect(unnamed).toEqual([])
-    expect([...met]).toEqual(Object.keys(NAMED))
+    expect(apart).toEqual([])
   })
 })
 

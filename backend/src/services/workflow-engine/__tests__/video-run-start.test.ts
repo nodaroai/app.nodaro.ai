@@ -297,9 +297,22 @@ function requestsOf(graph: StartGraph, run: Run, provider = "grok-i2v"): readonl
 const byModel = (requests: readonly SentRequest[]): SentRequest[][] =>
   [...new Set(requests.map(({ model }) => model))].map((model) => requests.filter((request) => request.model === model))
 
-function sentRuns(graph: StartGraph, run: Run): RunsOfVideo {
+/** How many runs start from each. */
+type RunsByStart = Partial<Record<VideoRunStart, number>>
+interface SentRuns extends RunsOfVideo {
+  readonly byStart: RunsByStart
+}
+
+function sentRunsByStart(graph: StartGraph, run: Run): SentRuns {
   const requests = requestsOf(graph, run)
-  return { start: DEAREST_FIRST.find((start) => requests.some((request) => request.start === start))!, count: byModel(requests)[0]!.length }
+  const byStart: RunsByStart = {}
+  for (const { start } of byModel(requests)[0]!) byStart[start] = (byStart[start] ?? 0) + 1
+  return { start: DEAREST_FIRST.find((start) => requests.some((request) => request.start === start))!, count: byModel(requests)[0]!.length, byStart }
+}
+
+function sentRuns(graph: StartGraph, run: Run): RunsOfVideo {
+  const { start, count } = sentRunsByStart(graph, run)
+  return { start, count }
 }
 
 const rerunIdsOf = ({ nodes }: StartGraph, run: Run): ReadonlySet<string> => new Set(run === "whole" ? nodes.map((n) => n.id) : [VIDEO_ID])
@@ -310,13 +323,24 @@ function quotedRuns(graph: StartGraph, run: Run): QuotedRuns {
   return { ...videoRuns(VIDEO_ID)!, ...nodeRuns(VIDEO_ID)! }
 }
 
+/** The runs its groups (`groups`, run-groups.ts) start from each: undefined where some cannot be told apart, before the run says how many there are. */
+function groupedRuns(graph: StartGraph, run: Run): RunsByStart | undefined {
+  const groups = serverRunsOf(graph.nodes, graph.wires, rerunIdsOf(graph, run)).groups(VIDEO_ID)
+  if (groups.some(({ rest }) => rest)) return undefined
+  const byStart: RunsByStart = {}
+  for (const { start, runs } of groups) if (runs > 0) byStart[start!] = (byStart[start!] ?? 0) + runs
+  return byStart
+}
+
 describe("a video is quoted for the runs the server makes of it, from what their requests start from", () => {
   it.each(START_CASES)("$name", (graph) => {
     for (const run of RUN_KINDS) {
       const quoted = quotedRuns(graph, run)
-      const sent = sentRuns(graph, run)
+      const sent = sentRunsByStart(graph, run)
       expect({ quoted: quoted.start, sent: sent.start }, run).toEqual({ quoted: graph.starts[run], sent: graph.starts[run] })
-      if (!quoted.open) expect(quoted.count, `${run}: how many`).toBe(sent.count)
+      if (quoted.open) continue
+      expect(quoted.count, `${run}: how many`).toBe(sent.count)
+      expect(groupedRuns(graph, run), `${run}: how many start from each`).toEqual(sent.byStart)
     }
   })
 
@@ -599,18 +623,24 @@ describe("a video is quoted for the runs the server makes of it, from what their
   it(`over ${GRAPHS} random graphs, each with the video run alone and with every node run`, () => {
     const met = new Set<string>()
     const unnamed: string[] = []
+    const unevenly: string[] = []
     for (let seed = 1; seed <= GRAPHS; seed++) {
       const graph = randomStartGraph(seed)
       for (const run of RUN_KINDS) {
         const quoted = quotedRuns(graph, run)
-        const sent = sentRuns(graph, run)
-        if (quoted.start === sent.start && quoted.count === sent.count) continue
+        const { byStart, ...sent } = sentRunsByStart(graph, run)
+        if (quoted.start === sent.start && quoted.count === sent.count) {
+          const grouped = quoted.open ? undefined : groupedRuns(graph, run)
+          if (grouped && DEAREST_FIRST.some((start) => grouped[start] !== byStart[start])) unevenly.push(`seed ${seed}, ${run}: ${JSON.stringify(grouped)} grouped, ${JSON.stringify(byStart)} sent`)
+          continue
+        }
         const names = namesOf(NAMED, { graph, quoted, sent })
         names.forEach((name) => met.add(name))
         if (names.length === 0) unnamed.push(`seed ${seed}, ${run}: ${quoted.count} from ${quoted.start} quoted, ${sent.count} from ${sent.start} sent`)
       }
     }
     expect(unnamed).toEqual([])
+    expect(unevenly).toEqual([])
     expect([...met]).toEqual(Object.keys(NAMED))
   })
 

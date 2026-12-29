@@ -47,9 +47,13 @@ export interface RunGroup {
   /**
    * Set on the runs that cannot be told apart. Each costs no more than the dearest
    * of the node's other groups, those of 0 runs too, and of this one, in which every
-   * wire with a blank row anywhere brings nothing, with the settings of any of them.
+   * wire with a blank row anywhere brings nothing, with any of these settings.
    */
-  readonly rest?: true
+  readonly rest?: RestOfRuns
+}
+export interface RestOfRuns {
+  /** Each value a list fills in for a run of the node, by field, once; "" is the node's own, undefined one that only the run knows. */
+  readonly settings: Readonly<Record<string, readonly (string | undefined)[]>>
 }
 
 /** The most runs on lists still to be made that are told apart. */
@@ -232,7 +236,7 @@ export function groupsOf(graph: StartGraph, node: VideoStartGraphNode, total: nu
   const counts = now.brings.map((_, i) => files.some((ofReading) => ofReading[i]) && readings.some(({ brings }) => varies(brings[i]!) || brings[i]!.rows[0] !== now.brings[i]!.rows[0]))
   const setCounts = now.sets.map((_, i) => readings.some(({ sets }) => varies(sets[i]!) || sets[i]!.rows[0] !== now.sets[i]!.rows[0]))
   const settingsAt = (sets: readonly Sets[], row: number | undefined): RunGroup["settings"] => Object.fromEntries(sets.flatMap((one, i) => {
-    if (row === undefined) return setCounts[i] ? [] : [[one.field, one.rows[0]] as const]
+    if (row === undefined) return setCounts[i] ? [] : [[one.field, one.rows[0]] as const] // the rest says which values there are
     return at(one, row) === "" ? [] : [[one.field, at(one, row)] as const]
   }).filter(([, value]) => value !== ""))
 
@@ -274,7 +278,7 @@ export function groupsOf(graph: StartGraph, node: VideoStartGraphNode, total: nu
     empty: new Set(now.brings.flatMap(({ wire }, i) => (mayBeBlank[i] ? [wire.drawn] : []))),
     start: isVideo ? dearestOf(new Set([standIn, ...groups.map(({ start }) => start)])) : undefined,
     settings: settingsAt(now.sets, undefined),
-    rest: true,
+    rest: { settings: Object.fromEntries(now.sets.flatMap(({ field }, i) => (setCounts[i] ? [[field, [...new Set(readings.flatMap(({ sets }) => sets[i]!.rows))]] as const] : []))) },
   }]
 }
 
