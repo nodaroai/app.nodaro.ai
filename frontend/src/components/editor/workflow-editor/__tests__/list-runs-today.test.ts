@@ -8,6 +8,9 @@
  *
  * A template's or an input's line is a short name of the whole request, so it
  * says that a request changed and not how: print the run to see it.
+ *
+ * Written anew where the own Run now sends what a workflow run sends: SwitchX
+ * takes a picture on an input that names no place for it as its reference.
  */
 import { readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
