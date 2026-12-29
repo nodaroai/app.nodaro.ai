@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { cleanup, render } from "@testing-library/react"
 import { APP_SETTING_FIELDS, appSettingCorrection, type RouteHiddenChoices } from "@nodaro/render-rules"
+import { scaledTimeout } from "../../../../../tools/vitest/ci-limits.mjs"
 
 /**
  * An app's page moves a length, a size or a shape the app was saved with and does not offer: each field's card does,
@@ -130,7 +131,8 @@ const FIELDS = Object.entries(APP_SETTING_FIELDS).flatMap(([nodeType, fields]) =
 
 afterEach(() => { h.hidden = {} })
 
-describe("the server moves a saved value where the app's page does", () => {
+// Thousands of cards are drawn for a field: every model, at every value.
+describe("the server moves a saved value where the app's page does", { timeout: scaledTimeout(20_000) }, () => {
   it.each(FIELDS)("%s: %s", (nodeType, field) => {
     const kind = kindOf(field)
     const values = [undefined, null, "", ...TEXT_VALUES[kind]!]
@@ -215,7 +217,7 @@ describe("the server moves a saved value where the app's page does", () => {
   })
 })
 
-describe("every length, size and shape the page moves is in the table", () => {
+describe("every length, size and shape the page moves is in the table", { timeout: scaledTimeout(20_000) }, () => {
   /** A setting's name as a node's data spells it. `modelSize` is how big a depth model is, not its picture. */
   const ofThisKind = (field: string) => /aspect|resolution|duration|size$|ratio/i.test(field) && field !== "modelSize"
 
