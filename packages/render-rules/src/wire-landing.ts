@@ -121,7 +121,7 @@ export function placedAs(source: { readonly type: string; readonly data?: unknow
 const TAKES_FILES_AND_WORDS: ReadonlySet<string> = new Set(["", "prompt", "in", "assets", "look"])
 /** The inputs for a file that `REFERENCE_HANDLE_MAP` and `FRAME_TARGET_HANDLES` do not name; those below may carry a number. */
 const FILE_INPUTS: ReadonlySet<string> = new Set([
-  "images", "reference", "ref-image", "ref-video", "ref-audio", "prev_last_frame", "mask", "mask-video", "marked", "background", "background-video", "face",
+  "images", "reference", "ref-image", "ref-video", "ref-audio", "prev_last_frame", "mask", "mask-video", "marked", "base", "background", "background-video", "face",
   "videos", "photo", "product", "styleImage", "subjectImage", "media", "introCard", "clip", "clips", "sources", "music", "masterAudio",
   ...IMAGE_MODEL3D_IMAGE_INPUTS,
 ])

@@ -298,6 +298,9 @@ export const TYPED_HANDLE_IDS: ReadonlySet<string> = new Set([
   //     `transcript` (JSON) input — same handle id, no new entry needed here.
   //     Drift mirror of the registry.
   "edl", "sources",
+  //   - base, layerData: Merge Layers' base picture (image producers) and its
+  //     layer data (JSON producers: a split's Layer data), never a Parameter picker.
+  "base", "layerData",
   //   - edit-plan typed inputs: `silence` (silence-detect ranges) and
   //     `offsets` (audio-sync's result) accept json producers; its
   //     `transcript` and `sources` ids are covered above.

@@ -13,6 +13,7 @@ export const UNIT_CONTRACTS: ReadonlyArray<readonly [type: string, producer: "au
   ["speaker-layout", "video"], // unit:speaker-layout
   ["remove-audio", "video"], // unit:remove-audio
   ["long-image", "image"], // unit:long-image
+  ["merge-layers", "image"], // unit:merge-layers
   ["gif-to-video", "video"], // unit:gif-to-video
   ["image-to-3d", "model3d"], // unit:image-to-3d
   ["split-into-layers", "image"], // unit:split-into-layers

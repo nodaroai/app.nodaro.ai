@@ -8,6 +8,7 @@ import { labels as unit_episode_trailer } from "../episode-trailer/labels.genera
 import { labels as unit_gif_to_video } from "../gif-to-video/labels.generated" // unit:gif-to-video
 import { labels as unit_image_to_3d } from "../image-to-3d/labels.generated" // unit:image-to-3d
 import { labels as unit_long_image } from "../long-image/labels.generated" // unit:long-image
+import { labels as unit_merge_layers } from "../merge-layers/labels.generated" // unit:merge-layers
 import { labels as unit_remove_audio } from "../remove-audio/labels.generated" // unit:remove-audio
 import { labels as unit_segment_objects } from "../segment-objects/labels.generated" // unit:segment-objects
 import { labels as unit_shot_cuts } from "../shot-cuts/labels.generated" // unit:shot-cuts
@@ -26,6 +27,7 @@ export const UNIT_LABELS: Readonly<Record<string, UnitLabels>> = Object.assign(O
   "gif-to-video": unit_gif_to_video, // unit:gif-to-video
   "image-to-3d": unit_image_to_3d, // unit:image-to-3d
   "long-image": unit_long_image, // unit:long-image
+  "merge-layers": unit_merge_layers, // unit:merge-layers
   "remove-audio": unit_remove_audio, // unit:remove-audio
   "segment-objects": unit_segment_objects, // unit:segment-objects
   "shot-cuts": unit_shot_cuts, // unit:shot-cuts

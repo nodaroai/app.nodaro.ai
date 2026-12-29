@@ -18,7 +18,6 @@ const node = (data: Record<string, unknown> = {}) =>
 function kit(over: Partial<UnitExecKit> = {}): UnitExecKit {
   return {
     inputs: { unitInputs: { front: FRONT } },
-    overrideMediaUrl: undefined,
     userId: "user-1",
     runProcessingNode: vi.fn(),
     runJsonNode: vi.fn(),

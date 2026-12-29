@@ -1304,6 +1304,8 @@
         "backend/src/nodes/image-to-3d/price.ee.ts",
         "backend/src/nodes/long-image/descriptor.generated.ts",
         "backend/src/nodes/long-image/price.ee.ts",
+        "backend/src/nodes/merge-layers/descriptor.generated.ts",
+        "backend/src/nodes/merge-layers/price.ee.ts",
         "backend/src/nodes/remove-audio/descriptor.generated.ts",
         "backend/src/nodes/remove-audio/price.ee.ts",
         "backend/src/nodes/segment-objects/descriptor.generated.ts",

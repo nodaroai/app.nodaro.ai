@@ -116,6 +116,7 @@ const NOT_A_SOURCE_READ: Readonly<Record<string, string>> = {
   // ── images, masks ──
   "providers/image/collage.ts :: createImageCollage": IMAGE,
   "providers/image/overlay.ts :: createImageOverlay": IMAGE,
+  "providers/image/merge-layers.ts :: download": IMAGE,
   "providers/video/video-overlay-images.ts :: fetchVideoOverlayImage": IMAGE,
   "nodes/gif-to-video/worker.ts :: worker": IMAGE,
   "providers/video/remove-audio.ts :: removeAudio": "Remove Audio stream-copies the file it is given, as before: a node unit, whose reading of an original would be a capability of its manifest (not decided)",
@@ -202,7 +203,7 @@ const READS_AS_GIVEN: ReadonlyArray<readonly [string, readonly string[]]> = [
   ]],
   ["images (and GIFs), never a kept video original", [
     "image-collage", "image-overlay", "still-to-video", "slideshow", "gif-to-video", "generate-image", "edit-image",
-    "image-to-image", "reference-board", "split-into-layers", "long-image", "segment-objects", "image-to-3d",
+    "image-to-image", "reference-board", "split-into-layers", "long-image", "segment-objects", "image-to-3d", "merge-layers",
   ]],
   ["a provider's generation: what it sends a model is as today, and its delivery is kept as the original by the store", [
     "image-to-video", "voiced-video", "text-to-video", "speech-to-video", "ai-avatar", "cinematic-avatar",

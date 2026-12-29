@@ -1,0 +1,51 @@
+{
+  "$schema": "../../../../tools/units/unit.schema.json",
+  "schemaVersion": 1,
+  "type": "merge-layers",
+  "label": "Merge Layers",
+  "category": "processing",
+  "position": {
+    "after": "image-overlay"
+  },
+  "picker": {
+    "family": "image-edit-retouch",
+    "after": "image-overlay",
+    "pickerCategory": "Processing",
+    "keywords": ["merge", "layers", "combine", "flatten", "recompose", "composite", "stack", "put back", "split into layers"]
+  },
+  "handles": {
+    "inputs": [
+      { "id": "base", "label": "Base", "accepts": ["image"], "field": "imageUrl" },
+      { "id": "layerData", "label": "Layer data", "accepts": ["look"] }
+    ],
+    "outputs": [
+      { "id": "image", "label": "Image", "kind": "image", "from": "generatedImageUrl" }
+    ]
+  },
+  "defaultData": {
+    "label": "Merge Layers",
+    "format": "png",
+    "fieldMappings": {}
+  },
+  "execution": {
+    "kind": "worker",
+    "queue": "video",
+    "requires": {
+      "anyOf": ["imageUrl"],
+      "kind": "image",
+      "noun": "a base picture"
+    }
+  },
+  "capabilities": ["panel:generate-button", "finalize:own-writer", "lane:local"],
+  "registry": {
+    "description": "Merge a base picture and its layers back into one picture: each layer is drawn on the base at its position box, in stacking order, from Split into Layers' layer data. Local compositing, no AI model.",
+    "outputType": "image"
+  },
+  "contract": {
+    "producer": "image"
+  },
+  "docs": {
+    "page": "docs/nodes/processing-video/merge-layers.md",
+    "useCase": "Put a split picture back together — the base with all or some of its layers drawn on it, each in its place — after editing, replacing or dropping layers"
+  }
+}
