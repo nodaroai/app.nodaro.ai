@@ -64,8 +64,8 @@ describe("an image node that names no model is priced on the one its own Run use
   it.each([
     [{}, "gpt-image-2"],
     [{ resolution: "2K", aspectRatio: "9:16" }, "gpt-image-2:2K"],
-    // A ratio the model does not draw: the own Run keeps the model, a workflow's run takes another.
-    [{ resolution: "2K", aspectRatio: "21:9" }, "gpt-image-2:2K"],
+    // A ratio the model does not draw: the own Run kept the model, and now takes the one a workflow's run takes.
+    [{ resolution: "2K", aspectRatio: "21:9" }, "gpt-image-2-6-sunburst:medium:2K"],
   ])("Generate Image, %j", async (data, id) => {
     const graph = graphOf("generate-image", data, 0)
     expect(heldOn(await press(graph))).toBe(id)
@@ -109,8 +109,9 @@ describe("a model priced by its pictures is priced for those its own Run sends",
     expect(ownRunId(graph)).toBe(heldOn(run))
   })
 
-  it("a workflow's run is priced with every picture wired", () => {
+  // It was priced with every picture wired, and sent them all, until a workflow's run kept to the canvas limit too.
+  it("a workflow's run is priced as the own one", () => {
     const { node, nodes, edges } = graphOf("generate-image", { provider: "flux-2-klein", resolution: "2 MP" }, 4)
-    expect(runModelIds([node], nodes, edges)[0]).toBe(buildCreditModelIdentifier("flux-2-klein", undefined, "2 MP", undefined, undefined, 4))
+    expect(runModelIds([node], nodes, edges)[0]).toBe(buildCreditModelIdentifier("flux-2-klein", undefined, "2 MP", undefined, undefined, imageReferenceLimit("flux-2-klein")))
   })
 })
