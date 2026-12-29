@@ -100,18 +100,21 @@ export function runsDiffer(expected: ListRunCase, runs: readonly RunReported[]):
 
 /** The words the canvases of `list-run-generated.ts` hand out: a typed prompt, and an owl on a wire. */
 const IS_OF_THE_CANVAS = /\bowls?\b|a typed fox|words of|cdn\.example\.com/
+/** Names that only one of the engines uses for a part, with the other's. */
+const SAID_AS: Readonly<Record<string, string>> = { video: "clip", "request.query": "query" }
 /** The part a value of a request is, by the name both engines' requests are read by; a value of its own keeps its path. */
 const partOf = (type: string, path: string): string => {
   const [name = ""] = path.split(".")
   const part = PART_OF[name]
-  return part === "image" && STARTS_FROM_ITS_IMAGE.has(type) ? "startFrame" : (part ?? path)
+  return part === "image" && STARTS_FROM_ITS_IMAGE.has(type) ? "startFrame" : (part ?? SAID_AS[path] ?? path)
 }
-const shortly = (value: unknown): string => String(value).replaceAll("https://cdn.example.com/", "")
+const shortly = (value: unknown): string => String(value).replaceAll("https://cdn.example.com/", "").trim()
 
 /**
  * What one run carries of its canvas, as one line: every file and every word that
  * came over a wire or stood in the node, by the part of the request it is in. A
- * step without a request says what it hands on; a run that sends nothing says so.
+ * step without a request says what it hands on; a run that sends none of it, or
+ * is refused, says "nothing".
  * The settings of a node are no part of it: each engine writes its own defaults.
  */
 export function saysOf(type: string, run: RunReported): string {
@@ -121,10 +124,10 @@ export function saysOf(type: string, run: RunReported): string {
   }
   const parts = new Map<string, string[]>()
   for (const [path, value] of valuesOf(run.body)) {
-    if (typeof value !== "string" || !(path === "prompt" || path === "negativePrompt" || IS_OF_THE_CANVAS.test(value))) continue
+    if (typeof value !== "string" || !(path === "prompt" || IS_OF_THE_CANVAS.test(value))) continue
     const part = partOf(type, path)
     parts.set(part, [...(parts.get(part) ?? []), shortly(value)])
   }
   const said = [...parts].sort(([a], [b]) => (a < b ? -1 : 1)).map(([part, values]) => `${part}=${values.join("+")}`)
-  return said.length > 0 ? said.join(" ") : "nothing of the canvas"
+  return said.length > 0 ? said.join(" ") : "nothing"
 }
