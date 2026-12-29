@@ -127,7 +127,7 @@ const FILE_INPUTS: ReadonlySet<string> = new Set([
 const NUMBERED_FILE_INPUT = /^(?:image|video|audio|overlay|screenshot|productImage)\d*$/
 /** Steps whose In is a file and nothing else, with what a link is there when its ending does not say. */
 const IN_IS_A_FILE: ReadonlyMap<string, Medium> = new Map([
-  ...["trim-video", "loop-video", "resize-video", "extract-frame", "extract-audio", "add-captions", "combine-videos", "merge-video-audio", "replace-audio", "transcode-video", "speed-ramp", "fade-video", "manual-edit"]
+  ...["trim-video", "loop-video", "resize-video", "extract-frame", "extract-audio", "add-captions", "combine-videos", "merge-video-audio", "replace-audio", "transcode-video", "speed-ramp", "fade-video", "manual-edit", "remove-audio", "shot-cuts"]
     .map((type): [string, Medium] => [type, "video"]),
   ...["trim-audio", "combine-audio", "mix-audio", "audio-fx", "adjust-volume", "pitch-tempo", "silence-detect"].map((type): [string, Medium] => [type, "audio"]),
   ["image-collage", "image"],

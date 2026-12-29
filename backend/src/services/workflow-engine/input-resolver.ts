@@ -160,8 +160,8 @@ const TAKES_FURTHER_PICTURES: ReadonlySet<string> = new Set(["modify-image", "im
 /** A place for a file and for nothing else. */
 export const isOnlyForAFile = (type: string, handle: string | null | undefined): boolean =>
   !linkLandsAs("https://file.invalid/a.png", { type, handle }, false).words
-/** The ticket of a clip, which UGC Clips hands UGC Clip where another node takes a file. */
-const isJson = (value: string): boolean => value.trimStart().startsWith("{")
+/** A record on an input for a file: the ticket of a clip, which UGC Clips hands UGC Clip, or a post, whose video Video Analysis reads. */
+const isRecordFor = (type: string, value: string): boolean => (UGC_NODE_TYPES.has(type) || type === "video-analysis") && value.trimStart().startsWith("{")
 /** Inputs whose words are a setting of the node, read where its settings are (`resolveFieldMappings`, the sound of a video), never its prompt. */
 const isFieldInput = (handle: string | null | undefined): boolean => handle?.startsWith("field-") === true
 const AUDIO_STYLE = "audio-style"
@@ -273,7 +273,7 @@ export function resolveNodeInputs(
   }
   // One value of a wire in a run with a row: an input for a file takes a file.
   const isRefused = (value: string, handle: string | null | undefined): boolean =>
-    hasRow && (handle === AUDIO_STYLE || isOnlyForAFile(targetType, handle)) && !fileAddress(value) && !(UGC_NODE_TYPES.has(targetType) && isJson(value))
+    hasRow && (handle === AUDIO_STYLE || isOnlyForAFile(targetType, handle)) && !fileAddress(value) && !isRecordFor(targetType, value)
   const placedByWire = new Map<string, readonly PlacedValue[]>()
   let sceneWords: string | undefined
   /** The pictures of a Bundle after the one its input holds, where the node takes several. */
@@ -376,7 +376,9 @@ export function resolveNodeInputs(
     const wordsAs: PlacedWire = targetType === "video-analysis" && as === "list" ? { ...wire, as: "text-prompt" } : wire
     const own = placeWire(inputs, isJoined ? [told.join(", ")] : told, (into, value, index) => place(into, value, wordsAs, index))
     const files = lands.flatMap(({ value, file }) => (file ? [{ value, file }] : []))
-    const ownFiles = placeWire(inputs, files.map(({ value }) => value), (into, value, index) => place(into, value, { ...wire, as: UPLOAD_OF[files[index]!.file] }, index))
+    // Generate Text looks at a file its Prompt links to, as at one on its References.
+    const fileWire: PlacedWire = targetType === "llm-chat" ? { ...wire, edge: { ...edge, targetHandle: "references" } } : wire
+    const ownFiles = placeWire(inputs, files.map(({ value }) => value), (into, value, index) => place(into, value, { ...fileWire, as: UPLOAD_OF[files[index]!.file] }, index))
     // The words of a link are an address: they never take the place of a prompt.
     const isAddress = files.length > 0 || (holdsWords && told.some(isFanOutUrlItem))
     placedByWire.set(edge.id, [...(isAddress ? [] : own), ...ownFiles])

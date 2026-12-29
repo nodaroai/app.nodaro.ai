@@ -856,8 +856,8 @@ interface PlacedWire {
 /** A place for a file and for nothing else. */
 const isOnlyForAFile = (type: string, handle: string | null | undefined): boolean =>
   !linkLandsAs("https://file.invalid/a.png", { type, handle }, false).words;
-/** The ticket of a clip, which UGC Clips hands UGC Clip where another node takes a file. */
-const isJson = (value: string): boolean => value.trimStart().startsWith("{");
+/** A record on an input for a file: the ticket of a clip, which UGC Clips hands UGC Clip, or a post, whose video Video Analysis reads. */
+const isRecordFor = (type: string, value: string): boolean => (UGC_NODE_TYPES.has(type) || type === "video-analysis") && value.trimStart().startsWith("{");
 const UPLOAD_TYPE: Readonly<Record<"image" | "video" | "audio", WorkflowNode["type"]>> = { image: "upload-image", video: "upload-video", audio: "upload-audio" };
 /** Lists of words that are no text step to the connection rules. */
 const HOLDS_WORDS: ReadonlySet<string> = new Set(["list", "filter-list", "sort-list", "merge-lists", "deduplicate", "selector", "json-process", "extract-field", "split-text", "text-prompt"]);
@@ -2662,7 +2662,7 @@ export function resolveNodeInputs(
   };
 
   // One value of a wire in a run with a row: an input for a file takes a file.
-  const isRefused = (value: string, handle: string | null | undefined): boolean => hasRow && (handle === "audio-style" || isOnlyForAFile(consumerType, handle)) && !fileAddress(value) && !(UGC_NODE_TYPES.has(consumerType) && isJson(value));
+  const isRefused = (value: string, handle: string | null | undefined): boolean => hasRow && (handle === "audio-style" || isOnlyForAFile(consumerType, handle)) && !fileAddress(value) && !isRecordFor(consumerType, value);
   const placedByWire = new Map<string, readonly PlacedValue[]>();
   let sceneWords: string | undefined;
   let hasScenes = false;

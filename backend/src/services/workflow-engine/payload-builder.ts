@@ -737,7 +737,8 @@ function unitRequiredMedia(r: { readonly anyOf: ReadonlyArray<string>; readonly 
 type MediaValueVerdict = "ok" | "unfetchable" | "absent"
 
 function mediaValueVerdict(key: string, value: unknown): MediaValueVerdict {
-  const keyNamesUrl = /url/i.test(key)
+  // A step that lists `prompt` among its media reads the address of a file there, never words.
+  const keyNamesUrl = /url/i.test(key) || key === "prompt"
   const one = (v: unknown): MediaValueVerdict => {
     if (typeof v === "string") {
       if (!v.trim()) return "absent"
