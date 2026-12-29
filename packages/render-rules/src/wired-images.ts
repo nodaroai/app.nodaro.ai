@@ -31,6 +31,7 @@ import { savedListRows } from "./saved-string-list"
 import { savedScenes, scenePicturesOnWire } from "./script-scenes"
 import { namesTooManyToWrite, selectedItemCount } from "./selected-count"
 import { UNIT_LIST_OUTPUTS } from "./unit-list-outputs.generated"
+import { isTeleportNodeType } from "./teleport-bypass"
 import { hasText, readable, runsEachItem } from "./video-start-rows"
 import { LISTS_WORDS } from "./wire-landing"
 import { entityPicturesOf, type WiredImageGraph } from "./wired-entity-pictures"
@@ -76,37 +77,49 @@ function listsPictureLink(data: NodeData): boolean {
   return holds
 }
 
+const outputKey = (nodeId: string, pip: string | null | undefined): string => JSON.stringify([nodeId, pip ?? null])
 const picturesHandedOn = oncePerGraph((_nodes: readonly unknown[]) => new WeakMap<object, Map<string, boolean>>())
 /** Whether this output hands on a picture, one the run is still to make included: read once for all wires that leave it. */
 function handsOnPicture(source: EstimateGraphNode, pip: string | null | undefined, graph: WiredImageGraph): boolean {
   const byEdges = picturesHandedOn(graph.nodes)
   const read = byEdges.get(graph.edges) ?? new Map<string, boolean>()
   byEdges.set(graph.edges, read)
-  const output = JSON.stringify([source.id, pip ?? null])
-  const hands = read.get(output) ?? isPictureOutput(source, pip, graph, new Set())
+  const output = outputKey(source.id, pip)
+  const hands = read.get(output) ?? isPictureOutput(source, pip, graph)
   read.set(output, hands)
   return hands
 }
 
-function isPictureOutput(source: EstimateGraphNode, pip: string | null | undefined, graph: WiredImageGraph, met: Set<string>): boolean {
-  const data = dataOf(source)
-  /** Whether a wire into it brings one. A node that was read before brought none: the first picture ends the walk. */
-  const isBrought = (isRead: (wire: FanOutGraphEdge) => boolean = () => true): boolean => {
-    const output = `${source.id} ${pip}`
-    if (met.has(output)) return false
-    met.add(output)
-    return wiresInto(graph.edges)(source.id).some((wire) => {
-      if (!isRead(wire)) return false
-      const behind = nodesOf(graph.nodes)(wire.source)
-      return behind !== undefined && isPictureOutput(behind, wire.sourceHandle, graph, met)
-    })
+/** The outputs behind this one are asked in turn, each once: a chain may be as long as its graph, or a ring. */
+function isPictureOutput(source: EstimateGraphNode, pip: string | null | undefined, graph: WiredImageGraph): boolean {
+  const [nodeOf, into] = [nodesOf(graph.nodes), wiresInto(graph.edges)]
+  const met = new Set([outputKey(source.id, pip)])
+  const asked = [{ source, pip }]
+  for (const one of asked) {
+    const found = pictureOn(one.source, one.pip)
+    if (found === true) return true
+    if (found === false) continue
+    for (const wire of into(one.source.id)) {
+      const key = outputKey(wire.source, wire.sourceHandle)
+      const behind = nodeOf(wire.source)
+      if (!behind || met.has(key) || !found(wire)) continue
+      met.add(key)
+      asked.push({ source: behind, pip: wire.sourceHandle })
+    }
   }
+  return false
+}
+
+const EVERY_WIRE = (): boolean => true
+/** Whether an output is a picture's by itself; else the wires into its node that may bring it one. */
+function pictureOn(source: EstimateGraphNode, pip: string | null | undefined): boolean | ((wire: FanOutGraphEdge) => boolean) {
+  const data = dataOf(source)
   switch (source.type) {
     case "router":
     case "preview":
     case "teleport-send":
     case "teleport-receive":
-      return isBrought()
+      return EVERY_WIRE
     case "scene":
       return true
     case "generate-script":
@@ -118,12 +131,14 @@ function isPictureOutput(source: EstimateGraphNode, pip: string | null | undefin
       })
     case "list": {
       const named = listOf(data.columns).findIndex((column) => (column as { readonly handleId?: unknown } | null)?.handleId === pip)
-      return listColumnMediaType("list", data, pip) === "image" || holdsPictureLink(data.rows, Math.max(named, 0))
-        // What fills a column of words may be links; an older wire fills every column.
-        || isBrought(({ targetHandle }) => targetHandle === `${pip}_in` || !targetHandle?.endsWith("_in"))
+      if (listColumnMediaType("list", data, pip) === "image" || holdsPictureLink(data.rows, Math.max(named, 0))) return true
+      // What fills a column of words may be links; an older wire fills every column.
+      return ({ targetHandle }) => targetHandle === `${pip}_in` || !targetHandle?.endsWith("_in")
     }
     default:
-      return outputMedium(source, pip) === "image" || (LISTS_WORDS.has(source.type ?? "") && source.type !== "text-prompt" && (listsPictureLink(data) || isBrought()))
+      if (outputMedium(source, pip) === "image") return true
+      if (!LISTS_WORDS.has(source.type ?? "") || source.type === "text-prompt") return false
+      return listsPictureLink(data) || EVERY_WIRE
   }
 }
 
@@ -148,6 +163,26 @@ function sceneAssets(scene: EstimateGraphNode, nodes: readonly EstimateGraphNode
   return [characters, objects, locations].flatMap(listOf).filter((asset) => nodeOf(String((asset as { readonly assetId?: unknown } | null)?.assetId))).length
 }
 
+/** The output a wire hands on. */
+interface HandedBy {
+  readonly source: EstimateGraphNode
+  readonly pip: string | null | undefined
+}
+/** What a wire hands on: behind a Teleport that is left out of the run, which its graph still names, the output that enters the pair. */
+function handedBy(wire: FanOutGraphEdge, { nodes, edges }: WiredImageGraph): HandedBy | undefined {
+  const [nodeOf, into] = [nodesOf(nodes), wiresInto(edges)]
+  const met = new Set<string>()
+  let [source, pip] = [nodeOf(wire.source), wire.sourceHandle]
+  while (source && isTeleportNodeType(source.type) && !met.has(source.id)) {
+    met.add(source.id)
+    const [entering] = into(source.id)
+    const behind = entering && nodeOf(entering.source)
+    if (!behind) break
+    ;[source, pip] = [behind, entering.sourceHandle]
+  }
+  return source && { source, pip }
+}
+
 /** What one wire brings a run. */
 interface Brought {
   /** The pictures sent as references. */
@@ -161,8 +196,7 @@ const NOTHING: Brought = { references: 0 }
 const MAIN: Brought = { references: 0, isMain: true }
 
 /** What a wire brings an image node, by the output it leaves and the input it lands on. `edits`: what a Modify Image works on, its own picture or the first one it is handed. */
-function brought(wire: FanOutGraphEdge, source: EstimateGraphNode, edits: false | "its own picture" | "the first picture", graph: WiredImageGraph): Brought {
-  const { sourceHandle: pip } = wire
+function brought(wire: FanOutGraphEdge, { source, pip }: HandedBy, edits: false | "its own picture" | "the first picture", graph: WiredImageGraph): Brought {
   const type = source.type ?? ""
   const data = dataOf(source)
   // These are references on any input.
@@ -197,10 +231,10 @@ function brought(wire: FanOutGraphEdge, source: EstimateGraphNode, edits: false 
 }
 
 /** Whether a wire runs the node on each picture of a list. A script's scenes run it on their words, and bring each run all their pictures. */
-const runsOnPictures = (wire: FanOutGraphEdge, source: EstimateGraphNode, graph: WiredImageGraph): boolean =>
-  source.type !== "generate-script" && runsEachItem(wire, source) && handsOnPicture(source, wire.sourceHandle, graph)
+const runsOnPictures = (wire: FanOutGraphEdge, { source, pip }: HandedBy, graph: WiredImageGraph): boolean =>
+  source.type !== "generate-script" && runsEachItem({ ...wire, sourceHandle: pip }, source) && handsOnPicture(source, pip, graph)
 /** What a wire the prompt leaves out still brings: the item of a list that runs the node, as its picture. */
-const itemOf = (wire: FanOutGraphEdge, source: EstimateGraphNode, graph: WiredImageGraph): Brought => (runsOnPictures(wire, source, graph) ? MAIN : NOTHING)
+const itemOf = (wire: FanOutGraphEdge, by: HandedBy, graph: WiredImageGraph): Brought => (runsOnPictures(wire, by, graph) ? MAIN : NOTHING)
 
 /** The pictures behind the text steps wired to a node: what a Generate Image sends when it has none of its own. */
 function picturesBehindTexts(node: EstimateGraphNode, { nodes, edges, rerunIds }: WiredImageGraph): number {
@@ -251,13 +285,14 @@ function picturesLeftOut(node: EstimateGraphNode, graph: WiredImageGraph, asItem
     return wire.targetHandle === "assets" ? 1 + sent - asSubject : sent
   }
   const wires = into.flatMap((wire) => {
-    const source = nodeOf(wire.source)
-    if (!source) return []
-    const read = { wire, source, isLeftOut: leavesOut(wire.targetHandle, source), runs: runsOnPictures(wire, source, graph) }
+    const by = handedBy(wire, graph)
+    if (!by) return []
+    const { source } = by
+    const read = { wire, source, isLeftOut: leavesOut(wire.targetHandle, source), runs: runsOnPictures(wire, by, graph) }
     // An entity is read off the graph: its pictures go even when the prompt leaves its wire out.
     const entity = entityPictures(wire, source)
     if (!entity) {
-      const what = read.isLeftOut ? itemOf(wire, source, graph) : brought(wire, source, worksOn, graph)
+      const what = read.isLeftOut ? itemOf(wire, by, graph) : brought(wire, by, worksOn, graph)
       if (what.isMain && worksOn) worksOn = "its own picture"
       return [{ ...read, ...what }]
     }

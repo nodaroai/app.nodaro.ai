@@ -214,7 +214,7 @@ describe("on any graph", () => {
   const FROM = Number(process.env.LIST_PRICE_FROM ?? 1)
   /** Four pictures on References, beside which each one a run gets may cost more. */
   const FOUR = ["one", "two", "three", "four"].map((name) => upload(`free-${name}`, address(`free-${name}`)))
-  const FAMILIES: ReadonlyArray<readonly [string, Record<string, unknown>, readonly ListRunNode[]?]> = [
+  const FAMILIES: ReadonlyArray<readonly [string, Record<string, unknown>, (readonly ListRunNode[])?]> = [
     ["Grok Imagine", { provider: "grok-i2v" }],
     ["Seedance 2.5", { provider: "seedance-2-5", duration: 5, resolution: "720p" }],
     ["Wan 2.2", { provider: "wan-i2v", resolution: "1080p" }],

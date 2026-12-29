@@ -4,7 +4,7 @@
  * before the reading: a text that many rows share is scanned once, and a run past
  * a limit counts as the one with the most pictures, never as fewer.
  */
-import { picturesByRow } from "@nodaro/render-rules"
+import { picturesByRow, wiredImageCount } from "@nodaro/render-rules"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { scaledTimeout } from "../../../../../tools/vitest/ci-limits.mjs"
 
@@ -74,4 +74,15 @@ describe("the rows of an image node are read within limits", () => {
     expect(rowOf(199)).toBe(199)
     expect(rowOf(249)).toBeUndefined()
   })
+})
+
+it("a picture is found behind any chain of steps, one of thousands or a ring", () => {
+  const LONG = 20_000
+  const steps = Array.from({ length: LONG }, (_, i) => ({ id: `s${i}`, type: i % 2 ? "router" : "merge-lists", data: {} }))
+  const chain = steps.slice(1).map(({ id }, i) => ({ source: `s${i}`, target: id, sourceHandle: null, targetHandle: "in" }))
+  const intoPrompt = { source: `s${LONG - 1}`, target: "v", sourceHandle: null, targetHandle: "prompt" }
+  const countOf = (nodes: Parameters<typeof wiredImageCount>[1]["nodes"], edges: Parameters<typeof wiredImageCount>[1]["edges"]) => wiredImageCount(image, { nodes: [...nodes, ...steps, image], edges: [...edges, ...chain, intoPrompt], itemsOnWire: () => 1 })
+  const picture = { id: "u", type: "upload-image", data: { url: "https://cdn.example/u.png" } }
+  expect(countOf([picture], [{ source: "u", target: "s0", sourceHandle: "image", targetHandle: "in" }])).toBe(1)
+  expect(countOf([], [{ source: `s${LONG - 1}`, target: "s0", sourceHandle: null, targetHandle: "in" }])).toBe(0)
 })
