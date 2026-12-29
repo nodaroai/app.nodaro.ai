@@ -7,6 +7,7 @@
  * nodes before the one it is about.
  */
 import { RENDER_NODE_TYPE_IDS } from "@nodaro/shared/nodes"
+import { TELEGRAM_FEED_DIGEST_SEPARATOR } from "@nodaro/shared/social"
 
 export interface ListRunNode {
   readonly id: string
@@ -523,6 +524,48 @@ const FURTHER: readonly ListRunCase[] = [
   about("ten pictures of a List on the References of a model that takes four", [pictures("L", ...TEN), image({ provider: "flux-2-pro" })], [wire("L.P", `${RUN}.references`, "all")], [{ prompt: TYPED, images: TEN.slice(0, 4) }]),
 ]
 
+// ---------------------------------------------------------------------------
+// Posts, pages and takes
+// ---------------------------------------------------------------------------
+
+const postWithClip = (name: string, clipOf: string) => ({
+  id: `tiktok:${name}`, platform: "tiktok", url: `https://pages.example.com/${name}`, text: `owl ${name}`, author: { handle: name, name }, metrics: {},
+  media: { kind: "video", videoUrl: clipOf }, hashtags: [], extra: {},
+})
+const PAGES = ["https://pages.example.com/owl", "https://pages.example.com/elk"]
+const pages = words("L", ...PAGES)
+const grid = [{ caption: "one owl", images: [A] }, { caption: "two foxes", images: [B] }]
+const feed = node("feed", "telegram-channel-feed", { generatedJson: [{ id: 1, text: "one owl" }, { id: 2, text: "two owls" }] })
+const place = node("place", "location", { locationName: "a harbour", sourceImageUrl: U, referencePhotos: [{ kind: "wide", url: A }, { kind: "detail", url: B }] })
+const routed = { mode: "radio", routes: [{ id: "one", name: "one", active: true }] }
+const POSTS_AND_PAGES: readonly ListRunCase[] = [
+  about("the posts of a Social Search on Video Analysis' Video, on Each: each run its own post", [node("search", "social-search", { generatedJson: [postWithClip("one", KA), postWithClip("two", KB)] }), node(RUN, "video-analysis")],
+    [wire("search.json", `${RUN}.video`, "each")], each([KA, KB], (one) => ({ clip: one }))),
+  about("the addresses of posts in a column of words on Video Analysis' Video", [pages, node(RUN, "video-analysis")], [wire("L.W", `${RUN}.video`)], each(PAGES, (one) => ({ fields: { youtubeUrl: one } }))),
+  about("the addresses of posts in a column of words on Video Analysis' Video, on Item 2", [pages, node(RUN, "video-analysis")], [wire("L.W", `${RUN}.video`, item("2"))], [{ fields: { youtubeUrl: PAGES[1] } }]),
+  about("links of a picture and of a clip in a column of words, as a Bundle on a carousel post", [words("L", A, KA), node(RUN, "instagram-post", { action: "post-carousel", caption: TYPED })], [wire("L.W", `${RUN}.in`, "all")],
+    [{ fields: { "mediaItems.0.url": A, "mediaItems.0.type": "photo", "mediaItems.1.url": KA, "mediaItems.1.type": "video", caption: TYPED } }]),
+  about("links of pictures in a column of words on the Prompt of Generate Text", [linked, node(RUN, "llm-chat", { userInput: TYPED })], [wire("L.W", `${RUN}.prompt`)], each([A, B], (one) => ({ images: [one], fields: { userInput: TYPED } }))),
+  about("addresses of pages in a column of words on the Prompt of Generate Text", [pages, node(RUN, "llm-chat", { userInput: TYPED })], [wire("L.W", `${RUN}.prompt`)], each(PAGES, (one) => ({ fields: { userInput: one } }))),
+  ...["remove-audio", "shot-cuts"].map((type) => about(`links of clips without an ending in a column of words into a node of type ${type}`, [words("L", "https://cdn.example.com/files/1", "https://cdn.example.com/files/2"), node(RUN, type)],
+    [wire("L.W", `${RUN}.in`)], each([1, 2], (one) => ({ clip: `https://cdn.example.com/files/${one}` })))),
+  about("the pictures of an Instagram node into a Filter with a condition on a field: its posts", [node("posts", "instagram-scrape", { generatedJson: grid }), node(RUN, "filter-list", { conditions: [{ field: "caption", operator: "contains", value: "fox" }] })],
+    [wire("posts.image", `${RUN}.in`)], [{ list: [JSON.stringify(grid[1])] }]),
+  about("a Telegram feed's text into Combine Text: its posts as one text, once", [feed, node(RUN, "combine-text", { separator: "comma" })], [wire("feed.text", `${RUN}.text`)], [{ list: [["one owl", "two owls"].join(TELEGRAM_FEED_DIGEST_SEPARATOR)] }]),
+  about("a script's Images into a Filter: the words of its first scene", [script, node(RUN, "filter-list")], [wire("script.images", `${RUN}.in`)], [{ list: ["owl 1"] }]),
+  about("a script's Images into Combine Text: the words of every scene, once", [script, node(RUN, "combine-text", { separator: "comma" })], [wire("script.images", `${RUN}.text`)], [{ list: ["owl 1, owl 3"] }]),
+  about("a node that holds two batches of three pictures, on Each on Start Frame", [node("made", "generate-image", { ...batch(U, MA, MB), generatedResults: [A, B, C, U, MA, MB].map((url) => ({ url })) }), video()],
+    [wire("made.image", `${RUN}.startFrame`, "each")], each([A, B, C, U, MA, MB], (one) => ({ prompt: TYPED, startFrame: one }))),
+  about("a List on a Router's Variables: one run", [L, text("says", "a fox"), node(RUN, "router", routed)], [wire("says.prompt", `${RUN}.in`), wire("L.W", `${RUN}.variables`)], [{ list: [] }]),
+  about("three pictures of a List into a Preview: one run", [L, node(RUN, "preview")], [wire("L.P", `${RUN}.in`)], [{ list: [] }]),
+  about("a place alone on Generate Image: its main picture", [place, image()], [wire("place.image", `${RUN}.assets`)], [{ prompt: TYPED, images: [U] }]),
+  about("ten pictures of a List on the References of Modify Image, on a model that takes four, beside the one it edits", [pictures("L", ...TEN), picture, modify({ provider: "flux-2-pro" })],
+    [wire("U.image", `${RUN}.image`), wire("L.P", `${RUN}.references`, "all")], [{ prompt: TYPED, image: U, images: TEN.slice(0, 3) }]),
+  about("a face from a List, on each run of Face Swap", [L, film, node(RUN, "face-swap")], [wire("K.video", `${RUN}.video`), wire("L.P", `${RUN}.face`)], each([A, B, C], (one) => ({ clip: K, fields: { faceImageUrl: one } }))),
+  about("a script's Images on a component's port: each run its scene's picture", [node("script", "generate-script", scenes("owl 1", "owl 2")), portNode], [wire("script.images", `${RUN}.in_port`)],
+    [1, 2].map((scene) => ({ fields: { "inputOverrides.port.url": address(`scene-${scene}`) } }))),
+]
+
 export const LIST_RUN_CASES: readonly ListRunCase[] = [
-  ...BESIDE_THE_MAIN_INPUT, ...WHAT_A_WIRE_PICKS, ...STEPS_THAT_GATHER, ...MODIFY_IMAGE, ...TEXTS_AND_LINKS, ...OWN_PIPS, ...OWN_PLACES, ...MAPPED_FIELDS, ...FURTHER,
+  ...BESIDE_THE_MAIN_INPUT, ...WHAT_A_WIRE_PICKS, ...STEPS_THAT_GATHER, ...MODIFY_IMAGE, ...TEXTS_AND_LINKS, ...OWN_PIPS, ...OWN_PLACES, ...MAPPED_FIELDS, ...FURTHER, ...POSTS_AND_PAGES,
 ]

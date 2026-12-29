@@ -97,3 +97,34 @@ export function runsDiffer(expected: ListRunCase, runs: readonly RunReported[]):
     return runDiffers(type, sent, runs[k]!).map((difference) => `run ${k + 1}, ${difference}`)
   })
 }
+
+/** The words the canvases of `list-run-generated.ts` hand out: a typed prompt, and an owl on a wire. */
+const IS_OF_THE_CANVAS = /\bowls?\b|a typed fox|words of|cdn\.example\.com/
+/** The part a value of a request is, by the name both engines' requests are read by; a value of its own keeps its path. */
+const partOf = (type: string, path: string): string => {
+  const [name = ""] = path.split(".")
+  const part = PART_OF[name]
+  return part === "image" && STARTS_FROM_ITS_IMAGE.has(type) ? "startFrame" : (part ?? path)
+}
+const shortly = (value: unknown): string => String(value).replaceAll("https://cdn.example.com/", "")
+
+/**
+ * What one run carries of its canvas, as one line: every file and every word that
+ * came over a wire or stood in the node, by the part of the request it is in. A
+ * step without a request says what it hands on; a run that sends nothing says so.
+ * The settings of a node are no part of it: each engine writes its own defaults.
+ */
+export function saysOf(type: string, run: RunReported): string {
+  if (!run.body) {
+    const made = run.refused === undefined ? madeListOf(run.makes) : []
+    return made.length > 0 ? `makes ${made.map(shortly).join(" + ")}` : "nothing"
+  }
+  const parts = new Map<string, string[]>()
+  for (const [path, value] of valuesOf(run.body)) {
+    if (typeof value !== "string" || !(path === "prompt" || path === "negativePrompt" || IS_OF_THE_CANVAS.test(value))) continue
+    const part = partOf(type, path)
+    parts.set(part, [...(parts.get(part) ?? []), shortly(value)])
+  }
+  const said = [...parts].sort(([a], [b]) => (a < b ? -1 : 1)).map(([part, values]) => `${part}=${values.join("+")}`)
+  return said.length > 0 ? said.join(" ") : "nothing of the canvas"
+}

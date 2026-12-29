@@ -1,12 +1,13 @@
-// @test-watches backend/src/services/workflow-engine/__tests__/fixtures/list-run-server-answers.json
+// @test-watches backend/src/services/workflow-engine/__tests__/fixtures/list-run-server-answers.json backend/src/lib/tutorial-seed/templates/*.json
 // @test-units-by-name holds the requests of every node type of the registry
 /**
  * What each run of a node sends when its own Run is pressed, on every canvas of
  * the case file: a list's run takes its own row, on the input the list is wired to.
  * The server's half: backend/src/services/workflow-engine/__tests__/list-runs-parity.test.ts.
  */
-import { readFileSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
+import { gzipSync } from "node:zlib"
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 
@@ -23,10 +24,10 @@ vi.mock("@/lib/audio-duration", async (importOriginal) => ({ ...(await importOri
 import { isFanInEdge } from "@nodaro/shared/nodes"
 
 import { NODE_DEFINITIONS, type WorkflowEdge, type WorkflowNode } from "@/types/nodes"
-import { shortNameOf } from "../../../../../../packages/render-rules/fixtures/held-results"
+import { holdingResults, shortNameOf } from "../../../../../../packages/render-rules/fixtures/held-results"
 import { LIST_RUN_CASES } from "../../../../../../packages/render-rules/fixtures/list-run-cases"
 import { gatheringCases, inputCases, nameOf, ofList, single, throughTeleports, valueOf, type GeneratedCanvas, type InputCase, type InputsByType } from "../../../../../../packages/render-rules/fixtures/list-run-generated"
-import { runsDiffer } from "../../../../../../packages/render-rules/fixtures/list-run-sent"
+import { runsDiffer, saysOf } from "../../../../../../packages/render-rules/fixtures/list-run-sent"
 import { scaledTimeout } from "../../../../../../tools/vitest/ci-limits.mjs"
 
 import { resolveNodeInputs } from "../node-input-resolver"
@@ -138,3 +139,35 @@ it("what every kind of source hands a step that folds a list is what a workflow 
   const expected = Object.fromEntries(Object.entries(folded).map(([line, took]) => [line, line.startsWith("one image into ") ? took.replace(/(?<=rows-1,3:).*/, took.slice("unset:".length, took.indexOf(" "))) : took]))
   expect(lines).toEqual(expected)
 }, scaledTimeout(60_000))
+
+/** What the runs of one node carry of its canvas, a run after the other. */
+const carried = async (canvas: Parameters<typeof browserRunsOf>[0], asked: string): Promise<string> => {
+  const type = canvas.nodes.find(({ id }) => id === asked)!.type!
+  return (await browserRunsOf(canvas, asked)).map((run) => saysOf(type, run)).join(" | ")
+}
+/** Prints what a run on GitHub made, to be read off its log. */
+const print = (label: string, value: unknown): void => {
+  const packed = gzipSync(JSON.stringify(value)).toString("base64").match(/.{1,4000}/g) ?? []
+  console.log(packed.map((part, k) => `@@${label}#${k}/${packed.length}#${part}@@`).join("\n"))
+}
+const TEMPLATES = join(__dirname, "../../../../../../backend/src/lib/tutorial-seed/templates")
+
+it("prints what an own Run sends", async () => {
+  const [one, rows, templates, settings]: Array<Record<string, unknown>> = [{}, {}, {}, {}]
+  for (const of of inputCases(inputs).filter(({ type }) => EXECUTABLE_TYPES.has(type))) {
+    one![nameOf(of)] = await carried(single(of, inputs, valueOf(of.kind, "a")), "run")
+    rows![nameOf(of)] = await carried(ofList(of, inputs, ["a", "", "c"].map((name) => (name === "" ? "" : valueOf(of.kind, name)))), "run")
+  }
+  print("editor-one", one)
+  print("editor-rows", rows)
+  for (const file of readdirSync(TEMPLATES).filter((name) => name.endsWith(".json"))) {
+    const { slug, nodes, edges } = JSON.parse(readFileSync(join(TEMPLATES, file), "utf8")) as { slug: string; nodes: Array<{ id: string; type: string; data: Record<string, unknown> }>; edges: Array<{ source: string; target: string }> }
+    const held = holdingResults(nodes)
+    const lines: string[] = []
+    for (const { id, type } of held) if (EXECUTABLE_TYPES.has(type)) lines.push(`${id}:${await carried({ nodes: held, edges }, id)}`)
+    templates![slug] = lines.join("\n")
+  }
+  print("editor-templates", templates)
+  for (const type of Object.keys(inputs)) if (EXECUTABLE_TYPES.has(type)) settings![type] = await browserRunsOf({ nodes: [{ id: "run", type, data: { prompt: "a typed fox" } }], edges: [] }, "run")
+  print("editor-settings", settings)
+}, scaledTimeout(600_000))

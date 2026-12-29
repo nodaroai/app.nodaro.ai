@@ -1,4 +1,4 @@
-// @test-watches backend/src/services/workflow-engine/__tests__/fixtures/list-run-server-answers.json
+// @test-watches backend/src/services/workflow-engine/__tests__/fixtures/list-run-server-answers.json backend/src/lib/tutorial-seed/templates/*.json
 // @test-units-by-name holds the requests of every node type of the registry
 /**
  * What each run of a node sends on the server, on every canvas of the case
@@ -9,17 +9,18 @@
  * The answers it keeps (`UPDATE_LIST_RUN_ANSWERS=1` writes them) are what both
  * engines are compared by where no request is written down.
  */
-import { readFileSync, writeFileSync } from "node:fs"
+import { readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { gzipSync } from "node:zlib"
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 
 import { isFanInEdge } from "@nodaro/shared/nodes"
 
-import { shortNameOf } from "../../../../../packages/render-rules/fixtures/held-results.js"
+import { holdingResults, shortNameOf } from "../../../../../packages/render-rules/fixtures/held-results.js"
 import { LIST_RUN_CASES } from "../../../../../packages/render-rules/fixtures/list-run-cases.js"
 import { gatheringCases, inputCases, nameOf, namedByInput, ofList, separate, single, throughTeleports, valueOf, type GeneratedCanvas, type InputCase, type InputsByType } from "../../../../../packages/render-rules/fixtures/list-run-generated.js"
-import { runsDiffer } from "../../../../../packages/render-rules/fixtures/list-run-sent.js"
+import { runsDiffer, saysOf } from "../../../../../packages/render-rules/fixtures/list-run-sent.js"
 import { scaledTimeout } from "../../../../../tools/vitest/ci-limits.mjs"
 import { NODE_HANDLES } from "../../../lib/mcp/generated/node-handles.js"
 import { foldedBy, serverRunsOf } from "./list-run-requests.js"
@@ -32,6 +33,12 @@ interface Answers {
   readonly folded: Readonly<Record<string, string>>
   /** By node type: a List of three rows, the second blank, on each of its inputs. */
   readonly lists: Readonly<Record<string, string>>
+  /** By input and kind of value: what the run of one value there carries of its canvas. The editor's own Run carries the same. */
+  readonly one: Readonly<Record<string, string>>
+  /** The same of a List of three rows, the second blank: a short name for what its runs carry. */
+  readonly rows: Readonly<Record<string, string>>
+  /** By template: a short name for what each of its nodes carries, as `id:name`. */
+  readonly templates: Readonly<Record<string, string>>
 }
 
 const inputs: InputsByType = Object.fromEntries(Object.entries(NODE_HANDLES).map(([type, handles]) => [type, handles.inputs]))
@@ -52,6 +59,21 @@ const folded = (): Record<string, string> => {
 const [a, blank, c] = ["a", "", "c"]
 const valuesFor = (of: InputCase): string[] => [a!, blank!, c!].map((name) => (name === "" ? "" : valueOf(of.kind, name)))
 const lists = (): Record<string, string> => namedByInput(inputs, (of) => shortNameOf(serverRunsOf(ofList(of, inputs, valuesFor(of)), "run")))
+/** What the runs of one node carry of its canvas, a run after the other. */
+const carried = (canvas: Parameters<typeof serverRunsOf>[0], asked: string): string => {
+  const type = canvas.nodes.find(({ id }) => id === asked)!.type
+  return serverRunsOf(canvas, asked).map((run) => saysOf(type, run)).join(" | ")
+}
+const one = (): Record<string, string> => Object.fromEntries(inputCases(inputs).map((of) => [nameOf(of), carried(single(of, inputs, valueOf(of.kind, "a")), "run")]))
+const rows = (): Record<string, string> => Object.fromEntries(inputCases(inputs).map((of) => [nameOf(of), carried(ofList(of, inputs, valuesFor(of)), "run")]))
+
+const TEMPLATES = join(__dirname, "../../../lib/tutorial-seed/templates")
+type Template = { slug: string; nodes: Array<{ id: string; type: string; data: Record<string, unknown> }>; edges: Array<{ source: string; target: string }> }
+const templates = (): Record<string, string> => Object.fromEntries(readdirSync(TEMPLATES).filter((file) => file.endsWith(".json")).map((file) => {
+  const { slug, nodes, edges } = JSON.parse(readFileSync(join(TEMPLATES, file), "utf8")) as Template
+  const held = holdingResults(nodes)
+  return [slug, held.filter(({ type }) => type !== "sticky-note" && type !== "group").map(({ id }) => `${id}:${carried({ nodes: held, edges }, id)}`).join("\n")]
+}))
 const answers = (): Answers => JSON.parse(readFileSync(FILE, "utf8")) as Answers
 
 beforeAll(() => {
@@ -65,7 +87,7 @@ afterAll(() => {
 
 if (IS_WRITING) {
   it("the answers are written down", () => {
-    writeFileSync(FILE, `${JSON.stringify({ folded: folded(), lists: lists() } satisfies Answers, null, 1)}\n`)
+    writeFileSync(FILE, `${JSON.stringify({ folded: folded(), lists: lists(), one: one(), rows: rows(), templates: templates() } satisfies Answers, null, 1)}\n`)
   }, scaledTimeout(300_000))
 }
 
@@ -132,6 +154,18 @@ describe.skipIf(IS_WRITING)("on every input of every node type", () => {
     expect(differing((of) => throughTeleports(ofList(of, inputs, valuesFor(of), { outputMode: "item", itemIndex: "2" }), isFrozen), (of) => [one(of, "c")])).toEqual([])
   }, scaledTimeout(120_000))
 })
+
+/** Prints what a run on GitHub made, to be read off its log. */
+const print = (label: string, value: unknown): void => {
+  const packed = gzipSync(JSON.stringify(value)).toString("base64").match(/.{1,4000}/g) ?? []
+  console.log(packed.map((part, k) => `@@${label}#${k}/${packed.length}#${part}@@`).join("\n"))
+}
+it("prints what the server sends", () => {
+  print("server-one", one())
+  print("server-rows", rows())
+  print("server-templates", templates())
+  print("server-settings", Object.fromEntries(Object.keys(inputs).map((type) => [type, serverRunsOf({ nodes: [{ id: "run", type, data: { prompt: "a typed fox" } }], edges: [] }, "run")])))
+}, scaledTimeout(300_000))
 
 describe.skipIf(IS_WRITING)("what is kept", () => {
   it("what every kind of source hands a step that folds a list", () => {
