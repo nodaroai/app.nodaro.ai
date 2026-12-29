@@ -67,6 +67,7 @@ import { buildNodeRefMap } from "@/lib/node-refs"
 import { expandWiredCharacterRefsForVideo } from "@/lib/video-prompt-assembly"
 import { framesOfRun, getListFanOutForNode, referencePicturesOfRun, resolveNodeInputs, type FrontendResolvedInputs } from "@/components/editor/workflow-editor/node-input-resolver"
 import { pricedGraph } from "@/lib/priced-graph"
+import { itemsOnWireOf } from "@/lib/run-counts"
 import { NO_RERUNS, runPricedOf } from "@/lib/run-engine"
 import { seedanceRefQuoteKey } from "@/lib/seedance-ref-quote-key"
 import { routeTaskTypeSwitchesNow } from "@/lib/surface-availability"
@@ -141,6 +142,24 @@ function inputsOfRun(node: WorkflowNode, nodes: WorkflowNode[], edges: WorkflowE
   return resolveNodeInputs(node, nodes, edges, row, row === undefined ? undefined : lists?.wireIds)
 }
 
+/** The nodes that pass on what others made, and make nothing of their own. */
+const HANDS_ON = new Set(["group", "collect", "list", "filter-list", "sort-list", "merge-lists", "deduplicate", "selector"])
+
+/** Whether a wire's node hands on what a run of `rerunIds` makes anew: its own, or that of a node it passes on. */
+function bringsNew(wire: WorkflowEdge, nodes: readonly WorkflowNode[], edges: readonly WorkflowEdge[], rerunIds: ReadonlySet<string>): boolean {
+  if (rerunIds.size === 0) return false
+  const met = new Set([wire.source])
+  // A Set hands out what is added to it while it is walked.
+  for (const id of met) {
+    if (rerunIds.has(id)) return true
+    const type = nodes.find((n) => n.id === id)?.type
+    if (!HANDS_ON.has(type ?? "")) continue
+    for (const edge of edges) if (edge.target === id) met.add(edge.source)
+    if (type === "group") for (const one of nodes) if (one.parentId === id) met.add(one.id)
+  }
+  return false
+}
+
 /** The most runs whose clips are told apart: more than a node has groups. */
 const CLIPS_TOLD_APART = 64
 
@@ -178,7 +197,7 @@ export function runsQuotedApart(
 
   const lists = getListFanOutForNode(node, graphNodes, edges)
   // A clip that the run makes anew is known to none of its runs.
-  const readable = edges.filter((e) => e.target !== node.id || !rerunIds.has(e.source))
+  const readable = edges.filter((e) => e.target !== node.id || !bringsNew(e, graphNodes, edges, rerunIds))
   const told = new Set<string>()
   return (row) => {
     // The groups are full long before: the runs left over cost the dearest of them.
@@ -269,10 +288,12 @@ export function seedanceRefQuoteRequest(
   if (!billsClips && !(forRun && isRoutableVideoModel(provider))) return undefined
 
   // Resolve only the wires whose clip is already what the run will send.
-  const stale = new Set(clipEdges.filter((e) => rerunIds.has(e.source)).map((e) => e.id))
+  const isNew = (e: WorkflowEdge) => bringsNew(e, nodes as WorkflowNode[], edges, rerunIds)
+  const stale = new Set(clipEdges.filter(isNew).map((e) => e.id))
   const readable = edges.filter((e) => !stale.has(e.id))
+  const onlyWire = (wire: WorkflowEdge) => edges.filter((e) => e.target !== node.id || e.id === wire.id)
   const isBare = (wire: WorkflowEdge) => {
-    const { startFrameUrl, endFrameUrl, imageUrl, referenceImageUrls } = resolveNodeInputs(node, nodes as WorkflowNode[], [wire])
+    const { startFrameUrl, endFrameUrl, imageUrl, referenceImageUrls } = inputsOfRun(node, nodes as WorkflowNode[], onlyWire(wire))
     return !startFrameUrl && !endFrameUrl && !imageUrl && !referenceImageUrls?.length
   }
   const found = withPicturesToCome(node.id, nodes, readable, rerunIds, isBare) as { nodes: WorkflowNode[]; edges: WorkflowEdge[] }
@@ -309,11 +330,18 @@ export function seedanceRefQuoteRequest(
     ? (inputs.referenceVideoUrls ?? []).filter((u): u is string => typeof u === "string" && u.length > 0)
     : inputs.videoUrl ? [inputs.videoUrl] : []
   // A clip not produced yet moves the price only where the price follows the clips.
-  const unknown = billsClips ? Math.max(0, clipEdges.length - wiredUrls.length) : 0
+  const clipsOnWire = itemsOnWireOf(nodes, rawEdges, rerunIds)
+  const bringsNone = (wire: WorkflowEdge) => {
+    if (stale.has(wire.id)) return true
+    const alone = inputsOfRun(node, nodes as WorkflowNode[], onlyWire(wire))
+    return !(isGeneration ? alone.referenceVideoUrls?.some(Boolean) : alone.videoUrl)
+  }
+  const drawn = (wire: WorkflowEdge) => rawEdges.find((e) => e.id === wire.id) ?? wire
+  const unknown = !billsClips ? 0 : clipEdges.filter(bringsNone).reduce((sum, wire) => sum + Math.max(1, clipsOnWire(drawn(wire))), 0)
   const pricedWiredUrls = subjectsPriced ? wiredUrls : wiredUrls.filter((u) => !runSubjectClips.includes(u))
   const urls = [...pricedWiredUrls, ...subjectClips.filter((c) => !pricedWiredUrls.includes(c))]
   if (urls.length === 0 && unknown === 0 && !soundtrack && !(forRun && asksServerWithoutClips(provider))) return undefined
-  const soundtrackAudioUrl = soundtrack
+  const soundtrackAudioUrl = soundtrack && !audioEdges.some(isNew)
     ? (inputs.referenceAudioUrls ?? []).find((u): u is string => typeof u === "string" && u.length > 0)
     : undefined
 
@@ -421,7 +449,7 @@ export function sendsPricedReferenceVideo(
   if (clipEdges.length === 0 || audioSoundtrackActive({ provider, audioSoundtrack, audioRefCount: into("audio").length })) return true
   const subjectClips = characterSubjectClips(node.id, nodes, edges, provider)
   if (subjectClips.length === 0) return true
-  if (clipEdges.some((e) => rerunIds.has(e.source))) return true
+  if (clipEdges.some((e) => bringsNew(e, nodes as WorkflowNode[], edges, rerunIds))) return true
   const inputs = resolveNodeInputs(node, nodes as WorkflowNode[], edges)
   const wiredUrls = (inputs.referenceVideoUrls ?? []).filter((u): u is string => typeof u === "string" && u.length > 0)
   if (wiredUrls.length < clipEdges.length) return true

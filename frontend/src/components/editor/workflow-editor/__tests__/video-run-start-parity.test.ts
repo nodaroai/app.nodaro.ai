@@ -250,13 +250,18 @@ describe("an Edit Video Pro's own Run sends its span in seconds, and its price i
   })
 })
 
-it.each(["group", "collect"])("a run from a %s's clip, or to its sound, is priced as one whose length is not known", (holder) => {
-  const asked = (medium: "video" | "audio", provider: string) => {
+// It was asked as one whose length is not known, from before a Group's clip reached the node's own Run: the quote names the very clip now.
+it.each(["group", "collect"])("a run from a %s's clip, or to its sound, is priced on the file it sends, and on one not known where the run makes it anew", (holder) => {
+  const asked = (medium: "video" | "audio", provider: string, isMadeAnew = false) => {
     const { nodes, edges } = draw(referencesFrom(holder, medium).graph, provider)
-    return seedanceRefQuoteRequest(nodes.find((n) => n.id === VIDEO_ID)!, nodes, edges, NO_RERUNS, true)
+    const member = nodes.find((n) => n.type?.startsWith("upload-"))!.id
+    return seedanceRefQuoteRequest(nodes.find((n) => n.id === VIDEO_ID)!, nodes, edges, isMadeAnew ? new Set([member, VIDEO_ID]) : NO_RERUNS, true)
   }
-  expect(asked("video", "seedance-2-5")).toMatchObject({ referenceVideoUrls: [], unknownReferenceVideos: 1 })
-  expect(asked("audio", "kling-4")).toMatchObject({ referenceVideoUrls: [], unknownSoundtrack: true })
+  expect(asked("video", "seedance-2-5")).toMatchObject({ referenceVideoUrls: ["https://cdn.example/1.mp4"] })
+  expect(asked("video", "seedance-2-5")!.unknownReferenceVideos).toBeUndefined()
+  expect(asked("audio", "kling-4")!.soundtrackAudioUrl).toBeDefined()
+  expect(asked("video", "seedance-2-5", true)).toMatchObject({ referenceVideoUrls: [], unknownReferenceVideos: 1 })
+  expect(asked("audio", "kling-4", true)).toMatchObject({ referenceVideoUrls: [], unknownSoundtrack: true })
 })
 
 describe("the editor quotes a server run as the server does", () => {
@@ -289,7 +294,7 @@ describe("the credits a node's own Run shows are the price of the requests it se
     return (id: string) => prices.get(id)
   })()
 
-  it.each(START_CASES.filter(({ nodes, browserSends }) => !browserSends && !nodes.some((n) => n.data.providers)))("$name", async (graph) => {
+  it.each(START_CASES.filter(({ nodes }) => !nodes.some((n) => n.data.providers)))("$name", async (graph) => {
     if (quotedRuns(graph).open) return
     await requestsOf(graph, PROVIDER)
     const { nodes, edges } = draw(graph, PROVIDER)

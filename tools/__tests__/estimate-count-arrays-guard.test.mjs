@@ -34,8 +34,10 @@ const FAN_OUT_COUNTS = /\b(?:graphRunsOf|serverRunsOf|runCounterOf|nodeRunsBy|no
 /** The pricing rules a count is handed to (by clip runs and counts), scanned whether or not they name a count. */
 const PRICED_BY_COUNT = [
   "frontend/src/lib/upstream-duration.ts",
-  // The lists a run hands on, and the groups of its equal runs: both by their counts.
+  // The lists a run hands on, and the groups of its equal runs with their prices: all by their counts.
+  "frontend/src/lib/priced-groups.ts",
   "packages/render-rules/src/counted-list.ts",
+  "packages/render-rules/src/group-prices.ts",
   "packages/render-rules/src/run-groups.ts",
   "packages/render-rules/src/video-utility-units.ts",
   "packages/shared/src/credit-estimators/",
@@ -49,8 +51,8 @@ const ALLOWED = new Map([
   // longer list stands beside it, it is filled past that one too, only while that one is no longer
   // than the constant LONGEST_LIST_OUTGROWN: never with a count multiplied through the graph.
   ["backend/src/ee/billing/credits.ts#withListItemCount: count", "the saved items of a stored List plus one, else held to the constant LONGEST_LIST_OUTGROWN"],
-  // The prompts of a video's runs, read one by one: the first MADE_ROWS_READ_AT_MOST of them at most.
-  ["backend/src/ee/billing/known-video-prompts.ts#wiredOn: length", "held to the constant MADE_ROWS_READ_AT_MOST"],
+  // The pictures one wire gives one run, each by a name of its own: the first ITEMS_NAMED_AT_MOST of them at most.
+  ["backend/src/ee/billing/minimax-h3-wired-pictures.ts#picturesOn: count - known.length", "held to the constant ITEMS_NAMED_AT_MOST"],
 ])
 
 const SOURCE = /^(?:backend\/src|frontend\/src|packages\/[^/]+\/src)\/.*\.[cm]?[jt]sx?$/
