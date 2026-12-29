@@ -14,6 +14,7 @@ import {
   parseSeedanceRefQuoteKey,
   isSeedanceRefQuoteKey,
 } from "../seedance-ref-quote"
+import "@/components/editor/workflow-editor/video-run-start"
 import type { WorkflowNode, WorkflowEdge } from "@/types/nodes"
 
 /**

@@ -36,7 +36,7 @@ import { speechPriceIdsFor } from "@/lib/speech-estimate"
 import { unitQuoteIdFor, upperUnits } from "@/lib/unit-quote"
 import { carriedEdges } from "./carried-edges"
 import { providerVariants } from "./node-run-count"
-import { runIdsOf, type RunEngine } from "./priced-run"
+import { runIdsOf, runsInBrowser, type RunEngine } from "./priced-run"
 import { runLinesUnpriced, type RunUnpriced } from "./run-unpriced"
 import { seedanceRefQuoteKeyFor } from "@/lib/seedance-ref-quote"
 import { groupsOfRuns, runsAreAlike, viewOfRuns, type RunView } from "@/lib/priced-groups"
@@ -412,7 +412,7 @@ export function estimateWholeRun(
 function wholeRunQuoteKeyOf(node: WorkflowNode, allNodes: WorkflowNode[], edges: WorkflowEdge[], rerunIds: ReadonlySet<string>): string | undefined {
   if (node.type !== "generate-video-pro") return seedanceRefQuoteKeyFor(node, allNodes, edges, rerunIds)
   const hasOpeningVideo = edges.some((e) => e.target === node.id && e.targetHandle === "videoReferences")
-  return videoProQuoteKey(withSettingsWired(node, allNodes, edges).data, hasOpeningVideo)
+  return videoProQuoteKey(withSettingsWired(node, allNodes, edges).data, hasOpeningVideo, !runsInBrowser(rerunIds))
 }
 
 /** A Pro video's run counted from its price rows (`countVideoPro`), and the rows among them that have no price here. */
