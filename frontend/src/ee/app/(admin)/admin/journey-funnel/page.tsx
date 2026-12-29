@@ -1,7 +1,6 @@
 import { useCallback, useId, useRef, useState } from "react"
 import { Loader2 } from "lucide-react"
-import { useJourneyFunnel } from "@/ee/components/admin/journey/api"
-import { israelDay } from "@/ee/components/admin/journey/format"
+import { useJourneyFunnel, usePaymentPeriod } from "@/ee/components/admin/journey/api"
 import { numbersOn } from "@/ee/components/admin/numbers/api"
 import { LanguageToggle, useNumbersLanguage } from "@/ee/components/admin/numbers/language"
 import { RetentionPanel } from "@/ee/components/admin/numbers/retention-table"
@@ -9,7 +8,7 @@ import { SourceValueTable } from "@/ee/components/admin/numbers/source-value-tab
 import { channelLabel, FUNNEL_CHANNEL_CHIPS } from "@/ee/components/admin/journey/channels"
 import type { AccountWindow, FunnelFilters as Filters, FunnelView } from "@/ee/components/admin/journey/types"
 import { FunnelChart } from "./funnel-chart"
-import { DROP_AFTER, DROP_TEXT, dayLabel, growthText, inputDay, rangeOfDays } from "./funnel-copy"
+import { dayLabel, growthText, inputDay, rangeOfDays } from "./funnel-copy"
 import { useDeploymentPayerMode } from "../users/user-admin-helpers"
 import { FunnelFilters, RangeInputs, type FunnelFilterState } from "./funnel-filters"
 import { AccountFunnelSection, WindowButtons } from "./account-funnel"
@@ -40,9 +39,9 @@ function ChannelCards({ cards }: { readonly cards: FunnelView["cards"] }) {
   return (
     <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
       <Card
-        label="Pays the most"
+        label="Highest paying accounts per visitor"
         value={bestPaying ? channelLabel(bestPaying.channel) : "Not enough data"}
-        hint={bestPaying ? `${bestPaying.paid.toLocaleString("en-US")} of ${bestPaying.visitors.toLocaleString("en-US")} visitors paid` : "No channel has paying visitors yet"}
+        hint={bestPaying ? `${bestPaying.paid.toLocaleString("en-US")} paying accounts · ${bestPaying.visitors.toLocaleString("en-US")} visitors` : "No channel has paying visitors yet"}
       />
       <Card
         label="Brings the most people"
@@ -58,23 +57,30 @@ function ChannelCards({ cards }: { readonly cards: FunnelView["cards"] }) {
   )
 }
 
-function BiggestDrop({ view }: { readonly view: FunnelView }) {
-  const drop = view.biggestDrop
-  if (!drop) return null
+function Payments({ range }: { range: { from: string; to: string } }) {
+  const { data, error } = usePaymentPeriod(range)
   return (
-    <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 space-y-1">
-      <p className="font-semibold text-destructive">The biggest drop: {DROP_AFTER[drop.from]}</p>
-      <p className="text-sm">
-        {DROP_TEXT[drop.to]} {drop.lost.toLocaleString("en-US")} people in this range. This is the step to fix first.
-      </p>
-    </div>
+    <section aria-label="Payments by payment date" className="space-y-3">
+      <h2 className="text-lg font-semibold">Payments by payment date</h2>
+      <p className="text-sm text-muted-foreground">Verified purchases on the selected UTC dates, including accounts created earlier. Staff and test payments are excluded. Later refunds do not erase a purchase.</p>
+      {error ? <p role="alert">Payment totals unavailable. Try again shortly.</p> : !data ? <p>Loading payments…</p> : (
+        <>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            <Card label="First-time subscribers" value={String(data.firstSubscribers)} hint={`Signed up earlier · ${data.earlierSignups} · Signed up in range · ${data.recentSignups}`} />
+            <Card label="Repeat subscription payments" value={String(data.repeatPayments)} hint="Renewals, paid plan changes and returning subscribers" />
+            <Card label="Credit top-ups" value={String(data.topUps)} hint="Separate purchases, including automatic top-ups" />
+          </div>
+          {data.unverified > 0 && <p role="status">{data.unverified} unverified payment records excluded from these totals.</p>}
+        </>
+      )}
+    </section>
   )
 }
 
 /** From when visits are recorded, and for whom: an earlier range cannot show more. */
 function visitsNote(visitsSince: string | null): string {
   const who = "only for visitors who said yes. A range that starts earlier shows the same numbers."
-  return visitsSince ? `Visits are recorded from ${israelDay(visitsSince)} and ${who}` : `Visits are recorded ${who}`
+  return visitsSince ? `Visits are recorded from ${dayLabel(visitsSince)} and ${who}` : `Visits are recorded ${who}`
 }
 
 /**
@@ -126,17 +132,19 @@ export default function AdminJourneyFunnelPage() {
       />
       {!range && <p className="text-sm text-destructive">The range must end on or after the day it starts.</p>}
       <p className="text-sm text-muted-foreground">
-        Days are UTC days in every section.
+        The date filter uses UTC days.
         {startsAtCounter && state.fromDay === startsAtCounter && ` The range starts on ${dayLabel(startsAtCounter)}, the first whole day the visitor counter has; pick an earlier day to see the accounts before it.`}
       </p>
 
+      {range && <Payments range={range} />}
+
       <div className="space-y-1">
         <WindowButtons days={window} onWindow={setWindow} />
-        <p className="text-xs text-muted-foreground">Every step after sign-up on this page is counted within these days of signing up.</p>
+        <p className="text-xs text-muted-foreground">This window applies to signup steps only. Payments above always use the selected dates.</p>
       </div>
 
       <p className="text-sm text-muted-foreground" data-testid="compare-note">
-        Every number is set against the same days 7, 14 and 21 days before (&ldquo;7d +12%&rdquo; is 12% more than 7 days before). Comparing percentages, a step that has a rate on the step before it is compared by that rate, in a line that starts with &ldquo;rate&rdquo; (40% after 50% is −20%, even when the count doubled); a number with no rate is compared by its count. The earlier accounts are read as they stood 7, 14 and 21 days ago, so both sides have had the same time to take each step.
+        The comparisons below use the same days 7, 14 and 21 days before (&ldquo;7d +12%&rdquo; is 12% more than 7 days before). Comparing percentages, a step with a percentage is compared by that rate, in a line that starts with &ldquo;rate&rdquo; (40% after 50% is −20%, even when the count doubled); a number with no rate is compared by its count. The earlier accounts are read as they stood 7, 14 and 21 days ago, so both sides have had the same time to take each step.
         {endsToday && " Today is not over yet, while the earlier days it is set against are whole days."}
       </p>
       {references.length > 0 && <CompareControls compare={compare} onChange={setCompare} />}
@@ -156,7 +164,7 @@ export default function AdminJourneyFunnelPage() {
           <div>
             <h2 id={consentedId} className="text-lg font-semibold">Visitors who allowed tracking</h2>
             <p className="text-sm text-muted-foreground">
-              Everyone whose first visit in the range above matches the filters, and how many of them reached each step in it.
+              Visitors and linked accounts are different units. Each action counts distinct linked accounts during these dates, in any order. Paid includes subscriptions and credit purchases.
             </p>
             {view && <p className="text-sm text-muted-foreground">{visitsNote(view.visitsSince)}</p>}
           </div>
@@ -177,7 +185,7 @@ export default function AdminJourneyFunnelPage() {
           // An earlier answer shown while the new one loads is dimmed, so it is never read as the new range's.
           <div aria-busy={isPlaceholderData} className={`space-y-6 transition-opacity ${isPlaceholderData ? "opacity-60" : ""}`}>
             <FunnelChart view={view} />
-            <BiggestDrop view={view} />
+
             <ChannelCards cards={view.cards} />
             <p className="text-xs text-muted-foreground">
               A visitor counts under the channel of their first visit in the range. Each step is counted on its own, so a person who paid without taking the free credits still counts as paid. The cards compare every channel over the whole range, whatever the filters; growth is on the same number of days before it.

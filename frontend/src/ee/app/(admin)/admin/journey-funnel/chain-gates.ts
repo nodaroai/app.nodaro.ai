@@ -58,10 +58,10 @@ export const GATE_ORDER: readonly GateKey[] = [
 const CHAIN_LABELS: Readonly<Record<AccountStepKey, string>> = {
   ...ACCOUNT_STEP_LABELS,
   signed_up: "Signed up (new accounts)",
-  first_generation: "Then made a first video or image",
+  first_generation: "Then requested a run",
   pricing_opened: "Then opened pricing",
   checkout_started: "Then opened checkout",
-  paid: "Then paid",
+  paid: "Paid after all steps",
 }
 
 /** The last UTC day of the month a day is in (YYYY-MM-DD). */

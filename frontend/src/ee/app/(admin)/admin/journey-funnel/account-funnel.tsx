@@ -9,7 +9,7 @@ import type { Reference } from "./compare"
 import { Deltas, type EarlierCompare, type EarlierValue } from "./deltas"
 import { useEarlierChains, type EarlierChain } from "./references"
 import { BAR_TONES } from "./funnel-chart"
-import { ACCOUNT_DROP_AFTER, ACCOUNT_STEP_LABELS, accountStepRows, barWidths, coverageText, rateText } from "./funnel-copy"
+import { ACCOUNT_STEP_LABELS, accountStepRows, barWidths, coverageText, rateText } from "./funnel-copy"
 
 const WINDOWS: readonly AccountWindow[] = [7, 14, 30]
 
@@ -59,7 +59,7 @@ function AccountSteps({ view, earlier, compare }: { readonly view: AccountFunnel
   const widths = barWidths(
     rows.map((r) => r.barCount),
     undefined,
-    rows.map((r) => r.coverage === "whole"),
+    rows.map(() => false),
   )
   return (
     <div className="rounded-lg border bg-card p-6 flex flex-col items-center gap-3" role="list" aria-label="Account steps">
@@ -81,7 +81,7 @@ function AccountSteps({ view, earlier, compare }: { readonly view: AccountFunnel
             </div>
             {i > 0 && coverage !== "none" && (
               <p className="flex flex-wrap justify-center gap-x-3 text-sm text-muted-foreground">
-                {rate !== null && <span>{rateText(rate)}</span>}
+                {rate !== null && <span>{rateText(rate, "signups")}</span>}
                 {note && <span className="italic">{note}</span>}
                 {ever && <span className="text-xs">ever: {fmt(ever.count)}</span>}
               </p>
@@ -89,6 +89,7 @@ function AccountSteps({ view, earlier, compare }: { readonly view: AccountFunnel
             <Deltas
               current={whole ? step.count : null}
               earlier={earlierOf(earlier, step.key)}
+              rateBase="signups"
               rate={{ current: rate, earlier: earlierRatesOf(earlier, step.key, of) }}
               compare={compare}
               className="justify-center"
@@ -109,19 +110,6 @@ function Unfinished({ view }: { readonly view: AccountFunnelView }) {
     <p className="text-sm text-muted-foreground">
       {fmt(view.unfinished)} of these accounts signed up less than {view.window} days ago; their steps can still grow.
     </p>
-  )
-}
-
-function AccountDrop({ view }: { readonly view: AccountFunnelView }) {
-  const drop = view.biggestDrop
-  if (!drop) return null
-  return (
-    <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 space-y-1">
-      <p className="font-semibold text-destructive">The biggest drop: {ACCOUNT_DROP_AFTER[drop.from]}</p>
-      <p className="text-sm">
-        {fmt(drop.lost)} accounts reached &ldquo;{ACCOUNT_STEP_LABELS[drop.from]}&rdquo; and not &ldquo;{ACCOUNT_STEP_LABELS[drop.to]}&rdquo; within {view.window} days of signing up. This is the step to fix first.
-      </p>
-    </div>
   )
 }
 
@@ -197,7 +185,7 @@ export function AccountFunnelSection({
         <div>
           <h2 id={headingId} className="text-lg font-semibold">From sign-up to payment: every account</h2>
           <p className="text-sm text-muted-foreground">
-            Every account that signed up in the range, and how many of them reached each step within {view?.window ?? days} days of signing up. &ldquo;ever&rdquo; is at any time since.
+            Each percentage is a share of accounts created in the selected dates. Actions can happen in any order within {view?.window ?? days} days of signup, even after the selected dates. Paid includes subscriptions and credit purchases. &ldquo;ever&rdquo; is at any time since.
           </p>
         </div>
         {isFetching && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Loading" />}
@@ -222,7 +210,7 @@ export function AccountFunnelSection({
           <p className="text-xs text-muted-foreground">
             The two numbers under the free credits can overlap, so they are never added up. A step recorded only from some day on says so, &ldquo;counted since&rdquo; that day or &ldquo;not measured yet&rdquo;; it gets no rate, and the step after it is compared with the last step counted over the whole range.
           </p>
-          <AccountDrop view={view} />
+
           <AccountWeeks weeks={view.weeks} days={view.window} measured={view.weeksMeasured} />
         </div>
       ) : null}
