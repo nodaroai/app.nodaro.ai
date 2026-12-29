@@ -90,6 +90,10 @@ function handsOnPicture(source: EstimateGraphNode, pip: string | null | undefine
   return hands
 }
 
+/** Whether an output is the pictures of a Group or a feed, which `brought` counts by themselves where they are wired straight in. */
+const isWholeSet = ({ type }: EstimateGraphNode, pip: string | null | undefined): boolean =>
+  type === "group" || type === "collect" ? parseGroupHandle(pip) === "image" : SCRAPERS.has(type ?? "") && (pip === "image" || (type === "site-capture" && !pip))
+
 /** The outputs behind this one are asked in turn, each once: a chain may be as long as its graph, or a ring. */
 function isPictureOutput(source: EstimateGraphNode, pip: string | null | undefined, graph: WiredImageGraph): boolean {
   const [nodeOf, into] = [nodesOf(graph.nodes), wiresInto(graph.edges)]
@@ -104,6 +108,7 @@ function isPictureOutput(source: EstimateGraphNode, pip: string | null | undefin
       const behind = nodeOf(wire.source)
       if (!behind || met.has(key) || !found(wire)) continue
       met.add(key)
+      if (isWholeSet(behind, wire.sourceHandle)) return true
       asked.push({ source: behind, pip: wire.sourceHandle })
     }
   }
@@ -205,8 +210,7 @@ function brought(wire: FanOutGraphEdge, { source, pip }: HandedBy, edits: false 
     const held = pro3DRenderShotStills(listOf(data.generatedResults)[Number(data.activeResultIndex ?? 0)]).length
     return { references: held || Number(graph.rerunIds?.has(source.id) ?? false) }
   }
-  if (type === "group" || type === "collect") return parseGroupHandle(pip) === "image" ? { references: graph.itemsOnWire(wire) } : NOTHING
-  if (SCRAPERS.has(type)) return pip === "image" || (type === "site-capture" && !pip) ? { references: graph.itemsOnWire(wire) } : NOTHING
+  if (type === "group" || type === "collect" || SCRAPERS.has(type)) return isWholeSet(source, pip) ? { references: graph.itemsOnWire(wire) } : NOTHING
 
   const input = wire.targetHandle ?? ""
   // A Bundle on Image is the picture to work on, and further ones to look at.

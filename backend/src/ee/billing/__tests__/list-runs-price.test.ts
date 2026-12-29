@@ -234,10 +234,12 @@ describe("on any graph", () => {
     expect(wrong.length, wrong.slice(0, 12).join("\n")).toBe(0)
   }, scaledTimeout(120_000))
 
+  /** Rarer shapes: an older List, a chain of Teleports left out of the run, a feed that fills a column. */
+  const FOUND = [504, 1269, 1591, 2602]
   /** The same graphs into an image that is priced by the pictures it gets: every one of them is a reference. */
   it.each([["GPT Image 2.6 Flare", "gpt-image-2-6-flare"], ["Flux 2 Pro", "flux-2-pro"], ["Ideogram 4.6 Dev", "ideogram-4-6-dev"]])("an image on %s is never shown below what its runs hold", async (_name, provider) => {
     const wrong: string[] = []
-    for (let seed = FROM; seed < FROM + GRAPHS; seed++) {
+    for (const seed of [...FOUND, ...Array.from({ length: GRAPHS }, (_, i) => FROM + i)]) {
       const drawn = randomStartGraph(seed)
       const wires = drawn.wires.map((one) => (one.target === VIDEO_ID && one.targetHandle !== "prompt" ? { ...one, targetHandle: "references" } : one))
       const nodes = drawn.nodes.map((n) => (n.id === VIDEO_ID ? { ...n, type: "generate-image", data: { prompt: "a fox", provider } } : n))
