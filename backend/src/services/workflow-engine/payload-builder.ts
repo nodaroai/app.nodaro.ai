@@ -4680,7 +4680,9 @@ function buildPayloadOf(
         videoRefCount: 0,
         audioRefCount: 0,
       })
-      const sxUpstreamRef = (typeof resolvedInputs.referenceImageUrls === "string"
+      // The picture on Reference is the reference, whichever wire was drawn first; one on an input that names no place for it stands in where Reference has none.
+      const sxOnReference = resolvedInputs.wiredPictures?.find(({ targetHandle }) => targetHandle === "image")?.url
+      const sxUpstreamRef = sxOnReference ?? (typeof resolvedInputs.referenceImageUrls === "string"
         ? resolvedInputs.referenceImageUrls
         : Array.isArray(resolvedInputs.referenceImageUrls)
           ? resolvedInputs.referenceImageUrls[0]
@@ -5468,7 +5470,8 @@ function buildPayloadOf(
           jobId,
           provider: VIDEO_RETAKE_MODEL,
           video: resolvedInputs.videoUrl || (data.videoUrl as string | undefined),
-          prompt: promptFor("video-retake"),
+          // What is wired to Look, words and pickers, follows the prompt, as in the node's own Run.
+          prompt: appendPromptHints(promptFor("video-retake"), collectCinematographyHints(node.id, buildCtx, { surface: "video" })) || undefined,
           retake_start_time: data.retakeStartTime as number | undefined,
           retake_duration: ltxRetakeDurationSec(data.retakeDuration),
           retake_mode: data.retakeMode as string | undefined,

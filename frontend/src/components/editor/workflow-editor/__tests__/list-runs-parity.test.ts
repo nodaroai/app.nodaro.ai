@@ -150,8 +150,6 @@ const ANSWERS = JSON.parse(readFileSync(join(__dirname, "../../../../../../backe
  * beginning of the case's name, and why. One that no longer differs has to go.
  */
 const DIFFERS_ON: ReadonlyArray<readonly [cases: RegExp, why: string]> = [
-  [/^switchx, image on prompt, beside every/, "beside a picture on Reference the own Run sends that one, a workflow run the one on Prompt"],
-  [/^video-retake, text on look/, "the own Run says the words of a Text on Look, a workflow run leaves them out"],
   [/^suno-(?:cover|extend), audio on voice/, "no file can be wired to that input; a workflow run says its address"],
   [/^suno-generate, text on field-midiUrl/, "the own Run refuses words where the address of a file belongs"],
   [/^(?:generate-3d-scene|pro-3d-render), text on references/, "words on an input for files"],
