@@ -10,7 +10,7 @@ import { STATIC_CREDIT_COSTS } from "../credits.js"
  * Wan 2.7 image-to-video and text-to-video (migration 999017): one row per second,
  * 2-15 s, at each size, by the per-second ladder rule every KIE model priced
  * per second follows (rounded up to the next 10). Wan 2.7 VideoEdit (migration
- * 999113) has the same rows for the seconds it renders, 2-10 s: a second of an
+ * 999115) has the same rows for the seconds it renders, 2-10 s: a second of an
  * edit costs what a second of a new clip does.
  */
 const SIZES = ["720p", "1080p"] as const

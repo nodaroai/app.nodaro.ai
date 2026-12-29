@@ -7,7 +7,7 @@
  *
  * The figures are written out here rather than computed from the table's own
  * constants, so a slipped rate fails: base credits per second of audio, each
- * row rounded up to the next 10. Migration 999115 seeds the same rows
+ * row rounded up to the next 10. Migration 999117 seeds the same rows
  * (static-costs-match-migrations.test.ts).
  */
 import { readFileSync, readdirSync } from "node:fs"

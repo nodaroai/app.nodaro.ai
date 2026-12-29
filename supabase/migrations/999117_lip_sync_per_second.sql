@@ -1,4 +1,4 @@
--- 999115: Volcengine lip sync and InfiniTalk are priced for every second of the
+-- 999117: Volcengine lip sync and InfiniTalk are priced for every second of the
 -- audio that drives them.
 --
 --   volcengine-lipsync:<N>s          one row per whole second of audio, 1-300 s

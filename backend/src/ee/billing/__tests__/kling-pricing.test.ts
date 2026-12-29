@@ -9,7 +9,7 @@
  *
  * The figures are written out here rather than computed from the table's own
  * constants, so a slipped rate fails: base credits per second of output (or of
- * audio), each row rounded up to the next 10. Migrations 999012 and 999116 seed
+ * audio), each row rounded up to the next 10. Migrations 999012 and 999118 seed
  * the same rows (static-costs-match-migrations.test.ts).
  */
 import { readFileSync, readdirSync } from "node:fs"
@@ -175,7 +175,7 @@ describe("the new rows of migration 999012", () => {
   })
 })
 
-describe("migration 999116, Kling 3 Omni from frames and reference images together", () => {
+describe("migration 999118, Kling 3 Omni from frames and reference images together", () => {
   const sql = migration("_kling_3_omni_frame_refs.sql")
 
   it("adds a row for each clip from both together, with the switches and the price of that clip (supabase/tests/kling-3-omni-frame-refs.behavior.sql proves it on a database)", () => {
