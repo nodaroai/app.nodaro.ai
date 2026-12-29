@@ -59,6 +59,7 @@ interface Prompts {
 type Pip = Pick<FanOutGraphEdge, "source" | "sourceHandle" | "data">
 /** What a wire gives the run that is asked about (`RunCounter.valueOnWire`, on its row). */
 export type ValueInRun = (wire: FanOutGraphEdge) => string | undefined
+const isDrawn = (wire: Pip | FanOutGraphEdge): wire is FanOutGraphEdge => "target" in wire
 type NodeData = Readonly<Record<string, unknown>>
 const dataOf = (node: EstimateGraphNode): NodeData => (node.data as NodeData | null | undefined) ?? {}
 
@@ -202,7 +203,7 @@ export function knownPromptMentions(node: EstimateGraphNode, nodes: readonly Est
   const columnOn = (source: EstimateGraphNode, wire: Pip | FanOutGraphEdge): Column | undefined => {
     const column = graph.column(source, wire)
     const asDrawn = drawn.get(wire) ?? wire
-    const value = column && inRun && "target" in asDrawn ? inRun(asDrawn) : undefined
+    const value = column && inRun && isDrawn(asDrawn) ? inRun(asDrawn) : undefined
     if (!column || value === undefined) return column
     const text = graph.said(value)
     return { rows: [text.mentions], all: text, filled: hasText(value) ? 1 : 0 }
