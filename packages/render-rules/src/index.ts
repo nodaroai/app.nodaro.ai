@@ -1062,7 +1062,9 @@ export { drivingLinkMedium, drivingPictureOf } from "./driving-item"
 export { firstListCell, savedListRows, savedStringList } from "./saved-string-list"
 export { savedScenes, scenePicture, scenePicturesOnWire, scenesOnWire, scriptSceneList } from "./script-scenes"
 // The runs of a node, as both engines make them of the graph: how often its lists run it, what each gets, and what a Generate Video starts from.
-export { pickedFrames, type RunGroup } from "./run-groups"
+export { pickedFrames, type RestOfRuns, type RunGroup } from "./run-groups"
+// What those runs cost together: every estimate adds a node's groups up here.
+export { creditsOfRuns, shapesOf } from "./group-prices"
 export type { NodeRuns } from "./node-run-lists"
 export type { RunCounter } from "./run-counter"
 export { withSettingsWired } from "./wired-settings"
