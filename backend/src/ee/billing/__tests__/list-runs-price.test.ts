@@ -196,6 +196,14 @@ describe("a node that lists run is shown at the sum of what its runs hold", () =
     expect(await shownFor(nodes, wires), `${held.join(" + ")} (${ids.join(", ")})`).toBe(sumOf(held))
   })
 
+  it("a picture in two of four rows: each run is shown as it is by itself", async () => {
+    const pictures = table("L", { P: ["image-url", [A, "", C, ""]], W: ["text", ["w", "x", "y", "z"]] })
+    const grok = clip({ provider: "grok-i2v" })
+    const [withOne, without] = [await shownFor([upload("U", A), grok], [wire("U.image", `${RUN}.startFrame`)]), await shownFor([grok], [])]
+    expect(without).toBeGreaterThan(withOne)
+    expect(await shownFor([pictures, grok], [row, start])).toBe(2 * withOne + 2 * without)
+  })
+
   /** Priced by the length of a wired file, which these estimates do not open: they take the longest there may be. */
   const BY_A_LENGTH_READ_LATE = /^(?:still-to-video|mask-composite|motion-transfer|sam-3|video-analysis)|-ref$/
 
