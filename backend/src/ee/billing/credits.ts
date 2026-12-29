@@ -7618,7 +7618,7 @@ function sumEstimatedNodes(
   /** What an earlier run left the nodes this one does not make (see `WorkflowEstimateOptions.handedOn`). */
   handedOn?: HandedOn,
 ): number {
-  const wires = runWireReadersOf(nodes, edges, rerunIds, undefined, undefined, prices.givenPictureIds, handedOn)
+  const wires = runWireReadersOf(nodes, edges, rerunIds, runsGiven(nodes, edges, rerunIds, prices.givenPictureIds, handedOn))
   const unitsOf: UnitsOf = (n, wired) => graphPricingUnits(n, nodes, wired, rerunIds, wires.measuredSec, undefined, (id) => prices.base(id))
   return nodes.reduce((sum, node) => {
     if (!include(node)) return sum
@@ -7810,17 +7810,15 @@ function runWireReadersOf(
   nodes: ReadonlyArray<EstimateNode>,
   edges: ReadonlyArray<EstimateEdge> | undefined,
   rerunIds: ReadonlySet<string>,
+  /** The runs of that graph (`runsGiven`). */
+  runs: GraphRuns,
   /** A listing's app inputs typed with no enumerable domain (`listingOpenValues`); a run estimate has none. */
   openSourceIds?: ReadonlySet<string>,
   /** A listing's media the app user replaces: no frame trim is read at their sample's rate. */
   replacedMediaIds: ReadonlySet<string> = new Set(),
-  /** The picture inputs filled before the run starts (`ChargedPriceTable.givenPictureIds`). */
-  givenPictureIds: ReadonlySet<string> = new Set(),
-  handedOn?: HandedOn,
 ): RunWireReaders {
   const fps = runWireFpsOf(nodes, edges)
   const trimFps = replacedMediaIds.size === 0 ? fps : runWireFpsOf(withoutReplacedShape(nodes, replacedMediaIds), edges)
-  const runs = runsGiven(nodes, edges, rerunIds, givenPictureIds, handedOn)
   return { sec: runWireLengthOf(nodes, edges, rerunIds), measuredSec: measuredWireLengthOf(nodes, edges, rerunIds, openSourceIds), knownSec: knownWireLengthOf(nodes, edges, rerunIds, openSourceIds), fps, trimFps, ...runs }
 }
 
@@ -9359,7 +9357,7 @@ function sumListingParts(
   /** The runs of a node on these wires, priced: of a video from what each starts from there, or all of them from `start`. */
   const runsOn = (kept: ReadonlyArray<EstimateEdge>, start?: VideoRunStart) => {
     const counted = runsGiven(nodes, kept, rerunIds, filled)
-    const wires: RunWireReaders = { ...runWireReadersOf(lengthNodes, kept, rerunIds, openValueNodeIds, replacedMediaIds, filled), ...counted, itemsOnWire }
+    const wires: RunWireReaders = { ...runWireReadersOf(lengthNodes, kept, rerunIds, counted, openValueNodeIds, replacedMediaIds), itemsOnWire }
     // The listing's own measured walk (a generated voice by its script, as Pitch & Tempo and Dubbing read it).
     const unitsOf: UnitsOf = (n, wired) => graphPricingUnits(n, lengthNodes, wired, rerunIds, utilityWireSec, replacedMediaIds, (id) => prices.base(id))
     // Several providers on one node: each its run reads, at its own price

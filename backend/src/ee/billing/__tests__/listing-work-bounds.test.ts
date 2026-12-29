@@ -125,9 +125,9 @@ describe("the work one listing takes", () => {
     expect({ priced, read, toldApart }).toEqual({
       // The saved settings, then the most a run costs at them and at each of the eight choices: a length, and a size or none (the model's own).
       priced: 1 + 1 + 8,
-      // For what each video starts from and for how many runs its lists make at each pricing; and for the most a run
+      // For the runs each node makes and what each of them starts from, once at each pricing; and for the most a run
       // costs, three times to tell the runs apart and once more for the videos without their pictures.
-      read: 2 + (3 + 3) * 9,
+      read: 1 + (1 + 3 + 1) * 9,
       toldApart: true,
     })
     // The first video at ten seconds and 1080p, every other as saved: each from text.
