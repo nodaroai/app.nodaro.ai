@@ -42,8 +42,9 @@ describe("a finished node outside the run", () => {
     expect(outputListOf(node, "json", graph)).toBeUndefined()
     expect(outputListOf(node, "json", graph, "filter-list")).toBeUndefined()
     expect(outputListOf(node, "video", graph)?.rows).toHaveLength(2)
-    // In a List's column too.
-    expect(heldNodeList(node, "json", "column")).toBeUndefined()
-    expect(heldNodeList(node, "video", "column")).toHaveLength(2)
+    // A List's column takes every clip the node made, and its transcript as one.
+    const twice = { ...node, data: { generatedResults: [{ url: CLIP }, { url: "https://cdn.example.com/b.mp4" }] } }
+    expect(heldNodeList(twice, "json", "column")).toBeUndefined()
+    expect(heldNodeList(twice, "video", "column")).toHaveLength(2)
   })
 })
