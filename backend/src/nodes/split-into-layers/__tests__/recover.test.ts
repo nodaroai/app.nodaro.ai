@@ -81,6 +81,20 @@ vi.mock("@/lib/reconcile/persistence.js", async (importOriginal) => ({
   makeOnTaskCreated: (jobId: string, kind: string) => async (taskId: string) => { kie.saved.push({ jobId, kind, taskId }) },
 }))
 
+// The one text call that puts layer names in English (lib/english-labels.ts): never reached by an all-English result.
+const llm = vi.hoisted(() => ({
+  structured: vi.fn(async (_req: Record<string, unknown>, _schema: unknown, _opts?: Record<string, unknown>): Promise<unknown> => { throw new Error("not expected") }),
+  keySet: vi.fn(() => true),
+}))
+vi.mock("@/lib/llm-client.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/llm-client.js")>()),
+  llmCompleteStructured: llm.structured,
+}))
+vi.mock("@/lib/llm/anthropic-availability.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/llm/anthropic-availability.js")>()),
+  localLlmKeySet: llm.keySet,
+}))
+
 const lane = vi.hoisted(() => ({
   base: vi.fn(async (id: string) => ({ "split-into-layers:1k:4": 40, "split-into-layers:1k:3": 31, "split-into-layers:1k:1": 13, "nano-banana-3-layers:2K:x3": 66 } as Record<string, number>)[id]),
   markFailed: vi.fn(async (_id: string, _input: Record<string, unknown>) => true),
@@ -106,7 +120,7 @@ import { PostProcessingError, isPostProcessingError } from "@/lib/post-processin
 import { reconcileKieJob } from "@/lib/reconcile/kie.js"
 import { tryInlineReconcile } from "@/workers/inline-reconcile.js"
 import { descriptor } from "../descriptor.generated.js"
-import { LAYER_STORE_ATTEMPTS } from "../recover.js"
+import { LAYER_DESCRIPTION_MAX, LAYER_ORIGINAL_MAX, LAYER_STORE_ATTEMPTS } from "../recover.js"
 import { worker } from "../worker.js"
 
 // What the route queues and writes for a run of 3 layers at 1K (route.ts).
@@ -161,6 +175,8 @@ beforeEach(() => {
   db.state.status = "processing"
   db.state.inputData = INPUT_DATA
   storage()
+  llm.keySet.mockReturnValue(true)
+  llm.structured.mockImplementation(async () => { throw new Error("not expected") })
 })
 
 describe("split-into-layers: the reconcile finishes the job from its saved task", () => {
@@ -325,5 +341,177 @@ describe("split-into-layers: the reconcile finishes the job from its saved task"
     expect(src("recover.ts")).toMatch(/export async function deliverLayerSplit\([\s\S]*?finalizeJobWithMedia\(/)
     expect(src("worker.ts")).toMatch(/\bdeliverLayerSplit\(/)
     expect(src("recover.ts")).toMatch(/export const recover: UnitRecover = [\s\S]*?\bdeliverLayerSplit\(/)
+  })
+})
+
+// The same finished task, its layers named and described in another language (one is already English).
+const FOREIGN_RESULT_JSON = {
+  resultObject: {
+    layers_data: [
+      { z_index: 0, size: "1024x1024", url: "https://kie/base.png" },
+      { z_index: 1, name: "标题", description: "图片顶部的标题文字", size: "800x200", url: "https://kie/l1.png" },
+      { z_index: 2, name: "Fox", description: "A red fox.", size: "500x400", url: "https://kie/l2.png" },
+      { z_index: 3, name: "树", url: "https://kie/l3.png" },
+    ],
+  },
+  resultUrls: ["https://kie/base.png", "https://kie/l1.png", "https://kie/l2.png", "https://kie/l3.png"],
+}
+const ENGLISH: Record<string, string> = { 标题: "Caption", 图片顶部的标题文字: "The caption text at the top of the picture", 树: "Tree" }
+/** The text model answers every label it is sent from `ENGLISH`. */
+const translates = () => llm.structured.mockImplementation(async (req) => {
+  const { items } = JSON.parse((req.messages as Array<{ content: string }>)[0]!.content) as { items: Array<{ index: number; text: string }> }
+  return { output: { translations: items.map((item) => ({ index: item.index, text: ENGLISH[item.text]! })) } }
+})
+type Labelled = { name?: string; description?: string; nameOriginal?: string; descriptionOriginal?: string }
+const labelsOf = (out: Record<string, unknown>) => (out.layerData as Labelled[]).map(({ name, description, nameOriginal, descriptionOriginal }) => ({ name, description, nameOriginal, descriptionOriginal }))
+
+describe("split-into-layers: layer names and descriptions are delivered in English", () => {
+  beforeEach(() => {
+    kie.poll.mockResolvedValue({ ...RECORD, resultJson: FOREIGN_RESULT_JSON })
+    vi.spyOn(console, "warn").mockImplementation(() => undefined)
+  })
+
+  it("the worker's delivery: the names' call and the descriptions' call, English in the layer data and the Library names, the model's words kept beside what was replaced", async () => {
+    translates()
+    await worker(job(), ctx)
+    const sent = llm.structured.mock.calls.map(([req]) => (JSON.parse((req.messages as Array<{ content: string }>)[0]!.content) as { items: Array<{ text: string }> }).items.map((item) => item.text))
+    // Only what is not English is sent: the fox's name and description are not.
+    expect(sent).toEqual([["标题", "树"], ["图片顶部的标题文字"]])
+    const out = completedFields().output_data
+    expect(labelsOf(out)).toEqual([
+      { name: "Caption", description: "The caption text at the top of the picture", nameOriginal: "标题", descriptionOriginal: "图片顶部的标题文字" },
+      { name: "Fox", description: "A red fox.", nameOriginal: undefined, descriptionOriginal: undefined },
+      { name: "Tree", description: undefined, nameOriginal: "树", descriptionOriginal: undefined },
+    ])
+    expect(out.libraryImages).toEqual([
+      { url: "https://r2/job-1-layers-1.png", name: "Caption" },
+      { url: "https://r2/job-1-layers-2.png", name: "Fox" },
+      { url: "https://r2/job-1-layers-3.png", name: "Tree" },
+    ])
+  })
+
+  it("the charge is the images stored, exactly as for a run whose names needed nothing: one hold row read, one commit, no refund", async () => {
+    translates()
+    await worker(job(), ctx)
+    expect(lane.base.mock.calls).toEqual([["split-into-layers:1k:4"]])
+    expect(shared.commit).toHaveBeenCalledTimes(1)
+    expect(committedCredits()).toBe(40)
+    expect(lane.refund).not.toHaveBeenCalled()
+    const foreign = { commit: shared.commit.mock.calls, uploads: shared.upload.mock.calls }
+
+    // The all-English run of the same picture: the same uploads and the same commit, and no text call.
+    vi.clearAllMocks()
+    kie.poll.mockResolvedValue(RECORD)
+    await worker(job(), ctx)
+    expect(llm.structured).not.toHaveBeenCalled()
+    expect({ commit: shared.commit.mock.calls, uploads: shared.upload.mock.calls }).toEqual(foreign)
+  })
+
+  it("the reconcile's delivery translates too: a job recovered from its saved task stores English names", async () => {
+    translates()
+    await reconcileKieJob(savedRow())
+    expect(claimant()).toBe("cron")
+    expect(llm.structured).toHaveBeenCalledTimes(2)
+    const out = completedFields().output_data
+    expect(labelsOf(out).map((l) => [l.name, l.nameOriginal])).toEqual([["Caption", "标题"], ["Fox", undefined], ["Tree", "树"]])
+    expect((out.libraryImages as Array<{ name: string }>).map((i) => i.name)).toEqual(["Caption", "Fox", "Tree"])
+    expect(committedCredits()).toBe(40)
+  })
+
+  it("a layer that cannot be stored is dropped with its translation: the names stay on their own layers", async () => {
+    translates()
+    storage({ failing: ["job-1-layers-2"] })
+    await worker(job(), ctx)
+    const out = completedFields().output_data
+    expect((out.layerData as Array<{ name: string; url: string }>).map((l) => [l.name, l.url])).toEqual([
+      ["Caption", "https://r2/job-1-layers-1.png"],
+      ["Tree", "https://r2/job-1-layers-3.png"],
+    ])
+    expect(committedCredits()).toBe(31)
+  })
+
+  it.each([
+    ["every text call fails", () => llm.structured.mockRejectedValue(new Error("provider down"))],
+    ["the text model answers nothing", () => llm.structured.mockResolvedValue({ output: { translations: [] } })],
+    ["no text provider is configured", () => llm.keySet.mockReturnValue(false)],
+  ])("%s: the run completes with the model's own words, charged the same, with no original fields", async (_what, arrange) => {
+    arrange()
+    await worker(job(), ctx)
+    const out = completedFields().output_data
+    expect(labelsOf(out)).toEqual([
+      { name: "标题", description: "图片顶部的标题文字", nameOriginal: undefined, descriptionOriginal: undefined },
+      { name: "Fox", description: "A red fox.", nameOriginal: undefined, descriptionOriginal: undefined },
+      { name: "树", description: undefined, nameOriginal: undefined, descriptionOriginal: undefined },
+    ])
+    expect((out.libraryImages as Array<{ name: string }>).map((i) => i.name)).toEqual(["标题", "Fox", "树"])
+    expect(committedCredits()).toBe(40)
+    expect(lane.markFailed).not.toHaveBeenCalled()
+    expect(lane.refund).not.toHaveBeenCalled()
+  })
+
+  it("the names are their own call, made first: a descriptions' call that fails costs the descriptions only", async () => {
+    llm.structured.mockImplementation(async (req) => {
+      const { items } = JSON.parse((req.messages as Array<{ content: string }>)[0]!.content) as { items: Array<{ index: number; kind: string; text: string }> }
+      if (items[0]!.kind === "description") throw new Error("provider down")
+      return { output: { translations: items.map((item) => ({ index: item.index, text: ENGLISH[item.text]! })) } }
+    })
+    await worker(job(), ctx)
+    expect(llm.structured).toHaveBeenCalledTimes(2)
+    const first = JSON.parse((llm.structured.mock.calls[0]![0].messages as Array<{ content: string }>)[0]!.content) as { items: Array<{ kind: string }> }
+    expect(first.items.map((item) => item.kind)).toEqual(["name", "name"])
+    const out = completedFields().output_data
+    expect(labelsOf(out)[0]).toEqual({ name: "Caption", description: "图片顶部的标题文字", nameOriginal: "标题", descriptionOriginal: undefined })
+    expect((out.libraryImages as Array<{ name: string }>).map((i) => i.name)).toEqual(["Caption", "Fox", "Tree"])
+  })
+
+  it("a long translation of a description is kept, cut at a word, and the model's words beside a translation stop at 2,000 characters", async () => {
+    const longOriginal = "描".repeat(2600)
+    kie.poll.mockResolvedValue({
+      ...RECORD,
+      resultJson: {
+        resultObject: { layers_data: [{ z_index: 0, url: "https://kie/base.png" }, { z_index: 1, name: "树", description: longOriginal, url: "https://kie/l1.png" }] },
+        resultUrls: ["https://kie/base.png", "https://kie/l1.png"],
+      },
+    })
+    llm.structured.mockImplementation(async (req) => {
+      const { items } = JSON.parse((req.messages as Array<{ content: string }>)[0]!.content) as { items: Array<{ index: number; kind: string }> }
+      return { output: { translations: items.map((item) => ({ index: item.index, text: item.kind === "name" ? "Tree" : "tall tree ".repeat(80) })) } }
+    })
+    await worker(job(), ctx)
+    const [layer] = labelsOf(completedFields().output_data)
+    expect(layer!.name).toBe("Tree")
+    expect(layer!.description).toBe("tall tree ".repeat(50).trim())
+    expect(layer!.description!.length).toBeLessThanOrEqual(LAYER_DESCRIPTION_MAX)
+    expect(layer!.descriptionOriginal).toBe(longOriginal.slice(0, LAYER_ORIGINAL_MAX))
+    expect(LAYER_ORIGINAL_MAX).toBe(2000)
+  })
+
+  it("a job already delivered is not delivered again: a second delivery of the same task stores nothing, so the first one's names stand", async () => {
+    translates()
+    await worker(job(), ctx)
+    const first = completedFields().output_data
+
+    // The same task reaches the delivery again, and the text model now words it differently.
+    vi.clearAllMocks()
+    db.state.status = "completed"
+    llm.structured.mockImplementation(async (req) => {
+      const { items } = JSON.parse((req.messages as Array<{ content: string }>)[0]!.content) as { items: Array<{ index: number }> }
+      return { output: { translations: items.map((item) => ({ index: item.index, text: "Another wording" })) } }
+    })
+    await tryInlineReconcile(savedRow())
+    expect(shared.upload).not.toHaveBeenCalled()
+    expect(shared.markCompleted).not.toHaveBeenCalled()
+    expect(shared.commit).not.toHaveBeenCalled()
+    expect(shared.createAsset).not.toHaveBeenCalled()
+    expect(labelsOf(first).map((l) => l.name)).toEqual(["Caption", "Fox", "Tree"])
+  })
+
+  it("a Nano Banana 3 run has no names: no text call", async () => {
+    const nb3Input = buildJobInputData({ imageUrl: "https://r2/in.png", provider: "nano-banana-3", resolution: "2K" }, descriptor.type)
+    db.state.inputData = nb3Input
+    kie.poll.mockResolvedValue({ ...RECORD, resultJson: JSON.stringify({ resultUrls: ["https://kie/bg.jpg", "https://kie/a.png"] }), rawRecordInfo: { code: 200, data: {} } })
+    await reconcileKieJob({ ...savedRow(), input_data: nb3Input })
+    expect(llm.structured).not.toHaveBeenCalled()
+    expect(shared.markCompleted).toHaveBeenCalledTimes(1)
   })
 })

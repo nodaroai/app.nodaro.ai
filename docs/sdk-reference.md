@@ -8991,8 +8991,10 @@ interface SplitIntoLayersOutput {
   imageUrl: string        // the base picture: an opaque PNG
   layers: string[]        // each layer's transparent PNG, bottom to top
   layerData: Array<{      // one per layer, in the same order
-    name?: string
-    description?: string
+    name?: string         // what the element is: in English where it could be translated, the model's own words otherwise
+    description?: string  // the same
+    nameOriginal?: string        // the model's own words, only when the name was translated to English
+    descriptionOriginal?: string // the same for the description
     zIndex: number        // stacking order: 1 sits on the base, higher is drawn above
     width?: number        // the layer FILE's own pixels, not the base's
     height?: number

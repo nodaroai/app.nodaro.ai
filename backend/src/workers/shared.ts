@@ -48,7 +48,7 @@ import { isMissingFunctionError } from "../lib/postgrest-errors.js"
 // relay delete rule that is decidable at asset-creation time.
 import { isOwnedObjectKey } from "../lib/job-policy-outputs.js"
 import { companionsForRow } from "../lib/asset-companions.js"
-import { LIBRARY_MEDIA_FIELDS, libraryImagesOf, libraryMediaOf } from "../lib/library-filing.js"
+import { LIBRARY_FILE_STEM_MAX, LIBRARY_MEDIA_FIELDS, libraryImagesOf, libraryMediaOf } from "../lib/library-filing.js"
 
 export interface JobContext {
   jobId: string
@@ -2058,7 +2058,7 @@ const LIBRARY_IMAGE_MIME: Readonly<Record<string, string>> = { png: "image/png",
 
 /** A Library filename from an image's name: its words kept, path and control characters dropped, 100 characters at most. */
 export function libraryFileStem(name: string): string {
-  const stem = name.replace(/[\u0000-\u001f\u007f/\\:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 100).trim()
+  const stem = name.replace(/[\u0000-\u001f\u007f/\\:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, LIBRARY_FILE_STEM_MAX).trim()
   return stem || "image"
 }
 

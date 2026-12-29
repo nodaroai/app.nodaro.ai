@@ -950,8 +950,14 @@ export interface SplitLayerBox { x1: number; y1: number; x2: number; y2: number 
  * scale it to its `box`.
  */
 export interface SplitLayer {
+  /** What the element is: in English where it could be translated, the model's own words otherwise. */
   name?: string
+  /** The same rule as `name`. */
   description?: string
+  /** The model's own words, present only when `name` was translated to English. */
+  nameOriginal?: string
+  /** The model's own words, present only when `description` was translated to English. */
+  descriptionOriginal?: string
   /** Stacking order: 1 sits on the base, higher is drawn above. */
   zIndex: number
   /** The layer file's own pixels (not the base's). */

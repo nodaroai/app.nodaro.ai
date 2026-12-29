@@ -43,8 +43,8 @@ export function splitIntoLayersDescription(nodeType: string): string {
     `Pass \`image_url\` or \`image_asset_id\`. \`max_layers\` (${layers.min}–${layers.max}, default ${layers.default}) caps the layers: more elements merge into fewer layers, none is dropped. ` +
     `\`size\` is each image's pixel budget (\`${LAYER_SPLIT_DEFAULT_SIZE}\` default, about one megapixel; \`auto\` keeps the picture's own size, 1K–2K). ` +
     "`prompt` names what to separate (`<bbox>x1 y1 x2 y2</bbox>` marks, 0–1000, allowed); empty, the main elements are found automatically. " +
-    "Returns a job_id; read `get_job` / `wait_for_job` `outputData`: `{ imageUrl, layers, layerCount, layersNotSaved, layerData: [{ name?, description?, zIndex, width?, height?, box?, boxNormalized?, url, baseUrl }] }` — " +
-    "`imageUrl` the base (an opaque PNG; on nano-banana-3 usually a JPEG), `layers` each layer's PNG bottom to top, `layerData` in the same order (`baseUrl`: the base it was cut from). `zIndex` 1 sits on the base, higher is drawn above; " +
+    "Returns a job_id; read `get_job` / `wait_for_job` `outputData`: `{ imageUrl, layers, layerCount, layersNotSaved, layerData: [{ name?, description?, nameOriginal?, descriptionOriginal?, zIndex, width?, height?, box?, boxNormalized?, url, baseUrl }] }` — " +
+    "`imageUrl` the base (an opaque PNG; on nano-banana-3 usually a JPEG), `layers` each layer's PNG bottom to top, `layerData` in the same order (`baseUrl`: the base it was cut from; `name` and `description` are in English where they could be translated, with the model's own words then in `nameOriginal` / `descriptionOriginal`, and the model's own words otherwise). `zIndex` 1 sits on the base, higher is drawn above; " +
     "`box` `{ x1, y1, x2, y2 }` is where the layer sits on the base, in the BASE's pixels (`boxNormalized`: the same on a 0–1000 scale); " +
     "`width`/`height` are the layer file's own pixels — a layer is cropped to its element, so scale it to its `box` to put it back. No element found: the base only. " +
     `Price (default run, ${layers.default} layers at ${LAYER_SPLIT_DEFAULT_SIZE}): ${creditHint(nodeType)}. ` +

@@ -84,3 +84,6 @@ export function libraryChargedUrls(output: unknown, job: { readonly completed: b
   for (const image of libraryImagesOf(o)) out.add(image.url)
   return out
 }
+
+/** The longest Library filename stem made from an image's name, in characters (`libraryFileStem`, workers/shared.ts). */
+export const LIBRARY_FILE_STEM_MAX = 100
