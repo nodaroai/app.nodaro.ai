@@ -7162,6 +7162,8 @@ export type ListingTally = (nodeId: string, part: "preview" | "final", fixed: nu
 export interface ListedRuns {
   readonly count: number
   readonly dearest: number
+  /** What they cost together where none of them is on a row that its user leaves blank. */
+  readonly noneBlank: number
 }
 
 /**
@@ -9377,7 +9379,7 @@ function sumListingParts(
   const onBlankRows = (["images", "text"] as const).flatMap((start) => (byRow?.[start].size ? [{ rowsOf: byRow[start], ...runsOn(edges, start) }] : []))
   const readsShortened = prices.shortenedListIds?.size ? reachesIn(nodes, edges)(prices.shortenedListIds) : undefined
   /** What a node's runs are listed at: no less than those of a user who leaves one item in the List behind them. */
-  const allRuns = (node: EstimateNode, runs: number): { readonly credits: number; readonly dearest: number } => {
+  const allRuns = (node: EstimateNode, runs: number): { readonly credits: number; readonly dearest: number; readonly noneBlank: number } => {
     const { id = "" } = node
     const oneItem = nodeRepeats(node.type, node.data)
     /** So many runs, with as many as may be without some pictures where those cost more. */
@@ -9389,6 +9391,7 @@ function sumListingParts(
         const without = targets.has(id) ? unlessRefused(() => priced(node, made)) : undefined
         if (without) asMostOf.push({ credits: dearestRuns(without, made), dearest: dearestOf(without) })
       }
+      const noneBlank = Math.max(...asMostOf.map(({ credits }) => credits))
       for (const { rowsOf, priced } of onBlankRows) {
         const rows = rowsOf.get(id)?.(itemsIn) ?? 0
         if (rows < ROWS_WITH_A_BLANK || made < ROWS_WITH_A_BLANK * oneItem) continue
@@ -9398,7 +9401,7 @@ function sumListingParts(
         const more = given.map(({ runs: ofGroup, credits }, i) => ({ runs: ofGroup, credits: Math.max(0, (blank[i]?.credits ?? 0) - credits) }))
         asMostOf.push({ credits: all + dearestRuns(more, Math.min(made, rows * oneItem)), dearest: dearestOf(blank) })
       }
-      return { credits: Math.max(...asMostOf.map(({ credits }) => credits)), dearest: Math.max(...asMostOf.map(({ dearest }) => dearest)) }
+      return { credits: Math.max(...asMostOf.map(({ credits }) => credits)), dearest: Math.max(...asMostOf.map(({ dearest }) => dearest)), noneBlank }
     }
     const listed = atMost(runs)
     return readsShortened?.has(id) && nodeProviders(node.type, node.data) ? { ...listed, credits: Math.max(listed.credits, atMost(oneItem).credits) } : listed
@@ -9410,7 +9413,7 @@ function sumListingParts(
     const byLength = lengthDependentParts(lengthNodes[i]!, lengthNodes, edges, prices, rerunIds, itemsOnWire, replacedMediaIds, speechTextCaps, utilityWireSec)
     const listed = byLength ? undefined : allRuns(node, runs)
     const parts = byLength ? { fixed: byLength.fixed * runs, perMinute: byLength.perMinute * runs } : { fixed: listed!.credits, perMinute: 0 }
-    onNode?.(node.id ?? node.type, parts.fixed, parts.perMinute, listed && { count: runs, dearest: listed.dearest })
+    onNode?.(node.id ?? node.type, parts.fixed, parts.perMinute, listed && { count: runs, dearest: listed.dearest, noneBlank: listed.noneBlank })
     return { fixed: sum.fixed + parts.fixed, perMinute: sum.perMinute + parts.perMinute }
   }, NO_PARTS)
 }
@@ -9841,7 +9844,7 @@ const tellInto = (told: ToldOfNodes): ListingTally => (nodeId, part, fixed, perM
     fixed: (before?.fixed ?? 0) + fixed,
     perMinute: (before?.perMinute ?? 0) + perMinute,
     // A node in several Render finals runs in each.
-    ...(runs && { runs: { count: runs.count + (before?.runs?.count ?? 0), dearest: Math.max(runs.dearest, before?.runs?.dearest ?? 0) } }),
+    ...(runs && { runs: { count: runs.count + (before?.runs?.count ?? 0), dearest: Math.max(runs.dearest, before?.runs?.dearest ?? 0), noneBlank: runs.noneBlank + (before?.runs?.noneBlank ?? 0) } }),
   })
 }
 
@@ -9902,7 +9905,9 @@ function* furtherItemCredits(
       const moreOf = (key: string) => {
         const [ranBefore, runs] = [one.get(key)?.runs, two.get(key)?.runs]
         const perRun = Math.max(runs?.dearest ?? 0, over?.get(key)?.runs?.dearest ?? 0)
-        return Math.max(creditsOf(two, key) - creditsOf(one, key), runs ? Math.max(0, runs.count - (ranBefore?.count ?? 0)) * perRun : -Infinity)
+        // From the third row on one may be blank: a listing that counts it is held to the dearest of its runs, not to what all rows together may cost more from there.
+        const more = ranBefore && runs ? runs.noneBlank - ranBefore.noneBlank : creditsOf(two, key) - creditsOf(one, key)
+        return Math.max(more, runs ? Math.max(0, runs.count - (ranBefore?.count ?? 0)) * perRun : -Infinity)
       }
       const more = (part: "preview" | "final") => Math.ceil([...list.fed].reduce((sum, id) => sum + moreOf(`${part}:${id}`), 0) / (to - from))
       // The UGC part is the app run's (the preview part): what one more item adds to it.

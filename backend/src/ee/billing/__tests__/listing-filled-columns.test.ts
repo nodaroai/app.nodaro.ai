@@ -112,9 +112,10 @@ const CASES: readonly Case[] = [
     wires: wired("first.p>mine.in", "mine.p>v.prompt"), saved: { first: ["1"], mine: ["1"] }, runs: [{ first: ["1"], mine: ["1"] }], more: { first: [], mine: ["1", "1"] },
   },
   {
-    name: "three rows of the user's beside a creator's picture list with a blank row: one more prompt than was saved starts them all over",
+    name: "three rows of the user's beside a creator's picture list with a blank row: one more prompt counts as a run with no start frame",
     graph: ({ mine }) => [list("mine", "pq", mine as readonly string[]), list("own", "tq", ["11", "11", "10"]), video],
-    wires: wired("mine.q>v.startFrame", "own.q>v.imageReferences", "mine.p>v.prompt"), saved: { mine: ["11", "11"] }, runs: [{ mine: ["11", "11"] }, { mine: ["10", "10"] }], more: { mine: ["10", "10", "10"] },
+    wires: wired("mine.q>v.startFrame", "own.q>v.imageReferences", "mine.p>v.prompt"), saved: { mine: ["11", "11"] }, runs: [{ mine: ["11", "11"] }, { mine: ["10", "10"] }],
+    more: { mine: ["10", "10", "10"] },
   },
   { name: "a component's words, in the prompts of an image node of two models: both once, else its own on each prompt", ...words(port, image, 2), inputs: TEXT_PORT },
   { name: "a Text Prompt a component exposes, the same", ...words(typed, image, 2), inputs: TEXT_PROMPT },
