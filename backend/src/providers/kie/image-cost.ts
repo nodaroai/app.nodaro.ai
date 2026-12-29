@@ -1,5 +1,6 @@
 import {
   FLUX_3_KLEIN_KIE_HUNDREDTHS,
+  IDEOGRAM_4_6_DEV_KIE_HUNDREDTHS,
   GPT_IMAGE_2_KIE_CREDITS,
   KIE_CREDIT_USD,
   KLING_IMAGE_4_INPUT_ITEM_KIE_HUNDREDTHS,
@@ -16,7 +17,9 @@ import {
 import {
   MINIMAX_H3_IMAGE_DEFAULT_RESOLUTION,
   flux3KleinResolution,
+  ideogram46DevResolution,
   isFlux3Klein,
+  isIdeogram46Dev,
   isKlingImage4,
   isKlingImage4I2i,
   isMinimaxH3Image,
@@ -37,7 +40,8 @@ import { longImageLength, longImageResolution, type LongImageMode } from "@nodar
  * (its 1K price) would understate a 2K or 4K picture. MiniMax H3 Image bills by
  * the size sent and, on an edit, by each reference image sent; Seedream 5.5 by
  * the size sent and, on an edit, by each input image sent; FLUX 3 Klein by the
- * size sent alone, the same on both endpoints; Kling Image 4.0 by the size sent
+ * size sent alone, the same on both endpoints; Ideogram 4.6 Dev by the pixels
+ * rendered alone (one rate up to 2048 x 2048, another above); Kling Image 4.0 by the size sent
  * and each input item sent (an image or a named subject), per image returned.
  * Nano Banana 2.1 and Nano Banana 3 bill by the size sent alone, and Nano
  * Banana 3 Upscale by the target size sent.
@@ -70,6 +74,9 @@ export function kieImageCostUsd(
   if (isSeedream55(provider)) return seedream55CostUsd(provider, resolution, inputImages)
   // FLUX 3 Klein: the size sent (KIE's default 1K when none is), never the images.
   if (isFlux3Klein(provider)) return (FLUX_3_KLEIN_KIE_HUNDREDTHS[flux3KleinResolution(resolution)] / 100) * KIE_CREDIT_USD
+  // Ideogram 4.6 Dev: the size the provider bills the body at (the pixel size
+  // sent, or an edit's source on "auto": ideogram-4-6-dev.ts), never the images.
+  if (isIdeogram46Dev(provider)) return (IDEOGRAM_4_6_DEV_KIE_HUNDREDTHS[ideogram46DevResolution(resolution)] / 100) * KIE_CREDIT_USD
   // Nano Banana 2.1 and 3, and Nano Banana 3 Upscale: the size sent (their
   // entries' default size when none is, or one their table does not name:
   // 1K, the upscale's 2K), never the images.

@@ -18,6 +18,7 @@ import { describeMaskRegion } from "@nodaro/shared/media"
 import { NANO_BANANA_3_UPSCALE_MODEL_ID, NODARO_IMAGE_UPSCALE_MODEL_ID, nanoBanana3UpscaleResolution, resolveTopazUpscale } from "@nodaro/shared/credits"
 import { defaultImageModel, defaultOutputFormatOf, imageVideoReferenceLimit, isKlingImage4 } from "@nodaro/shared/model-catalog"
 import { EDIT_IMAGE_DEFAULT_PROVIDER, generateImageModelOf } from "./default-models.js"
+import { autoSourceForSend } from "../../lib/auto-source-input.js"
 import { compositeInpaint, maskBoundingBoxFromUrl, imageDimensions, pasteSourceOutsideMask } from "../../services/inpaint/composite.js"
 
 /** The text-to-image model each image-to-image sibling belongs to
@@ -181,10 +182,18 @@ const handleGenerateImage: HandlerFn = async function handleGenerateImage(job, c
 
   let result
   try {
+    // The picture a run follows the size of goes as a file of our own storage:
+    // the job's stored copy of it, else a copy made now (lib/auto-source-input.ts).
+    const firstSent = await autoSourceForSend(
+      job.data as Record<string, unknown>,
+      { modelId: effectiveModel, aspectRatio, url: providerRefs?.[0] },
+      { userId: ctx.jobUserId, jobId: ctx.jobId },
+    )
+    const sentRefs = firstSent !== undefined && providerRefs ? [firstSent, ...providerRefs.slice(1)] : providerRefs
     result = withImageRouteProvider(await generateImage(
       effectivePrompt,
       effectiveModel,
-      providerRefs,
+      sentRefs,
       hasExtraParams ? extraParams : undefined,
       // The job's own opt-in to an image route (lib/image-route.ts): a no-op unless it carries a decision.
       { onTaskCreated, imageRouteJob: { jobId: ctx.jobId, jobType: "generate-image" } },
@@ -449,10 +458,17 @@ const handleImageToImage: HandlerFn = async function handleImageToImage(job, ctx
   const onTaskCreated = makeOnTaskCreated(ctx.jobId, providerKindForImageModel(resolvedProvider))
   let result
   try {
+    // The source an edit follows the size of goes as a file of our own storage
+    // (lib/auto-source-input.ts): the job's stored copy, else a copy made now.
+    const sentSource = await autoSourceForSend(
+      job.data as Record<string, unknown>,
+      { modelId: resolvedProvider, aspectRatio, url: imageUrl },
+      { userId: ctx.jobUserId, jobId: ctx.jobId },
+    )
     result = withImageRouteProvider(await generateImage(
       prompt,
       resolvedProvider,
-      allImages,
+      sentSource !== undefined ? [sentSource, ...allImages.slice(1)] : allImages,
       hasExtraParams ? extraParams : undefined,
       { onTaskCreated, imageRouteJob: { jobId: ctx.jobId, jobType: "image-to-image" } },
     ))

@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { z } from "zod"
-import { resolveOutputUrl, assetKindOf, outputSizeOf, completedJobGuidance } from "./_job-view.js"
+import { resolveOutputUrl, assetKindOf, outputSizeOf, completedJobGuidance, model3dFileWords } from "./_job-view.js"
+import { model3dOutputOf } from "@nodaro/shared/media"
 import type { FastifyInstance } from "fastify"
 import type { McpSession } from "../session.js"
 import { passesGate, type ToolGate } from "../tool-schemas.js"
@@ -59,6 +60,11 @@ async function loadWorkflowNodes(workflowId: string | null | undefined, userId: 
 
 const readGate: ToolGate = { required: ["assets:read"] }
 const writeGate: ToolGate = { required: ["assets:write"] }
+
+/** The kinds of file the uploads grid draws: a tile needs a picture, a player or a waveform. */
+const GRID_ASSET_KINDS = ["image", "video", "audio"] as const
+type GridAssetKind = (typeof GRID_ASSET_KINDS)[number]
+const isGridAssetKind = (type: unknown): type is GridAssetKind => (GRID_ASSET_KINDS as readonly unknown[]).includes(type)
 
 export interface RegisterGalleryOpts {
   server: McpServer
@@ -609,6 +615,10 @@ export function registerGallery({ server, session, fastify }: RegisterGalleryOpt
           .order("created_at", { ascending: false })
           .limit(limit + 1) // +1 to detect hasMore
 
+        // The grid shows pictures, video and sound. A 3D model file (decided
+        // 2026-12-27) is left out, page and count alike, and never drawn as a
+        // picture: a model is reached through its job (`get_job`, `get_asset`).
+        query = query.in("type", GRID_ASSET_KINDS)
         if (args.kind) query = query.eq("type", args.kind)
         for (const filter of filenameFilters) query = query.or(filter)
         if (cursorTimestamp) query = query.lt("created_at", cursorTimestamp)
@@ -643,6 +653,7 @@ export function registerGallery({ server, session, fastify }: RegisterGalleryOpt
               .eq("user_id", session.userId)
               .is(RESTRICTED_ASSET_COLUMN, null),
           )
+          countQuery = countQuery.in("type", GRID_ASSET_KINDS)
           if (args.kind) countQuery = countQuery.eq("type", args.kind)
           for (const filter of filenameFilters) countQuery = countQuery.or(filter)
           const { count } = await countQuery
@@ -652,11 +663,11 @@ export function registerGallery({ server, session, fastify }: RegisterGalleryOpt
         // Map asset rows into the gallery widget's item shape. `jobId` is
         // overloaded to carry the asset id — resolveAssetId now accepts
         // both jobs and assets, so the Use button still wires up correctly.
-        const items = pageRows.map((a) => {
+        const items = pageRows.filter((a) => isGridAssetKind(a.type)).map((a) => {
           const meta = (a.metadata ?? {}) as Record<string, unknown>
           return {
             jobId: a.id as string,
-            kind: a.type as "image" | "video" | "audio",
+            kind: a.type as GridAssetKind,
             prompt: (a.filename as string | null) ?? "",
             model: "upload",
             thumbnailUrl:
@@ -1030,14 +1041,17 @@ export function registerGallery({ server, session, fastify }: RegisterGalleryOpt
         const filled = fillJobRenderQuality(data)
         const out = (filled.output_data ?? {}) as Record<string, unknown>
         const input = (data.input_data ?? {}) as Record<string, unknown>
+        // A 3D model result is a file: the tool answers its name, format, size and download link (no picture).
+        const model3d = model3dOutputOf(out)
         const outputUrl =
           (out.imageUrl as string | undefined) ??
           (out.videoUrl as string | undefined) ??
           (out.audioUrl as string | undefined) ??
+          model3d?.downloadUrl ??
           (out.outputUrl as string | undefined) ??
           (out.url as string | undefined) ??
           null
-        const assetKind = getKind(data.job_type)
+        const assetKind = model3d ? "model3d" : getKind(data.job_type)
 
         if (!outputUrl) {
           return {
@@ -1073,7 +1087,7 @@ export function registerGallery({ server, session, fastify }: RegisterGalleryOpt
           content: [
             {
               type: "text",
-              text: `${label} ${args.job_id}: ${outputUrl}`,
+              text: model3d ? `${model3dFileWords(out) ?? "3D model."} Download: ${outputUrl}` : `${label} ${args.job_id}: ${outputUrl}`,
             },
           ],
           structuredContent: {
@@ -1134,6 +1148,7 @@ export function registerGallery({ server, session, fastify }: RegisterGalleryOpt
                 text: z.string().optional(),
                 textTruncated: z.boolean().optional(),
                 media: z.array(z.object({ kind: z.string(), url: z.string() })).optional(),
+                model: z.object({ url: z.string(), fileName: z.string(), format: z.string() }).optional(),
               }),
             )
             .optional(),
@@ -1206,6 +1221,8 @@ export function registerGallery({ server, session, fastify }: RegisterGalleryOpt
           ...(s.text !== undefined ? { text: s.text } : {}),
           ...(s.textTruncated ? { textTruncated: true } : {}),
           media: s.media,
+          // A 3D model result: its download link, file name and format (no picture, so not in `media`).
+          ...(s.model ? { model: s.model } : {}),
         }))
         type RawOutput = { kind: string; url: string; jobId?: string }
         const rawOutputs: RawOutput[] = summaries.flatMap((s) => s.media.map((m) => ({ kind: m.kind, url: m.url, jobId: s.jobId })))

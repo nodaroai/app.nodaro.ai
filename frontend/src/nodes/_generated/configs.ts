@@ -7,6 +7,7 @@ import { ConfigPanel as unit_clip_pack } from "../clip-pack/config" // unit:clip
 import { ConfigPanel as unit_episode_chapters } from "../episode-chapters/config" // unit:episode-chapters
 import { ConfigPanel as unit_episode_trailer } from "../episode-trailer/config" // unit:episode-trailer
 import { ConfigPanel as unit_gif_to_video } from "../gif-to-video/config" // unit:gif-to-video
+import { ConfigPanel as unit_image_to_3d } from "../image-to-3d/config" // unit:image-to-3d
 import { ConfigPanel as unit_long_image } from "../long-image/config" // unit:long-image
 import { ConfigPanel as unit_remove_audio } from "../remove-audio/config" // unit:remove-audio
 import { ConfigPanel as unit_segment_objects } from "../segment-objects/config" // unit:segment-objects
@@ -24,6 +25,7 @@ export const UNIT_CONFIGS: { readonly [K in keyof UnitNodeDataByType]?: UnitConf
   "episode-chapters": unit_episode_chapters, // unit:episode-chapters
   "episode-trailer": unit_episode_trailer, // unit:episode-trailer
   "gif-to-video": unit_gif_to_video, // unit:gif-to-video
+  "image-to-3d": unit_image_to_3d, // unit:image-to-3d
   "long-image": unit_long_image, // unit:long-image
   "remove-audio": unit_remove_audio, // unit:remove-audio
   "segment-objects": unit_segment_objects, // unit:segment-objects

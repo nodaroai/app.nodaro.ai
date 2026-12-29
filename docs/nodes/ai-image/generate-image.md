@@ -14,7 +14,7 @@ Generate Image is the primary text-to-image node. It accepts a text prompt (with
 | Style | select | `""` | One of 16 presets (Photorealistic, Cinematic, Anime, Digital Art, Oil Painting, Watercolor, Children's Book, Comic Book, Pixel Art, 3D Render, Pencil Sketch, Pop Art, Minimalist, Retro/Vintage, Fantasy, Noir) or "Custom..." free text. Style text is appended to the prompt at execution time. |
 | Negative Prompt | text | `""` | Elements to exclude. Sent natively for imagen4, ideogram, qwen; appended as "Avoid:..." for other providers. |
 | Aspect Ratio | select | `"16:9"` | Provider-specific ratio sets (see table below), plus **Auto (match the photo)** on every model. With a photo wired in (the inpaint / refine base when set, else the first reference image), Auto keeps that photo's shape — on models without a native auto, and on GPT Image 2.6 (whose own auto renders a portrait square), the supported shape closest to it; on GPT Image 2, whose run moves to its edit model, the closest of the fifteen shapes that model renders at the size asked (see [Image to Image](./image-to-image.md)). With no photo wired, Auto gives the model's default shape: its own auto where it has one, else its first listed ratio. A node with no ratio set (one written by an agent, an import or a template) is Auto, on the panel and in the run. |
-| Resolution | select | varies | Available for nano-banana-pro, nano-banana-2, nano-banana-2-1, flux, flux-flex, gpt-image-2 and the GPT Image 2.5 and 2.6 models: 1K, 2K, 4K; minimax-h3-image: 1K, 2K (its default) or 4K, the same price at 1K and 2K; seedream-5-flash: 1K, 2K (same price at either); seedream-5-5: 1K, 1.5K, 2K or 3K (2K by default; 1K and 1.5K cost the same; see [Seedream 5.5](#seedream-55) for 3K); flux-3-klein: 1K, 2K or 4K, 1K by default, priced by size; nano-banana-3: 1K (its default), 2K, 4K or 8K, priced by size; kling-image-4: 2K (its default), 4K or 8K, no 1K, priced by size (8K is offered by these two models only: on any other model an 8K request runs, and is charged, at the largest size the model renders, and says so; on Seedream 5.5 that is 2K, since 3K is used only when you pick it). GPT Image 2.5 renders 27:16, 16:27, 9:8 and 8:9 at 1K only: at those ratios the panel offers 1K, and a 2K or 4K request runs, and is charged, at 1K and says so. GPT Image 2 renders every ratio it offers, `auto` and 1:1 included, at 1K, 2K and 4K, and is charged at the size asked. |
+| Resolution | select | varies | Available for nano-banana-pro, nano-banana-2, nano-banana-2-1, flux, flux-flex, gpt-image-2 and the GPT Image 2.5 and 2.6 models: 1K, 2K, 4K; minimax-h3-image: 1K, 2K (its default) or 4K, the same price at 1K and 2K; seedream-5-flash: 1K, 2K (same price at either); seedream-5-5: 1K, 1.5K, 2K or 3K (2K by default; 1K and 1.5K cost the same; see [Seedream 5.5](#seedream-55) for 3K); flux-3-klein: 1K, 2K or 4K, 1K by default, priced by size; ideogram-4-6-dev: 1K, 2K (its default) or 4K, the same price at 1K and 2K; nano-banana-3: 1K (its default), 2K, 4K or 8K, priced by size; kling-image-4: 2K (its default), 4K or 8K, no 1K, priced by size (8K is offered by these two models only: on any other model an 8K request runs, and is charged, at the largest size the model renders, and says so; on Seedream 5.5 that is 2K, since 3K is used only when you pick it). GPT Image 2.5 renders 27:16, 16:27, 9:8 and 8:9 at 1K only: at those ratios the panel offers 1K, and a 2K or 4K request runs, and is charged, at 1K and says so. GPT Image 2 renders every ratio it offers, `auto` and 1:1 included, at 1K, 2K and 4K, and is charged at the size asked. |
 | Quality | select | varies | Available for gpt-image (medium/high), GPT Image 2.6 Flare and Sunburst (auto, low, medium, high, extra high, max; medium by default; at auto the model picks the level and the run costs what it really used, at most the max price), seedream/seedream-5-lite (basic 2K / high 4K), and seedream-5-pro (basic 1K / high 2K) |
 | Background | select | Auto | Available for GPT Image 2.5 and 2.6, Seedream 5.5 and Nano Banana 3: auto, opaque or transparent. Nano Banana 3 renders a transparent background at every size, as a PNG (or a WebP when you pick it). On GPT Image a transparent background renders at 1K: at a larger size the node moves to 1K and says so. Seedream 5.5 renders one at every size, in PNG. On GPT Image 2.5 the setting only applies at 1K; at a larger size the image uses the model's own background. A transparent background is kept only in PNG and WebP: with GIF or JPEG it becomes auto, and an SVG takes no background setting (see [Formats](#formats-png-jpeg-webp-gif-and-svg)). |
 | Format | select | PNG (Nano Banana 3: Auto) | GPT Image 2.6 Flare and Sunburst: PNG, JPEG, WebP, GIF (animated) or SVG (vector). See [Formats](#formats-png-jpeg-webp-gif-and-svg). MiniMax H3 Image: PNG or JPEG, the same price. Seedream 5.5: PNG or JPEG, the same price; a transparent background is kept in PNG and becomes auto in JPEG. FLUX 3 Klein: PNG or JPEG, the same price. Nano Banana 3: Auto (its default), PNG, JPEG or WebP, the same price; see [Nano Banana 3's format](#nano-banana-3s-format). |
@@ -119,6 +119,7 @@ The migration runs on the frontend (`loadWorkflow`) plus three defensive backend
 | flux-2-klein | Flux 2 Klein (Open) | BFL Flux 2 9B Klein via Replicate — fast. Resolution 0.5 / 1 / 2 / 4 MP (default 1 MP). **4 credits**<!-- credits: flux-2-klein:1MP:0ref --> **at 1 MP** (0 refs), scaling with resolution and reference count. | Same as Flux |
 | kling-image-4 | Kling Image 4.0 | **Native 2K, 4K or 8K, text in quotation marks drawn into the picture, and sets of 2 to 10 images.** Priced by size: **32 credits**<!-- credits: kling-image-4:2K --> at 2K (the default), **48 credits**<!-- credits: kling-image-4:4K --> at 4K, **79 credits**<!-- credits: kling-image-4:8K --> at 8K. Attach reference images, or wire a character, and it runs as `kling-image-4-i2i`, each input item adding to the price (at 2K, **33 credits**<!-- credits: kling-image-4-i2i:2K:1ref --> with one, **46 credits**<!-- credits: kling-image-4-i2i:2K:10ref --> with ten). A set costs that many pictures. Prompts up to 20,000 characters. See [Kling Image 4.0](#kling-image-40). | 1:1, 16:9, 9:16, 4:3, 3:4, 3:2, 2:3, 21:9, auto |
 | flux-3-klein | FLUX 3 Klein | **The light model of FLUX 3: fast and low cost.** A different model from Flux 2 Klein. Priced by size alone: **5 credits**<!-- credits: flux-3-klein:1K --> at 1K, the default, **8 credits**<!-- credits: flux-3-klein:2K --> at 2K, **19 credits**<!-- credits: flux-3-klein:4K --> at 4K. Attach reference images (or edit a base image), up to 10 with the base counted, and it runs as `flux-3-klein-i2i` at the same price: the images cost nothing extra. PNG or JPEG. Takes a seed, prompts up to 5,000 characters. See [FLUX 3 Klein](#flux-3-klein). | 1:1, 4:3, 3:4, 3:2, 2:3, 16:9, 9:16, 21:9, 9:21 |
+| ideogram-4-6-dev | Ideogram 4.6 Dev | **Pictures built around words:** posters, logos, labels and signs with the lettering as you wrote it. A new model beside Ideogram V3, which stays as it is. Priced by size alone: **15 credits**<!-- credits: ideogram-4-6-dev:1K --> at 1K, **15 credits**<!-- credits: ideogram-4-6-dev:2K --> at 2K, the default, **28 credits**<!-- credits: ideogram-4-6-dev:4K --> at 4K. Attach reference images (or edit a base image), up to 5 with the base counted, and it runs as `ideogram-4-6-dev-i2i` at the same price: the images cost nothing extra. Takes a seed, prompts up to 5,000 characters. See [Ideogram 4.6 Dev](#ideogram-46-dev). | 1:1, 4:3, 3:4, 3:2, 2:3, 16:9, 9:16, 21:9, 9:21 |
 | flux-2-pro | Flux 2 Pro (Safety Tolerance) | BFL Flux 2 Pro flagship via Replicate. Resolution 0.5 / 1 / 2 / 4 MP (**default 2 MP**). Per-megapixel pricing: **26 credits**<!-- credits: flux-2-pro:2MP:0ref --> **at 2 MP** (0 refs). | Same as Flux |
 | flux-2-max | Flux 2 Max (Safety Tolerance) | BFL Flux 2 Max via Replicate, up to 8 reference images. Resolution 0.5 / 1 / 2 / 4 MP (**default 2 MP**). **Per-megapixel pricing**: **77 credits**<!-- credits: flux-2-max:2MP:0ref --> **at 2 MP** (0 refs), **154 credits**<!-- credits: flux-2-max:4MP:0ref --> **at 4 MP** (0 refs), scaling with resolution and refs. | Same as Flux |
 
@@ -219,6 +220,48 @@ and edits, from a first draft up to 4K.
 - The model rewrites the prompt into a fuller description before drawing; that
   is not a setting here yet. Neither is an exact width and height, WebP, nor
   several pictures from one request.
+
+### Ideogram 4.6 Dev
+
+Ideogram's model for pictures built around words: a poster, a logo, a label, a
+sign, with the lettering drawn as written. It is a model of its own beside
+Ideogram V3, which stays on offer unchanged.
+
+- Sizes **1K**, **2K** (the default) and **4K**, in nine shapes, from 21:9 to
+  9:21. The price follows the size alone: **15 credits**<!-- credits: ideogram-4-6-dev:1K --> at 1K, **15 credits**<!-- credits: ideogram-4-6-dev:2K --> at 2K and
+  **28 credits**<!-- credits: ideogram-4-6-dev:4K --> at 4K.
+- With reference images or a base image it edits instead: the first image is
+  the one edited and up to 4 more are references, 5 images in all, at the same
+  price (the images cost nothing extra). A request that would send more than 5
+  is refused before anything is charged, saying how many to remove; a workflow
+  run sends the first 5 and leaves the rest out.
+- **Auto, with an image.** The edit's Auto returns the picture at the source
+  image's own size, and is the setting that leaves alone what the prompt did
+  not ask to change. Its price follows that image: a source of more than
+  2048 × 2048 pixels in all is charged the 4K price, **28 credits**<!-- credits: ideogram-4-6-dev-i2i:4K -->, whatever size is
+  selected; a smaller one is charged the size selected, or the 2K price,
+  **15 credits**<!-- credits: ideogram-4-6-dev-i2i:2K -->, when 4K was selected. The size is counted with each side rounded up
+  to a multiple of 32, so an image just under that line can be charged the 4K
+  price. A source above 4096 × 4096 pixels in all is scaled down by the model.
+  The image is read before the run is charged. One that is not stored here
+  yet (a link the API was given) is copied to this deployment's storage
+  first, at most 30 MB, and the copy is what is measured, priced and sent, so
+  the picture keeps its exact size. An image that cannot be copied or read is
+  refused before anything is charged, saying why; picking a ratio runs it
+  without the copy. (On a character, object, location or creature image, a
+  Scene and a Reference Board that name this model, the copy is made when the
+  job starts: a refused image fails the job there and its credits are
+  refunded.)
+- **A ratio, with an image.** The picture is redrawn at that ratio and the
+  size selected, at that size's price.
+- With no image wired in, Auto is sent as 1:1 (the text-to-image model takes
+  no auto).
+- **Prompt expansion** (text to image only): the model rewrites the prompt
+  into a fuller description before drawing. It is on unless you turn it off
+  (the Expand prompt checkbox, `expandPrompt` on the API). An edit takes no
+  such setting.
+- It takes no negative prompt of its own, no mask, style or quality setting,
+  and makes one PNG per run.
 
 ### Kling Image 4.0
 
@@ -406,7 +449,7 @@ When the node has a current result, open its config panel and scroll to the **In
 
 This works on **every image provider**, not just one model. A server-side **composite floor** restricts the change to the masked region (`out = base·(1−mask) + result·mask`), so even providers that have no native mask parameter produce a clean, localized edit.
 
-**Strong instruction-following editors** (`gpt-image`, `gpt-image-2`, `gpt-image-2-5-flare`, `gpt-image-2-5-sunburst`, `nano-banana`, `nano-banana-pro`, `nano-banana-2`, `nano-banana-2-1`, `nano-banana-3`, `nano-banana-2-lite`, `seedream`, `seedream-5-lite`, `seedream-5-pro`, `seedream-5-flash`, `minimax-h3-image`, `seedream-5-5`, `flux-3-klein`, `qwen`, `flux-kontext`, `flux-kontext-max`) additionally get a natural-language **region hint** injected into the prompt (e.g. "Apply the following change only to the upper-left region…") for better in-region results. This is automatic — no user action required. Other providers rely on the composite floor alone, which still keeps the edit localized.
+**Strong instruction-following editors** (`gpt-image`, `gpt-image-2`, `gpt-image-2-5-flare`, `gpt-image-2-5-sunburst`, `nano-banana`, `nano-banana-pro`, `nano-banana-2`, `nano-banana-2-1`, `nano-banana-3`, `nano-banana-2-lite`, `seedream`, `seedream-5-lite`, `seedream-5-pro`, `seedream-5-flash`, `minimax-h3-image`, `seedream-5-5`, `flux-3-klein`, `ideogram-4-6-dev`, `qwen`, `flux-kontext`, `flux-kontext-max`) additionally get a natural-language **region hint** injected into the prompt (e.g. "Apply the following change only to the upper-left region…") for better in-region results. This is automatic — no user action required. Other providers rely on the composite floor alone, which still keeps the edit localized.
 
 The mask comes from either:
 

@@ -80,6 +80,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({
 // A node unit's run posts through its own api.ts, not @/lib/api.
 vi.mock("@/nodes/speaker-map/api", () => ({ speakerMapApi: vi.fn(startJob) }))
 vi.mock("@/nodes/shot-cuts/api", () => ({ shotCutsApi: vi.fn(startJob) }))
+vi.mock("@/nodes/image-to-3d/api", () => ({ imageTo3dApi: vi.fn(startJob) }))
 vi.mock("@/nodes/social-calendar/api", () => ({ socialCalendarApi: vi.fn(startJob) }))
 vi.mock("../poll-job", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../poll-job")>()),
@@ -167,6 +168,8 @@ const SCENARIOS: Record<string, Scenario> = {
   },
   // Shot Cuts: one video in (frames on, so its three outputs all land).
   "shot-cuts": { inputs: { videoUrl: MEDIA }, data: { frames: true } },
+  // Image to 3D (a worker unit whose result is a 3D model file, not JSON): its front photo on its image lane.
+  "image-to-3d": { inputs: { unitInputs: { front: "https://media.example.test/front.png" } }, data: { geometryQuality: "medium", texture: "4k", fileFormat: "glb" } },
   // Calendar: a text for one account, the clock already kept.
   "social-calendar": { inputs: { prompt: "Hello" }, data: { accounts: [{ id: "c0ffee00-0000-4000-8000-0000000000a1", name: "Mine", platform: "linkedin", when: "usual" }], timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone } },
   // Speaker Frames: the edit folded onto its `edl` wire (one JSON string per edit).

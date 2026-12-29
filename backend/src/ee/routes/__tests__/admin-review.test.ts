@@ -325,6 +325,16 @@ describe("GET /v1/admin/review/jobs — what kind of media a held job is", () =>
     expect(body.outputKinds).toEqual(["video", "image", "other"])
   })
 
+  it("names a held 3D model as one: the job by its type, each file by the kind the gate recorded", async () => {
+    const { body } = await queueRowFor({
+      ...HELD_JOB_ROW,
+      job_type: "image-to-3d",
+      held_objects: [{ key: `models/${JOB_ID}.zip`, kind: "model3d", index: 0, sizeBytes: 9000 }],
+    })
+    expect(body.mediaKind).toBe("model3d")
+    expect(body.outputKinds).toEqual(["model3d"])
+  })
+
   it("reads an object with no recorded kind as other, not as the job's kind", async () => {
     // The gate has always stamped `kind`; an entry without one was not written
     // by it, and nothing about it supports a guess.

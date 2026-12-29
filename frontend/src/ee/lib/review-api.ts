@@ -28,7 +28,8 @@ export class ReviewApiError extends Error {
   }
 }
 
-export type ReviewMediaKind = "image" | "video" | "audio" | "other"
+/** `model3d`: a 3D model file or its package. The page names it and offers the file; it has no player for one. */
+export type ReviewMediaKind = "image" | "video" | "audio" | "model3d" | "other"
 
 /** One row of the queue. No URL, no held payload, no provider cost — see the
  *  route's own header for why each of those is absent. */

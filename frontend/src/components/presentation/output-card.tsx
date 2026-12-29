@@ -5,6 +5,8 @@ import { ImageOutputCard } from "./output-cards/image-output-card"
 import { VideoOutputCard } from "./output-cards/video-output-card"
 import { AudioOutputCard } from "./output-cards/audio-output-card"
 import { TextOutputCard } from "./output-cards/text-output-card"
+import { Model3dOutputCard } from "./output-cards/model3d-output-card"
+import { model3dOutputOf, type Model3dResult } from "@nodaro/shared/media"
 import { GalleryOutputCard } from "./output-cards/gallery-output-card"
 import { StatusBadge } from "./output-cards/shared"
 import type { OutputCardActions } from "./output-cards/shared"
@@ -34,6 +36,8 @@ export interface OutputCardProps {
   status: "idle" | "waiting" | "running" | "completed" | "failed" | "skipped"
   url?: string
   text?: string
+  /** A 3D model result (its node presents `model3d`): shown as a download card. Absent, the card reads it off the run's output (`clipOutput`). */
+  model?: Model3dResult
   onOpenMedia?: (nodeId: string) => void
   /** 0–99 progress value; only shown when status is running/pending */
   progress?: number
@@ -74,6 +78,7 @@ function OutputCardImpl({
   status,
   url: runUrl,
   text,
+  model,
   onOpenMedia,
   progress,
   listResults,
@@ -180,6 +185,8 @@ function OutputCardImpl({
         return <AudioOutputCard label={label} status={status} url={url} elementSize={elementSize} nodeId={nodeId} actions={actions} preview={preview} failedText={failedText} />
       case "text":
         return <TextOutputCard label={label} status={status} text={text} nodeId={nodeId} actions={actions} failedText={failedText} />
+      case "model3d":
+        return <Model3dOutputCard label={label} status={status} model={model ?? model3dOutputOf(clipOutput)} failedText={failedText} />
       default:
         return <TextOutputCard label={label} status={status} text={text ?? url} nodeId={nodeId} actions={actions} failedText={failedText} />
     }

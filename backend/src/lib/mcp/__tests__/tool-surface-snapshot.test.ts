@@ -2235,6 +2235,21 @@ const SOCIAL_AI_LABEL_BYTES = 27
 // (603_399 B), keeping the 2 B of headroom before it. No tool reaches the per-tool budget.
 const SPLIT_LAYERS_ENGLISH_NAMES_BYTES = 221
 
+// RAISED 2026-12-27 by Ideogram 4.6 Dev (`ideogram-4-6-dev` t2i + `ideogram-4-6-dev-i2i`), and nothing else:
+// the two ids join the catalog-derived model lists generate_image, modify_image and image_to_image
+// already carry, and the reference notes of generate_image and image_to_image name its 5 images (4
+// beside the source). No tool was added, so the membership fixtures do NOT move (tool-list-wire.json
+// does). Measured by this suite: 109 B. No tool reaches the per-tool budget.
+const IDEOGRAM_4_6_DEV_TOTAL_BYTES = 109
+
+// RAISED 2026-12-27 by the 3D model result kind, and nothing else: the output shapes of the tools that
+// answer a finished job say a result can be a 3D model file (its link, file name and format). No tool
+// was added, so the membership fixtures do NOT move (tool-list-wire.json does). Measured by
+// tool-list-wire.json on this change's tree without the 3D result and with it: 189 B; with Ideogram
+// 4.6 Dev's 109 B the recorded list is 298 B over dev's, so the headroom dev had is kept. No tool
+// reaches the per-tool budget.
+const MODEL_3D_RESULT_BYTES = 189
+
 export const TOOL_WIRE_BUDGET = {
   perToolBytes: 8_192 + CHARACTER_REFERENCES_BYTES + SEEDANCE_DRAFT_PER_TOOL_BYTES + GENERATE_IMAGE_SUBJECT_PER_TOOL_BYTES + USER_REQUEST_ARG_PER_TOOL_BYTES + GPT_IMAGE_2_6_PER_TOOL_BYTES + GPT_IMAGE_2_6_FORMAT_PER_TOOL_BYTES + MINIMAX_H3_IMAGE_PER_TOOL_BYTES + SEEDREAM_5_5_PER_TOOL_BYTES + FLUX_3_KLEIN_PER_TOOL_BYTES + SEEDANCE_2_5_FLASH_PER_TOOL_BYTES + SEEDANCE_2_5_FLASH_REFERENCE_LIMIT_PER_TOOL_BYTES + OMNI_FLASH_1_2_CHARACTERS_BYTES + VIDEO_REMAKE_PREVIZ_PER_TOOL_BYTES + ROLE_FACE_PER_TOOL_BYTES + FLASH_CHOICES_PER_TOOL_BYTES + REMAKE_INTENT_CHECK_PER_TOOL_BYTES + REMAKE_UPSCALE_CHOICE_PER_TOOL_BYTES + REMAKE_UPSCALE_4K_PER_TOOL_BYTES + REMAKE_PORTION_PER_TOOL_BYTES + REMAKE_SIZES_HERE_PER_TOOL_BYTES + REMAKE_QUALITY_PER_TOOL_BYTES + REMAKE_LONG_CLIPS_PER_TOOL_BYTES,
   totalBytes:
@@ -2449,6 +2464,8 @@ export const TOOL_WIRE_BUDGET = {
     LLM_PRICE_KEY_EFFORT_WORDING_BYTES +
     FLUX_FILL_CATALOG_ENTRY_BYTES +
     FLUX_3_KLEIN_TOTAL_BYTES +
+    IDEOGRAM_4_6_DEV_TOTAL_BYTES +
+    MODEL_3D_RESULT_BYTES +
     KLING_IMAGE_4_TOTAL_BYTES +
     NEMOTRON_TRANSCRIBE_BYTES +
     ADD_CAPTIONS_NEMOTRON_BYTES +

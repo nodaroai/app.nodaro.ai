@@ -81,7 +81,7 @@ import { ConnectedCinematographySources } from "./connected-cinematography-sourc
 import { hasConnectedStyleNode } from "@/lib/cinematography-hints"
 import type { ConfigProps } from "./types"
 import type { SelectedAsset } from "../asset-selection-modal"
-import { IMAGE_MODEL_ROLE_DEFAULTS, imageResolutionFor8K, resolutionAtAspectRatio } from "@nodaro/shared/model-catalog"
+import { IDEOGRAM_4_6_DEV_T2I, IMAGE_MODEL_ROLE_DEFAULTS, imageResolutionFor8K, resolutionAtAspectRatio } from "@nodaro/shared/model-catalog"
 
 const AssetSelectionModal = lazy(() => import("../asset-selection-modal").then(m => ({ default: m.AssetSelectionModal })))
 const MaskPainterModal = lazy(() => import("../mask-painter-modal").then(m => ({ default: m.MaskPainterModal })))
@@ -855,6 +855,22 @@ function GenerateImageConfigImpl({ data, onUpdate, sources, fieldMappings, onMap
                 <p className="text-[11px] text-muted-foreground">{t("imgcfg.autoEnhance")}</p>
               </div>
             </>
+          )}
+          {/* Ideogram 4.6 Dev: the provider rewrites the prompt before drawing, on by
+              default, on text to image only (its edit, which the run moves to once
+              it sends an image, takes no such switch). */}
+          {currentProvider === IDEOGRAM_4_6_DEV_T2I && wiredImages.length + charRefImages.length + (data.referenceImageUrls?.length ?? 0) === 0 && !data.baseImageUrl && (
+            <div className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                id="expandPromptIdeogram46"
+                checked={data.expandPrompt ?? true}
+                onChange={(e) => onUpdate({ expandPrompt: e.target.checked })}
+                className="rounded border-border"
+              />
+              <Label htmlFor="expandPromptIdeogram46" className="text-xs cursor-pointer">{t("field.expandPrompt")}</Label>
+              <p className="text-[11px] text-muted-foreground">{t("imgcfg.autoEnhance")}</p>
+            </div>
           )}
           {strengthConfig && (
             <div>

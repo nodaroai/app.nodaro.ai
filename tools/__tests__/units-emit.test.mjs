@@ -115,8 +115,9 @@ test("the contract rows hold only a type id and a producer kind", async () => {
     const src = all.slice(0, all.indexOf("\n]\n") + 3)
     const rows = src.split("\n").filter((l) => l.includes("// unit:"))
     assert.equal(rows.length, 1)
-    for (const l of rows) assert.match(l, /^ {2}\["[a-z0-9-]+", "(?:audio|video|image|dynamic)"\], \/\/ unit:[a-z0-9-]+$/)
-    const code = src.split("\n").filter((l) => !l.startsWith("//")).join("\n").replace(/\["[a-z0-9-]+", /g, "")
+    for (const l of rows) assert.match(l, /^ {2}\["[a-z0-9-]+", "(?:audio|video|image|dynamic|model3d)"\], \/\/ unit:[a-z0-9-]+$/)
+    // The producer kind `model3d` is a name with a digit in it, not a number: taken out with the type ids.
+    const code = src.split("\n").filter((l) => !l.startsWith("//")).join("\n").replace(/\["[a-z0-9-]+", /g, "").replaceAll('"model3d"', "")
     assert.doesNotMatch(code, /\d/, "no number (price, credit) outside the type ids")
   } finally { rmSync(root, { recursive: true, force: true }) }
 })

@@ -1,4 +1,4 @@
-import { kling45Problem } from "./kling45-inputs.js"
+import { kling45Problem, type Kling45RunFacts } from "./kling45-inputs.js"
 import { uiAspectRatioFill, uiResolutionFill } from "@nodaro/shared/video"
 import { isSeedanceDraftCapable } from "@nodaro/shared/model-catalog"
 import { isSeedanceLipSyncProvider, seedanceLipSyncResolution, seedanceVideoEditCreditId, tailExtendResolution } from "@nodaro/shared/credits"
@@ -48,10 +48,16 @@ export function seedanceDraftField(provider: string | undefined, draft: unknown)
  * own lists with the priced fills (`resolveVideoRequestNorm`). `pictured`: the
  * run sends a picture (`videoRunSendsPicture`); undefined where its wiring is
  * not known, which keeps a ratio its model renders only from one.
+ * `run`: what the caller knows of the run beside the node's settings: how
+ * many reference pictures its wiring sends and the prompt it composed (a
+ * lever a model does not take beside pictures, and pictures with no prompt on
+ * a model whose reference request needs one, are refused here,
+ * `kling45Problem`). Left out, the pictures are read off `data` and nothing
+ * is said about the prompt.
  */
-export function videoGenerationRunNorm(provider: string, data: Readonly<Record<string, unknown>>, pictured?: boolean): VideoRequestNorm {
+export function videoGenerationRunNorm(provider: string, data: Readonly<Record<string, unknown>>, pictured?: boolean, run?: Kling45RunFacts): VideoRequestNorm {
   // `kling3Sound` is the older name of `sound`, under which the run sends it.
-  const problem = kling45Problem(provider, { ...data, sound: data.sound ?? data.kling3Sound })
+  const problem = kling45Problem(provider, { ...data, sound: data.sound ?? data.kling3Sound }, run)
   if (problem) throw new Error(problem)
   return resolveVideoRequestNorm({
     provider,

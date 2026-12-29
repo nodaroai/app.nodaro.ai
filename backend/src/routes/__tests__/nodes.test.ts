@@ -38,7 +38,7 @@ describe("GET /v1/nodes", () => {
       expect(node).toHaveProperty("label")
       expect(node).toHaveProperty("category")
       expect(node).toHaveProperty("outputType")
-      expect(["image", "video", "audio", "text", "data", "none"]).toContain(node.outputType)
+      expect(["image", "video", "audio", "text", "data", "model3d", "none"]).toContain(node.outputType)
     }
   })
 

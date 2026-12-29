@@ -1,3 +1,4 @@
+// @test-watches frontend/src/nodes/** backend/src/nodes/**
 /**
  * The editor half of the json census (A5.0).
  *
@@ -25,6 +26,8 @@ import type { WorkflowNode } from "@/types/nodes"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { applyBackendExecutionState, applyCompletedExecutionResults } from "@/hooks/use-workflow-persistence"
 import { JSON_RUN_RESULT_TYPES } from "@/lib/json-run-result"
+import { UNIT_NODE_DEFINITIONS } from "@/lib/unit-definitions"
+import { unitModelWorkers } from "@/lib/unit-compose"
 import { RENDER_NODE_TYPES } from "@nodaro/shared/nodes"
 import { paintRunStates } from "../run-handlers"
 import census from "../../../../../../backend/src/services/workflow-engine/__tests__/fixtures/saved-json-producers.json"
@@ -108,7 +111,10 @@ describe("every node type whose saved json the engine hands on (the backend cens
   const entries = Object.entries(census as Record<string, string>)
 
   it("includes every type the shared json mapping covers", () => {
-    expect([...JSON_RUN_RESULT_TYPES].filter((type) => !(type in census))).toEqual([])
+    // A unit whose result is a 3D model file lands through the same mapping and hands on no json:
+    // the backend census (saved json) rightly has no row for it.
+    const modelUnits = new Set(unitModelWorkers(UNIT_NODE_DEFINITIONS).map((u) => u.type))
+    expect([...JSON_RUN_RESULT_TYPES].filter((type) => !(type in census) && !modelUnits.has(type))).toEqual([])
   })
 
   for (const [type, field] of entries) {

@@ -83,7 +83,7 @@ import { entityImageUrl } from "@nodaro/shared/entities"
 import { UGC_NODE_TYPES, ugcClipOutputs, ugcPipValue, ugcScriptOutputs, ugcScriptResult, type UgcOutputs } from "@nodaro/shared/ugc"
 import { buildScenePrompt } from "@nodaro/prompts/prompt-builder"
 import { unitDescriptorOf } from "../../lib/unit-descriptors.js"
-import { isUnitJsonWorker, unitHasSideOutputs, unitJobOutput, unitListPipItems, unitListPipOf, unitLookPipOf, unitPipJson, unitPipValue, unitSavedOutput } from "../../lib/unit-compose.js"
+import { isUnitJsonWorker, unitHasSideOutputs, unitJobOutput, unitListPipItems, unitListPipOf, unitLookPipOf, unitPipJson, unitPipKindOf, unitPipValue, unitSavedOutput } from "../../lib/unit-compose.js"
 export { extractVideoDurationFromNode } from "@nodaro/shared/video"
 export { extractAllGeneratedResults }
 
@@ -343,6 +343,14 @@ const DIRECT_OUTPUT_KEYS: Array<keyof NodeOutput> = [...new Set<keyof NodeOutput
   "variants",
   "videoUrl",
   "audioUrl",
+  // A 3D model job emits { modelUrl | modelArchiveUrl, modelFormat,
+  // modelFileName, modelBytes }: its whole result, so a finished run has an
+  // output even when the format is a package (no bare model to hand on).
+  "modelUrl",
+  "modelArchiveUrl",
+  "modelFormat",
+  "modelFileName",
+  "modelBytes",
   // motion-graphics (lottie engine) emits { motionPlan, lottieUrl }. lottieUrl
   // flows on the `lottie` source handle into lottie-overlay's lottieAssets; the
   // default `composition` handle resolves to the plan marker. Without this key
@@ -878,6 +886,10 @@ export function getPrimaryOutput(
   // take; its media and text pips take the paths below. Mirrors the editor's unitOutputValue.
   const unit = unitDescriptorOf(sourceType)
   if (unit && (unitLookPipOf(unit, sourceHandle) || unitListPipOf(unit, sourceHandle))) return unitPipValue(unit, output, sourceHandle)
+  // A node unit's 3D model pip hands on the model file, and nothing when the
+  // result is a package (a format of several files): never a picture, a video
+  // or the fallback below. Mirrors the editor's unitOutputValue (its `from` field).
+  if (unit && unitPipKindOf(unit, sourceHandle) === "model3d") return output.modelUrl
 
   // Sub-workflow / component output routing by handle (matches frontend)
   if (sourceType === "sub-workflow" || sourceType === "component") {

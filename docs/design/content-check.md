@@ -782,6 +782,12 @@ never kept. The two columns are read beside the report functions, by check id,
 and written tolerantly: a database that does not have them yet gets the record
 without them.
 
+A 3D model result is not something a checker opens, and it is never handed
+one in a picture's place. The result hook names such a result, does not answer
+for it, says so in the log for a job whose request it checked, and lets the
+completion go on to the job-policy result gate, which states
+`mediaKind: "model3d"` so the rule a deployment registered there decides on it.
+
 The texts a request was prepared with in place of its own are kept in two
 places, both server-only. When a request check ends `rewritten`, they are
 written to `content_check_sent_texts` (migration 933;

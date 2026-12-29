@@ -251,11 +251,14 @@ const PINNED_UNREAD: ReadonlyArray<readonly [site: string, types: string]> = [
   ["backend/src/nodes/suno-remove-fx/route.ts buildJobInputData(descriptor.type)", "suno-remove-fx, the unit's own node type: its kind is its node's"],
   ["backend/src/nodes/long-image/route.ts buildJobInputData(descriptor.type)", "long-image, the unit's own node type: its kind is its node's"],
   ["backend/src/nodes/segment-objects/route.ts buildJobInputData(descriptor.type)", "segment-objects, the unit's own node type: its kind is its node's"],
+  ["backend/src/nodes/image-to-3d/route.ts buildJobInputData(descriptor.type)", "image-to-3d, the unit's own node type: a 3D model file is none of the five kinds, so it is Other (from its manifest)"],
   ["backend/src/routes/suno-add-track.ts buildJobInputData(jobType)", "suno-add-instrumental and suno-add-vocals, the two registerAddTrackRoute(…) calls"],
 ]
 
 /** Literals the scan reads that are not row types. Each needs a reason. */
-const IGNORED: ReadonlyMap<string, string> = new Map([])
+const IGNORED: ReadonlyMap<string, string> = new Map([
+  ["model-3d", "the completion funnel's name for a 3D model job (finalizeJobWithMedia's jobType), never a row's type: the row carries its node's"],
+])
 
 
 /** A found type, or a template's static prefix (`prompt-wizard:*`): a prefix
@@ -305,6 +308,12 @@ describe("guard: every row type the backend writes has a kind", () => {
 
   it("IGNORED and OTHER_JOB_TYPES list only literals the scan still finds", () => {
     const types = new Set(found.map((f) => f.type))
+    // A node unit's route writes its row type as `descriptor.type`, which the scan reads as a pinned
+    // site and not as a literal: the unit's id is its folder's name.
+    for (const [site] of PINNED_UNREAD) {
+      const unit = /^backend\/src\/nodes\/([a-z0-9-]+)\/route(?:\.ee)?\.ts buildJobInputData\(descriptor\.type\)$/.exec(site)?.[1]
+      if (unit) types.add(unit)
+    }
     expect([...IGNORED.keys(), ...OTHER_JOB_TYPES].filter((t) => !types.has(t))).toEqual([])
   })
 })

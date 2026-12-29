@@ -6,6 +6,7 @@ import { streamR2Object } from "../../lib/storage.js"
 import { resolveHeldJob } from "../../lib/job-policy-review.js"
 import { MAX_HELD_OBJECTS, extractJobOutputs, isOwnedOrRelayedObjectKey } from "../../lib/job-policy-outputs.js"
 import { mediaKindFor, type MediaKind } from "../../lib/job-media-kind.js"
+import { MODEL3D_PRODUCER_TYPES } from "@nodaro/shared/nodes"
 import { providerDetailsHidden } from "../../lib/provider-details.js"
 import { withoutProviderNames } from "../../lib/provider-names.js"
 import { nonAdminJobInputData, redactPrivateJobData } from "../../lib/public-job-data.js"
@@ -70,9 +71,12 @@ import { nonAdminJobInputData, redactPrivateJobData } from "../../lib/public-job
 // broken `<video>`.
 
 /** As stored in `jobs.held_objects` (D7) — keys, never URLs. */
+/** What a held file, or a held job, is on the review page: a medium, a 3D model, or a file of no known kind. */
+type ReviewKind = MediaKind | "model3d"
+
 interface HeldObjectRow {
   key: string
-  kind?: MediaKind
+  kind?: ReviewKind
   index?: number
   sizeBytes?: number
 }
@@ -88,8 +92,14 @@ interface HeldObjectRow {
  *  a kind-less entry was not written by the gate — the planted-array case the
  *  preview route's ownership re-check exists for — and nothing about it
  *  supports a guess. */
-function objectKindFor(o: HeldObjectRow): MediaKind {
-  return o.kind === "image" || o.kind === "video" || o.kind === "audio" ? o.kind : "other"
+function objectKindFor(o: HeldObjectRow): ReviewKind {
+  return o.kind === "image" || o.kind === "video" || o.kind === "audio" || o.kind === "model3d" ? o.kind : "other"
+}
+
+/** A held job's kind: a 3D model for a job of a node that makes one (the page
+ *  names it and offers its file, it has no player for one), else its medium. */
+function jobKindFor(jobType: string | null): ReviewKind {
+  return jobType !== null && MODEL3D_PRODUCER_TYPES.has(jobType) ? "model3d" : mediaKindFor(jobType)
 }
 
 interface HeldJobRow {
@@ -167,13 +177,13 @@ interface QueueRow {
   jobId: string
   userId: string | null
   jobType: string | null
-  mediaKind: MediaKind
+  mediaKind: ReviewKind
   /** How many held objects can be previewed — `/output/:index` answers 0..outputCount-1. */
   outputCount: number
   /** How many objects the job owns in all (≥ outputCount): the ones past outputCount are not previewable, and the page says so. */
   outputTotal: number
   /** Each previewable object's kind, by index (the detail route's `outputs[].mediaKind`). */
-  outputKinds: MediaKind[]
+  outputKinds: ReviewKind[]
   credits: number
   createdAt: string
   heldAt: string | null
@@ -186,7 +196,7 @@ interface QueueRow {
 
 function toQueueRow(job: HeldJobRow, decision: DecisionRow | undefined, now: number): QueueRow {
   const heldAt = job.held_at ?? decision?.created_at ?? null
-  const mediaKind = mediaKindFor(job.job_type)
+  const mediaKind = jobKindFor(job.job_type)
   const objects = Array.isArray(job.held_objects) ? job.held_objects : []
   return {
     jobId: job.id,

@@ -102,6 +102,24 @@ export function videoRequestSendsPicture(body: Readonly<Record<string, unknown>>
   })
 }
 
+/**
+ * How many reference pictures a video request body sends, read before its
+ * handler assembles them: its flat `referenceImageUrls` that are not blank,
+ * plus its connected references that carry a picture (`connectedReferences`,
+ * which the handler assembles into that same list). A job's stored input
+ * carries the assembled list. The checks that must know "this run sends
+ * reference pictures" before anything is held read it (Kling 4.5 Preview's
+ * draft and silent levers, and the route's task-type gate).
+ */
+export function videoRequestReferencePictureCount(body: Readonly<Record<string, unknown>>): number {
+  const given = (v: unknown) => typeof v === "string" && v.trim().length > 0
+  const flat = Array.isArray(body.referenceImageUrls) ? body.referenceImageUrls.filter(given).length : 0
+  const connected = Array.isArray(body.connectedReferences)
+    ? body.connectedReferences.filter((c) => !!c && typeof c === "object" && given((c as { url?: unknown }).url)).length
+    : 0
+  return flat + connected
+}
+
 /** A request's length as a number, read the way the pricing helpers read it. */
 function parsedDuration(duration: number | string | undefined): number | undefined {
   const parsed = typeof duration === "string" ? parseInt(duration, 10) : duration

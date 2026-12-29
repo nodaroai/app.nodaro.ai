@@ -65,7 +65,7 @@ import { TOPAZ_VIDEO_RESOLUTION_LABELS, VIDEO_UPSCALE_RESOLUTION_LABELS } from "
 import { nodeStartFrameOnlyProblem, offersVideoResolution, startFrameOnlyText } from "@/lib/video-start-frame-only"
 import { catalogModelLabel } from "@/lib/catalog-model-text"
 import { nodaroTransparentRunsHere, nodaroVideoUpscaleShownMode, topazVideoQuotedTarget } from "@/lib/video-utility-estimate"
-import { isVeoProvider, isSeedance2Provider, isSeedanceVideoEditProvider, isMinimaxH3Provider, isGeminiOmniProvider, isHappyWanProvider, editResolutionProblem, speaksWan3Request, isViduQ4Provider, isMagi2Provider, isKling4Provider, isKling4FlashProvider, kling4KeyframeFrameCap, isGrokVideo15Provider, isPixverseV6MaxProvider, isLtx25Provider, videoTakesHdr, videoKeyframesMiddleCap, VIDEO_REF_LIMITS_BY_PROVIDER, defaultVideoAspectRatio, maxSegmentSecFor, supportsExtendRender, SEEDANCE_2_REF_LIMITS, VIDEO_PROMPT_MAX, getMaxVideoPromptChars, getMaxNegativePromptChars, type GvpAnchorChoice, isMuseVideo2Provider, videoReferenceRunLengthSec, type VideoRunReferenceInputs } from "@nodaro/shared/models"
+import { isVeoProvider, isSeedance2Provider, isSeedanceVideoEditProvider, isMinimaxH3Provider, isGeminiOmniProvider, isHappyWanProvider, editResolutionProblem, speaksWan3Request, isViduQ4Provider, isMagi2Provider, isKling4Provider, isKling4FlashProvider, kling4KeyframeFrameCap, isGrokVideo15Provider, isPixverseV6MaxProvider, isLtx25Provider, videoTakesHdr, videoKeyframesMiddleCap, VIDEO_REF_LIMITS_BY_PROVIDER, defaultVideoAspectRatio, maxSegmentSecFor, supportsExtendRender, SEEDANCE_2_REF_LIMITS, VIDEO_PROMPT_MAX, getMaxVideoPromptChars, getMaxVideoPromptCharsForRun, getMaxNegativePromptChars, type GvpAnchorChoice, isMuseVideo2Provider, videoReferenceRunLengthSec, type VideoRunReferenceInputs } from "@nodaro/shared/models"
 import { generateVideoQuoteLane, gvpAnchorChoicesFor, offersVideoSize, seedanceFinalizeResolutionOfNode, videoEditRunSize, videoRunLength, videoRunSize, videoSizeShown, nodeReferenceRun } from "@nodaro/render-rules"
 import { videoRunStart } from "@/components/editor/workflow-editor/video-run-start"
 import { videoUpscaleProviderSwitchPatch } from "@/lib/video-upscale-provider-switch"
@@ -140,7 +140,7 @@ import { useFreeVideoLimits } from "@/hooks/use-free-video-limits"
 import { EXTEND_VIDEO_ROW_LOCK, lockedVideoDuration, lockedVideoModel, lockedVideoResolution } from "@/lib/free-video-locks"
 import { klingPreviewOffered } from "@/lib/surface-availability"
 import { videoSoundOn, videoSoundPatch } from "@/lib/video-sound"
-import { routeChoiceRowLock, routeSoundSwitch, seedanceDraftFinish4kLeftOutForLength, seedanceDraftFinishRowLock, seedanceFinishDraftOf } from "@/lib/route-choice-options"
+import { KLING_PREVIEW_MAX_IMAGES, klingPreviewLeversOffered, klingPreviewPictureWires, klingPreviewPicturesNotUsed, routeChoiceRowLock, routeSoundSwitch, seedanceDraftFinish4kLeftOutForLength, seedanceDraftFinishRowLock, seedanceFinishDraftOf } from "@/lib/route-choice-options"
 import { RouteChoiceNotice } from "./route-choice-notice"
 import { LockableSelectItem } from "./lockable-select-item"
 import { kling26SoundOn, klingSoundPatch } from "./kling-settings"
@@ -506,18 +506,34 @@ const MAGI_2_I2V_REFERENCE_HANDLES: ReadonlySet<string> = new Set([
 ])
 
 function KlingPreviewFields({
-  data, onUpdate, sources, fieldMappings, onMapField, nodeType, freeResLock, soundSwitch,
+  data, onUpdate, sources, fieldMappings, onMapField, nodeType, freeResLock, soundSwitch, referenceImages, frames = 0,
 }: Pick<ConfigProps<ImageToVideoData | TextToVideoData | GenerateVideoNodeData>, "data" | "onUpdate" | "sources" | "fieldMappings" | "onMapField"> & {
   nodeType: "image-to-video" | "text-to-video" | "generate-video"
   freeResLock: (resolution: string) => string | null | undefined
   soundSwitch: ReturnType<typeof routeSoundSwitch>
+  /** How many reference pictures are wired into the node. */
+  referenceImages: number
+  /** How many frames (start, end) are wired beside them. */
+  frames?: number
 }) {
   const t = useT()
   const provider = "kling-4-5-preview"
+  // A draft and a silent run take no reference pictures (decided 2026-12-27): with any wired,
+  // neither lever is offered. One that is already on stays shown, so it can be turned off.
+  const leversOffered = klingPreviewLeversOffered(referenceImages)
+  // The frames keep their seats: the pictures past the limit are not used, and the panel says so before the run.
+  const notUsed = klingPreviewPicturesNotUsed(referenceImages, frames)
   const soundOn = videoSoundOn(provider, data)
   return (
     <>
-      {(data.draft || (data.duration !== 3 && data.aspectRatio !== "auto")) && (
+      {notUsed > 0 && (
+        <span className="text-[11px] leading-snug text-amber-500">
+          {notUsed === 1
+            ? t("vidcfg.droppedRefImage", { limit: KLING_PREVIEW_MAX_IMAGES })
+            : t("vidcfg.droppedRefImages", { count: notUsed, limit: KLING_PREVIEW_MAX_IMAGES })}
+        </span>
+      )}
+      {(data.draft || (leversOffered && data.duration !== 3 && data.aspectRatio !== "auto")) && (
         <SeedanceDraftToggle provider={provider} draft={data.draft} resolutionField="resolution" onUpdate={onUpdate} />
       )}
       <MappableField field="resolution" label={t("field.resolution")} sources={sources} fieldMappings={fieldMappings} onMapField={onMapField}>
@@ -533,7 +549,7 @@ function KlingPreviewFields({
           options={getAspectRatiosForVideoModel(provider)} value={data.aspectRatio || defaultVideoAspectRatio(provider)}
           onValueChange={(v) => onUpdate({ aspectRatio: v as ImageToVideoData["aspectRatio"] })} />
       </MappableField>}
-      {(!soundOn || (klingPreviewOffered("silent") && (data.draft || data.resolution !== "480p") && data.duration !== 3 && data.aspectRatio !== "auto")) && (
+      {(!soundOn || (leversOffered && klingPreviewOffered("silent") && (data.draft || data.resolution !== "480p") && data.duration !== 3 && data.aspectRatio !== "auto")) && (
         <label className="flex items-center gap-2 text-xs">
           <input type="checkbox" checked={soundOn} {...soundSwitch} onChange={e => onUpdate(videoSoundPatch(e.target.checked))} />
           {t("vidcfg.generateAudioDefaultOn")}
@@ -677,6 +693,8 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
       id: s.id, type: s.type, label: s.label, imageUrl: getSourceThumbnail(s),
     }))
   }, [sources])
+  // The wires that bring the run a reference picture, a wired Character's or Location's included: what the prompt counter and Kling 4.5 Preview's levers read.
+  const pictureWires = Math.max(connectedRefImages.length, klingPreviewPictureWires(sources))
   // What the node sends as references, as its run and the server's rules read it (the length a reference run renders, its free-credit lock).
   const referenceRun = nodeReferenceRun("image-to-video", data as unknown as Record<string, unknown>, connectedRefImages.length, "image-to-video")
   // Sources wired specifically into the `references` handle. Pre-filtered here
@@ -860,7 +878,7 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
               refMap={refMap}
               snippets={promptSnippets}
             />
-            <PromptLengthCounter value={data.prompt || ""} max={getMaxVideoPromptChars(currentI2VProvider)} modelLabel={currentI2VProvider} />
+            <PromptLengthCounter value={data.prompt || ""} max={getMaxVideoPromptCharsForRun(currentI2VProvider, pictureWires)} modelLabel={currentI2VProvider} />
           </>
         )}
       </MappableField>
@@ -1253,7 +1271,7 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
       )}
 
       {currentI2VProvider === "kling-4-5-preview" && (
-        <KlingPreviewFields nodeType="image-to-video" {...{ data, onUpdate, sources, fieldMappings, onMapField, freeResLock, soundSwitch }} />
+        <KlingPreviewFields nodeType="image-to-video" referenceImages={pictureWires} frames={(connectedImages.some((img) => img.targetHandle !== "endFrame") ? 1 : 0) + (hasEndFrame ? 1 : 0)} {...{ data, onUpdate, sources, fieldMappings, onMapField, freeResLock, soundSwitch }} />
       )}
       {isSeedance2Provider(data.provider) && (
         <>
@@ -2847,6 +2865,8 @@ function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
       id: s.id, type: s.type, label: s.label, imageUrl: getSourceThumbnail(s),
     }))
   }, [sources])
+  // The wires that bring the run a reference picture, a wired Character's or Location's included: what the prompt counter and Kling 4.5 Preview's levers read.
+  const pictureWires = Math.max(connectedRefImages.length, klingPreviewPictureWires(sources))
   // What the node sends as references, as its run and the server's rules read it (the length a reference run renders, its free-credit lock).
   const referenceRun = nodeReferenceRun("text-to-video", data as unknown as Record<string, unknown>, connectedRefImages.length, "text-to-video")
   // Same filter as `connectedRefImages` above but kept as the original
@@ -2926,7 +2946,7 @@ function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
               refMap={refMap}
               snippets={promptSnippets}
             />
-            <PromptLengthCounter value={data.prompt} max={getMaxVideoPromptChars(currentProvider)} modelLabel={currentProvider} />
+            <PromptLengthCounter value={data.prompt} max={getMaxVideoPromptCharsForRun(currentProvider, pictureWires)} modelLabel={currentProvider} />
           </>
         )}
       </MappableField>
@@ -3262,7 +3282,7 @@ function TextToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapFi
       )}
 
       {currentProvider === "kling-4-5-preview" && (
-        <KlingPreviewFields nodeType="text-to-video" {...{ data, onUpdate, sources, fieldMappings, onMapField, freeResLock, soundSwitch }} />
+        <KlingPreviewFields nodeType="text-to-video" referenceImages={pictureWires} {...{ data, onUpdate, sources, fieldMappings, onMapField, freeResLock, soundSwitch }} />
       )}
       {isSeedance2 && (
         <>
@@ -3586,6 +3606,8 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
       id: s.id, type: s.type, label: s.label, imageUrl: getSourceThumbnail(s),
     }))
   }, [sources])
+  // The wires that bring the run a reference picture, a wired Character's or Location's included: what the prompt counter and Kling 4.5 Preview's levers read.
+  const pictureWires = Math.max(connectedRefImages.length, klingPreviewPictureWires(sources))
   // What the node sends as references, as its run and the server's rules read it (the length a reference run renders, its free-credit lock).
   const referenceRun = nodeReferenceRun("generate-video", data as unknown as Record<string, unknown>, connectedRefImages.length, "image-to-video", sources.filter((s) => FRAME_TARGET_HANDLES.has(s.targetHandle ?? "")).length)
 
@@ -3976,7 +3998,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
               refMap={refMap}
               snippets={promptSnippets}
             />
-            <PromptLengthCounter value={data.prompt || ""} max={getMaxVideoPromptChars(currentProvider)} modelLabel={currentProvider} />
+            <PromptLengthCounter value={data.prompt || ""} max={getMaxVideoPromptCharsForRun(currentProvider, pictureWires)} modelLabel={currentProvider} />
           </>
         )}
       </MappableField>
@@ -4387,7 +4409,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
       )}
 
       {currentProvider === "kling-4-5-preview" && (
-        <KlingPreviewFields nodeType="generate-video" {...{ data, onUpdate, sources, fieldMappings, onMapField, freeResLock, soundSwitch }} />
+        <KlingPreviewFields nodeType="generate-video" referenceImages={pictureWires} frames={(connectedImages.some((img) => img.targetHandle !== "endFrame") ? 1 : 0) + (hasEndFrame ? 1 : 0)} {...{ data, onUpdate, sources, fieldMappings, onMapField, freeResLock, soundSwitch }} />
       )}
       {isSeedance2 && (
         <>

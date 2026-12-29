@@ -19,6 +19,7 @@
 import { isGeminiOmniPerSecondProvider, isGrokVideo15Provider, isHappyWanProvider, isKling4RunnerProvider, isMuseVideo2Provider, speaksWan3Request } from "@nodaro/shared/models"
 import { KLING_4_FLASH_KEYFRAME_MODEL } from "./models.js"
 import { neutralizeUndeclaredMentions } from "./kling4.js"
+import { kling45RoutedBody } from "./kling45.js"
 import { platformMediaMentions } from "./image-mentions.js"
 
 type Body = Readonly<Record<string, unknown>>
@@ -90,6 +91,8 @@ export function wan3RequestRoutedBody(modelKey: string, body: Body): Record<stri
  * picked by the same tests the runners' dispatch uses: the Wan 3.0 request
  * family ({@link wan3RequestRoutedBody}, which names a HappyWan request's
  * reference task type where the gate reads it, `omni_reference_task_type`),
+ * Kling 4.5 Preview (`kling45RoutedBody`, by the endpoint: a run with reference
+ * pictures is named a reference run, a type the route takes none of for it),
  * Kling 4.0 and Flash ({@link kling4RoutedBody}, by the endpoint), Gemini Omni
  * Flash 1.2 ({@link geminiOmni12RoutedBody}) and Grok Imagine Video 1.5
  * ({@link grokVideo15RoutedBody}): the keys the gate builds the route service's
@@ -98,6 +101,7 @@ export function wan3RequestRoutedBody(modelKey: string, body: Body): Record<stri
  */
 export function defaultSendGateBody(modelKey: string, taskModel: string, body: Body): Readonly<Record<string, unknown>> {
   if (modelKey === "pixverse-v7") return pixverseV7RoutedBody(body)
+  if (modelKey === "kling-4-5-preview") return kling45RoutedBody(taskModel, body)
   if (speaksWan3Request(modelKey)) return wan3RequestRoutedBody(modelKey, body)
   if (isKling4RunnerProvider(modelKey)) return kling4RoutedBody(taskModel, body)
   if (isGeminiOmniPerSecondProvider(modelKey)) return geminiOmni12RoutedBody(body)

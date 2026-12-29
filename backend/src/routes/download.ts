@@ -8,6 +8,7 @@ import { config } from "../lib/config.js"
 import { isOurCdnUrl } from "../lib/cdn-host.js"
 import { isKeptOriginalBesideRestricted, isRestrictedAddress } from "../lib/content-restrictions.js"
 import { videoDownloadTargetOf } from "../lib/video-download-original.js"
+import { model3dDownloadName } from "../lib/model3d-download.js"
 import path from "path"
 
 /** The answer for bytes an administrator restricted after a complaint: one sentence, no detail. */
@@ -41,6 +42,12 @@ const downloadQuery = z.object({
    * (decided 2026-12-24; {@link tabFallbackOf}).
    */
   open: z.literal("1").optional(),
+  /**
+   * For a stored 3D model package: the file name its result states
+   * (`model-obj.zip`). Used only when it is one of the model package names
+   * (lib/model3d-download.ts); ignored for every other file and value.
+   */
+  name: z.string().max(64).optional(),
 })
 
 /**
@@ -268,11 +275,14 @@ export async function downloadRoutes(app: FastifyInstance) {
       // fetch through safeFetch rules out any future regression where the
       // allowlist loosens or an attacker finds a bypass — DNS resolution to
       // private IPs is rejected at connect time regardless.
+      // A stored 3D model is saved under the name its result states (`model.glb`, `model-obj.zip`).
+      const modelName = model3dDownloadName(url, parsed.data.name)
       let served = target
       let servesOriginal = resolved.isOriginal
       let upstream: Response | undefined
       try {
-        upstream = await fetchFile(target, servesOriginal ? ORIGINAL_DOWNLOAD_TIMEOUT_MS : DOWNLOAD_TIMEOUT_MS)
+        // A 3D model is a large file too: the long time, as for a kept original.
+        upstream = await fetchFile(target, servesOriginal || modelName !== null ? ORIGINAL_DOWNLOAD_TIMEOUT_MS : DOWNLOAD_TIMEOUT_MS)
       } catch (error) {
         if (target === url || gone.signal.aborted) {
           req.log.warn({ err: error, url: target }, "[download] upstream fetch failed")
@@ -308,7 +318,7 @@ export async function downloadRoutes(app: FastifyInstance) {
       // this route, so a page on an allowed origin can read it (fileHeaders).
       const headers = fileHeaders(reply, {
         "content-type": contentType,
-        "content-disposition": `attachment; filename="${downloadFileName(served, servesOriginal)}"`,
+        "content-disposition": `attachment; filename="${modelName ?? downloadFileName(served, servesOriginal)}"`,
         "cache-control": parsed.data.original ? NO_STORE : "public, max-age=3600",
         ...(contentLength ? { "content-length": contentLength } : {}),
       })

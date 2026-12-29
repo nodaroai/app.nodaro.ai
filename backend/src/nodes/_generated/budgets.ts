@@ -2,10 +2,12 @@
 // @registry backend/src/nodes/*/budget.ts
 // @registry-exports budgets: UNIT_BUDGETS
 import type { UnitBudget } from "../kit.js"
+import { budget as unit_image_to_3d } from "../image-to-3d/budget.js" // unit:image-to-3d
 import { budget as unit_shot_cuts } from "../shot-cuts/budget.js" // unit:shot-cuts
 import { budget as unit_speaker_map } from "../speaker-map/budget.js" // unit:speaker-map
 
 export const UNIT_BUDGETS: Readonly<Record<string, UnitBudget>> = Object.assign(Object.create(null), {
+  "image-to-3d": unit_image_to_3d, // unit:image-to-3d
   "shot-cuts": unit_shot_cuts, // unit:shot-cuts
   "speaker-map": unit_speaker_map, // unit:speaker-map
 } satisfies Readonly<Record<string, UnitBudget>>)

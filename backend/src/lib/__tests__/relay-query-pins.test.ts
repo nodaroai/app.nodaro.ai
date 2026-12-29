@@ -201,6 +201,10 @@ describe("mainline query profile — permanentlyDeleteAsset", () => {
       "jobs[output_data->>imageUrl]",
       "jobs[output_data->>videoUrl]",
       "jobs[output_data->>audioUrl]",
+      // A 3D model result's file or package (decided 2026-12-27): a deliberate addition on every
+      // deployment, since the Library row filed from a model names the same file as its job.
+      "jobs[output_data->>modelUrl]",
+      "jobs[output_data->>modelArchiveUrl]",
       // A video's kept original (decided 2026-11-24): a Library row saved
       // from it must not take it from the job that names it.
       "jobs[output_data->>originalVideoUrl]",
@@ -226,6 +230,10 @@ describe("mainline query profile — permanentlyDeleteAsset", () => {
       "jobs[output_data->>imageUrl]",
       "jobs[output_data->>videoUrl]",
       "jobs[output_data->>audioUrl]",
+      // A 3D model result's file or package (decided 2026-12-27): a deliberate addition on every
+      // deployment, since the Library row filed from a model names the same file as its job.
+      "jobs[output_data->>modelUrl]",
+      "jobs[output_data->>modelArchiveUrl]",
       // A video's kept original (decided 2026-11-24): a Library row saved
       // from it must not take it from the job that names it.
       "jobs[output_data->>originalVideoUrl]",
@@ -255,6 +263,10 @@ describe("mainline query profile — permanentlyDeleteAsset", () => {
       "jobs[output_data->>imageUrl]",
       "jobs[output_data->>videoUrl]",
       "jobs[output_data->>audioUrl]",
+      // A 3D model result's file or package (decided 2026-12-27): a deliberate addition on every
+      // deployment, since the Library row filed from a model names the same file as its job.
+      "jobs[output_data->>modelUrl]",
+      "jobs[output_data->>modelArchiveUrl]",
       // A video's kept original (decided 2026-11-24): a Library row saved
       // from it must not take it from the job that names it.
       "jobs[output_data->>originalVideoUrl]",

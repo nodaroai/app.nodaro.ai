@@ -4,6 +4,7 @@ import type { WorkflowNode } from "@/types/nodes"
 import { getNodeLabel } from "@/lib/presentation-utils"
 import { getExposableFields } from "./exposable-fields"
 import { componentSetting } from "./component-quick-settings"
+import { unpublishableComponentHandles } from "./component-handle-kinds"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -166,6 +167,10 @@ export function PublishDialog({ workflowId, presentationSettings, updatePresenta
     )
     return () => { cancelled = true }
   }, [open, referenceKey]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A Component's handles carry a picture, a video, a sound or a text. One that would carry
+  // anything else (a 3D model) is named under the form and holds the Publish button.
+  const refusedHandles = publishType === "component" ? unpublishableComponentHandles(componentHandles) : []
 
   // Derive component handles from presentation-flagged nodes.
   // Uses a ref to only derive ONCE when switching to component mode,
@@ -957,6 +962,17 @@ export function PublishDialog({ workflowId, presentationSettings, updatePresenta
                 </div>
               )}
 
+              {refusedHandles.length > 0 && (
+                <div className="flex flex-col gap-1.5 text-xs text-amber-500 bg-amber-500/10 rounded-md p-2.5" data-testid="publish-component-model3d-refused">
+                  {refusedHandles.map((handle) => (
+                    <div key={handle.id} className="flex items-start gap-2">
+                      <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                      <span>{t("pubDialog.componentModel3dRefused", { label: handle.name })}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
               {creatorsWithoutPhoto.length > 0 && (
                 <div className="flex flex-col gap-1.5 text-xs text-amber-500 bg-amber-500/10 rounded-md p-2.5" data-testid="publish-ugc-photo-warning">
                   {creatorsWithoutPhoto.map(({ key, node: creator }) => (
@@ -970,7 +986,7 @@ export function PublishDialog({ workflowId, presentationSettings, updatePresenta
 
               <Button
                 onClick={handlePublish}
-                disabled={publishing || !publishName.trim()}
+                disabled={publishing || !publishName.trim() || refusedHandles.length > 0}
                 className="w-full text-white hover:opacity-90"
                 style={{ backgroundColor: "#ff0073" }}
               >

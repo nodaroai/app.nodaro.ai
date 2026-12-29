@@ -386,7 +386,7 @@ Generate an image from a text prompt.
 }
 ```
 
-**Providers:** `nano-banana`, `nano-banana-pro`, `grok`, `flux`, `flux-flex`, `gpt-image`, `imagen4`, `imagen4-fast`, `imagen4-ultra`, `ideogram-v3`, `qwen`, `seedream`, `seedream-5-lite`, `seedream-5-pro`, `seedream-5-flash`, `minimax-h3-image`, `seedream-5-5`, `flux-3-klein`, `nano-banana-2`, `nano-banana-2-1`, `nano-banana-2-lite`, `flux-kontext`, `flux-kontext-max`, `z-image`
+**Providers:** `nano-banana`, `nano-banana-pro`, `grok`, `flux`, `flux-flex`, `gpt-image`, `imagen4`, `imagen4-fast`, `imagen4-ultra`, `ideogram-v3`, `qwen`, `seedream`, `seedream-5-lite`, `seedream-5-pro`, `seedream-5-flash`, `minimax-h3-image`, `seedream-5-5`, `flux-3-klein`, `ideogram-4-6-dev`, `nano-banana-2`, `nano-banana-2-1`, `nano-banana-2-lite`, `flux-kontext`, `flux-kontext-max`, `z-image`
 
 **Aspect ratios by provider:**
 - Most: `1:1`, `16:9`, `9:16`, `4:3`, `3:4`, `3:2`, `2:3`
@@ -396,9 +396,10 @@ Generate an image from a text prompt.
 - Seedream: adds `21:9`
 - MiniMax H3 Image: `1:1`, `16:9`, `9:16`, `4:3`, `3:4`, `3:2`, `2:3`, `5:4`, `4:5`, `21:9`, `auto`
 - FLUX 3 Klein: `1:1`, `4:3`, `3:4`, `3:2`, `2:3`, `16:9`, `9:16`, `21:9`, `9:21`; its edit adds `auto`
+- Ideogram 4.6 Dev: `1:1`, `4:3`, `3:4`, `3:2`, `2:3`, `16:9`, `9:16`, `21:9`, `9:21`; its edit adds `auto` (the source image's own size, priced by that size)
 
 **Optional fields:**
-- `resolution`: `"1K"`, `"2K"`, `"4K"` (nano-banana-pro, nano-banana-2, nano-banana-2-1; minimax-h3-image, 2K by default, the same price at 1K and 2K); `"1K"`, `"2K"` (flux, flux-flex, seedream-5-flash — flat price at either); `"1K"`, `"1.5K"`, `"2K"`, `"3K"` (seedream-5-5 — 2K by default, 1K and 1.5K the same price; 3K only when named); `"1K"`, `"2K"`, `"4K"` (flux-3-klein — 1K by default, priced by size)
+- `resolution`: `"1K"`, `"2K"`, `"4K"` (nano-banana-pro, nano-banana-2, nano-banana-2-1; minimax-h3-image, 2K by default, the same price at 1K and 2K); `"1K"`, `"2K"` (flux, flux-flex, seedream-5-flash — flat price at either); `"1K"`, `"1.5K"`, `"2K"`, `"3K"` (seedream-5-5 — 2K by default, 1K and 1.5K the same price; 3K only when named); `"1K"`, `"2K"`, `"4K"` (flux-3-klein — 1K by default, priced by size); `"1K"`, `"2K"`, `"4K"` (ideogram-4-6-dev — 2K by default, 1K and 2K the same price)
 - `quality`: `"medium"`, `"high"` (gpt-image); `"basic"`, `"high"` (seedream)
 - `seed`: number (for reproducibility)
 

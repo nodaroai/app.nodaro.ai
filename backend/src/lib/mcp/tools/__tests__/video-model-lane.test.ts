@@ -346,6 +346,30 @@ describe("generate_video's reference pictures run on the twin that takes them", 
   })
 })
 
+// Kling 4.5 Preview takes up to 9 reference pictures (decided 2026-12-27).
+describe("Kling 4.5 Preview's reference pictures through the tools", () => {
+  const model = "kling-4-5-preview"
+
+  it("generate_video sends them on the text lane, at the model's limit of 9", async () => {
+    const refs = refsOf(12)
+    const { result, hit } = await run("generate_video", { model, reference_image_urls: refs })
+    expect(result.isError).toBeUndefined()
+    expect(hit!.url).toBe("/v1/text-to-video")
+    expect(hit!.body.provider).toBe(model)
+    expect(hit!.body.referenceImageUrls).toEqual(refs.slice(0, 9))
+    expect(routeRuns(hit!.url, hit!.body)).toBe(true)
+  })
+
+  it("animate_image sends them beside the start frame", async () => {
+    const refs = refsOf(3)
+    const { result, hit } = await run("animate_image", { model, reference_image_urls: refs })
+    expect(result.isError).toBeUndefined()
+    expect(hit!.url).toBe("/v1/generate-video")
+    expect(hit!.body).toMatchObject({ provider: model, imageUrl: START, referenceImageUrls: refs })
+    expect(routeRuns(hit!.url, hit!.body)).toBe(true)
+  })
+})
+
 describe("every video generation model still reaches a lane that runs it", () => {
   it.each([...VIDEO_GEN_PROVIDERS])("%s with a reference image", async (model) => {
     // Sent with the picture exactly when the id sent takes pictures.

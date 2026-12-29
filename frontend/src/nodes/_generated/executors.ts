@@ -3,6 +3,7 @@
 // @registry-exports executors: UNIT_EXECUTORS
 import type { UnitExecutor } from "../exec-kit"
 import { executor as unit_gif_to_video } from "../gif-to-video/exec" // unit:gif-to-video
+import { executor as unit_image_to_3d } from "../image-to-3d/exec" // unit:image-to-3d
 import { executor as unit_long_image } from "../long-image/exec" // unit:long-image
 import { executor as unit_remove_audio } from "../remove-audio/exec" // unit:remove-audio
 import { executor as unit_segment_objects } from "../segment-objects/exec" // unit:segment-objects
@@ -15,6 +16,7 @@ import { executor as unit_suno_speech } from "../suno-speech/exec" // unit:suno-
 
 export const UNIT_EXECUTORS: Readonly<Record<string, UnitExecutor>> = Object.assign(Object.create(null), {
   "gif-to-video": unit_gif_to_video, // unit:gif-to-video
+  "image-to-3d": unit_image_to_3d, // unit:image-to-3d
   "long-image": unit_long_image, // unit:long-image
   "remove-audio": unit_remove_audio, // unit:remove-audio
   "segment-objects": unit_segment_objects, // unit:segment-objects

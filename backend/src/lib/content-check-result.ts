@@ -18,6 +18,13 @@
  * What it looks at: each picture the job stored (every variant of a set), or
  * its video. Never a thumbnail in a picture's place.
  *
+ * A 3D model (decided 2026-12-27) is not something a checker can open, and it
+ * is never handed one as if it were a picture. A model result is named as one
+ * (`resultIsModel3d`): the check does not answer for it, says so in the log
+ * for a job whose request it did check, and the completion goes on to the
+ * job-policy gate, whose context states `mediaKind: "model3d"`, so the rule a
+ * deployment registered there allows, holds or blocks it knowing what it is.
+ *
  * A pass, a would-block, a would-rewrite or a skip lets the completion go on.
  * A block fails the job as the job-policy gate's own block does: the files it
  * stored are deleted (`applyContentCheckResultBlock`, lib/job-policy-gate.ts).
@@ -64,6 +71,13 @@ export function resultCheckItems(outputData: unknown): ContentCheckItem[] {
   const set = Array.isArray(output.imageUrls) ? output.imageUrls.filter(isUrl) : []
   const pictures = set.length > 0 ? set : isUrl(output.imageUrl) ? [output.imageUrl] : []
   return [...new Set(pictures)].map((url, i) => ({ kind: "image" as const, role: set.length > 0 ? `imageUrls.${i}` : "imageUrl", url }))
+}
+
+/** Whether a completion's output is a 3D model: it names the model's file on one of its two link fields (`Model3dJobOutput`). */
+export function resultIsModel3d(outputData: unknown): boolean {
+  if (!outputData || typeof outputData !== "object") return false
+  const output = outputData as Record<string, unknown>
+  return isUrl(output.modelUrl) || isUrl(output.modelArchiveUrl)
 }
 
 /** What the job's checked request recorded: the supplier, model, type and owner its result is checked under. */
@@ -131,8 +145,16 @@ export async function checkJobResult(jobId: string, fields: Record<string, unkno
     const { contentCheckActive, runContentCheck, requestCheckedHere } = await import("./content-check-run.js")
     if (!(await contentCheckActive("result"))) return "continue"
     const items = resultCheckItems(fields.output_data)
-    if (items.length === 0) return "continue"
+    const model3d = resultIsModel3d(fields.output_data)
+    if (items.length === 0 && !model3d) return "continue"
     const request = await checkedRequestOf(jobId)
+    if (items.length === 0) {
+      // A 3D model and nothing the check can open. Said only where the check would have answered for the result.
+      if (typeof request === "object") {
+        console.error(`[content-check] job ${jobId}: its result is a 3D model, which the content check cannot open; it is not checked, and the deployment's result policy decides on it (mediaKind "model3d")`)
+      }
+      return "continue"
+    }
     if (request === "none" && requestCheckedHere(jobId)) {
       console.error(`[content-check] job ${jobId}: its request was checked in this process, but no record of that check was found; its result is not checked`)
     }

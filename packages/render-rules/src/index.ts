@@ -1244,6 +1244,40 @@ export {
   type ObjectSegmentResolution,
   type ObjectSegmentRunSettings,
 } from "./object-segment"
+// A photos-to-3D-model node's settings, the rules they go together by, its photo inputs and credit ids.
+export {
+  IMAGE_MODEL3D_DEFAULT_FORMAT,
+  IMAGE_MODEL3D_DEFAULT_QUALITY,
+  IMAGE_MODEL3D_DEFAULT_TEXTURE,
+  IMAGE_MODEL3D_DETAILS,
+  IMAGE_MODEL3D_FACE_COUNTS,
+  IMAGE_MODEL3D_IMAGE_INPUTS,
+  IMAGE_MODEL3D_QUALITIES,
+  IMAGE_MODEL3D_TEXTURES,
+  IMAGE_MODEL3D_VIEW_FIELDS,
+  imageModel3dCreditId,
+  imageModel3dCreditIds,
+  imageModel3dDetailAllowed,
+  imageModel3dFormat,
+  imageModel3dFormats,
+  imageModel3dHoldCreditId,
+  imageModel3dImagesOfRequest,
+  imageModel3dProblem,
+  imageModel3dProblemPath,
+  imageModel3dProblemText,
+  imageModel3dQuality,
+  imageModel3dRequestImages,
+  imageModel3dRunSettings,
+  imageModel3dTexture,
+  imageModel3dWiredImages,
+  type ImageModel3dDetail,
+  type ImageModel3dImagesProblem,
+  type ImageModel3dProblem,
+  type ImageModel3dQuality,
+  type ImageModel3dRunSettings,
+  type ImageModel3dTexture,
+  type ImageModel3dView,
+} from "./image-model3d"
 // Long Image's modes, sizes, picture inputs and credit ids (route, payload, worker, panel, Run, price.ee.ts).
 export {
   LONG_IMAGE_DEFAULT_LENGTH,
@@ -1322,7 +1356,7 @@ export { SCENE3D_BRIEF_MAX_CHARS, SCENE3D_PARTS_DETACHED_CODE, SCENE3D_SHOT_WITH
 export { retiredEditImageNodeType } from "./retired-edit-image"
 export { ROUTE_ONLY_VIDEO_ENTRIES, isRouteOnlyModel, offersAutoLengthGeneration, routeOnlyCatalogIssues, routeOnlyKindOf, routeOnlyModelIds, routeOnlyOfferedOnNode, routeOnlyRunsOnJobType, type RouteOnlyKind } from "./route-only"
 export { ROUTE_ONLY_VIDEO_ROUTES, routeOnlyVideoModelOfExtend, routeOnlyVideoRouteOf, type RouteOnlyVideoRoute } from "./route-only-video-routes"
-export { LISTED_ROUTABLE_VIDEO_MODEL_IDS, ROUTABLE_VIDEO_MODELS, ROUTED_PRICE_HEADS, VIDEO_ROUTE_SWITCHABLE_TASK_TYPES, isRoutablePriceId, isRoutableVideoModel, isRouteSwitchableTaskType, routeIgnoresSeed, routeRequestDefaultsOf, routeTakesExtend, routeTakesReferenceTaskType, routeTakesResolution, routedOnlyByPolicy, routedPriceHeadOf, routedRunBillsReferenceVideoSeconds, stopFinishesStartedRun, type RoutedPriceKind, type RouteRequestDefaults, type RouteTaskTypeSwitches } from "./video-routes"
+export { LISTED_ROUTABLE_VIDEO_MODEL_IDS, ROUTABLE_VIDEO_MODELS, ROUTED_PRICE_HEADS, VIDEO_ROUTE_SWITCHABLE_TASK_TYPES, isRoutablePriceId, isRoutableVideoModel, isRouteSwitchableTaskType, routeIgnoresSeed, routeRequestDefaultsOf, routeTakesExtend, routeRequestTaskType, routeTakesReferencePictures, routeTakesReferenceTaskType, routeTakesResolution, routedOnlyByPolicy, routedPriceHeadOf, routedRunBillsReferenceVideoSeconds, stopFinishesStartedRun, type RoutedPriceKind, type RouteRequestDefaults, type RouteTaskTypeSwitches } from "./video-routes"
 // The choices a model's run is not offered because the route that runs it exclusively cannot serve them: one reading for the server and the editor.
 export {
   ROUTE_CHOICE_FIELD_SETTINGS,

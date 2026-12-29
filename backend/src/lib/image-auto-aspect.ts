@@ -56,6 +56,13 @@ export function aspectRatioForLoraModel(aspectRatio: unknown): string | undefine
  * "auto" of its own: "auto" goes as its listed ratio nearest the first input
  * image, or its first ratio (1:1) when that size cannot be read.
  *
+ * Ideogram 4.6 Dev's edit is NOT listed (decided 2026-12-27): its "auto"
+ * renders the source image at its own size and is billed by those pixels, so
+ * "auto" there moves the price. A request that names it is priced by its
+ * source; one that names no ratio keeps the price of the size it asked, and
+ * the provider is sent "auto" only when the source renders at that size's
+ * rate (providers/kie/ideogram-4-6-dev.ts).
+ *
  * Every listed model prices by quality, size and input images, never by
  * ratio, and renders every size at "auto" or at the ratio sent in its place
  * (Seedream 5.5's 3K), so the default never moves a size or a price (pinned

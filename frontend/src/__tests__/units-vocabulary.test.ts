@@ -79,7 +79,7 @@ describe("the validator's vocabularies are the product's", () => {
 
   it("producer kinds = the producer sets of @nodaro/shared", () => {
     const src = read("packages/shared/src/producer-types.ts")
-    const sets = [...src.matchAll(/export const ([A-Z]+)_PRODUCER_TYPES\b/g)].map((m) => m[1].toLowerCase())
+    const sets = [...src.matchAll(/export const ([A-Z0-9]+)_PRODUCER_TYPES\b/g)].map((m) => m[1].toLowerCase())
     expect([...PRODUCER_KINDS].sort()).toEqual([...sets].sort())
   })
 
@@ -141,15 +141,15 @@ describe("the validator's vocabularies are the product's", () => {
     expect(PRESENTS).toEqual((unionOf(read("packages/shared/src/presentation-utils.ts"), "OutputType") ?? []).filter((t) => t !== "data"))
     // NON_OUTPUT_TYPES lists the nodes that present nothing — not a presentation.
     const src = read("packages/shared/src/presentation-utils.ts")
-    const sets = [...src.matchAll(/^const ([A-Z]+)_OUTPUT_TYPES = (?:new Set|composeUnitSet)\(/gm)].map((m) => m[1].toLowerCase()).filter((k) => k !== "non")
+    const sets = [...src.matchAll(/^const ([A-Z0-9]+)_OUTPUT_TYPES = (?:new Set|composeUnitSet)\(/gm)].map((m) => m[1].toLowerCase()).filter((k) => k !== "non")
     expect([...PRESENTS].sort()).toEqual([...sets].sort())
     // Each of the four composes the units that declare ITS presentation (contract.presents):
     // each declaration, read up to the next one, names itself and calls unitsPresenting once, with its own kind.
-    const chunks = src.split(/^(?=const [A-Z]+_OUTPUT_TYPES = )/m).slice(1)
+    const chunks = src.split(/^(?=const [A-Z0-9]+_OUTPUT_TYPES = )/m).slice(1)
     const composed = chunks.flatMap((chunk) => {
-      const head = chunk.match(/^const ([A-Z]+)_OUTPUT_TYPES = composeUnitSet\("([A-Z_]+)"/)
+      const head = chunk.match(/^const ([A-Z0-9]+)_OUTPUT_TYPES = composeUnitSet\("([A-Z0-9_]+)"/)
       if (!head) return []
-      const kinds = [...chunk.matchAll(/unitsPresenting\("([a-z]+)"\)/g)].map((m) => m[1])
+      const kinds = [...chunk.matchAll(/unitsPresenting\("([a-z0-9]+)"\)/g)].map((m) => m[1])
       return [{ name: head[1], label: head[2], kinds }]
     })
     expect(composed.map((c) => c.name.toLowerCase()).sort()).toEqual([...PRESENTS].sort())
@@ -164,7 +164,8 @@ describe("the validator's vocabularies are the product's", () => {
   })
 
   it("a list output carries files: its kinds are the media producer kinds", () => {
-    expect([...LIST_OUTPUT_KINDS].sort()).toEqual(PRODUCER_KINDS.filter((k: string) => k !== "dynamic").sort())
+    // A 3D model (decided 2026-12-27) is a node's one result, never a list: no lane lands a list of models.
+    expect([...LIST_OUTPUT_KINDS].sort()).toEqual(PRODUCER_KINDS.filter((k: string) => k !== "dynamic" && k !== "model3d").sort())
   })
 
   it("every queue a unit may name exists", () => {

@@ -101,7 +101,8 @@ describe("GVP_SUPPORTED_PROVIDERS", () => {
   it("a catalog `gvpExcluded` leaves out exactly the models it names, each with its reason, never beside the opt-in", () => {
     const excluded = Object.values(MODEL_CATALOG).filter((m) => m.gvpExcluded !== undefined)
     // Seedance 2.6 and 2.6 Flash: served only by a route, which carries no pro segment (decided 2026-12-21).
-    expect(excluded.map((m) => m.id)).toEqual(["seedance-2-6", "seedance-2-6-flash", "magi-2", "muse-video-2"])
+    // Kling 4.5 Preview: beside reference pictures its start frame is a reference picture (decided 2026-12-27).
+    expect(excluded.map((m) => m.id)).toEqual(["kling-4-5-preview", "seedance-2-6", "seedance-2-6-flash", "magi-2", "muse-video-2"])
     for (const m of excluded) {
       expect(m.gvpExcluded!.trim().length, m.id).toBeGreaterThan(0)
       expect(m.gvpWithoutReferences, m.id).toBeUndefined()

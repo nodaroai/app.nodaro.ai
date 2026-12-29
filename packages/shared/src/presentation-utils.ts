@@ -5,7 +5,8 @@
 
 import type { GenericNode, GenericEdge } from "./types.js"
 import type { PresentationItem } from "./presentation-types.js"
-import { AUDIO_PRODUCER_TYPES, VIDEO_PRODUCER_TYPES } from "./producer-types.js"
+import { AUDIO_PRODUCER_TYPES, MODEL3D_PRODUCER_TYPES, VIDEO_PRODUCER_TYPES } from "./producer-types.js"
+import { model3dOutputOf, type Model3dResult } from "./model3d.js"
 import { canonicalizeOverrideKeys } from "./exposed-field-keys.js"
 import { RENDER_NODE_TYPE_IDS } from "./render-nodes.js"
 import { dropStaleVideoLinkFields } from "./video-link.js"
@@ -182,11 +183,14 @@ const TEXT_OUTPUT_TYPES = composeUnitSet("TEXT_OUTPUT_TYPES", [
   "ugc-cards",
 ], unitsPresenting("text"))
 
+/** Nodes whose result is a 3D model file: a published app shows it as a download card (decided 2026-12-27). */
+const MODEL3D_OUTPUT_TYPES = composeUnitSet("MODEL3D_OUTPUT_TYPES", [], unitsPresenting("model3d"))
+
 // ---------------------------------------------------------------------------
 // Output type enum
 // ---------------------------------------------------------------------------
 
-export type OutputType = "image" | "video" | "audio" | "text" | "data"
+export type OutputType = "image" | "video" | "audio" | "text" | "model3d" | "data"
 
 // ---------------------------------------------------------------------------
 // Core functions
@@ -259,6 +263,7 @@ export function getOutputType(nodeType: string | undefined): OutputType {
   if (VIDEO_OUTPUT_TYPES.has(nodeType)) return "video"
   if (AUDIO_OUTPUT_TYPES.has(nodeType)) return "audio"
   if (TEXT_OUTPUT_TYPES.has(nodeType)) return "text"
+  if (MODEL3D_OUTPUT_TYPES.has(nodeType) || MODEL3D_PRODUCER_TYPES.has(nodeType)) return "model3d"
   if (VIDEO_PRODUCER_TYPES.has(nodeType)) return "video"
   if (AUDIO_PRODUCER_TYPES.has(nodeType)) return "audio"
   return "data"
@@ -280,10 +285,14 @@ function isMediaProducingType(nodeType: string): boolean {
   return output === "image" || output === "video" || output === "audio"
 }
 
-/** Extract the result URL or text from a node's data. */
+/**
+ * Extract the result URL or text from a node's data. A 3D model result
+ * (`generatedModel`, a job's model fields) is named on `model`, never on
+ * `url`: it is a file to download, and every reader of `url` shows a medium.
+ */
 export function getNodeResult(
   nodeData: Record<string, unknown>,
-): { url?: string; text?: string } {
+): { url?: string; text?: string; model?: Model3dResult } {
   // Preview node: extract first visible item from previewItems
   const previewItems = nodeData.previewItems as
     | Array<{ type: string; value: string; visible?: boolean }>
@@ -320,7 +329,8 @@ export function getNodeResult(
     | string
     | undefined
 
-  return { url, text }
+  const model = url === undefined && text === undefined ? model3dOutputOf(nodeData.generatedModel) : undefined
+  return model ? { url, text, model } : { url, text }
 }
 
 /** Human-readable label for a node. */

@@ -24,7 +24,7 @@ export interface UnitSourceRow {
 export type UnitInputValue = string | readonly UnitSourceRow[]
 
 /** The lane an input's wires land in. */
-export type UnitInputLane = "many" | "json" | "image"
+export type UnitInputLane = "many" | "json" | "image" | "model3d"
 
 /** The part of a unit input handle the lanes read (both kits' UnitInputHandle satisfy it). */
 interface LaneInput {
@@ -56,11 +56,15 @@ export function unitInputHandleIn<H extends LaneInput>(unit: LaneUnit<H> | undef
  * data field; undefined for any other input (it has a data field, and is
  * routed by its source's type). The validator lets no lane declare a field,
  * a JSON input accepts nothing but "look" and an image lane nothing but
- * "image". The image lane lands as the JSON lane does (`unitInputLanding`).
+ * "image". A 3D model input (accepts "model3d", decided 2026-12-27) is its
+ * own lane: it keeps the wired model file's URL by its own id, never a data
+ * field. The image and model lanes land as the JSON lane does
+ * (`unitInputLanding`).
  */
 export function unitInputLaneOf(h: LaneInput): UnitInputLane | undefined {
   if (h.many === true) return "many"
   if (h.accepts.includes("look")) return "json"
+  if (h.accepts.includes("model3d")) return "model3d"
   return h.field === undefined && h.accepts.length > 0 && h.accepts.every((k) => k === "image") ? "image" : undefined
 }
 

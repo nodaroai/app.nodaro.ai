@@ -125,6 +125,8 @@ function computeOutputs(): Record<string, unknown> {
       "speaker-map": fromJobRow("speaker-map"),
       // Shot Cuts (a worker unit): the result on json, the frames in shot order on their own outputs.
       "shot-cuts": fromJobRow("shot-cuts"),
+      // Image to 3D (a worker unit whose result is a 3D model file): the model fields, as the job row names them.
+      "image-to-3d": fromJobRow("image-to-3d"),
       // Calendar (a worker unit): what it put on the calendar, on its own output.
       "social-calendar": fromJobRow("social-calendar"),
       "extract-field:text": inline("extract-field", { field: "title" }, (n, e, ns, s) => executeExtractField(n, e, ns, s)),

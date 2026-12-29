@@ -68,6 +68,8 @@ function streamed(bytes: Buffer, status = 206, chunkSize = 16 * 1024) {
 }
 
 beforeEach(() => {
+  // Our own storage, for these tests.
+  vi.stubEnv("R2_PUBLIC_URL", "https://cdn.example.com")
   fetchMock.mockReset()
   forgetProbedImageSizes()
 })
@@ -160,6 +162,20 @@ describe("probeImageDisplaySize", () => {
     fetchMock.mockImplementation(async () => streamed(png).response)
     expect(await probeImageDisplaySize("https://cdn.example.com/h.png")).toBeUndefined()
     expect(await probeImageDisplaySize("https://cdn.example.com/h.png")).toEqual({ width: 300, height: 200 })
+  })
+
+  it("never remembers a size read through a transform of our host, which can serve another host's picture", async () => {
+    const png = await sharp(canvas(300, 200)).png().toBuffer()
+    fetchMock.mockImplementation(async () => streamed(png).response)
+    for (const url of [
+      "https://cdn.example.com/cdn-cgi/image/width=800/https://elsewhere.example.org/i.png",
+      "https://cdn.example.com/a/%2e%2e/cdn-cgi/image/w=1/https://elsewhere.example.org/i.png",
+    ]) {
+      fetchMock.mockClear()
+      await probeImageDisplaySize(url)
+      await probeImageDisplaySize(url)
+      expect(fetchMock, url).toHaveBeenCalledTimes(2)
+    }
   })
 
   it("never remembers a size read from someone else's host — those bytes can change", async () => {

@@ -343,6 +343,7 @@ const LANES: Readonly<Record<string, Lane>> = {
   "nodes/speaker-map/route.ts": PROCESSING_INPUT,
   "nodes/split-into-layers/quote.ts": BODY_OF("POST /v1/split-into-layers (nodes/split-into-layers/route.ts)"),
   "nodes/segment-objects/quote.ts": BODY_OF("POST /v1/segment-objects (nodes/segment-objects/route.ts)"),
+  "nodes/image-to-3d/quote.ts": BODY_OF("POST /v1/image-to-3d (nodes/image-to-3d/route.ts)"),
   "nodes/long-image/quote.ts": BODY_OF("POST /v1/long-image (nodes/long-image/route.ts)"),
   "nodes/tighten-episode/use-case.ts": BODY_OF("POST /v1/tighten-episode (routes/use-case-run.ts)"),
   "nodes/clip-pack/use-case.ts": BODY_OF("POST /v1/clip-pack (routes/use-case-run.ts)"),
@@ -410,6 +411,10 @@ const LANES: Readonly<Record<string, Lane>> = {
   "routes/generate-creature.ts": GENERATION_REFERENCE,
   "routes/generate-face.ts": GENERATION_REFERENCE,
   "routes/generate-image-body.ts": BODY_OF("POST /v1/generate-image (routes/generate-image.ts)"),
+  "routes/generate-image-credit-id.ts": BODY_OF(
+    "POST /v1/generate-image (routes/generate-image.ts)",
+    "that route's price resolver and pre-pricing step: the picture an edit follows the size of goes through the outside-input copy (lib/auto-source-input.ts), which asks the switch before any fetch; judged as the body of the route",
+  ),
   "routes/generate-location-asset.ts": GENERATION_REFERENCE,
   "routes/generate-location-motion.ts": GENERATION_REFERENCE,
   "routes/generate-location.ts": GENERATION_REFERENCE,

@@ -96,3 +96,17 @@ describe("formatExecutionResult", () => {
     expect(formatExecutionResult("exec-1", ran, [cards] as never).outputs).toEqual([{ nodeId: "cards", label: "UGC Cards", type: "text", url: undefined, text: notes }])
   })
 })
+
+describe("a node whose result is a 3D model", () => {
+  it("says the model's download, file name and format, beside a media list that stays pictures, video and sound", () => {
+    const file = summarizeNodeStates({ n1: { status: "completed", nodeType: "image-to-3d", output: { modelUrl: "https://cdn.test/models/j1.glb", modelFormat: "glb", modelFileName: "model.glb", modelBytes: 9 } } } as never)
+    expect(file[0]).toMatchObject({ media: [], model: { url: "https://cdn.test/models/j1.glb", fileName: "model.glb", format: "glb" } })
+    const pack = summarizeNodeStates({ n1: { status: "completed", nodeType: "image-to-3d", output: { modelArchiveUrl: "https://cdn.test/models/j1.zip", modelFormat: "obj", modelFileName: "model-obj.zip" } } } as never)
+    expect(pack[0]?.model).toEqual({ url: "https://cdn.test/models/j1.zip", fileName: "model-obj.zip", format: "obj" })
+  })
+
+  it("names no model for any other node", () => {
+    const out = summarizeNodeStates({ n1: { status: "completed", output: { imageUrl: "https://cdn.test/1.png" } } } as never)
+    expect(out[0]).not.toHaveProperty("model")
+  })
+})

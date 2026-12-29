@@ -66,6 +66,12 @@ export interface ProviderResult {
    *  this figure. Absent on every other run, and on an Auto run whose task
    *  record has no figure (that run commits its reservation). */
   autoQualityKieCredits?: number
+  /** Ideogram 4.6 Dev only: the size the picture made is billed at (its 1K /
+   *  2K sizes are one rate, named "2K" here; 4K the other), when it was seen:
+   *  the size sent, or the measured picture of an "auto". What an edit on
+   *  "auto" held at the larger size settles on when its stored picture cannot
+   *  be measured (lib/auto-size-settle.ts). Absent on every other run. */
+  renderedSizeTier?: string
   /** Set only when the run sent the caller's inpainting mask to a model that
    *  redraws the whole picture, outside the mask too: the source image exactly
    *  as it was sent (the image the mask is aligned to). The image-to-image

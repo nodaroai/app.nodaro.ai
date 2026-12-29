@@ -282,6 +282,14 @@ while their generations and extensions route (decided 2026-12-10). Muse
 Video 2.0 names `reference` alone, so its Extend Video run, which declares
 `extend`, stays on the default provider (decided 2026-12-20).
 
+An entry may say that reference pictures make a request a task type of their
+own (`referencePicturesDeclare`), read by the same gates through one function
+(`routeRequestTaskType`). Kling 4.5 Preview's entry says a run with pictures is
+a `reference` run and names no type its route takes, so a run that sends
+reference pictures (a start or end frame beside them included) is the default
+provider's at the model's own price, while its text and frame runs route. The
+route's answer cannot hide those pictures either (decided 2026-12-27).
+
 A deployment can switch the route on for such an edit, per environment. An
 entry names the types its route takes only where a switch says so apart
 (`routeSwitchableTaskTypes`; HappyWan's and HappyWan Prime's `edit`), and

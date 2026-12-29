@@ -1,4 +1,4 @@
-// @test-watches supabase/migrations/736_job_delete_answers_recorded_files.sql supabase/migrations/799_job_delete_answers_deliverables.sql
+// @test-watches supabase/migrations/736_job_delete_answers_recorded_files.sql supabase/migrations/799_job_delete_answers_deliverables.sql supabase/migrations/999020_model3d_library_assets.sql
 /**
  * A job deleted for good: the files its server-only record held, and the
  * files its output names, are removed unless something still uses them
@@ -526,10 +526,10 @@ describe("a deleted job's deliverables (migration 799)", () => {
     expect(h.usage).toEqual([])
   })
 
-  it("the delete answers exactly the output fields the Library filing reads (migration 799 holds the list)", async () => {
+  it("the delete answers exactly the output fields the Library filing reads (migration 999020 holds the list)", async () => {
     const { readFileSync } = await import("node:fs")
     const { LIBRARY_FILING_OUTPUT_FIELDS } = await import("../library-filing.js")
-    const sql = readFileSync(new URL("../../../../supabase/migrations/799_job_delete_answers_deliverables.sql", import.meta.url), "utf8")
+    const sql = readFileSync(new URL("../../../../supabase/migrations/999020_model3d_library_assets.sql", import.meta.url), "utf8")
     const list = /WHERE e\.key IN \(([^)]*)\)/.exec(sql)?.[1]
     expect(list).toBeDefined()
     expect([...list!.matchAll(/'([A-Za-z_]+)'/g)].map((m) => m[1]).sort()).toEqual([...LIBRARY_FILING_OUTPUT_FIELDS].sort())

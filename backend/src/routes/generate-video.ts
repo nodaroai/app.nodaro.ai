@@ -1,4 +1,4 @@
-import { checkKling45 } from "../lib/kling45-inputs.js"
+import { checkKling45, kling45Problem } from "../lib/kling45-inputs.js"
 import { kling3ShotsPreHandler } from "../lib/kling3-shots.js"
 import { pixverseFusionProblem } from "../lib/pixverse-fusion.js"
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify"
@@ -18,7 +18,7 @@ import { geminiOmniInputProblem } from "../lib/gemini-omni-inputs.js"
 import { noteAddon, noteAutoDurationSettles, noteExtraReferenceImages, noteRefVideoPricing } from "../lib/video-price-notes.js"
 import { autoDurationRunSettles } from "../lib/seedance2-ref-video-settle.js"
 import { noteExpectedBase, noteWarning } from "../lib/price-notes.js"
-import { resolveVideoRequestNorm, videoRequestAsRun, videoRequestReferenceMedia, videoRequestSendsPicture } from "../lib/video-request-norm.js"
+import { resolveVideoRequestNorm, videoRequestAsRun, videoRequestReferenceMedia, videoRequestReferencePictureCount, videoRequestSendsPicture } from "../lib/video-request-norm.js"
 import { probeMediaDuration } from "../providers/video/ffmpeg-utils.js"
 import { pricedRefVideoInput, probeAndCheckRefVideoDurations, probeRefVideoDurations } from "../lib/ref-video-probe.js"
 import { probeAndCheckRefAudio } from "../lib/ref-audio-probe.js"
@@ -1558,7 +1558,7 @@ export async function generateVideoRoutes(app: FastifyInstance) {
     // (`model-constants.ts`'s `room = promptMax - avoid.length`), so the base
     // prompt is cut at `cap - suffix`. `effectiveVideoPromptCeiling` is the one
     // mirror of that reservation, shared with text-to-video.
-    const promptCeiling = effectiveVideoPromptCeiling(provider, negativePrompt)
+    const promptCeiling = effectiveVideoPromptCeiling(provider, negativePrompt, { referenceImages: videoRequestReferencePictureCount(parsed.data) })
 
     // The FRAMING the cap is measured through. `resolveVideoReferenceCore` runs
     // AFTER the fold (see above) and ADDS the binding text — hybrid APPENDS the
@@ -1834,6 +1834,15 @@ export async function generateVideoRoutes(app: FastifyInstance) {
       })
     }
 
+    // Kling 4.5 Preview's reference request needs a prompt. The prechecks pass a
+    // promptless request that carries a field prompt text is written from; every
+    // step that writes it has run by here (the direction fold, the reference
+    // assembly, the identity injection, the prompt policies), so the settled
+    // prompt and picture list are asked again, before the reservation.
+    const kling45PromptProblem = kling45Problem(provider, parsed.data, { referencePictures: referenceImageUrls?.length ?? 0, prompt: prompt ?? "" })
+    if (kling45PromptProblem) {
+      return reply.status(400).send({ error: { code: "validation_error", message: kling45PromptProblem } })
+    }
     // Vidu Q4's reference endpoint needs a prompt and an image — refused here,
     // before the reservation, rather than by the provider after it.
     const viduProblem = viduQ4InputProblem({

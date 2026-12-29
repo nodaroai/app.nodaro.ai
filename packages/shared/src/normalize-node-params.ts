@@ -106,6 +106,21 @@ export const PHOTO_AUTO_ASPECT_NODE_TYPES: ReadonlySet<string> = new Set([
 ])
 
 /**
+ * How a node's run prices an edit on "auto" of a model whose "auto" renders
+ * the source picture at its own size (catalog `autoRendersSourceSize`):
+ * "measured" where the run reads the picture before it prices (Generate Image
+ * and the source-image nodes), "held" where it reads none and so holds the
+ * larger size, settled on the picture made (a Reference Board). `undefined`
+ * for every other node: its run is priced at the size it asks. One list for
+ * the run and for both estimates.
+ */
+export function autoSourcePricingOfNode(nodeType: string | undefined): "measured" | "held" | undefined {
+  if (nodeType === undefined) return undefined
+  if (nodeType === "generate-image" || SOURCE_IMAGE_NODE_TYPES.has(nodeType)) return "measured"
+  return nodeType === "reference-board" ? "held" : undefined
+}
+
+/**
  * The aspect ratio a node asks for: its stored value, or "auto" when it is
  * unset on a photo-Auto node (`PHOTO_AUTO_ASPECT_NODE_TYPES`). Every other node
  * type gets its value back unchanged (undefined stays undefined).

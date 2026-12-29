@@ -32,7 +32,7 @@
  * service, or one without `routeChoices`, nothing is read and nothing is hidden;
  * a member that throws or answers anything else says nothing of that model.
  */
-import { VIDEO_ROUTE_SWITCHABLE_TASK_TYPES, parseRouteHiddenChoices, routeTakesReferenceTaskType, type RouteChoiceSetting, type RouteHiddenChoices, type RouteTaskTypeSwitches } from "@nodaro/render-rules"
+import { VIDEO_ROUTE_SWITCHABLE_TASK_TYPES, parseRouteHiddenChoices, routeTakesReferencePictures, routeTakesReferenceTaskType, type RouteChoiceSetting, type RouteHiddenChoices, type RouteTaskTypeSwitches } from "@nodaro/render-rules"
 import { hasCredits } from "./config.js"
 import { getPluginServices, pluginServicesLoaded } from "./private-plugins/services-registry.js"
 import type { PluginAlternateRoutesService } from "./private-plugins/types.js"
@@ -128,7 +128,8 @@ export function publishedRouteChoices(raw: unknown, env = getRuntimeEnv()): Read
  * (`routeTakesReferenceTaskType`, @nodaro/render-rules — HappyWan's `edit`,
  * where this environment's switch is off) runs on the default provider
  * whatever the routing says, so the route's answer cannot hide it, nor the
- * mode it makes (`v2v`, an edit's mode, `routeChoiceMode`). Null when nothing
+ * mode it makes (`v2v`, an edit's mode, `routeChoiceMode`); nor reference
+ * pictures the route takes none of (`routeTakesReferencePictures`). Null when nothing
  * is left. Pure: `switches` is read by the caller.
  */
 function withoutDefaultOnlyRequests(model: string, hidden: RouteHiddenChoices | null, switches?: RouteTaskTypeSwitches): RouteHiddenChoices | null {
@@ -138,6 +139,8 @@ function withoutDefaultOnlyRequests(model: string, hidden: RouteHiddenChoices | 
     const values = (hidden[setting] ?? []).filter((v) => {
       if (setting === "referenceTaskType") return routeTakesReferenceTaskType(model, v, switches)
       if (setting === "mode" && v === "v2v") return routeTakesReferenceTaskType(model, "edit", switches)
+      // Reference pictures the route takes none of (Kling 4.5 Preview's, decided 2026-12-27).
+      if (setting === "input" && v === "reference-image") return routeTakesReferencePictures(model, switches)
       return true
     })
     if (values.length > 0) out[setting] = values
