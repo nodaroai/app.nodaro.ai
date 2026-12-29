@@ -34,6 +34,19 @@ describe("GET /v1/admin/journey/chain", () => {
     await app.close()
   })
 
+  it("gates the separate payment totals, validates dates, and fails closed on a ledger error", async () => {
+    const url = URL.replace("/chain", "/payments")
+    admin.allow = false
+    expect((await app.inject({ method: "GET", url })).statusCode).toBe(403)
+    admin.allow = true
+    expect((await app.inject({ method: "GET", url: "/v1/admin/journey/payments?from=yesterday" })).statusCode).toBe(400)
+    expect(state.calls).toEqual([])
+    state.tables.set("transactions", () => ({ data: null, error: { message: "read failed" } }))
+    expect((await app.inject({ method: "GET", url })).statusCode).toBe(500)
+    state.tables.set("transactions", () => ({ data: [], error: null }))
+    expect((await app.inject({ method: "GET", url })).json()).toMatchObject({ firstSubscribers: 0, topUps: 0 })
+  })
+
   it("refuses a non-admin", async () => {
     admin.allow = false
     const res = await app.inject({ method: "GET", url: URL })

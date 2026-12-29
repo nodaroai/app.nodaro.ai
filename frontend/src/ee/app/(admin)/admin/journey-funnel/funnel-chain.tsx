@@ -242,7 +242,7 @@ export function FunnelChainSection({
         <div>
           <h2 id={headingId} className="text-lg font-semibold">The whole path, in order</h2>
           <p className="text-sm text-muted-foreground">
-            From a visit to a payment, one step after the other. From &ldquo;Signed up&rdquo; down, a step counts only the accounts that took it at or after the step before it, within {chainView?.window ?? window} days of signing up.
+            Only accounts created on the selected dates enter the signup path. Paid includes subscriptions and credit purchases, even after the selected dates. From &ldquo;Signed up&rdquo; down, a step counts only the accounts that took it at or after the step before it, within {chainView?.window ?? window} days of signing up.
           </p>
         </div>
         {(chain.isFetching || site.isFetching) && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Loading" />}

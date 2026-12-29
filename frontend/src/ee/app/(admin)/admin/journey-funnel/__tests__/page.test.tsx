@@ -124,7 +124,7 @@ const SITE_STEPS: SiteStepsView = {
 /** Each route's answer: the account funnel, the visitor steps, and the consented funnel for every other. */
 const answerFor = (url: unknown): unknown =>
   // The path in order has its own tests (chain.test.tsx): here it is not on the database.
-  String(url).includes("/journey/chain") ? { unavailable: true } : String(url).includes("/journey/accounts") ? ACCOUNTS : String(url).includes("/journey/site-steps") ? SITE_STEPS : VIEW
+  String(url).includes("/journey/payments") ? { firstSubscribers: 2, earlierSignups: 2, recentSignups: 0, repeatPayments: 0, topUps: 1, unverified: 0 } : String(url).includes("/journey/chain") ? { unavailable: true } : String(url).includes("/journey/accounts") ? ACCOUNTS : String(url).includes("/journey/site-steps") ? SITE_STEPS : VIEW
 
 const fetchMock = vi.fn()
 beforeEach(() => {
@@ -147,14 +147,14 @@ function renderPage() {
 }
 
 describe("AdminJourneyFunnelPage", () => {
-  it("shows the steps, the sentences between them, the biggest drop and the cards", async () => {
+  it("separates payments from the signup cohort and shows independent counts without false losses", async () => {
     renderPage()
     expect(await screen.findByText("10,000")).toBeInTheDocument()
-    expect(screen.getByText("8 of 100 signed up")).toBeInTheDocument()
-    expect(screen.getByText("4 of 10 made something")).toBeInTheDocument()
-    expect(screen.getByText("The biggest drop: after the first visit")).toBeInTheDocument()
+    expect(await screen.findByText("Signed up earlier · 2 · Signed up in range · 0")).toBeInTheDocument()
+    expect(screen.getByText("Paid · accounts")).toBeInTheDocument()
+    expect(screen.queryByText(/The biggest drop/)).toBeNull()
     expect(screen.getByText("$412 paid in this range")).toBeInTheDocument()
-    expect(screen.getByText("50 of 1,000 visitors paid")).toBeInTheDocument()
+    expect(screen.getByText("50 paying accounts · 1,000 visitors")).toBeInTheDocument()
     expect(screen.getByText("60% of all visitors")).toBeInTheDocument()
     expect(screen.getByText("2x the period before")).toBeInTheDocument()
   })
@@ -189,20 +189,19 @@ describe("every account, from sign-up to payment", () => {
     expect(within(section).getByText("37 held back by the abuse check")).toBeInTheDocument()
     expect(within(section).getByText("55 saw the offer and had not taken it by day 7")).toBeInTheDocument()
     expect(within(section).getByText("ever: 702")).toBeInTheDocument()
-    expect(within(section).getByText("79% of the step before")).toBeInTheDocument()
-    expect(within(section).getByText(/The biggest drop: after the first video or image/)).toBeInTheDocument()
+    expect(within(section).getByText("79% of signups")).toBeInTheDocument()
+    expect(within(section).queryByText(/The biggest drop/)).toBeNull()
     expect(within(section).getByText("$388 paid within 7 days of signing up")).toBeInTheDocument()
   })
 
-  it("says a step the server calls not measured is not measured, and rates the next on the last step counted in full", async () => {
+  it("says a step the server calls not measured is not measured, and rates the next on signups", async () => {
     renderPage()
     const section = await screen.findByRole("region", { name: "From sign-up to payment: every account" })
     expect(await within(section).findByText("not measured yet")).toBeInTheDocument()
-    // 44 of the 301 who made something: the unmeasured step is skipped, never a rate out of 0.
-    expect(within(section).getByText("15% of the step before")).toBeInTheDocument()
+    expect(within(section).getByText("5% of signups")).toBeInTheDocument()
   })
 
-  it("says from when a step is counted, gives it no rate, and rates the next on the last step counted in full", async () => {
+  it("says from when a step is counted, gives it no rate, and rates the next on signups", async () => {
     const steps = ACCOUNTS.steps.map((s) => (s.key === "checkout_started" ? { ...s, ...SINCE } : s))
     const ever = ACCOUNTS.ever.map((s) => (s.key === "checkout_started" ? { ...s, ...SINCE } : s))
     const weeksMeasured = { ...ACCOUNTS.weeksMeasured, checkout_started: SINCE }
@@ -210,9 +209,8 @@ describe("every account, from sign-up to payment", () => {
     renderPage()
     const s = await section()
     expect(await within(s).findByText("counted since 29 Nov 2026")).toBeInTheDocument()
-    // Checkout gets no rate; paid is 19 of the 301 who made something.
-    expect(within(s).getAllByText(/of the step before/).map((n) => n.textContent)).toEqual([
-      "79% of the step before", "47% of the step before", "6% of the step before",
+    expect(within(s).getAllByText(/of signups/).map((n) => n.textContent)).toEqual([
+      "79% of signups", "37% of signups", "2% of signups",
     ])
     expect(within(s).getByText("Revenue is counted since 29 Nov 2026.")).toBeInTheDocument()
     expect(within(s).getByText("Opened checkout is counted since 29 Nov 2026: earlier weeks miss it, and show a dash.")).toBeInTheDocument()
@@ -236,7 +234,7 @@ describe("every account, from sign-up to payment", () => {
     const s = await section()
     await within(s).findByText("812")
     expect(within(s).queryByText("not measured yet")).toBeNull()
-    expect(within(s).getByText("0% of the step before")).toBeInTheDocument()
+    expect(within(s).getByText("0% of signups")).toBeInTheDocument()
   })
 
   it("says how many accounts can still grow, only when some can", async () => {
@@ -269,7 +267,7 @@ describe("every account, from sign-up to payment", () => {
     const s = await section()
     const table = await within(s).findByRole("table")
     const headers = within(table).getAllByRole("columnheader").map((h) => h.textContent)
-    expect(headers.indexOf("Opened pricing")).toBe(headers.indexOf("Made a first video or image") + 1)
+    expect(headers.indexOf("Opened pricing")).toBe(headers.indexOf("Requested a run") + 1)
     const cells = (name: RegExp) => within(within(table).getByRole("rowheader", { name }).closest("tr")!).getAllByRole("cell").map((c) => c.textContent)
     expect(cells(/23 Nov 2026/)).toEqual(["188", "133", "60", "23", "7", "3"])
     expect(cells(/2 Nov 2026/)).toEqual(["201", "150", "71", "—", "9", "4"])
@@ -322,15 +320,14 @@ describe("every account, from sign-up to payment", () => {
     expect(within(await section()).queryByRole("list", { name: "Account steps" })).toBeNull()
   })
 
-  it("gives no rate for a step whose step before had nobody", async () => {
+  it("uses signups even when an earlier action had nobody", async () => {
     const steps = [10, 5, 0, 0, 3, 1].map((count, i) => ({ key: ACCOUNTS.steps[i]!.key, count, ...WHOLE }))
     answerAccounts(() => new Response(JSON.stringify({ ...ACCOUNTS, steps, biggestDrop: null }), { status: 200 }))
     renderPage()
     const s = await section()
-    expect(await within(s).findByText("50% of the step before")).toBeInTheDocument()
+    expect(await within(s).findByText("50% of signups")).toBeInTheDocument()
     expect(within(s).queryByText(/NaN/)).toBeNull()
-    // Credits 50%, first video 0%, paid 33%; checkout comes after nobody, so it has none.
-    expect(within(s).getAllByText(/of the step before/).map((n) => n.textContent)).toEqual(["50% of the step before", "0% of the step before", "33% of the step before"])
+    expect(within(s).getAllByText(/of signups/).map((n) => n.textContent)).toEqual(["50% of signups", "0% of signups", "0% of signups", "30% of signups", "10% of signups"])
   })
 
   it("dims the earlier numbers while the new window loads", async () => {
@@ -370,7 +367,7 @@ describe("every account, from sign-up to payment", () => {
     renderPage()
     expect(await screen.findByRole("heading", { name: "Visitors who allowed tracking" })).toBeInTheDocument()
     expect(
-      await screen.findByText("Visits are recorded from 29 November 2026 and only for visitors who said yes. A range that starts earlier shows the same numbers."),
+      await screen.findByText("Visits are recorded from 29 Nov 2026 and only for visitors who said yes. A range that starts earlier shows the same numbers."),
     ).toBeInTheDocument()
   })
 })
@@ -487,7 +484,7 @@ describe("every visitor, counted without cookies", () => {
     const earlier = dayAfter(today, -20)!
     fireEvent.change(screen.getByLabelText("From"), { target: { value: earlier } })
     await waitFor(() => expect(screen.getByLabelText("From")).toHaveValue(earlier))
-    await screen.findByText("Days are UTC days in every section.")
+    await screen.findByText("The date filter uses UTC days.")
     expect(screen.getByLabelText("From")).toHaveValue(earlier)
   })
 
@@ -768,16 +765,16 @@ describe("funnel copy", () => {
     expect(Math.min(...widths)).toBeGreaterThanOrEqual(22)
   })
 
-  it("rates each step on the last one counted in full, by the server's coverage alone", () => {
+  it("rates fully measured steps against all signups", () => {
     const at = (counts: number[], coverage: readonly ("whole" | "since" | "none" | "unknown")[]) =>
       counts.map((count, i) => ({ key: ACCOUNTS.steps[i]!.key, count, coverage: coverage[i]!, measuredFrom: null }))
     const rows = accountStepRows(at([10, 8, 5, 0, 2, 1], ["whole", "whole", "whole", "none", "since", "whole"]))
-    expect(rows.map((r) => r.rate)).toEqual([null, 0.8, 0.625, null, null, 0.2])
+    expect(rows.map((r) => r.rate)).toEqual([null, 0.8, 0.5, null, null, 0.1])
     // Each bar is drawn from its own count; one not counted at all has none.
     expect(rows.map((r) => r.barCount)).toEqual([10, 8, 5, 0, 2, 1])
     // The count alone decides nothing: 0 counted in full is a step.
     expect(accountStepRows(at([10, 8, 5, 0, 2, 1], ["whole", "whole", "whole", "whole", "whole", "whole"])).map((r) => r.rate)).toEqual([
-      null, 0.8, 0.625, 0, null, 0.5,
+      null, 0.8, 0.5, 0, 0.2, 0.1,
     ])
   })
 
