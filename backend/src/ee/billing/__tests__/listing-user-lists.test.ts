@@ -195,7 +195,7 @@ describe("a List of one picture and no words, beside the user's prompts", () => 
 describe("an app with more than four things for its user to leave short", () => {
   const kling = (id: string) => video(id, "kling-3.0", { duration: 5 })
 
-  it("a list behind a Text Prompt runs the video once the one before it is short, while the pictures it asks for are given", async () => {
+  it("the longest list behind a Text Prompt runs the video, also beside a shorter one that was wired first, while the pictures it asks for are given", async () => {
     // Each picture fills a column of two of the creator's: left out, those two run the video instead.
     const filledBy = (picture: string, list: string, input: string) => [wire(picture, "image", list, "q_in"), wire(list, "q", "v", input)]
     const wires = [...behindText("three", "v", "first"), ...behindText("four", "v", "second"), ...filledBy("one", "ones", "startFrame"), ...filledBy("two", "twos", "endFrame"), wire("other", "p", "w", "prompt")]
@@ -206,7 +206,8 @@ describe("an app with more than four things for its user to leave short", () => 
     const { from, upTo } = await listed(graph(3, ""), wires, { exposes: ["three", "four", "one", "two", "other"] })
     expect(from).toBe(reserved(graph(3, PIC), wires))
     expect(upTo).toBe(reserved(graph(1, PIC), wires))
-    expect(upTo).toBeGreaterThan(from)
+    // The list wired first used to say how often it runs, so a short one there added a run. Now the longest does, however short that one is.
+    expect(upTo).toBe(from)
   })
 
   it("Lists of theirs that fill one another: up to the longest, once those before it are left blank", async () => {
@@ -377,7 +378,10 @@ describe("the creator's pictures, with none in one of their rows, beside the use
     for (const [wires, without] of [[[prompt, picture, given], 70], [[picture, prompt, given], 40]] as const) {
       expect(reservedForVideo(graph(""), wires, "v")).toHaveLength(3)
       expect(Math.max(...reservedForVideo(graph(""), wires, "v"))).toBe(without)
-      expect(await listed(graph(""), wires, { exposes: ["mine", "pic"] })).toMatchObject({ from: 3 * 40, upTo: 3 * without })
+      // Only the run beside the blank row starts from words: the listing used to count all three as that one.
+      const dearest = sum(reservedForVideo(graph(""), wires, "v"))
+      expect(dearest).toBe(2 * 40 + without)
+      expect(await listed(graph(""), wires, { exposes: ["mine", "pic"] })).toMatchObject({ from: 3 * 40, upTo: dearest })
     }
   })
 
@@ -389,7 +393,9 @@ describe("the creator's pictures, with none in one of their rows, beside the use
     ]
     const runs = [[PIC, PIC], ["", PIC], [PIC, ""], ["", ""]].map(([first, second]) => reservedForVideo(graph(first!, second!), wires, "v"))
     expect(runs.map((run) => Math.max(...run))).toEqual([40, 40, 40, 70])
-    expect(await listed(graph(PIC, PIC), wires, { exposes: ["rows", "pic"] })).toMatchObject({ from: 4 * 40, upTo: 4 * 70 })
+    expect(await listed(graph(PIC, PIC), wires, { exposes: ["rows", "pic"] })).toMatchObject({ from: 4 * 40, upTo: Math.max(...runs.map(sum)) })
+    // The rows beside the creator's picture still start from it: two of the four.
+    expect(Math.max(...runs.map(sum))).toBe(2 * 40 + 2 * 70)
   })
 })
 

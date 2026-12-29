@@ -702,9 +702,9 @@ describe("the estimate of a run is the price of the requests it sends", () => {
       const requests = requestsOf(graph, run, provider)
       if (quotedRuns(graph, run).open || byModel(requests).length > 1) continue
       const due = requests.map(({ creditId }) => STATIC_CREDIT_COSTS[creditId ?? ""]!)
-      // One price stands for all the runs of a node: the dearest of theirs.
+      // Each run is priced at what it starts from. One price, the dearest of theirs, used to stand for them all.
       const quoted = estimated(graph, run, provider)
-      if (quoted !== due.length * Math.max(...due)) apart.push(`${graph.name}, ${run}: ${quoted} quoted, ${due.join(" + ")} due`)
+      if (quoted !== due.reduce((total, credits) => total + credits, 0)) apart.push(`${graph.name}, ${run}: ${quoted} quoted, ${due.join(" + ")} due`)
     }
     expect(apart).toEqual([])
   })
