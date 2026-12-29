@@ -21,7 +21,12 @@ const NO_WIRES: readonly FanOutGraphEdge[] = []
 
 /** Of two nodes with one id, the first is meant. */
 const byId = oncePerGraph((nodes: readonly EstimateGraphNode[]): ReadonlyMap<string, EstimateGraphNode> => new Map(nodes.map((node) => [node.id, node] as const).reverse()))
-const byTarget = oncePerGraph((edges: readonly FanOutGraphEdge[]): ReadonlyMap<string, readonly FanOutGraphEdge[]> => {
+type WiresByTarget = Pick<ReadonlyMap<string, readonly FanOutGraphEdge[]>, "get">
+/** Graphs that lack some wires into one node: read as the graph they were made of, but for that node. */
+const shortened = new WeakMap<readonly FanOutGraphEdge[], () => WiresByTarget>()
+const byTarget = oncePerGraph((edges: readonly FanOutGraphEdge[]): WiresByTarget => {
+  const known = shortened.get(edges)
+  if (known) return known()
   const wires = new Map<string, FanOutGraphEdge[]>()
   for (const edge of edges) {
     const into = wires.get(edge.target)
@@ -41,4 +46,20 @@ export function nodesOf(nodes: readonly EstimateGraphNode[]): (id: string) => Es
 export function wiresInto(edges: readonly FanOutGraphEdge[]): (id: string) => readonly FanOutGraphEdge[] {
   const known = byTarget(edges)
   return (id) => known.get(id) ?? NO_WIRES
+}
+
+/**
+ * The wires of a graph without those into `nodeId` that `isGone` names: what a run
+ * of the node reads that some of its lists bring nothing. Its index is that of
+ * `edges`, so that a price asked once per kind of run does not sort them again.
+ */
+export function withoutWires<Edge extends { readonly target: string }>(edges: readonly Edge[], nodeId: string, isGone: (edge: Edge) => boolean): readonly Edge[] {
+  const kept = edges.filter((edge) => edge.target !== nodeId || !isGone(edge))
+  if (kept.length === edges.length) return edges
+  shortened.set(kept as readonly unknown[] as readonly FanOutGraphEdge[], () => {
+    const whole = byTarget(edges as readonly unknown[] as readonly FanOutGraphEdge[])
+    const own = kept.filter((edge) => edge.target === nodeId) as readonly unknown[] as readonly FanOutGraphEdge[]
+    return { get: (id) => (id === nodeId ? own : whole.get(id)) }
+  })
+  return kept
 }

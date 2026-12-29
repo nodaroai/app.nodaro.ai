@@ -190,10 +190,11 @@ describe("a List of pictures", () => {
     expect(chargedRows(full, edges(), 2)).toBe(2 * FROM_IMAGE)
   })
 
-  it("a row without one is made from text, so the quote is at the text price", () => {
+  // The quote was every row at the text price; it is the sum of the runs: one from its picture, one from text.
+  it("a row without one is made from text, and it alone is quoted at the text price", () => {
     const gap = list([["run", PIC], ["jump", ""]])
     expect(chargedRows(gap, edges(), 2)).toBe(FROM_IMAGE + FROM_TEXT)
-    expect(quoted([gap], edges())).toBe(2 * FROM_TEXT)
+    expect(quoted([gap], edges())).toBe(FROM_IMAGE + FROM_TEXT)
   })
 
   it("a wire that takes some of the rows is read by the rows it takes", () => {
@@ -203,7 +204,9 @@ describe("a List of pictures", () => {
     expect(chargedRows(list(rows), picked, 2)).toBe(2 * FROM_IMAGE)
     expect(quoted([list(rows)], picked)).toBe(2 * FROM_IMAGE)
     const all = [wire("list", "prompt", { sourceHandle: "a" }), wire("list", "startFrame", { sourceHandle: "b" })]
-    expect(quoted([list(rows)], all)).toBe(3 * FROM_TEXT)
+    // Two rows start from their picture, and only the one without it from text.
+    expect(chargedRows(list(rows), all, 3)).toBe(2 * FROM_IMAGE + FROM_TEXT)
+    expect(quoted([list(rows)], all)).toBe(2 * FROM_IMAGE + FROM_TEXT)
   })
 
   it("on Assets a link to a picture is a picture whatever the type of its column, words are the prompt", () => {

@@ -1475,7 +1475,7 @@ export type { WiredImageGraph } from "./wired-entity-pictures"
 // What one output of a node hands on: a picture, a clip, a sound, words or data.
 export { ENTITY_PICTURE_TYPES, outputMedium } from "./output-medium"
 // What the prompt of an image or a video may mention, read off its graph before the run.
-export { oncePerGraph } from "./graph-index"
+export { oncePerGraph, withoutWires } from "./graph-index"
 export { bringsWords, knownPromptMentions, mentionsIn } from "./known-prompt-mentions"
 export { mostPicturesSent, withAddedPictures } from "./video-run-pictures"
 export type { CharacterView, RunPictures } from "./video-run-pictures"

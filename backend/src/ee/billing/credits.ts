@@ -169,7 +169,7 @@ import { ugcGraphVideos, ugcRunSetVideos, ugcVideoEstimate } from "./ugc-run-set
 import { UgcListingUnpricedError, UgcPartUnpricedError } from "./ugc-listing-unpriced.js"
 import { refuseListingAboveCreditLimit } from "../../lib/listing-price-limit.js"
 import { replaceAudioNodeCreditId } from "@nodaro/render-rules"
-import { AI_AVATAR_PLANNED_CLIP_SLACK_SEC, aiAvatarAudioSourceId, aiAvatarPlaysAudio, aiAvatarQuoteCreditId, EXTEND_VIDEO_DEFAULT_PROVIDER, LIP_SYNC_DEFAULT_PROVIDER, NEMOTRON_WIRE_READ_OPTIONS, lipSyncAudioSourceId, LIP_SYNC_AUDIO_WIRE_READ_OPTIONS, lipSyncRateQuoteSeconds, MEASURED_INPUT_PLANNED_CLIP_SLACK_SEC, type MeasuredInputStepType, RECORDING_SOURCE_TYPES, measuredWireLengthSec, type MeasuredWireLengthOptions, recordingLengthSec, bypassTeleports, withNamedHandles, keptLengthWire, expandUseCaseNodes, usecaseFanOutRefused, USE_CASE_FEE_STATIC_CREDITS, withUseCaseMembers, inlineEdlMinutes, LENGTH_PRICED_UTILITY_TYPES, trimVideoCutsFixedWindow, nodeProviders, nodeRepeats, oncePerGraph, providersOfRun, renderFinalRunSet, resolveApplyEdlEstimateLength, runWireFps, runWireLengthSec, videoDepthClipSec, videoMaskClipSec, videoSfxClipSec, maskCompositeLeadSec, videoOverlayBaseSec, videoOverlayQuotesVideo, resolveApplyEdlEstimateMinutes, resolveEditPlanEpisodeSec, resolveEditPlanEstimateDurationSec, resolveGraphOrigin, mediaLengthSecOf, withoutMediaLength, withoutMediaShape, renderEstimateCreditId, speakerViewPriceTier, type SpeakerViewWireSettings, SPEAKER_FRAMES_CEILING_BLOCKS, SPEAKER_FRAMES_CREDIT_ID, SPEAKER_FRAMES_CREDITS_PER_BLOCK, speakerFramesEstimateBlocks, ugcChains, ugcFiguresPerNode, ugcSumPerNode, type UgcEstimateInput, dubbingQuotedMinutes, dubbingSourceHandle, DUBBING_MAX_SPAN_MINUTES, TOPAZ_VIDEO_UNIT_CREDIT_ID, topazVideoQuoteUnits, topazWiredSource, type UseCaseViewerFlags, forwardedVideoLengthSec, nodaroImageUpscaleCreditId, nodaroVideoUpscaleCreditId, nodaroVideoUpscaleEstimateUnits, nodaroVideoUpscaleRefusesLength, nodaroVideoUpscaleTierOf, nodaroVideoUpscaleModeCreditId, nodaroVideoUpscaleModeEstimateUnits, nodaroVideoUpscaleModeTierOf, nodaroVideoUpscaleDecidedMode, topazRheaCreditId, topazRheaEstimateUnits, topazRheaTargetOf, extendSourceEstimateSec, geminiOmniExtendEstimateSource, geminiOmniExtendResolution, isGeminiOmniExtendProvider, isSeedanceExtendPricedBySecondsSent, seedanceExtend4kSourceProblem, seedanceExtendPrice, seedanceExtendRateCreditId, SEEDANCE_EXTEND_SENT_PRICED_PROVIDER, measuringStepReadOptions, measuredInputStepId, type MeasuringStepId, type VideoUtilityStepType, appListItemLimit, generateVideoQuoteLane, withSettingsWired as withWiredSettings, type GraphRuns, type UseCaseChain, type VideoRunStart } from "@nodaro/render-rules"
+import { creditsOfRuns, withoutWires, AI_AVATAR_PLANNED_CLIP_SLACK_SEC, aiAvatarAudioSourceId, aiAvatarPlaysAudio, aiAvatarQuoteCreditId, EXTEND_VIDEO_DEFAULT_PROVIDER, LIP_SYNC_DEFAULT_PROVIDER, NEMOTRON_WIRE_READ_OPTIONS, lipSyncAudioSourceId, LIP_SYNC_AUDIO_WIRE_READ_OPTIONS, lipSyncRateQuoteSeconds, MEASURED_INPUT_PLANNED_CLIP_SLACK_SEC, type MeasuredInputStepType, RECORDING_SOURCE_TYPES, measuredWireLengthSec, type MeasuredWireLengthOptions, recordingLengthSec, bypassTeleports, withNamedHandles, keptLengthWire, expandUseCaseNodes, usecaseFanOutRefused, USE_CASE_FEE_STATIC_CREDITS, withUseCaseMembers, inlineEdlMinutes, LENGTH_PRICED_UTILITY_TYPES, trimVideoCutsFixedWindow, nodeProviders, nodeRepeats, oncePerGraph, providersOfRun, renderFinalRunSet, resolveApplyEdlEstimateLength, runWireFps, runWireLengthSec, videoDepthClipSec, videoMaskClipSec, videoSfxClipSec, maskCompositeLeadSec, videoOverlayBaseSec, videoOverlayQuotesVideo, resolveApplyEdlEstimateMinutes, resolveEditPlanEpisodeSec, resolveEditPlanEstimateDurationSec, resolveGraphOrigin, mediaLengthSecOf, withoutMediaLength, withoutMediaShape, renderEstimateCreditId, speakerViewPriceTier, type SpeakerViewWireSettings, SPEAKER_FRAMES_CEILING_BLOCKS, SPEAKER_FRAMES_CREDIT_ID, SPEAKER_FRAMES_CREDITS_PER_BLOCK, speakerFramesEstimateBlocks, ugcChains, ugcFiguresPerNode, ugcSumPerNode, type UgcEstimateInput, dubbingQuotedMinutes, dubbingSourceHandle, DUBBING_MAX_SPAN_MINUTES, TOPAZ_VIDEO_UNIT_CREDIT_ID, topazVideoQuoteUnits, topazWiredSource, type UseCaseViewerFlags, forwardedVideoLengthSec, nodaroImageUpscaleCreditId, nodaroVideoUpscaleCreditId, nodaroVideoUpscaleEstimateUnits, nodaroVideoUpscaleRefusesLength, nodaroVideoUpscaleTierOf, nodaroVideoUpscaleModeCreditId, nodaroVideoUpscaleModeEstimateUnits, nodaroVideoUpscaleModeTierOf, nodaroVideoUpscaleDecidedMode, topazRheaCreditId, topazRheaEstimateUnits, topazRheaTargetOf, extendSourceEstimateSec, geminiOmniExtendEstimateSource, geminiOmniExtendResolution, isGeminiOmniExtendProvider, isSeedanceExtendPricedBySecondsSent, seedanceExtend4kSourceProblem, seedanceExtendPrice, seedanceExtendRateCreditId, SEEDANCE_EXTEND_SENT_PRICED_PROVIDER, measuringStepReadOptions, measuredInputStepId, type MeasuringStepId, type VideoUtilityStepType, appListItemLimit, generateVideoQuoteLane, withSettingsWired as withWiredSettings, type GraphRuns, type RunGroup, type UseCaseChain, type VideoRunStart } from "@nodaro/render-rules"
 import { editPlanPerMinuteActive } from "../../lib/private-plugins/edit-plan-per-minute.js"
 import { supabase } from "../../lib/supabase.js"
 import { plainEntityCreditIdentifier, workflowEntityCreditIdentifier } from "../../lib/entity-credit-identifier.js"
@@ -7610,12 +7610,12 @@ function sumEstimatedNodes(
   handedOn?: HandedOn,
 ): number {
   const wires = runWireReadersOf(nodes, edges, rerunIds, undefined, undefined, prices.givenPictureIds, handedOn)
-  const unitsOf = (n: EstimateNode) => graphPricingUnits(n, nodes, edges, rerunIds, wires.measuredSec, undefined, (id) => prices.base(id))
+  const unitsOf: UnitsOf = (n, wired) => graphPricingUnits(n, nodes, wired, rerunIds, wires.measuredSec, undefined, (id) => prices.base(id))
   return nodes.reduce((sum, node) => {
     if (!include(node)) return sum
     const runs = runsOfNode(node, wires.nodeRuns)
     if (runs === 0) return sum
-    const credits = runs * oneRunCredits(node, runs, nodes, edges, prices, speechTextCaps, unitsOf, wires, rerunIds)
+    const credits = allRunsCredits(node, runs, nodes, edges, prices, speechTextCaps, unitsOf, wires, rerunIds)
     // Its line is an estimate when the node is priced at a metered call — as
     // it runs: a wired Settings input may set the model, never the type — or
     // is a Component whose published price holds one (`componentHoldsMeteredEstimate`).
@@ -7636,6 +7636,52 @@ function componentHoldsMeteredEstimate(node: EstimateNode): boolean {
   return node.type === "component" && (node.data as { estimatedCreditsIsEstimate?: unknown } | undefined)?.estimatedCreditsIsEstimate === true && llmMeteredPricing()
 }
 
+/** The units a node is priced by (`graphPricingUnits`), with these wires into it: a run whose list is blank has no wire there. */
+type UnitsOf = (node: EstimateNode, edges: ReadonlyArray<EstimateEdge> | undefined) => number
+
+/**
+ * All `runs` of a node: those that get the same inputs at the price of one of them,
+ * times how many they are (`creditsOfRuns`). A run whose row of a list is blank has no
+ * wire there, and a setting that a list fills in is the run's own.
+ */
+function allRunsCredits(
+  node: EstimateNode,
+  runs: number,
+  nodes: ReadonlyArray<EstimateNode>,
+  edges: ReadonlyArray<EstimateEdge> | undefined,
+  prices: ChargedPriceTable,
+  speechTextCaps: ExposedTextCaps | undefined,
+  unitsOf: UnitsOf,
+  wires: RunWireReaders,
+  rerunIds: ReadonlySet<string>,
+): number {
+  const { id } = node
+  const groups = id === undefined || !edges ? [] : wires.groups(id)
+  if (id === undefined || !edges || groups.length === 0) return runs * oneRunCredits(node, runs, nodes, edges, prices, speechTextCaps, unitsOf, wires, rerunIds)
+  const { provider } = videoNodeAsRun(withWiredSettings(node, nodes, edges)).data ?? {}
+  return creditsOfRuns(groups, provider, (group) => {
+    const run = asRunOf(group, node, edges)
+    const ofGroup: RunWireReaders = { ...wires, videoRuns: (asked) => (asked === id && group.start ? { count: runs, open: false, start: group.start } : wires.videoRuns(asked)) }
+    return oneRunCredits(run.node, runs, nodes, run.edges, prices, speechTextCaps, unitsOf, ofGroup, rerunIds)
+  })
+}
+
+/** A node and the wires into it as the runs of a group have them. */
+function asRunOf({ empty, settings }: RunGroup, node: EstimateNode, edges: ReadonlyArray<EstimateEdge>): { readonly node: EstimateNode; readonly edges: ReadonlyArray<EstimateEdge> } {
+  const fields = Object.keys(settings)
+  if (node.id === undefined || (fields.length === 0 && empty.size === 0)) return { node, edges }
+  const gone: ReadonlySet<EstimateEdge> = empty
+  const filled = new Set(fields.map((field) => `field-${field}`))
+  const { fieldMappings, ...data } = node.data ?? {}
+  const mapped = Object.entries((fieldMappings ?? {}) as Record<string, unknown>).filter(([field]) => !(field in settings))
+  const wires = withoutWires(listingGateEdges(edges), node.id, (edge) => gone.has(edge) || filled.has(edge.targetHandle ?? ""))
+  gateGraphs.add(wires)
+  return {
+    node: fields.length === 0 ? node : { ...node, data: { ...data, ...settings, ...(mapped.length > 0 && { fieldMappings: Object.fromEntries(mapped) }) } },
+    edges: wires,
+  }
+}
+
 /**
  * One of the runs of a node that makes `runs`: each of several providers at
  * its own price where the run reads them (`providersOfRun`), else the node at
@@ -7649,7 +7695,7 @@ function oneRunCredits(
   edges: ReadonlyArray<EstimateEdge> | undefined,
   prices: ChargedPriceTable,
   speechTextCaps: ExposedTextCaps | undefined,
-  unitsOf: (node: EstimateNode, priced: EstimateNode) => number,
+  unitsOf: UnitsOf,
   /** How a run estimate reads the video on a wire (`runWireReadersOf`). */
   wires: RunWireReaders,
   /** The nodes the priced run executes: a render's price tier reads its graph through them. */
@@ -7704,6 +7750,8 @@ interface RunWireReaders {
   readonly nodeRuns: GraphRuns["nodeRuns"]
   /** How many items a wire hands a node that takes them all in one run. */
   readonly itemsOnWire: GraphRuns["itemsOnWire"]
+  /** The runs of a node by what they get (`asRunOf`). */
+  readonly groups: GraphRuns["groups"]
 }
 
 /** The wire readings of a run estimate, over one graph and one run set. */
@@ -7721,8 +7769,8 @@ function runWireReadersOf(
 ): RunWireReaders {
   const fps = runWireFpsOf(nodes, edges)
   const trimFps = replacedMediaIds.size === 0 ? fps : runWireFpsOf(withoutReplacedShape(nodes, replacedMediaIds), edges)
-  const { videoRuns, nodeRuns, itemsOnWire } = runsGiven(nodes, edges, rerunIds, givenPictureIds, handedOn)
-  return { sec: runWireLengthOf(nodes, edges, rerunIds), measuredSec: measuredWireLengthOf(nodes, edges, rerunIds, openSourceIds), knownSec: knownWireLengthOf(nodes, edges, rerunIds, openSourceIds), fps, trimFps, videoRuns, nodeRuns, itemsOnWire }
+  const runs = runsGiven(nodes, edges, rerunIds, givenPictureIds, handedOn)
+  return { sec: runWireLengthOf(nodes, edges, rerunIds), measuredSec: measuredWireLengthOf(nodes, edges, rerunIds, openSourceIds), knownSec: knownWireLengthOf(nodes, edges, rerunIds, openSourceIds), fps, trimFps, ...runs }
 }
 
 /**
@@ -7933,7 +7981,7 @@ function estimateNodeCredits(
   edges: ReadonlyArray<EstimateEdge> | undefined,
   prices: ChargedPriceTable,
   speechTextCaps: ExposedTextCaps | undefined,
-  unitsOf: (node: EstimateNode, priced: EstimateNode) => number,
+  unitsOf: UnitsOf,
   wires: RunWireReaders,
   rerunIds: ReadonlySet<string>,
 ): number {
@@ -8143,7 +8191,7 @@ function estimateNodeCredits(
   const finalize = seedanceDraftFinalizeEstimateCredits(node, nodes, edges, rerunIds, prices)
   if (finalize !== undefined) return finalize
   // Motion Transfer on Wan Animate: never below its flat row for the size (the run's own floor rule).
-  const motionFloor = node.type === "motion-transfer" ? motionTransferFloorCredits(node, nodes, edges, prices, unitsOf(node, priced)) : undefined
+  const motionFloor = node.type === "motion-transfer" ? motionTransferFloorCredits(node, nodes, edges, prices, unitsOf(node, edges)) : undefined
   if (motionFloor !== undefined) return motionFloor
   const gateNodes = listingGateNodes(nodes)
   const gateEdges = edges && listingGateEdges(edges)
@@ -8195,17 +8243,17 @@ function estimateNodeCredits(
   // can only raise a quote). Without it (or invalid): as before.
   if (hdrBase > 0) {
     const clipBase = prices.base(modelId)
-    if (clipBase !== undefined) return prices.charge(modelId, quoteBaseCredits(clipBase + hdrBase, unitsOf(node, priced)))
+    if (clipBase !== undefined) return prices.charge(modelId, quoteBaseCredits(clipBase + hdrBase, unitsOf(node, edges)))
   }
   // MiniMax H3 with reference clips, or with more pictures than come free: what its run holds for them, marked up at its row.
   const h3Base = routedListed || prices.refuses?.(modelId) ? undefined : minimaxH3NodeBaseCredits(priced, nodes, edges, prices, rerunIds, videoRuns)
   if (h3Base !== undefined) return prices.charge(modelId, h3Base)
   const sized = node.type === "llm-chat" ? expectedLlmUsageOf(priced.data) : null
   if (sized) {
-    const credits = meteredUsageCredits(prices, modelId, sized, unitsOf(node, priced))
+    const credits = meteredUsageCredits(prices, modelId, sized, unitsOf(node, edges))
     if (credits !== undefined) return credits
   }
-  return (meteredChargedOrThrow(prices, modelId, unitsOf(node, priced)) ?? chargedCredits(prices, node.type) ?? 0)
+  return (meteredChargedOrThrow(prices, modelId, unitsOf(node, edges)) ?? chargedCredits(prices, node.type) ?? 0)
 }
 
 /**
@@ -9541,10 +9589,17 @@ async function estimateUgcPart(
 
 const listingGateNodes = oncePerGraph((nodes: ReadonlyArray<EstimateNode>) =>
   nodes.flatMap((n) => (n.id ? [{ id: n.id, type: n.type, data: n.data, parentId: n.parentId, partOf: n.partOf }] : [])))
-const listingGateEdges = oncePerGraph((edges: ReadonlyArray<EstimateEdge>) =>
-  edges.flatMap((e) =>
-    e.source ? [{ source: e.source, target: e.target, sourceHandle: e.sourceHandle, targetHandle: e.targetHandle, data: e.data }] : [],
-  ))
+type GateEdge = EstimateEdge & { readonly source: string }
+const isGateGraph = (edges: ReadonlyArray<EstimateEdge>): edges is GateEdge[] => gateGraphs.has(edges)
+const gateGraphs = new WeakSet<ReadonlyArray<EstimateEdge>>()
+/** One graph reads as one array, and one that it is read as reads as itself: a wire stays the same object in all of them. */
+const listingGateEdges = oncePerGraph((edges: ReadonlyArray<EstimateEdge>): GateEdge[] => {
+  if (isGateGraph(edges)) return edges
+  const read = edges.flatMap((e): GateEdge[] =>
+    e.source ? [{ source: e.source, target: e.target, sourceHandle: e.sourceHandle, targetHandle: e.targetHandle, data: e.data }] : [])
+  gateGraphs.add(read)
+  return read
+})
 
 /**
  * The listing's two parts (`AppListingEstimate`), an upper bound whatever the
