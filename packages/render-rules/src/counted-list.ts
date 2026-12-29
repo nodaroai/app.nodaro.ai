@@ -26,7 +26,15 @@ export interface WireOfList {
 /** What the engine reads as it is shown, what it finds nothing in, or the rows it takes. */
 export type RowsRead = "shown" | "none" | Rows
 
-export const pickOf = ({ data }: FanOutGraphEdge): WirePick | undefined => (data ?? undefined) as WirePick | undefined
+/** The fields of a pick that are words, and what each is where it was saved as something else: not set, or a mode nobody knows. */
+const WORDS = [["outputMode", "unknown"], ["selectorMode", undefined], ["rangeFrom", undefined], ["rangeTo", undefined], ["listExpression", undefined]] as const
+/** What is set on a wire. A price asked for a damaged canvas still has an answer. */
+export function pickOf({ data }: FanOutGraphEdge): WirePick | undefined {
+  if (typeof data !== "object" || data === null) return undefined
+  const saved: Record<string, unknown> = { ...data }
+  const odd = WORDS.filter(([field]) => saved[field] !== undefined && saved[field] !== null && typeof saved[field] !== "string")
+  return odd.length === 0 ? data : { ...data, ...Object.fromEntries(odd) }
+}
 export const unsetOn = (type: string | null | undefined, pip: string | null | undefined): WireDefault => listWireDefault(type ?? "", pip)
 export const modeOn = ({ wire, unset }: Pick<WireOfList, "wire" | "unset">): WireMode => wireModeOf(pickOf(wire), unset)
 

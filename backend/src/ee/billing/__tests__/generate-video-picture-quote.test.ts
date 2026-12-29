@@ -206,13 +206,17 @@ describe("a List of pictures", () => {
     expect(quoted([list(rows)], all)).toBe(3 * FROM_TEXT)
   })
 
-  it("on Assets a column lands by its type: links to pictures are a picture, words are the prompt", () => {
-    for (const [type, price] of [[undefined, FROM_TEXT], ["text", FROM_TEXT], ["image-url", FROM_IMAGE]] as const) {
+  it("on Assets a link to a picture is a picture whatever the type of its column, words are the prompt", () => {
+    const onAssets = edges({ targetHandle: "assets" })
+    // A column of text (or of no type) held its links as words: a link to a picture there is now sent as the picture, so its run starts from it.
+    for (const type of [undefined, "text", "image-url"]) {
       const node = list([["run", PIC], ["jump", PIC]], type)
-      const onAssets = edges({ targetHandle: "assets" })
-      expect(chargedRows(node, onAssets, 2), String(type)).toBe(2 * price)
-      expect(quoted([node], onAssets), String(type)).toBe(2 * price)
+      expect(chargedRows(node, onAssets, 2), String(type)).toBe(2 * FROM_IMAGE)
+      expect(quoted([node], onAssets), String(type)).toBe(2 * FROM_IMAGE)
     }
+    const words = list([["run", "a red dog"], ["jump", "a blue dog"]], "text")
+    expect(chargedRows(words, onAssets, 2)).toBe(2 * FROM_TEXT)
+    expect(quoted([words], onAssets)).toBe(2 * FROM_TEXT)
     for (const handle of HANDLES.filter((h) => h !== "assets")) {
       const wires = edges({ targetHandle: handle })
       expect(chargedRows(full, wires, 2), handle).toBe(2 * FROM_IMAGE)
