@@ -2,6 +2,7 @@ import { writerQuote } from "./video-prompt-price.js"
 import { estimatedImageRun, stillVideoCredits, STILL_VIDEO_RATE, wiredImageCount, type ImageRunGraph, movedToCalendar } from "@nodaro/render-rules"
 import { isMissingFunctionError } from "../../lib/postgrest-errors.js"
 import { retryCreditTransaction } from "./credit-transaction-retry.js"
+import { BALANCE_FIGURE_COLUMNS, balanceFiguresOf } from "./balance-figures.js"
 import { pluginServicesLoaded } from "../../lib/private-plugins/services-registry.js"
 import { routableExtendSource, routedEstimateRun } from "./routed-estimate-inputs.js"
 import { routedWorkflowVideoAddonBase } from "../../lib/loop-trim-addon.js"
@@ -6819,15 +6820,13 @@ export class CreditsService {
     const { data: profile, error } = await supabase
       .from("profiles")
       .select(`
-        subscription_credits,
-        topup_credits,
+        ${BALANCE_FIGURE_COLUMNS},
         tier,
         subscription_tier,
         lifetime_topup_credits,
         daily_spent_credits,
         last_daily_reset,
-        current_period_end,
-        app_credits_allowance
+        current_period_end
       `)
       .eq("id", userId)
       .single()
@@ -6864,9 +6863,6 @@ export class CreditsService {
 
     // Get tier configuration (cached)
     const tierConfig = await getTierConfig(effectiveTier)
-
-    const subscriptionCredits = profile.subscription_credits ?? 0
-    const topupCredits = profile.topup_credits ?? 0
 
     // For free tier, use FREE_TIER_RESTRICTIONS.dailyCreditCap
     const dailyLimit = effectiveTier === "free"
@@ -6929,9 +6925,8 @@ export class CreditsService {
     }
 
     const own: UserBalance = {
-      total: subscriptionCredits + topupCredits,
-      subscription: subscriptionCredits,
-      topup: topupCredits,
+      // Every credit figure comes from here: a cached balance is checked against the same ones.
+      ...balanceFiguresOf(profile),
       dailySpent,
       dailyLimit,
       monthlyAllocation: tierConfig.monthly_credits ?? 0,
@@ -6939,7 +6934,6 @@ export class CreditsService {
       effectiveTier,
       features: (tierConfig.features as Record<string, unknown>) ?? {},
       periodEnd,
-      appCreditsAllowance: profile.app_credits_allowance ?? 0,
     }
 
     // Under a deployment payer every user runs at the payer account's grade

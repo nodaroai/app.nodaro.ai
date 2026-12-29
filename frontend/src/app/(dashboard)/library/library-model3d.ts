@@ -3,7 +3,8 @@ import type { LibraryAsset } from "@/lib/api"
 
 /**
  * A Library file that is a 3D model (decided 2026-12-27), as the file card
- * reads it: its download, its name, its format and its size. The format is the
+ * reads it: its download, its name, its format and its size, and whether a
+ * viewer may open it. The format is the
  * one its job recorded (`metadata.modelFormat`), else the file name's
  * extension or its package's name; a format that is several files is its ZIP package. Null for any
  * other file.
@@ -24,6 +25,8 @@ export function libraryModel3d(asset: LibraryAsset): Model3dResult | null {
     fileName: asset.filename,
     ...(asset.sizeBytes > 0 ? { bytes: asset.sizeBytes } : {}),
     isArchive,
+    // A GLB whose job recorded that the stored file passed the check (`metadata.modelPreviewable`): a viewer may open it.
+    previewable: !isArchive && format === "glb" && asset.metadata?.modelPreviewable === true,
   }
 }
 

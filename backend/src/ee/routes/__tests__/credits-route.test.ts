@@ -295,47 +295,155 @@ describe("GET /v1/user/credits", () => {
     expect(supabase.rpc).toHaveBeenCalledWith("analysis_offers", { p_user_id: TEST_USER_ID })
   })
 
-  it("returns cached balance within 15s TTL", async () => {
-    const balance = {
-      subscriptionCredits: 100,
-      topupCredits: 50,
+  describe("a cached balance is served only while it matches the account's row", () => {
+    const OTHER_USER_ID = "00000000-0000-4000-8000-000000000002"
+    type Row = { subscription_credits: number; topup_credits: number; app_credits_allowance: number }
+    /** The accounts' rows. A charge changes the row and nothing else: no test here clears the cache. */
+    let rows: Record<string, Row>
+    let rowError: { message: string } | null
+
+    const balanceOf = (row: Row) => ({
+      total: row.subscription_credits + row.topup_credits,
+      subscription: row.subscription_credits,
+      topup: row.topup_credits,
+      appCreditsAllowance: row.app_credits_allowance,
       dailySpent: 5,
       tier: "basic",
-    }
-    mockGetBalance.mockResolvedValue(balance)
+    })
+    const read = (userId = TEST_USER_ID) =>
+      app.inject({ method: "GET", url: "/v1/user/credits", headers: { "x-test-user-id": userId } })
 
-    // First request populates cache
-    const res1 = await authedGet("/v1/user/credits")
-    expect(res1.statusCode).toBe(200)
+    beforeEach(() => {
+      rows = {
+        [TEST_USER_ID]: { subscription_credits: 100, topup_credits: 50, app_credits_allowance: 20 },
+        [OTHER_USER_ID]: { subscription_credits: 7, topup_credits: 0, app_credits_allowance: 0 },
+      }
+      rowError = null
+      mockGetBalance.mockImplementation(async (id: string) => balanceOf(rows[id]))
+      vi.mocked(supabase.from).mockImplementation(((table: string) =>
+        table === "profiles"
+          ? {
+              // Only the check's own read is answered; any other read of the row fails, as in the rest of this suite.
+              select: (columns: string) =>
+                columns.includes("app_credits_allowance")
+                  ? {
+                      eq: (_column: string, id: string) => ({
+                        maybeSingle: async () => (rowError ? { data: null, error: rowError } : { data: { ...rows[id] }, error: null }),
+                      }),
+                    }
+                  : undefined,
+            }
+          : undefined) as never)
+    })
+    afterEach(() => {
+      vi.mocked(supabase.from).mockReset()
+      invalidateBalanceCache(OTHER_USER_ID)
+    })
 
-    // Second request should use cache
-    const res2 = await authedGet("/v1/user/credits")
-    expect(res2.statusCode).toBe(200)
-    expect(res2.json().data).toEqual({ ...balance, smartAnalysis: true })
+    it("serves the cached answer while nothing moved", async () => {
+      const first = await read()
+      const second = await read()
+      expect(second.statusCode).toBe(200)
+      expect(second.json()).toEqual(first.json())
+      expect(mockGetBalance).toHaveBeenCalledTimes(1)
+    })
 
-    // CreditsService.getBalance should have been called only once
-    expect(mockGetBalance).toHaveBeenCalledTimes(1)
-  })
+    it.each([
+      ["subscription credits were charged", { subscription_credits: 60 }],
+      ["purchased credits were charged", { topup_credits: 10 }],
+      ["credits were added", { topup_credits: 1050 }],
+      ["the app allowance was spent", { app_credits_allowance: 0 }],
+      ["credits moved between the two pools", { subscription_credits: 90, topup_credits: 60 }],
+    ])("answers the new balance when %s, though nobody cleared the cache", async (_what, moved) => {
+      expect((await read()).json().data).toMatchObject(balanceOf(rows[TEST_USER_ID]))
+      rows[TEST_USER_ID] = { ...rows[TEST_USER_ID], ...moved }
+      expect((await read()).json().data).toMatchObject(balanceOf(rows[TEST_USER_ID]))
+      expect(mockGetBalance).toHaveBeenCalledTimes(2)
+    })
 
-  it("returns fresh balance after cache expiry", async () => {
-    const balance1 = { subscriptionCredits: 100, topupCredits: 50 }
-    const balance2 = { subscriptionCredits: 90, topupCredits: 50 }
-    mockGetBalance.mockResolvedValueOnce(balance1).mockResolvedValueOnce(balance2)
+    it("does not serve an old answer that a slow read stored after the charge", async () => {
+      const before = balanceOf(rows[TEST_USER_ID])
+      mockGetBalance.mockImplementationOnce(async () => {
+        rows[TEST_USER_ID] = { ...rows[TEST_USER_ID], subscription_credits: 60 }
+        return before
+      })
+      await read()
+      expect((await read()).json().data.subscription).toBe(60)
+    })
 
-    // First request populates cache
-    const res1 = await authedGet("/v1/user/credits")
-    expect(res1.statusCode).toBe(200)
-    expect(res1.json().data).toEqual({ ...balance1, smartAnalysis: false })
+    it("reads the balance in full when the check fails", async () => {
+      await read()
+      rowError = { message: "connection reset" }
+      const res = await read()
+      expect(res.statusCode).toBe(200)
+      expect(res.json().data.subscription).toBe(100)
+      expect(mockGetBalance).toHaveBeenCalledTimes(2)
+    })
 
-    // Invalidate cache (simulates expiry)
-    invalidateBalanceCache(TEST_USER_ID)
+    it("does not serve an answer that was cleared while it was being checked", async () => {
+      await read()
+      const from = vi.mocked(supabase.from).getMockImplementation()!
+      vi.mocked(supabase.from).mockImplementation(((table: string) => {
+        if (table === "profiles") invalidateBalanceCache(TEST_USER_ID)
+        return from(table as never)
+      }) as never)
+      await read()
+      expect(mockGetBalance).toHaveBeenCalledTimes(2)
+    })
 
-    // Second request should fetch fresh data
-    const res2 = await authedGet("/v1/user/credits")
-    expect(res2.statusCode).toBe(200)
-    expect(res2.json().data).toEqual({ ...balance2, smartAnalysis: false })
+    it("keeps each account's answer its own", async () => {
+      await read()
+      expect((await read(OTHER_USER_ID)).json().data.total).toBe(7)
+      expect((await read()).json().data.total).toBe(150)
+      expect((await read(OTHER_USER_ID)).json().data.total).toBe(7)
+      expect(mockGetBalance.mock.calls.map(([id]) => id)).toEqual([TEST_USER_ID, OTHER_USER_ID])
+    })
 
-    expect(mockGetBalance).toHaveBeenCalledTimes(2)
+    it("a cleared answer is read again, though the account's credits did not move", async () => {
+      const answer = (dailySpent: number) => ({ ...balanceOf(rows[TEST_USER_ID]), dailySpent })
+      mockGetBalance.mockResolvedValueOnce(answer(5)).mockResolvedValueOnce(answer(6))
+      await read()
+      // The row matches, so without a clear the cached answer is served.
+      expect((await read()).json().data.dailySpent).toBe(5)
+
+      invalidateBalanceCache(TEST_USER_ID)
+
+      expect((await read()).json().data.dailySpent).toBe(6)
+      expect(mockGetBalance).toHaveBeenCalledTimes(2)
+    })
+
+    describe("under a single payer, whose charge does not touch the user's own row", () => {
+      beforeEach(() => {
+        vi.mocked(deploymentPayerActive).mockReturnValue(true)
+        vi.mocked(deploymentPayerId).mockReturnValue(PAYER_ID)
+      })
+
+      it("answers the user's allowance as it is now, though nobody cleared the cache", async () => {
+        mockAllowanceFor.mockResolvedValue({ granted: 1000, remaining: 400, spent: 600 })
+        expect((await read()).json().data.allowance).toEqual({ granted: 1000, remaining: 400, enforced: false })
+        // The run is refunded by another process.
+        mockAllowanceFor.mockResolvedValue({ granted: 1000, remaining: 900, spent: 100 })
+        const again = (await read()).json().data
+        expect(again.allowance).toEqual({ granted: 1000, remaining: 900, enforced: false })
+        expect(again).toMatchObject(balanceOf(rows[TEST_USER_ID]))
+        expect(mockGetBalance).toHaveBeenCalledTimes(1)
+      })
+
+      it("answers null, never the old allowance, when it can not be read now", async () => {
+        const error = vi.spyOn(console, "error").mockImplementation(() => {})
+        await read()
+        mockAllowanceFor.mockResolvedValue(null)
+        expect((await read()).json().data.allowance).toBeNull()
+        expect(mockGetBalance).toHaveBeenCalledTimes(1)
+        error.mockRestore()
+      })
+    })
+
+    it("the cache offers no read without the check", async () => {
+      // A new export here is a new way to the cached answer: it must go through the check in getCachedBalance.
+      const cache = await import("../../billing/balance-cache.js")
+      expect(Object.keys(cache).sort()).toEqual(["getCachedBalance", "invalidateBalanceCache", "setCachedBalance"])
+    })
   })
 })
 

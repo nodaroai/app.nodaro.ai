@@ -351,13 +351,14 @@ const DIRECT_OUTPUT_KEYS: Array<keyof NodeOutput> = [...new Set<keyof NodeOutput
   "videoUrl",
   "audioUrl",
   // A 3D model job emits { modelUrl | modelArchiveUrl, modelFormat,
-  // modelFileName, modelBytes }: its whole result, so a finished run has an
+  // modelFileName, modelBytes, modelPreviewable? }: its whole result, so a finished run has an
   // output even when the format is a package (no bare model to hand on).
   "modelUrl",
   "modelArchiveUrl",
   "modelFormat",
   "modelFileName",
   "modelBytes",
+  "modelPreviewable",
   // motion-graphics (lottie engine) emits { motionPlan, lottieUrl }. lottieUrl
   // flows on the `lottie` source handle into lottie-overlay's lottieAssets; the
   // default `composition` handle resolves to the plan marker. Without this key

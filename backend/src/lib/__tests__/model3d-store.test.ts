@@ -4,6 +4,7 @@ import { mkdtemp, open, readFile, readdir, rm, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { buildGlb, MINIMAL_GLTF } from "./glb-fixture.js"
 import { buildZip, type ZipFixtureEntry } from "./zip-fixture.js"
 
 const m = vi.hoisted(() => ({
@@ -116,8 +117,34 @@ describe("storeModel3dPackage", () => {
     expect(m.uploads[0]).toMatchObject({ jobId: "job-1", format: "glb", userId: "u1" })
     expect(stored).toEqual({
       url: "https://cdn.test/models/job-1.glb",
-      output: { modelUrl: "https://cdn.test/models/job-1.glb", modelFormat: "glb", modelFileName: "model.glb", modelBytes: glb.length },
+      // Not a GLB a viewer may open (these are random bytes): still delivered, as a download only.
+      output: { modelUrl: "https://cdn.test/models/job-1.glb", modelFormat: "glb", modelFileName: "model.glb", modelBytes: glb.length, modelPreviewable: false },
     })
+  })
+
+  it("marks a stored GLB that is complete in itself as previewable", async () => {
+    const glb = buildGlb({ bin: randomBytes(12_000) })
+    pack([{ name: "model.glb", data: glb }])
+    const stored = await storeModel3dPackage({ sourceUrl: SOURCE, jobId: "job-p", userId: "u1", format: "glb" })
+    expect(m.uploads[0]!.bytes.equals(glb)).toBe(true)
+    expect(stored.output).toEqual({ modelUrl: "https://cdn.test/models/job-p.glb", modelFormat: "glb", modelFileName: "model.glb", modelBytes: glb.length, modelPreviewable: true })
+  })
+
+  it("delivers a GLB that names a file outside itself, needs a decoder or is damaged as a download only: the paid run is not failed", async () => {
+    const cases: Array<[string, Buffer]> = [
+      ["an outside buffer", buildGlb({ document: { ...MINIMAL_GLTF, buffers: [{ byteLength: 8, uri: "https://elsewhere.test/model.bin" }] }, bin: randomBytes(4000) })],
+      ["an outside picture", buildGlb({ document: { ...MINIMAL_GLTF, images: [{ uri: "https://elsewhere.test/pixel.png" }] }, bin: randomBytes(4000) })],
+      ["a decoder", buildGlb({ document: { ...MINIMAL_GLTF, extensionsRequired: ["KHR_draco_mesh_compression"] }, bin: randomBytes(4000) })],
+      ["a wrong length", buildGlb({ lengthDelta: 8, bin: randomBytes(4000) })],
+      ["a wrong magic", buildGlb({ magic: 0x12345678, bin: randomBytes(4000) })],
+    ]
+    for (const [label, glb] of cases) {
+      m.uploads = []
+      pack([{ name: "model.glb", data: glb }])
+      const stored = await storeModel3dPackage({ sourceUrl: SOURCE, jobId: "job-n", userId: "u1", format: "glb" })
+      expect(m.uploads[0]!.bytes.equals(glb), label).toBe(true)
+      expect(stored.output, label).toEqual({ modelUrl: "https://cdn.test/models/job-n.glb", modelFormat: "glb", modelFileName: "model.glb", modelBytes: glb.length, modelPreviewable: false })
+    }
   })
 
   it("stores each other single-file format the same way", async () => {

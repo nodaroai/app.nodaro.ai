@@ -2073,7 +2073,10 @@ A completed job that made a **3D model** (a node whose `outputType` is
 `usdz`, `3mf`, `stl`) answers the model file as `modelUrl`; a format that is
 several files (`obj`, `fbx`, `usd`) answers the ZIP package of the model with
 its material and texture files as `modelArchiveUrl`. `modelFormat` is the
-format, `modelFileName` the download's name and `modelBytes` its size. In the
+format, `modelFileName` the download's name and `modelBytes` its size. For a
+`glb`, `modelPreviewable` says whether the stored file is one a viewer may open
+(a self-contained glTF 2.0 binary that names no other file, needs no decoder
+and is within the preview's limits). In the
 library such a file is a `LibraryAsset` with `type: "model3d"`
 (`client.library.list({ type: "model3d" })`): `url` is the download, and it has
 no thumbnail.
@@ -9865,6 +9868,10 @@ balance(): Promise<UserBalance>
 
 `GET /v1/user/credits` → the authenticated user's credit balance and tier info.
 Throws `UnauthorizedError` (401) when signed out.
+
+`total`, `subscription`, `topup`, `appCreditsAllowance` and, on a deployment with
+a single payer, `allowance` are current on every read, so a read right after a
+charge has the new number. The other fields can be up to 15 seconds old.
 
 **`UserBalance`:**
 

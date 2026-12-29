@@ -308,6 +308,7 @@
         "backend/src/ee/billing/agent-run-cap.ts",
         "backend/src/ee/billing/auto-recharge.ts",
         "backend/src/ee/billing/balance-cache.ts",
+        "backend/src/ee/billing/balance-figures.ts",
         "backend/src/ee/billing/charged-base.ts",
         "backend/src/ee/billing/commit-at-charged-price.ts",
         "backend/src/ee/billing/credit-anomaly.ts",

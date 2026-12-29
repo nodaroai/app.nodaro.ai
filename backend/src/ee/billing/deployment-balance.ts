@@ -17,6 +17,10 @@ export interface DeploymentBalanceFields {
  * payer. ONE assembly for `GET /v1/user/credits` and MCP `check_balance`, so
  * the two can not disagree. With no payer the payload is returned as it is.
  *
+ * The route calls it for a cached balance too, replacing the figures it was
+ * cached with: they move when the payer is charged, which the account's own
+ * row, all a cached balance is checked against, does not show.
+ *
  * D12 — the per-user allowance rides ALONGSIDE the balance; `total` is
  * never overloaded to mean it (getBalance has five non-test callers and
  * three of them mean something else by that field).
@@ -55,7 +59,7 @@ export async function withDeploymentBalance<T extends object>(userId: string, da
   // load, a PostgREST blip), and that fault is otherwise invisible: the client
   // is forbidden to refuse on it (it gates on nothing but a PRESENT, ENFORCED
   // allowance), so a deployment whose allowance reads are failing looks
-  // exactly like one running normally, for the 15 s of every cached balance.
+  // exactly like one running normally.
   // The wire shape does not grow a field to say so — the browser has no use
   // for one — so the log is where it is said.
   if (!wallet && allowance === null && userId !== deploymentPayerId()) {
