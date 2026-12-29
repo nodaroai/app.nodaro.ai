@@ -26,7 +26,7 @@ import { isFanInEdge } from "@nodaro/shared/nodes"
 import { NODE_DEFINITIONS, type WorkflowEdge, type WorkflowNode } from "@/types/nodes"
 import { holdingResults, shortNameOf } from "../../../../../../packages/render-rules/fixtures/held-results"
 import { LIST_RUN_CASES } from "../../../../../../packages/render-rules/fixtures/list-run-cases"
-import { gatheringCases, inputCases, nameOf, ofList, single, throughTeleports, untyped, valueOf, type GeneratedCanvas, type InputCase, type InputsByType } from "../../../../../../packages/render-rules/fixtures/list-run-generated"
+import { gatheringCases, inputCases, nameOf, ofList, readyCases, single, throughTeleports, valueOf, type GeneratedCanvas, type InputCase, type InputsByType } from "../../../../../../packages/render-rules/fixtures/list-run-generated"
 import { runsDiffer, saysOf } from "../../../../../../packages/render-rules/fixtures/list-run-sent"
 import { scaledTimeout } from "../../../../../../tools/vitest/ci-limits.mjs"
 
@@ -59,6 +59,11 @@ describe("each run of a list sends its own row", () => {
 })
 
 const inputs: InputsByType = Object.fromEntries(Object.values(NODE_DEFINITIONS).map((of) => [of.type, (of.inputs ?? []).map((input) => (typeof input === "string" ? input : (input as { id: string }).id))]))
+/** Without the typed prompt, which the words of a list that makes the runs replace and one wired text joins. */
+const untyped = (canvas: GeneratedCanvas): GeneratedCanvas => ({
+  ...canvas,
+  nodes: canvas.nodes.map((node) => (node.id === "run" ? { ...node, data: { ...node.data, prompt: "" } } : node)),
+})
 /** What a run writes on its node when it ends without a result. */
 const IS_NO_RESULT = /^(?:generatedResults|activeResultIndex|lastRunOutcome|activeRoutes|__listResults|__alignedListResults)$/
 /** What differs from one moment to the next, or follows the node's saved results: who may see a result. */
@@ -71,7 +76,7 @@ const sent = async (canvas: GeneratedCanvas, { kind }: InputCase): Promise<strin
   if (!run.body && results.some(Boolean)) return JSON.stringify(results)
   if (typeof run.makes?.generatedVideoUrl === "string") return JSON.stringify([run.makes.generatedVideoUrl])
   if (typeof run.makes?.result === "string") return JSON.stringify([run.makes.result])
-  return JSON.stringify(run, (key, value: unknown) => (IS_OF_THE_MOMENT.test(key) ? undefined : value)).replaceAll(/"(?:one(?: \d+)?|values|receive \d+)"/g, '"source"')
+  return JSON.stringify(run, (key, value: unknown) => (IS_OF_THE_MOMENT.test(key) ? undefined : value)).replaceAll(/"(?:one(?:-\d+)?|values|receive-\d+)"/g, '"source"')
 })
 
 describe("on every input of every node type", () => {
@@ -149,7 +154,7 @@ const TEMPLATES = join(__dirname, "../../../../../../backend/src/lib/tutorial-se
 
 it("prints what an own Run sends", async () => {
   const [one, rows, templates, settings]: Array<Record<string, unknown>> = [{}, {}, {}, {}]
-  for (const of of inputCases(inputs).filter(({ type }) => EXECUTABLE_TYPES.has(type))) {
+  for (const of of readyCases(inputs).filter(({ type }) => EXECUTABLE_TYPES.has(type))) {
     one![nameOf(of)] = await carried(single(of, inputs, valueOf(of.kind, "a")), "run")
     rows![nameOf(of)] = await carried(ofList(of, inputs, ["a", "", "c"].map((name) => (name === "" ? "" : valueOf(of.kind, name)))), "run")
   }

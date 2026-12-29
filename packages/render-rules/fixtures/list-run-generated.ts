@@ -6,7 +6,8 @@
  */
 import { A, address, B, batch, C, clip, field, listed, node, RUN, sound, table, text, upload, wire, type ListRunNode, type ListRunWire } from "./list-run-cases"
 
-export type InputKind = "image" | "video" | "audio" | "text"
+type Medium = "image" | "video" | "audio"
+export type InputKind = Medium | "text"
 
 /** The inputs of every node type, as each engine's own registry declares them. */
 export type InputsByType = Readonly<Record<string, readonly string[]>>
@@ -22,6 +23,8 @@ export interface InputCase {
   readonly kind: InputKind
   /** The files on the node's other inputs: one on every input for a file, or on the first of them alone (what most nodes need to run). */
   readonly beside: "every" | "first"
+  /** The node has all it does not run without, so that both engines send its runs. */
+  readonly isReady?: boolean
 }
 
 export const nameOf = ({ type, input, kind, beside }: InputCase): string => `${type}, ${kind} on ${input}, beside ${beside} other file`
@@ -52,6 +55,9 @@ export const inputCases = (inputs: InputsByType): InputCase[] =>
   Object.entries(inputs).flatMap(([type, names]) =>
     names.flatMap((input) => kindsOf(input).flatMap((kind) => (["every", "first"] as const).map((beside) => ({ type, input, kind, beside })))))
 
+/** The same of nodes that are ready to run. */
+export const readyCases = (inputs: InputsByType): InputCase[] => inputCases(inputs).map((of) => ({ ...of, isReady: true }))
+
 /** A line per node type: `input/kind:` and a name for its runs beside every other file, then beside the first. */
 export function namedByInput(inputs: InputsByType, nameIt: (of: InputCase) => string | undefined): Record<string, string> {
   const lines: Record<string, string> = {}
@@ -65,16 +71,15 @@ export function namedByInput(inputs: InputsByType, nameIt: (of: InputCase) => st
 }
 
 const FOX = "a typed fox"
-/**
- * The settings a node is given beside its prompt: a model that takes what is
- * wired, where the node starts with one; its prompt where it keeps it under
- * another name; and what the node does not run without.
- */
+/** The settings a node is given beside its prompt: a model that takes what is wired, where the node starts with one. */
 const SETTINGS: Readonly<Record<string, Record<string, unknown>>> = {
   "generate-image": { provider: "nano-banana-3" },
   "modify-image": { provider: "nano-banana-3" },
   "generate-video": { provider: "seedance-2" },
   "generate-video-pro": { provider: "seedance-2" },
+}
+/** What a node that is ready to run has besides: its prompt where it keeps it under another name, and what it does not run without. */
+const READY: Readonly<Record<string, Record<string, unknown>>> = {
   "llm-chat": { userInput: FOX },
   "image-to-text": { customPrompt: FOX },
   "forced-alignment": { transcript: FOX },
@@ -103,7 +108,7 @@ const SETTINGS: Readonly<Record<string, Record<string, unknown>>> = {
   "collection-write": { collectionId: "11111111-1111-4111-8111-111111111111" },
 }
 /** Steps that need two files on one input: the kind of the one that is always there. */
-const JOINS: Readonly<Record<string, readonly [input: string, kind: InputKind]>> = {
+const JOINS: Readonly<Record<string, readonly [input: string, kind: Medium]>> = {
   "combine-videos": ["in", "video"],
   "image-collage": ["in", "image"],
   "mix-audio": ["in", "audio"],
@@ -111,16 +116,16 @@ const JOINS: Readonly<Record<string, readonly [input: string, kind: InputKind]>>
 }
 
 /** The node, with files on its other inputs that are for one, as `beside` says. */
-function nodeWithTheRest({ type, input, beside }: InputCase, inputs: InputsByType): GeneratedCanvas {
+function nodeWithTheRest({ type, input, beside, isReady }: InputCase, inputs: InputsByType): GeneratedCanvas {
   const others = (inputs[type] ?? []).filter((name) => name !== input && !TAKES_ANY.has(name)).flatMap((name) => {
     const kind = kindOf(name)
     return kind && kind !== "text" ? [{ name, kind, id: `for ${name}` }] : []
   })
   const rest = beside === "first" ? others.slice(0, 1) : others
-  const joined = JOINS[type]
+  const joined = isReady ? JOINS[type] : undefined
   if (joined?.[0] === input) rest.push({ name: input, kind: joined[1], id: "for a second" })
   return {
-    nodes: [...rest.map(({ kind, id, name }) => sourceOf(kind, id, valueOf(kind, `own-${name}`))), node(RUN, type, { prompt: FOX, ...SETTINGS[type] })],
+    nodes: [...rest.map(({ kind, id, name }) => sourceOf(kind, id, valueOf(kind, `own-${name}`))), node(RUN, type, { prompt: FOX, ...SETTINGS[type], ...(isReady && READY[type]) })],
     edges: rest.map(({ id, name, kind }) => ({ ...wire("x", "x"), id: `${id} -> ${name}`, source: id, sourceHandle: PIP[kind], target: RUN, targetHandle: name })),
   }
 }
@@ -141,28 +146,22 @@ export const single = (of: InputCase, inputs: InputsByType, value: string): Gene
 
 /** Several values on the input, each from a source of its own. */
 export const separate = (of: InputCase, inputs: InputsByType, values: readonly string[]): GeneratedCanvas =>
-  onInput(of, inputs, values.map((value, index) => sourceOf(of.kind, `one ${index}`, value)), values.map((_, index) => ({ source: `one ${index}`, sourceHandle: PIP[of.kind] })))
+  onInput(of, inputs, values.map((value, index) => sourceOf(of.kind, `one-${index}`, value)), values.map((_, index) => ({ source: `one-${index}`, sourceHandle: PIP[of.kind] })))
 
 /** A List of the values on the input, set as `data` says. A column of row names keeps a row whose value is blank. */
 export const ofList = (of: InputCase, inputs: InputsByType, values: readonly string[], data?: Record<string, unknown>): GeneratedCanvas =>
   onInput(of, inputs, [table("values", { names: ["text", values.map((_, row) => `row ${row + 1}`)], value: [COLUMN[of.kind], values] })], [{ source: "values", sourceHandle: "value", ...(data && { data }) }])
 
-/** Without the typed prompt, which the words of a list that makes the runs replace and one wired text joins. */
-export const untyped = (canvas: GeneratedCanvas): GeneratedCanvas => ({
-  ...canvas,
-  nodes: canvas.nodes.map((of) => (of.id === RUN ? { ...of, data: Object.fromEntries(Object.entries(of.data).map(([key, value]) => [key, value === FOX ? "" : value])) } : of)),
-})
-
 /** The same canvas with every wire onto the input going through a pair of Teleports, frozen or live. */
 export function throughTeleports(canvas: GeneratedCanvas, isFrozen: boolean): GeneratedCanvas {
   const asked = canvas.edges.filter(({ id }) => id.startsWith("asked"))
-  const halves = asked.flatMap((_, index) => ["send", "receive"].map((half) => node(`${half} ${index}`, `teleport-${half}`, { channel: `ch ${index}`, ...(isFrozen && { skipped: true }) })))
+  const halves = asked.flatMap((_, index) => ["send", "receive"].map((half) => node(`${half}-${index}`, `teleport-${half}`, { channel: `ch ${index}`, ...(isFrozen && { skipped: true }) })))
   return {
     nodes: [...canvas.nodes, ...halves],
     edges: [...canvas.edges.filter((edge) => !asked.includes(edge)), ...asked.flatMap((edge, index): ListRunWire[] => [
-      { id: `into ${index}`, source: edge.source, sourceHandle: edge.sourceHandle, target: `send ${index}`, targetHandle: "in" },
-      { id: `across ${index}`, source: `send ${index}`, sourceHandle: "out", target: `receive ${index}`, targetHandle: "in" },
-      { ...edge, source: `receive ${index}`, sourceHandle: "out" },
+      { id: `into ${index}`, source: edge.source, sourceHandle: edge.sourceHandle, target: `send-${index}`, targetHandle: "in" },
+      { id: `across ${index}`, source: `send-${index}`, sourceHandle: "out", target: `receive-${index}`, targetHandle: "in" },
+      { ...edge, source: `receive-${index}`, sourceHandle: "out" },
     ])],
   }
 }

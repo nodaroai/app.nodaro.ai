@@ -19,7 +19,7 @@ import { isFanInEdge } from "@nodaro/shared/nodes"
 
 import { holdingResults, shortNameOf } from "../../../../../packages/render-rules/fixtures/held-results.js"
 import { LIST_RUN_CASES } from "../../../../../packages/render-rules/fixtures/list-run-cases.js"
-import { gatheringCases, inputCases, nameOf, namedByInput, ofList, separate, single, throughTeleports, untyped, valueOf, type GeneratedCanvas, type InputCase, type InputsByType } from "../../../../../packages/render-rules/fixtures/list-run-generated.js"
+import { gatheringCases, inputCases, nameOf, namedByInput, ofList, readyCases, separate, single, throughTeleports, valueOf, type GeneratedCanvas, type InputCase, type InputsByType } from "../../../../../packages/render-rules/fixtures/list-run-generated.js"
 import { runsDiffer, saysOf } from "../../../../../packages/render-rules/fixtures/list-run-sent.js"
 import { scaledTimeout } from "../../../../../tools/vitest/ci-limits.mjs"
 import { NODE_HANDLES } from "../../../lib/mcp/generated/node-handles.js"
@@ -62,10 +62,10 @@ const lists = (): Record<string, string> => namedByInput(inputs, (of) => shortNa
 /** What the runs of one node carry of its canvas, a run after the other. */
 const carried = (canvas: Parameters<typeof serverRunsOf>[0], asked: string): string => {
   const type = canvas.nodes.find(({ id }) => id === asked)!.type
-  return serverRunsOf(canvas, asked).map((run) => saysOf(type, run)).join(" | ")
+  return serverRunsOf(canvas, asked, true).map((run) => saysOf(type, run)).join(" | ")
 }
-const one = (): Record<string, string> => Object.fromEntries(inputCases(inputs).map((of) => [nameOf(of), carried(single(of, inputs, valueOf(of.kind, "a")), "run")]))
-const rows = (): Record<string, string> => Object.fromEntries(inputCases(inputs).map((of) => [nameOf(of), carried(ofList(of, inputs, valuesFor(of)), "run")]))
+const one = (): Record<string, string> => Object.fromEntries(readyCases(inputs).map((of) => [nameOf(of), carried(single(of, inputs, valueOf(of.kind, "a")), "run")]))
+const rows = (): Record<string, string> => Object.fromEntries(readyCases(inputs).map((of) => [nameOf(of), carried(ofList(of, inputs, valuesFor(of)), "run")]))
 
 const TEMPLATES = join(__dirname, "../../../lib/tutorial-seed/templates")
 type Template = { slug: string; nodes: Array<{ id: string; type: string; data: Record<string, unknown> }>; edges: Array<{ source: string; target: string }> }
@@ -97,9 +97,14 @@ describe.skipIf(IS_WRITING)("each run of a list sends its own row", () => {
   }, scaledTimeout(60_000))
 })
 
+/** Without the typed prompt, which the words of a list that makes the runs replace and one wired text joins. */
+const untyped = (canvas: GeneratedCanvas): GeneratedCanvas => ({
+  ...canvas,
+  nodes: canvas.nodes.map((node) => (node.id === "run" ? { ...node, data: { ...node.data, prompt: "" } } : node)),
+})
 /** The names an engine gives a wire or a node are no part of what is compared. */
 const sent = (canvas: GeneratedCanvas): string[] => serverRunsOf(untyped(canvas), "run").map((run) =>
-  JSON.stringify(run).replaceAll(/"(?:one(?: \d+)?|values|receive \d+)"/g, '"source"'))
+  JSON.stringify(run).replaceAll(/"(?:one(?:-\d+)?|values|receive-\d+)"/g, '"source"'))
 
 describe.skipIf(IS_WRITING)("on every input of every node type", () => {
   const differing = (canvasOf: (of: InputCase) => GeneratedCanvas, expected: (of: InputCase) => GeneratedCanvas[], also: (of: InputCase) => boolean = () => true): string[] =>

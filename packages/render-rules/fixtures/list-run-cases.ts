@@ -567,7 +567,7 @@ const POSTS_AND_PAGES: readonly ListRunCase[] = [
   about("a script's Images into Combine Text: the words of every scene, once", [script, node(RUN, "combine-text", { separator: "comma" })], [wire("script.images", `${RUN}.text`)], [{ list: ["owl 1, owl 3"] }]),
   about("a node that holds two batches of three pictures, on Each on Start Frame", [node("made", "generate-image", { ...batch(U, MA, MB), generatedResults: [A, B, C, U, MA, MB].map((url) => ({ url })) }), video()],
     [wire("made.image", `${RUN}.startFrame`, "each")], each([A, B, C, U, MA, MB], (one) => ({ prompt: TYPED, startFrame: one }))),
-  ...["suno-generate", "generate-music"].map((type) => about(`words of a List on the Audio Style of a node of type ${type}: each run is told its own beside the typed prompt`, [words("L", "slow", "fast"), node(RUN, type, { prompt: TYPED })],
+  ...["suno-generate", "text-to-audio"].map((type) => about(`words of a List on the Audio Style of a node of type ${type}: each run is told its own beside the typed prompt`, [words("L", "slow", "fast"), node(RUN, type, { prompt: TYPED })],
     [wire("L.W", `${RUN}.audio-style`)], each(["slow", "fast"], (one) => ({ prompt: `${TYPED}, ${one}` })))),
   about("a List on a Router's Variables: one run", [L, text("says", "a fox"), node(RUN, "router", routed)], [wire("says.prompt", `${RUN}.in`), wire("L.W", `${RUN}.variables`)], [{ list: [] }]),
   about("a place alone on Generate Image: its main picture", [place, image()], [wire("place.image", `${RUN}.assets`)], [{ prompt: TYPED, images: [U] }]),

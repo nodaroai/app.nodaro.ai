@@ -68,7 +68,7 @@ function portsOf(node: SimpleNode, inputs: ReturnType<typeof resolveNodeInputs>)
   return ports
 }
 
-function runOf(asked: SimpleNode, inputs: ReturnType<typeof resolveNodeInputs>, edges: SimpleEdge[], nodes: SimpleNode[], states: Record<string, NodeExecutionState>, row?: number): ServerRun {
+function runOf(asked: SimpleNode, inputs: ReturnType<typeof resolveNodeInputs>, edges: SimpleEdge[], nodes: SimpleNode[], states: Record<string, NodeExecutionState>, row?: number, readsScenes = false): ServerRun {
   const step = STEPS[asked.type]
   const fields = NODE_MAPPABLE_FIELDS[asked.type]
   let data = fields?.length ? resolveFieldMappings(asked.data, states, nodes, inputs.prompt, fields, asked.id, edges, row) : asked.data
@@ -76,14 +76,17 @@ function runOf(asked: SimpleNode, inputs: ReturnType<typeof resolveNodeInputs>, 
   const node = { ...asked, data }
   if (step) return { makes: step(node, inputs, edges, nodes, states, row) }
   if (node.type === "component") return { body: { inputOverrides: portsOf(node, inputs) } }
-  if (isScene3DAuthoringType(node.type)) return { body: buildScene3DHttpBody(node, inputs, CTX, { nodes, edges, nodeStates: states, authoredData: asked.data, listRow: row }) }
+  if (readsScenes && isScene3DAuthoringType(node.type)) return { body: buildScene3DHttpBody(node, inputs, CTX, { nodes, edges, nodeStates: states, authoredData: asked.data, listRow: row }) }
   if (SYNC_HTTP_NODES.has(node.type)) return { body: buildSyncHttpBody(node, inputs, CTX, undefined, buildNodeRefMap(node.id, { nodes, edges, nodeStates: states }, undefined, row), [], asked.data) }
   const { payload, modelIdentifier } = buildPayload(node, "job", inputs, undefined, { nodes, edges, nodeStates: states, authoredData: asked.data, listRow: row })
   return { body: payload, charged: modelIdentifier }
 }
 
-/** Every run of the node, in order. */
-export function serverRunsOf(canvas: Canvas, asked: string): ServerRun[] {
+/**
+ * Every run of the node, in order. `readsScenes`: a 3D scene's request as its own builder
+ * writes it; the answers kept from before were read off the plain one.
+ */
+export function serverRunsOf(canvas: Canvas, asked: string, readsScenes = false): ServerRun[] {
   const nodes = [...carriedFieldMappings(canvas.nodes as unknown as SimpleNode[], canvas.edges as unknown as SimpleEdge[])]
   const edges = bypassTeleports(nodes, canvas.edges as unknown as SimpleEdge[]) as SimpleEdge[]
   const node = nodes.find((n) => n.id === asked)!
@@ -92,7 +95,7 @@ export function serverRunsOf(canvas: Canvas, asked: string): ServerRun[] {
   return (plan?.items ?? [undefined]).map((_, k) => {
     try {
       const inputs = plan ? resolveFanOutIterationInputs(node, plan, k, edges, states, nodes) : resolveNodeInputs(node, edges, states, nodes)
-      return runOf(node, inputs, edges, nodes, states, plan?.rows[k])
+      return runOf(node, inputs, edges, nodes, states, plan?.rows[k], readsScenes)
     } catch (error) {
       return { refused: error instanceof Error ? error.message : String(error) }
     }
