@@ -54,7 +54,7 @@ vi.mock("../workflow-editor/use-edge-insert-animation", () => ({
 
 import { Position } from "@xyflow/react"
 import { AnimatedFlowEdge } from "../animated-flow-edge"
-import { edgeModeMenu } from "../edge-mode-menu"
+import { edgeModeMenu, modeWhileUnset } from "../edge-mode-menu"
 
 type EdgeData = NonNullable<ComponentProps<typeof AnimatedFlowEdge>["data"]>
 
@@ -175,10 +175,12 @@ describe("edgeModeMenu — Bundle into Image Collage is a unit list pip's alone"
   // Collage, and a spread of single-input targets — every one checked from each source below.
   const MULTI = [
     "generate-image", "edit-image", "image-to-image", "modify-image", "mix-audio", "combine-audio", "suno-mashup",
-    "combine-videos", "slideshow", "manual-edit", "composite", "combine-text", "list",
+    "combine-videos", "slideshow", "manual-edit", "composite", "combine-text",
+    // Extract Field runs once on every item of a list.
+    "extract-field", "list",
     "instagram-post", "tiktok-post", "facebook-post", "x-post", "linkedin-post",
   ]
-  const SINGLE = ["upscale-image", "remove-background", "image-overlay", "generate-video", "image-to-video", "llm-chat", "extract-field", "filter-list"]
+  const SINGLE = ["upscale-image", "remove-background", "image-overlay", "generate-video", "image-to-video", "llm-chat", "filter-list"]
   const TARGETS = [...MULTI, "image-collage", ...SINGLE]
   // Sources that are not a unit list pip: list-like by type, list operators, a time splitter, a search, plain media.
   const OTHER_SOURCES = ["list", "split-text", "split-media", "filter-list", "sort-list", "social-search", "generate-image", "upload-image", "fixture-layers"]
@@ -207,5 +209,26 @@ describe("edgeModeMenu — Bundle into Image Collage is a unit list pip's alone"
     expect(pip("generate-image")).toEqual({ modes: ["item", "each", "all"], defaultMode: "each" })
     expect(pip("slideshow").modes).toContain("all")
     expect(pip("list")).toEqual({ modes: ["item", "all"], defaultMode: "all" })
+  })
+})
+
+describe("a wire without a mode shows what its runs read", () => {
+  it.each([
+    ["llm-chat", "text", "combine-text", "all"],
+    ["list", "c1", "combine-text", "all"],
+    ["social-search", "json", "extract-field", "all"],
+    ["generate-script", "images", "generate-image", "each"],
+    ["llm-chat", "items", "generate-image", "each"],
+    ["list", "c1", "generate-image", "each"],
+    ["generate-image", "image", "list", "all"],
+    ["llm-chat", "text", "generate-image", undefined],
+    ["generate-script", "script", "generate-image", undefined],
+    // It takes the one text that a step shows which ran several times.
+    ["llm-chat", "text", "split-text", undefined],
+  ] as const)("%s's %s into %s: %s", (source, pip, target, mode) => {
+    expect(modeWhileUnset(source, pip, target)).toBe(mode)
+    const { modes, defaultMode } = edgeModeMenu({ sourceNodeType: source, targetNodeType: target })
+    if (mode) expect(modes).toContain(mode)
+    if (mode === "all") expect(defaultMode).toBe("all")
   })
 })
