@@ -3,10 +3,9 @@
  * These run synchronously in the orchestrator process.
  */
 
-import { listWireDefault, type WireDefault, type WirePick } from "@nodaro/render-rules"
+import { listWireDefault, namesAPart, takesTheDigest, type WireDefault } from "@nodaro/render-rules"
 import { ASPECT_RATIO_DIMENSIONS } from "@nodaro/shared/models"
-import { resolveSeparator, evaluateJsonPath, stringifyPathResults, alignedFieldList, evaluateJsonExpression, buildExpressionFromVisual, jsonResultToList, type JsonFilter, tryParseJson, evaluateCondition, evaluateConditionGroup, resolveConditionValue, type FilterListCondition, type RouterConditionGroup, sortListItems, type SortType, type SortDirection, runSelector, resolveSelectorRefs, type SelectorConfig, spreadJsonArrayIfSingleton, zipMergeLists, resolveSourceThroughConnectedList, buildConditionVariables, isDefaultSelectorConfig, VARIABLES_HANDLE_ID } from "@nodaro/shared/workflow"
-import { LEGACY_SOURCE_HANDLE_ALIASES } from "@nodaro/shared/nodes"
+import { resolveSeparator, evaluateJsonPath, stringifyPathResults, alignedFieldList, evaluateJsonExpression, buildExpressionFromVisual, jsonResultToList, type JsonFilter, tryParseJson, evaluateCondition, evaluateConditionGroup, resolveConditionValue, type FilterListCondition, type RouterConditionGroup, sortListItems, type SortType, type SortDirection, runSelector, resolveSelectorRefs, type SelectorConfig, spreadJsonArrayIfSingleton, zipMergeLists, resolveSourceThroughConnectedList, buildConditionVariables, VARIABLES_HANDLE_ID } from "@nodaro/shared/workflow"
 
 // Re-export for tests and downstream consumers.
 export type { FilterListCondition }
@@ -24,38 +23,13 @@ import { HttpCredentialError, resolveHttpAuthHeaders, type ResolvedHttpAuth } fr
 import { safeUrlSchema } from "../../lib/url-validator.js"
 import { completedJobColumns } from "../../lib/job-status.js"
 
-/**
- * A wire on a source's TEXT pip asks for the text the node makes of its
- * structured result — a feed's digest, a collection's headlines — never one
- * JSON row per item. Those nodes carry `json` beside a per-item `listResults`
- * (the fan-out view), and expanding the list here handed Combine Text raw JSON
- * posts off a `text` wire (the Telegram news flow, 2026-10-06). A fan-out's
- * per-iteration values are not that view, so they still expand. The legacy spelling of the
- * pip (`out` on the feed) is read through the same alias table as the canvas.
- */
-function wantsTextOfStructuredOutput(output: NodeOutput, sourceType: string, sourceHandle: string | null | undefined): boolean {
-  if (!sourceHandle || !Array.isArray(output.json)) return false
-  const handle = LEGACY_SOURCE_HANDLE_ALIASES[sourceType]?.[sourceHandle] ?? sourceHandle
-  if (handle !== "text") return false
-  // Only the node's OWN per-item view of its rows. A fan-out spreads iteration
-  // 0's output (its json included) beside one value PER ITERATION — those must
-  // still expand, so the list has to be exactly the rows, stringified.
-  const rows = output.json
-  const list = output.listResults
-  return list !== undefined && list.length === rows.length && list.every((item, i) => item === JSON.stringify(rows[i]))
-}
-
-/** Whether a wire names a part of what its source holds: an item of it, or a range. */
-const namesAPart = (pick: WirePick | undefined): boolean =>
-  pick?.outputMode === "item" || pick?.outputMode?.startsWith("item:") === true || !isDefaultSelectorConfig(pick)
-
 /** The texts one wire hands a step that joins or splits what it gathers: every one of a list, or what the wire names. */
 function textsOnWire(edge: SimpleEdge, graph: WireGraph, targetType: string, unset: WireDefault): readonly string[] {
   const gathered = gatheredOnWire(edge, graph, targetType, unset)
   if (!gathered) return []
   const { source, sourceHandle, taken } = gathered
   const output = graph.nodeStates[source.id]?.output
-  const isDigest = output !== undefined && wantsTextOfStructuredOutput(output, source.type, sourceHandle) && !namesAPart(pickOf(edge))
+  const isDigest = takesTheDigest(source.type, sourceHandle, output?.json, output?.listResults, pickOf(edge))
   if (taken.kind === "values" && !isDigest) return taken.values
   const shown = taken.kind === "none" ? undefined : shownOutput(source, sourceHandle, graph)
   return shown ? [shown] : []

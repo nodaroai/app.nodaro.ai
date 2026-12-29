@@ -4,7 +4,7 @@
  * two run engines, the count of a node's runs and a price asked before the run
  * cannot read it differently. Where the values land is `wire-landing.ts`.
  */
-import { defaultEdgeOutputMode, isFanInNodeType } from "@nodaro/shared/nodes"
+import { defaultEdgeOutputMode, isFanInNodeType, LEGACY_SOURCE_HANDLE_ALIASES } from "@nodaro/shared/nodes"
 import { isDefaultSelectorConfig, resolveIndex, resolveListFanOut, selectListItems, VARIABLES_HANDLE_ID, type ListFanOut, type SelectorFields } from "@nodaro/shared/workflow"
 
 /** What is set on a wire, as it is saved in its data. */
@@ -49,6 +49,22 @@ const EACH_BY_THEMSELVES: ReadonlyMap<string, string> = new Map([["generate-scri
 /** The mode of a wire that has none set: a script's scenes and a writer's items are handed on one by one too. */
 export function listWireDefault(sourceType: string, pip: string | null | undefined): WireDefault {
   return pip && EACH_BY_THEMSELVES.get(sourceType) === pip ? "each" : defaultEdgeOutputMode(sourceType, pip)
+}
+
+/** Whether a wire names a part of what its source holds: an item of it, or a range. */
+export const namesAPart = (pick: WirePick | undefined): boolean =>
+  pick?.outputMode === "item" || pick?.outputMode?.startsWith("item:") === true || !isDefaultSelectorConfig(pick)
+
+/**
+ * Whether a step that joins or splits texts takes the one text a source writes about
+ * its records (a feed's digest, a collection's headlines): its wire leaves the `text`
+ * pip, names no part, and `list` is those very records, a JSON row each. The values of
+ * a step that ran once per row are not that list.
+ */
+export function takesTheDigest(sourceType: string, pip: string | null | undefined, records: unknown, list: readonly string[] | undefined, pick: WirePick | undefined): boolean {
+  if (!pip || !list || !Array.isArray(records) || namesAPart(pick)) return false
+  if ((LEGACY_SOURCE_HANDLE_ALIASES[sourceType]?.[pip] ?? pip) !== "text") return false
+  return list.length === records.length && list.every((item, place) => item === JSON.stringify(records[place]))
 }
 
 type Mode = "each" | "item" | "last" | "all"

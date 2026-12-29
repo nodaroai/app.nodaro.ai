@@ -535,7 +535,7 @@ const postWithClip = (name: string, clipOf: string) => ({
 const PAGES = ["https://pages.example.com/owl", "https://pages.example.com/elk"]
 const pages = words("L", ...PAGES)
 const grid = [{ caption: "one owl", images: [A] }, { caption: "two foxes", images: [B] }]
-const feed = node("feed", "telegram-channel-feed", { generatedJson: [{ id: 1, text: "one owl" }, { id: 2, text: "two owls" }] })
+const feed = node("feed", "telegram-channel-feed", { generatedJson: [{ id: 1, text: "one owl" }, { id: 2, text: "two owls" }], generatedText: ["one owl", "two owls"].join(TELEGRAM_FEED_DIGEST_SEPARATOR) })
 const place = node("place", "location", { locationName: "a harbour", sourceImageUrl: U, referencePhotos: [{ kind: "wide", url: A }, { kind: "detail", url: B }] })
 const routed = { mode: "radio", routes: [{ id: "one", name: "one", active: true }] }
 /** The steps that read an address out of the words on In, and where their request keeps it. */

@@ -15,7 +15,7 @@ import { PERSON_FIELD_BY_DIMENSION } from "@nodaro/prompts/person"
 import { SUBJECT_CUSTOM_AGE_KEY } from "@nodaro/prompts/prompt-builder"
 import { UGC_CREATOR_PICKER_TYPES, UGC_NODE_TYPES } from "@nodaro/shared/ugc"
 import { outputPipSourceType, wiredCharacterNamesOf, wiredCharacterKey, type EntityKind } from "@nodaro/shared/entities"
-import { bypassTeleports, drawnSourceId, editPlanProducerKind, fileAddress, framesOfVideoRun, gatherWire, handedOnTaskOf, linkLandsAs, listFanOutOf, listWireDefault, outputMedium, pickOnWire, picturesInHandOrder, pictureWithNoPlace, placedAs, placeWire, promptWiresLeftOut, readWire, scenePicture, splitMediaParts, writePlaced, type PlacedSlot, type PlacedValue, type WiredPicture, type WirePick } from "@nodaro/render-rules"
+import { bypassTeleports, drawnSourceId, editPlanProducerKind, fileAddress, framesOfVideoRun, gatherWire, handedOnTaskOf, linkLandsAs, listFanOutOf, listWireDefault, outputMedium, pickOnWire, picturesInHandOrder, pictureWithNoPlace, placedAs, placeWire, promptWiresLeftOut, readWire, scenePicture, splitMediaParts, takesTheDigest, writePlaced, type PlacedSlot, type PlacedValue, type WiredPicture, type WirePick } from "@nodaro/render-rules"
 import {
   AUDIO_PRODUCER_TYPES,
   DYNAMIC_PRODUCER_TYPES,
@@ -2693,7 +2693,9 @@ export function resolveNodeInputs(
     // A step that takes its whole list in one run (FAN_IN_TARGETS in @nodaro/shared; per wire: Content Ideas only its recipes).
     if (isFanInEdge(node.type, handle)) {
       const taken = gatherWire(outputListOf(source, pip, graph, consumerType), pick, consumerType, consumerType === "split-text" ? unset : "each");
-      const values = taken.kind === "values" ? taken.values : taken.kind === "shown" ? [shown() ?? ""] : [];
+      const isDigest = taken.kind === "values" && (consumerType === "combine-text" || consumerType === "split-text")
+        && takesTheDigest(source.type ?? "", pip, (source.data as { generatedJson?: unknown }).generatedJson, taken.values, pick);
+      const values = taken.kind === "values" && !isDigest ? taken.values : taken.kind === "none" ? [] : [shown() ?? ""];
       if (!values.some(Boolean)) return;
       inputs.inputs = [...(inputs.inputs ?? []), ...values];
       if (consumerType === "merge-lists" || consumerType === "split-text") inputs.listsByWire = [...(inputs.listsByWire ?? []), values];

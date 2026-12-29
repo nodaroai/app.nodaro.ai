@@ -1,6 +1,6 @@
 /** What a wire hands one run of a node: every kind of list, by what is set on the wire and by the run's row. */
 import { describe, expect, it } from "vitest"
-import { columnRows, gatherWire, listFanOutOf, listWireDefault, namesOneValue, readWire, rowsThatRun, scenePicture, scriptSceneList, type OutputList, type WireIntoNode, type WirePick, type WireReading } from "@nodaro/render-rules"
+import { columnRows, gatherWire, listFanOutOf, listWireDefault, namesOneValue, readWire, rowsThatRun, scenePicture, scriptSceneList, takesTheDigest, type OutputList, type WireIntoNode, type WirePick, type WireReading } from "@nodaro/render-rules"
 
 const list = (rows: readonly string[], more: Partial<OutputList> = {}): OutputList => ({ rows, selected: "last", alone: "first", itemCounts: "values", ...more })
 const LIST = list(["a", "", "c", "d"])
@@ -180,4 +180,17 @@ it("reads two thousand rows for two thousand runs at once", () => {
   const started = performance.now()
   for (let row = 0; row < 2000; row++) readWire(long, EACH, "each", row)
   expect(performance.now() - started).toBeLessThan(200)
+})
+
+it("a step that joins texts takes the digest of a feed's posts, and each post where the wire names it or leaves another pip", () => {
+  const posts = [{ id: 1, text: "one owl" }, { id: 2, text: "two owls" }]
+  const rows = posts.map((post) => JSON.stringify(post))
+  expect(takesTheDigest("telegram-channel-feed", "text", posts, rows, undefined)).toBe(true)
+  // The older name of the same pip.
+  expect(takesTheDigest("telegram-channel-feed", "out", posts, rows, { outputMode: "each" })).toBe(true)
+  expect(takesTheDigest("telegram-channel-feed", "json", posts, rows, undefined)).toBe(false)
+  expect(takesTheDigest("telegram-channel-feed", "text", posts, rows, { outputMode: "item", itemIndex: "2" })).toBe(false)
+  expect(takesTheDigest("telegram-channel-feed", "text", posts, rows, { selectorMode: "range", rangeFrom: "1", rangeTo: "1" })).toBe(false)
+  // What a step that ran once per row wrote is no list of its records.
+  expect(takesTheDigest("social-search", "text", posts, ["a digest", "another"], undefined)).toBe(false)
 })
