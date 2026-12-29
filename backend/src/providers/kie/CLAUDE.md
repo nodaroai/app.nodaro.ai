@@ -766,8 +766,8 @@ registered in BOTH model maps under that id. The pure `buildMagi2Request`
   `aspect_ratio` — the output follows the first frame). Nothing wired →
   `magi-2/text-to-video`. A lone last frame (no first frame, no references)
   becomes the one reference image with a closing-frame line on the routes
-  (`videoProviderFoldsLoneEndFrame`); a workflow run moves it into the start
-  slot first (the DAG's lone-end-frame swap), so there it runs image-to-video.
+  (`videoProviderFoldsLoneEndFrame`). A workflow run hands it over as the
+  last frame too (`framesOfVideoRun`, `@nodaro/render-rules`), as the node's own Run does.
 - **Body:** `prompt` (an empty one is sent as the platform's default motion
   text; on the frame and text task models `@image_N` mentions lose their `@`),
   INTEGER `duration` 4-30 (default 5), `resolution` always `1080p`,
