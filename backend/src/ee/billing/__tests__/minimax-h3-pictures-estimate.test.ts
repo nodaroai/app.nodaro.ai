@@ -383,6 +383,21 @@ describe("MiniMax H3 with more pictures than it takes for free", () => {
     expect(byList("{Story}", {})).toBe(999 * 130 + 140)
   })
 
+  it("a set of many pictures is gone through a fixed number of times, however many rows run beside it", () => {
+    // A picture past the five free ones costs 10: the set's fifty thousand in each of the runs, which hold as many.
+    const many = 50_000
+    const sheet: SimpleNode = { id: "sheet", type: "reference-sheet", data: { panelUrls: count(many).map((i) => link(`panel-${i}`)) } }
+    const onSheet = wire("sheet", "panels")
+    const started = performance.now()
+    for (const type of ["generate-video", "image-to-video"]) {
+      const own = estimated([sheet, video({}, type)], [onSheet])
+      expect(own).toBeGreaterThanOrEqual(110 + (many - 5) * 10)
+      const runs = estimated([sheet, takes("l", ...count(1_000).map((i): readonly [string] => [`a fox, take ${i}`])), video({}, type)], [onSheet, wire("l", "p", "prompt")])
+      expect(runs).toBeGreaterThanOrEqual(1_000 * own)
+    }
+    expect(performance.now() - started).toBeLessThan(scaledTimeout(3_000))
+  })
+
   it("a saved value of another kind than its field's does not stop the price, which counts all the model takes", () => {
     const broken = { ...kira, data: { ...kira.data, expressions: [{ name: 5, url: link("kira-smile") }] } }
     const nodes = [...five, broken, video({ prompt: "@kira:1:smile waves" })]

@@ -54,7 +54,7 @@ export function isPromptFilledIn({ data }: SimpleNode, edges: readonly SimpleEdg
 
 /** The most rows that are read one by one. */
 const RUNS_READ_AT_MOST = 1_000
-/** The most characters put together for a video, its runs together: past them no further run is read. */
+/** The most characters put together for a video, its runs together, the addresses of their pictures among them: past them no further run is read. */
 const COMPOSED_AT_MOST = 2_000_000
 
 /**
@@ -88,6 +88,7 @@ export function knownVideoRuns(video: SimpleNode, graph: RunGraph, addedBy: ((me
   const sentBy = (inputs: ResolvedInputs, row: number | undefined): SentPictures | undefined => {
     const { startFrameUrl, endFrameUrl } = framesOfVideoRun({ start: inputs.startFrameUrl, end: inputs.endFrameUrl, main: inputs.imageUrl, provider: video.data.provider as string | undefined })
     composed += (inputs.prompt?.length ?? 0) + (inputs.overridePrompt?.length ?? 0)
+    for (const { url } of inputs.wiredPictures ?? []) composed += url.length
     const prompt = addedBy ? promptOf(inputs, row) : ""
     composed += prompt.length
     const wired = picturesInHandOrder(video, String(video.data.provider), { nodes, edges, nodeStates }, inputs.wiredPictures) ?? inputs.referenceImageUrls

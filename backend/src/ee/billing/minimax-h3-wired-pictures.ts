@@ -39,8 +39,8 @@ import { MINIMAX_H3_FREE_INPUT_IMAGES, MINIMAX_H3_ID } from "./minimax-h3-price.
 interface PricedRun extends StillToCome {
   /** The runs of a graph's videos, as the pricing that asks reads them. */
   readonly videoRunsIn: (nodes: ReadonlyArray<EstimateNode>, edges: ReadonlyArray<EstimateEdge>) => (nodeId: string | undefined) => VideoRuns | undefined
-  /** What a wire gives a run on a row, and how many items it gives one run (`RunCounter`). */
-  readonly wires: Pick<RunCounter, "valueOnWire" | "itemsOnWire">
+  /** What a wire gives a run on a row, how many items it gives one run, and how many runs it makes by itself (`RunCounter`). */
+  readonly wires: Pick<RunCounter, "valueOnWire" | "itemsOnWire" | "runsOnWire">
 }
 
 const sourcesOf = (wires: readonly VideoWire[]): SimpleNode[] => [...new Set(wires.map(({ source }) => source))]
@@ -76,19 +76,16 @@ function nameOf({ id, type }: SimpleNode, edge?: Pick<SimpleEdge, "sourceHandle"
 
 /** The most items of one wire that are told apart: the model takes fewer pictures by far. */
 const ITEMS_NAMED_AT_MOST = 100
-/** The most items that are read off the wires of a video, for its runs together: each past them counts as another picture. */
-const ITEMS_READ_AT_MOST = 200_000
+/** The most pictures that are gone through for the runs of a video together: a run past them counts as many as any may send. */
+const PICTURES_READ_AT_MOST = 200_000
 
 /**
- * The pictures a wire brings the run on `row` of the lists, or the only run: none of a list that is blank in that row, all
- * that a set, a Group or a Bundle hands on together, and by their names those that have no address yet. `read` counts the items looked at.
+ * The pictures a wire brings every run alike, the only run's among them: all that a set, a Group or a Bundle hands on
+ * together, and by their names those that have no address yet. Also those of a list whose rows cannot be read.
  */
-function picturesOn({ edge, drawn, source, toCome, pictureSet }: VideoWire, row: number | undefined, { valueOnWire, itemsOnWire }: PricedRun["wires"], held: WireGraph, read: { items: number }): readonly string[] {
-  const inRow = row === undefined ? undefined : valueOnWire(drawn, row)
-  if (inRow !== undefined) return inRow === "" ? [] : [inRow]
+function picturesOfEveryRun({ edge, drawn, source, toCome, pictureSet }: VideoWire, { itemsOnWire, runsOnWire }: PricedRun["wires"], held: WireGraph): readonly string[] {
   if (!toCome && pictureSet.length > 0) return pictureSet
-  const values = toCome || read.items >= ITEMS_READ_AT_MOST ? [] : valuesOnWire(edge, held, row)
-  read.items += 1 + values.length
+  const values = toCome || runsOnWire(drawn) > 1 ? [] : valuesOnWire(edge, held, undefined)
   const known = values.filter(isFanOutUrlItem)
   const count = Math.min(ITEMS_NAMED_AT_MOST, Math.max(1, pictureSet.length, itemsOnWire(drawn)))
   if (known.length >= count) return known
@@ -172,8 +169,16 @@ function wiredPictures(video: SimpleNode, wires: readonly VideoWire[], graph: Ru
     else starts.push(wire)
   }
 
-  const read = { items: 0 }
-  const bring = (frames: readonly VideoWire[], row: number | undefined) => frames.some((wire) => picturesOn(wire, row, run.wires, held, read).length > 0)
+  const ofEveryRun = new Map<VideoWire, readonly string[]>()
+  /** What a wire brings the run on `row`, or the only run: nothing of a list that is blank there. What is no row's own is read once. */
+  const picturesOn = (wire: VideoWire, row: number | undefined): readonly string[] => {
+    const inRow = row === undefined ? undefined : run.wires.valueOnWire(wire.drawn, row)
+    if (inRow !== undefined) return inRow === "" ? [] : [inRow]
+    const all = ofEveryRun.get(wire) ?? picturesOfEveryRun(wire, run.wires, held)
+    ofEveryRun.set(wire, all)
+    return all
+  }
+  const bring = (frames: readonly VideoWire[], row: number | undefined) => frames.some((wire) => picturesOn(wire, row).length > 0)
   // Text to Video sends no frame.
   const sendsFrames = video.type !== "text-to-video"
   const onNode = video.type === "image-to-video" && Boolean(video.data.imageUrl)
@@ -183,7 +188,7 @@ function wiredPictures(video: SimpleNode, wires: readonly VideoWire[], graph: Ru
   const broughtOn = (wire: VideoWire, row: number | undefined) => {
     const { edge: { id, targetHandle = null }, edge } = wire
     const shown = shownBy(wire)
-    return picturesOn(wire, row, run.wires, held, read).map((url) => ({ wireId: id, sourceId: drawnSourceId(edge), targetHandle, url, ...(shown && { shown }) }))
+    return picturesOn(wire, row).map((url) => ({ wireId: id, sourceId: drawnSourceId(edge), targetHandle, url, ...(shown && { shown }) }))
   }
   return (row: number | undefined) => {
     const wired = references.flatMap((wire) => broughtOn(wire, row))
@@ -215,10 +220,13 @@ function picturesSent(video: SimpleNode, graph: RunGraph, run: PricedRun): Pictu
   const known = knownVideoRuns(video, graph, addedBy)
   let broughtTo: ReturnType<typeof wiredPictures> | undefined
   let mentionsLength = 0
+  let picturesRead = 0
   const on = (row: number | undefined): SentPictures => {
     const whole = known?.(row)
     if (whole) return whole
-    if (mentionsLength > MENTIONS_READ_AT_MOST) return atMost
+    // Asked before anything of the row is read: no run goes through more pictures than the most that one sends.
+    if (mentionsLength > MENTIONS_READ_AT_MOST || picturesRead + most > PICTURES_READ_AT_MOST) return atMost
+    picturesRead += most
     broughtTo ??= wiredPictures(video, wires, graph, run)
     const { references, ...frames } = broughtTo(row)
     const { valueOnWire } = run.wires
@@ -231,7 +239,10 @@ function picturesSent(video: SimpleNode, graph: RunGraph, run: PricedRun): Pictu
   return {
     atMost,
     on: (row) => {
-      const sent = byRow.get(row) ?? (byRow.size >= ROWS_READ_AT_MOST ? atMost : on(row))
+      const read = byRow.get(row)
+      if (read) return read
+      if (byRow.size >= ROWS_READ_AT_MOST) return atMost
+      const sent = on(row)
       byRow.set(row, sent)
       return sent
     },

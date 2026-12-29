@@ -7796,6 +7796,8 @@ interface RunWireReaders {
   readonly nodeRuns: GraphRuns["nodeRuns"]
   /** How many items a wire hands a node that takes them all in one run. */
   readonly itemsOnWire: GraphRuns["itemsOnWire"]
+  /** How many runs a wire makes of the node it enters by itself. */
+  readonly runsOnWire: GraphRuns["runsOnWire"]
   /** The runs of a node by what they get (`asRunOf`). */
   readonly groups: GraphRuns["groups"]
   readonly valueOnWire: GraphRuns["valueOnWire"]
@@ -8334,7 +8336,7 @@ function h3PicturesOf(
   nodes: ReadonlyArray<EstimateNode>,
   edges: ReadonlyArray<EstimateEdge>,
   prices: ChargedPriceTable,
-  { valueOnWire, itemsOnWire, groups }: RunWireReaders,
+  { valueOnWire, itemsOnWire, runsOnWire, groups }: RunWireReaders,
   rerunIds: ReadonlySet<string>,
 ): PicturesByRow | undefined {
   const { id, data } = node
@@ -8346,7 +8348,7 @@ function h3PicturesOf(
   const given = filledIds(prices)
   return minimaxH3PicturesByRow({ ...node, data: { ...data, provider: MINIMAX_H3_ID } }, nodes, listingGateEdges(edges), {
     videoRunsIn: (graph, drawn) => runsGiven(graph, drawn, rerunIds, given).videoRuns,
-    wires: { valueOnWire, itemsOnWire },
+    wires: { valueOnWire, itemsOnWire, runsOnWire },
     rerunIds,
     givenIds: given,
   })
