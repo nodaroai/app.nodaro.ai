@@ -64,10 +64,11 @@ function walletToastCarrierOf(settled: ReadonlyArray<PromiseSettledResult<unknow
  * the list that a node behind takes beside another column of the same list. Written
  * only where a row was left out, and never of repeats, whose runs share a row.
  */
-function resultsByRow(results: readonly string[], rows: readonly number[] | undefined): { __alignedListResults?: string[] } {
-  if (!rows || new Set(rows).size !== rows.length || rows.every((row, run) => row === run)) return {};
-  const byRow: string[] = new Array(Math.max(...rows) + 1).fill("");
-  for (const [run, row] of rows.entries()) byRow[row] = results[run] ?? "";
+function resultsByRow(results: readonly string[], rows: ReadonlyArray<number | undefined> | undefined): { __alignedListResults?: string[] } {
+  const ran = (rows ?? []).filter((row): row is number => row !== undefined);
+  if (ran.length !== results.length || new Set(ran).size !== ran.length || ran.every((row, run) => row === run)) return {};
+  const byRow: string[] = new Array(Math.max(...ran) + 1).fill("");
+  for (const [run, row] of ran.entries()) byRow[row] = results[run] ?? "";
   return { __alignedListResults: byRow };
 }
 

@@ -151,6 +151,7 @@
   "slideshow": "images/image:1wxm04jpr9r,1wxm04jpr9r audio/audio:1wxm04jpr9r,1wxm04jpr9r",
   "add-captions": "in/image:1nrdwsyvwzf,1nrdwsyvwzf in/video:so8ea0hwel,so8ea0hwel in/audio:1nrdwsyvwzf,1nrdwsyvwzf in/text:1nrdwsyvwzf,1nrdwsyvwzf",
   "resize-video": "in/image:1nrdwsyvwzf,1nrdwsyvwzf in/video:dv9r9ruyle,dv9r9ruyle in/audio:1nrdwsyvwzf,1nrdwsyvwzf in/text:1nrdwsyvwzf,1nrdwsyvwzf",
+  "social-calendar": "videos/video:19jasmu7wmg,19jasmu7wmg image/image:19jasmu7wmg,19jasmu7wmg text/text:19jasmu7wmg,19jasmu7wmg",
   "social-media-format": "text/text:23isnhp8o8,23isnhp8o8",
   "trim-audio": "in/image:1nrdwsyvwzf,1nrdwsyvwzf in/video:qu0qe7yzpk,qu0qe7yzpk in/audio:29udek2lsac,29udek2lsac in/text:1nrdwsyvwzf,1nrdwsyvwzf",
   "split-media": "video/video:x7d3aadepq,x7d3aadepq audio/audio:hleg8gbere,hleg8gbere",

@@ -192,7 +192,7 @@ describe("both engines stamp through the one rule, on the list row only", () => 
   it("both fan-outs key every batch row up front, on the list rows, and the batch assembly stamps them", () => {
     const orchestrator = read("../../../../../../backend/src/workers/orchestrator-worker.ts")
     expect(orchestrator).toMatch(/applyEdlRowSentStamps\(node, allNodes, edges, nodeStates, plan\.rows\)/)
-    expect(orchestrator).toMatch(/assembleFanOutResult\(settled, items\.length, node\.type, rowSent\)/)
+    expect(orchestrator).toMatch(/assembleFanOutResult\(settled, items\.length, node\.type, rowSent, plan\.rows\)/)
     const list = read("../list-execution.ts")
     expect(list).toMatch(/browserRenderRowSentStamps\([^)]*fanOut\.rows\)/)
     expect(list).toMatch(/fanOutRowStamps\(node\.type, results, landedRows, rowSent, cancelledRows\)/)

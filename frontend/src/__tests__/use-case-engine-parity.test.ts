@@ -73,7 +73,8 @@ describe("a use-case node's json pip into a text or prompt input — the canvas'
       // The canvas accepts the wire, so what it carries must be what the server hands on.
       expect(isValidWorkflowConnection(connection, (id) => (id === "s" ? r.type : id === "t" ? r.target : undefined))).toBe(true)
       const inputs = resolveNodeInputs(target, [src, target], [{ id: "e", ...connection }] as WorkflowEdge[])
-      expect(inputs.prompt ?? null).toBe(r.prompt)
+      // Combine Text gathers its texts instead of taking one as a prompt.
+      expect(inputs.prompt ?? inputs.inputs?.join("") ?? null).toBe(r.prompt)
       expect(inputs.videoUrl).toBeUndefined()
     })
   }

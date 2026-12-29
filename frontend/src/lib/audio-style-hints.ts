@@ -1,4 +1,20 @@
 /**
+ * Frontend canvas-side audio-style hint collector. Parallel to
+ * `cinematography-hints.ts`. Both this and the backend payload-builder
+ * call `composeSoundHintFromConnections` from @nodaro/shared so the
+ * preview the user sees is byte-identical to what the backend
+ * orchestrator computes.
+ */
+
+import { composeSoundHintFromConnections, type SoundConsumerType, type SoundComposition } from "@nodaro/prompts/assembly"
+// Re-exported so existing call sites keep working.
+export { truncateForField, appendField } from "@nodaro/prompts/assembly"
+import { getParameterPromptHint } from "@nodaro/prompts/picker-catalogs"
+import { isFanOutUrlItem } from "@nodaro/shared/workflow"
+import { wireReader } from "@/lib/wire-in-run"
+import type { WorkflowNode, WorkflowEdge } from "@/types/nodes"
+
+/**
  * The words that lists wired to Audio Style bring the run of `row`. A picker and a
  * Text are read from the node by the composition itself; without a list's run, none.
  */
@@ -18,23 +34,6 @@ export function audioStyleWords(
     return words && !isFanOutUrlItem(words) ? [words] : []
   })
 }
-
-/**
- * Frontend canvas-side audio-style hint collector. Parallel to
- * `cinematography-hints.ts`. Both this and the backend payload-builder
- * call `composeSoundHintFromConnections` from @nodaro/shared so the
- * preview the user sees is byte-identical to what the backend
- * orchestrator computes.
- */
-
-import { composeSoundHintFromConnections, type SoundConsumerType, type SoundComposition } from "@nodaro/prompts/assembly"
-export { truncateForField, appendField } from "@nodaro/prompts/assembly"
-import { getParameterPromptHint } from "@nodaro/prompts/picker-catalogs"
-import { isFanOutUrlItem } from "@nodaro/shared/workflow"
-import { wireReader } from "@/lib/wire-in-run"
-import type { WorkflowNode, WorkflowEdge } from "@/types/nodes"
-
-// Re-export shared helpers so existing call sites keep working.
 
 export function collectAudioStyleHints(
   consumer: WorkflowNode,
