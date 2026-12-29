@@ -641,7 +641,8 @@ describe("a video is quoted for the runs the server makes of it, from what their
     }
     expect(unnamed).toEqual([])
     expect(unevenly).toEqual([])
-    expect([...met]).toEqual(Object.keys(NAMED))
+    // Every difference that is named is met, in whatever order the graphs come.
+    expect([...met].sort()).toEqual(Object.keys(NAMED).sort())
   })
 
   it(`over ${GRAPHS} random chains of nodes, each run by the list of the one before it`, () => {
