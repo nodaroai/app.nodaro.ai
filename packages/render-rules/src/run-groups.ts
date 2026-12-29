@@ -246,7 +246,7 @@ export function groupsOf(graph: StartGraph, node: VideoStartGraphNode, total: nu
   // Wires that bring words alone tell no price anything here.
   const counts = now.brings.map((_, i) => files.some((ofReading) => ofReading[i]) && readings.some(({ brings }) => varies(brings[i]!) || brings[i]!.rows[0] !== now.brings[i]!.rows[0]))
   const setCounts = now.sets.map((_, i) => readings.some(({ sets }) => varies(sets[i]!) || sets[i]!.rows[0] !== now.sets[i]!.rows[0]))
-  const ofType = setCounts.includes(true) || now.sets.some(({ rows }) => rows.includes(undefined)) ? { nodeType: node.type } : {}
+  const ofType = setCounts.includes(true) || now.sets.some(({ rows }) => rows.includes(undefined)) ? { nodeType: node.type ?? undefined } : {}
   const settingsAt = (sets: readonly Sets[], row: number | undefined): RunGroup["settings"] => Object.fromEntries(sets.flatMap((one, i) => {
     if (row === undefined) return setCounts[i] ? [] : [[one.field, one.rows[0]] as const] // the rest says which values there are
     return at(one, row) === "" ? [] : [[one.field, at(one, row)] as const]
