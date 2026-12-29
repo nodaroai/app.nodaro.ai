@@ -58,6 +58,8 @@ vi.mock("@/workers/shared.js", () => ({
   startProgressRamp: () => ({ stop: () => {} }),
 }))
 vi.mock("@/lib/storage.js", () => ({ uploadToR2: vi.fn() }))
+// The layers' fit to the picture is its own suite (fit-delivery.test.ts): here it answers none, and downloads nothing.
+vi.mock("@/providers/image/layer-fit-files.js", () => ({ fitLayerFiles: async () => [] }))
 // The Nano Banana 3 background's size, read from its header (fail-open in production).
 vi.mock("@/lib/image-source-size.js", () => ({ probeImageDisplaySize: async () => ({ width: 1200, height: 800 }) }))
 vi.mock("@/lib/gpt-image-2-6-settle.js", () => ({ gptImage26AutoSettledBase: async () => undefined }))

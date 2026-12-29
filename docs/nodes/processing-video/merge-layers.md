@@ -23,7 +23,7 @@ The base does not have to be the split's own: wire any picture into **Base** (a 
 | Handle | Type | Required | Description |
 |--------|------|----------|-------------|
 | Base | image | **Yes** | The picture the layers are drawn on. Any image producer or an uploaded image. |
-| Layer data | json | **Yes** | The layers to draw: Split into Layers' **Layer data** output, a list with one entry per layer. Each entry's `url` is the layer's file; its `boxNormalized` or `box` says where it goes and its `zIndex` its stacking order. Every entry is an object: a bare link in the list is refused. An entry's other fields (`name`, `description`, and `nameOriginal` / `descriptionOriginal` on a layer whose name was translated to English) are not used by the merge. |
+| Layer data | json | **Yes** | The layers to draw: Split into Layers' **Layer data** output, a list with one entry per layer. Each entry's `url` is the layer's file; its `boxNormalized` or `box` says where it goes (or its `fit`, on a Nano Banana 3 layer) and its `zIndex` its stacking order. Every entry is an object: a bare link in the list is refused. An entry's other fields (`name`, `description`, and `nameOriginal` / `descriptionOriginal` on a layer whose name was translated to English) are not used by the merge. |
 
 The layer files are read from the layer data (each entry's `url`), so there is no separate layers wire: the **Layers** output of Split into Layers does not need to be connected.
 
@@ -36,7 +36,9 @@ The layer files are read from the layer data (each entry's `url`), so there is n
 ## How a layer is placed
 
 - A layer with a position box is scaled to it: its `boxNormalized` (a 0–1000 scale of the base's width and height), else its `box` (the base's pixels). Because `boxNormalized` is a share of the picture, the layers land in the right place on a base of any size.
-- A layer with no box is stretched over the whole base. That is what a Nano Banana 3 layer is: the size of the whole picture, its element in place.
+- A layer with no box is stretched over the whole base. That is what a Nano Banana 3 layer is: the size of the whole picture, with its element on it.
+- A layer with a `fit` that placed it (`fit.placed` is `true`; Split into Layers writes it for every Nano Banana 3 layer) is drawn by the fit instead of its box. The whole layer file is scaled and moved so that the element's bounds in the file (`fit.sourceNormalized`) land on its place in the picture (`fit.boxNormalized`); what would land outside the base is cropped. This puts back a layer the model returned enlarged or moved. Example: a layer whose element fills `169.9–828.1` of the file's width and belongs at `154.4–523.4` of the picture's is drawn at 0.56 times its size, its left edge at 59.1 of the base's 1000.
+- A layer whose `fit` did not place it (`fit.placed` is `false`), or whose `fit` cannot be read, is drawn by its box as if it had no `fit`: for a Nano Banana 3 layer, over the whole base, as the model returned it. A `fit` that leaves the layer where it is changes nothing either.
 - Layers are drawn in `zIndex` order, lowest first. A layer with no `zIndex` takes its place in the list; equal ones keep the list's order.
 - A layer that reaches outside the base is cropped to it. A layer with no part on the base is left out; that is not an error.
 - The result is the base's pixel size. A base over the size limits below is scaled down to them first, and the result is that size; a pixel `box` is still read on the base as it was sent.

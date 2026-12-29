@@ -77,7 +77,8 @@ export const worker: UnitWorker = async function handleSplitIntoLayers(job, ctx)
 
   // A base picture that cannot be stored throws a refundable error here; on a
   // retry the stall re-pick finishes the job from the saved task (recover.ts).
-  const outcome = await deliverLayerSplit({ jobId: ctx.jobId, result, settings, claimant: "worker" })
+  // The picture as the job names it (what a recovery reads too): Nano Banana 3's layers are fitted to it.
+  const outcome = await deliverLayerSplit({ jobId: ctx.jobId, result, settings, claimant: "worker", ...(d.imageUrl ? { pictureUrl: d.imageUrl } : {}) })
   if (!outcome.ok) return
   await setJobProgress(job, ctx.jobId, 100)
 }
