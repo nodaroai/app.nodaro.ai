@@ -12,6 +12,7 @@ import { heldOutputOf } from "../output-extractor.js"
 import { buildNodeRefMap, buildPayload } from "../payload-builder.js"
 import { NODE_MAPPABLE_FIELDS, resolveFieldMappings } from "../resolve-field-mappings.js"
 import { seededFromSavedData } from "../saved-data.js"
+import { buildScene3DHttpBody, isScene3DAuthoringType } from "../scene3d-http.js"
 import type { NodeExecutionState, OrchestratorContext, SimpleEdge, SimpleNode } from "../types.js"
 
 interface Canvas {
@@ -75,6 +76,7 @@ function runOf(asked: SimpleNode, inputs: ReturnType<typeof resolveNodeInputs>, 
   const node = { ...asked, data }
   if (step) return { makes: step(node, inputs, edges, nodes, states, row) }
   if (node.type === "component") return { body: { inputOverrides: portsOf(node, inputs) } }
+  if (isScene3DAuthoringType(node.type)) return { body: buildScene3DHttpBody(node, inputs, CTX, { nodes, edges, nodeStates: states, authoredData: asked.data, listRow: row }) }
   if (SYNC_HTTP_NODES.has(node.type)) return { body: buildSyncHttpBody(node, inputs, CTX, undefined, buildNodeRefMap(node.id, { nodes, edges, nodeStates: states }, undefined, row), [], asked.data) }
   const { payload, modelIdentifier } = buildPayload(node, "job", inputs, undefined, { nodes, edges, nodeStates: states, authoredData: asked.data, listRow: row })
   return { body: payload, charged: modelIdentifier }

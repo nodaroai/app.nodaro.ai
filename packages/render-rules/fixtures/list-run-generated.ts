@@ -64,12 +64,50 @@ export function namedByInput(inputs: InputsByType, nameIt: (of: InputCase) => st
   return lines
 }
 
-/** The settings a node is given beside its prompt: a model that takes what is wired, where the node starts with one. */
+const FOX = "a typed fox"
+/**
+ * The settings a node is given beside its prompt: a model that takes what is
+ * wired, where the node starts with one; its prompt where it keeps it under
+ * another name; and what the node does not run without.
+ */
 const SETTINGS: Readonly<Record<string, Record<string, unknown>>> = {
   "generate-image": { provider: "nano-banana-3" },
   "modify-image": { provider: "nano-banana-3" },
   "generate-video": { provider: "seedance-2" },
   "generate-video-pro": { provider: "seedance-2" },
+  "llm-chat": { userInput: FOX },
+  "image-to-text": { customPrompt: FOX },
+  "forced-alignment": { transcript: FOX },
+  "voice-design": { text: FOX, voiceDescription: "low and slow" },
+  "voice-remix": { text: FOX, voiceDescription: "low and slow", voiceId: "v1" },
+  "voice-changer": { voiceId: "v1" },
+  dubbing: { targetLanguage: "de" },
+  "suno-extend": { audioId: "track-1" },
+  "suno-replace-section": { taskId: "task-1", audioId: "track-1" },
+  "suno-convert-wav": { taskId: "task-1", audioId: "track-1" },
+  "suno-music-video": { taskId: "task-1", audioId: "track-1" },
+  "suno-style-boost": { content: FOX },
+  "video-composer": { compositionPrompt: FOX },
+  "after-effects": { effectPrompt: FOX },
+  "lottie-overlay": { overlayPrompt: FOX },
+  "3d-title": { titlePrompt: FOX },
+  "motion-graphics": { motionPrompt: FOX },
+  "generate-3d-scene": { scenePrompt: FOX },
+  character: { characterName: "Ada" },
+  face: { faceName: "Ada" },
+  object: { objectName: "Lamp" },
+  creature: { creatureName: "Fen" },
+  location: { locationName: "Pier" },
+  "tiktok-post": { platform: "tiktok", tiktok: { privacy: "private" } },
+  "telegram-post": { platform: "telegram", chatId: "@pond" },
+  "collection-write": { collectionId: "11111111-1111-4111-8111-111111111111" },
+}
+/** Steps that need two files on one input: the kind of the one that is always there. */
+const JOINS: Readonly<Record<string, readonly [input: string, kind: InputKind]>> = {
+  "combine-videos": ["in", "video"],
+  "image-collage": ["in", "image"],
+  "mix-audio": ["in", "audio"],
+  slideshow: ["images", "image"],
 }
 
 /** The node, with files on its other inputs that are for one, as `beside` says. */
@@ -79,8 +117,10 @@ function nodeWithTheRest({ type, input, beside }: InputCase, inputs: InputsByTyp
     return kind && kind !== "text" ? [{ name, kind, id: `for ${name}` }] : []
   })
   const rest = beside === "first" ? others.slice(0, 1) : others
+  const joined = JOINS[type]
+  if (joined?.[0] === input) rest.push({ name: input, kind: joined[1], id: "for a second" })
   return {
-    nodes: [...rest.map(({ kind, id, name }) => sourceOf(kind, id, valueOf(kind, `own-${name}`))), node(RUN, type, { prompt: "a typed fox", ...SETTINGS[type] })],
+    nodes: [...rest.map(({ kind, id, name }) => sourceOf(kind, id, valueOf(kind, `own-${name}`))), node(RUN, type, { prompt: FOX, ...SETTINGS[type] })],
     edges: rest.map(({ id, name, kind }) => ({ ...wire("x", "x"), id: `${id} -> ${name}`, source: id, sourceHandle: PIP[kind], target: RUN, targetHandle: name })),
   }
 }
@@ -106,6 +146,12 @@ export const separate = (of: InputCase, inputs: InputsByType, values: readonly s
 /** A List of the values on the input, set as `data` says. A column of row names keeps a row whose value is blank. */
 export const ofList = (of: InputCase, inputs: InputsByType, values: readonly string[], data?: Record<string, unknown>): GeneratedCanvas =>
   onInput(of, inputs, [table("values", { names: ["text", values.map((_, row) => `row ${row + 1}`)], value: [COLUMN[of.kind], values] })], [{ source: "values", sourceHandle: "value", ...(data && { data }) }])
+
+/** Without the typed prompt, which the words of a list that makes the runs replace and one wired text joins. */
+export const untyped = (canvas: GeneratedCanvas): GeneratedCanvas => ({
+  ...canvas,
+  nodes: canvas.nodes.map((of) => (of.id === RUN ? { ...of, data: Object.fromEntries(Object.entries(of.data).map(([key, value]) => [key, value === FOX ? "" : value])) } : of)),
+})
 
 /** The same canvas with every wire onto the input going through a pair of Teleports, frozen or live. */
 export function throughTeleports(canvas: GeneratedCanvas, isFrozen: boolean): GeneratedCanvas {

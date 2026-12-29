@@ -117,7 +117,7 @@ const shortly = (value: unknown): string => String(value).replaceAll("https://cd
 export function saysOf(type: string, run: RunReported): string {
   if (!run.body) {
     const made = run.refused === undefined ? madeListOf(run.makes) : []
-    return made.length > 0 ? `makes ${made.map(shortly).join(" + ")}` : "nothing"
+    return made.some(Boolean) ? `makes ${made.map(shortly).join(" + ")}` : "nothing"
   }
   const parts = new Map<string, string[]>()
   for (const [path, value] of valuesOf(run.body)) {

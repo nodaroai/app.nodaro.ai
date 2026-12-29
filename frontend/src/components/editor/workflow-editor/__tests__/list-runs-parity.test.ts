@@ -26,7 +26,7 @@ import { isFanInEdge } from "@nodaro/shared/nodes"
 import { NODE_DEFINITIONS, type WorkflowEdge, type WorkflowNode } from "@/types/nodes"
 import { holdingResults, shortNameOf } from "../../../../../../packages/render-rules/fixtures/held-results"
 import { LIST_RUN_CASES } from "../../../../../../packages/render-rules/fixtures/list-run-cases"
-import { gatheringCases, inputCases, nameOf, ofList, single, throughTeleports, valueOf, type GeneratedCanvas, type InputCase, type InputsByType } from "../../../../../../packages/render-rules/fixtures/list-run-generated"
+import { gatheringCases, inputCases, nameOf, ofList, single, throughTeleports, untyped, valueOf, type GeneratedCanvas, type InputCase, type InputsByType } from "../../../../../../packages/render-rules/fixtures/list-run-generated"
 import { runsDiffer, saysOf } from "../../../../../../packages/render-rules/fixtures/list-run-sent"
 import { scaledTimeout } from "../../../../../../tools/vitest/ci-limits.mjs"
 
@@ -59,11 +59,6 @@ describe("each run of a list sends its own row", () => {
 })
 
 const inputs: InputsByType = Object.fromEntries(Object.values(NODE_DEFINITIONS).map((of) => [of.type, (of.inputs ?? []).map((input) => (typeof input === "string" ? input : (input as { id: string }).id))]))
-/** Without the typed prompt, which the words of a list that makes the runs replace and one wired text joins. */
-const untyped = (canvas: GeneratedCanvas): GeneratedCanvas => ({
-  ...canvas,
-  nodes: canvas.nodes.map((node) => (node.id === "run" ? { ...node, data: { ...node.data, prompt: "" } } : node)),
-})
 /** What a run writes on its node when it ends without a result. */
 const IS_NO_RESULT = /^(?:generatedResults|activeResultIndex|lastRunOutcome|activeRoutes|__listResults|__alignedListResults)$/
 /** What differs from one moment to the next, or follows the node's saved results: who may see a result. */

@@ -19,7 +19,7 @@ import { isFanInEdge } from "@nodaro/shared/nodes"
 
 import { holdingResults, shortNameOf } from "../../../../../packages/render-rules/fixtures/held-results.js"
 import { LIST_RUN_CASES } from "../../../../../packages/render-rules/fixtures/list-run-cases.js"
-import { gatheringCases, inputCases, nameOf, namedByInput, ofList, separate, single, throughTeleports, valueOf, type GeneratedCanvas, type InputCase, type InputsByType } from "../../../../../packages/render-rules/fixtures/list-run-generated.js"
+import { gatheringCases, inputCases, nameOf, namedByInput, ofList, separate, single, throughTeleports, untyped, valueOf, type GeneratedCanvas, type InputCase, type InputsByType } from "../../../../../packages/render-rules/fixtures/list-run-generated.js"
 import { runsDiffer, saysOf } from "../../../../../packages/render-rules/fixtures/list-run-sent.js"
 import { scaledTimeout } from "../../../../../tools/vitest/ci-limits.mjs"
 import { NODE_HANDLES } from "../../../lib/mcp/generated/node-handles.js"
@@ -97,11 +97,6 @@ describe.skipIf(IS_WRITING)("each run of a list sends its own row", () => {
   }, scaledTimeout(60_000))
 })
 
-/** Without the typed prompt, which the words of a list that makes the runs replace and one wired text joins. */
-const untyped = (canvas: GeneratedCanvas): GeneratedCanvas => ({
-  ...canvas,
-  nodes: canvas.nodes.map((node) => (node.id === "run" ? { ...node, data: { ...node.data, prompt: "" } } : node)),
-})
 /** The names an engine gives a wire or a node are no part of what is compared. */
 const sent = (canvas: GeneratedCanvas): string[] => serverRunsOf(untyped(canvas), "run").map((run) =>
   JSON.stringify(run).replaceAll(/"(?:one(?: \d+)?|values|receive \d+)"/g, '"source"'))
@@ -165,6 +160,7 @@ it("prints what the server sends", () => {
   print("server-one", one())
   print("server-rows", rows())
   print("server-templates", templates())
+  print("server-lists", lists())
   print("server-settings", Object.fromEntries(Object.keys(inputs).map((type) => [type, serverRunsOf({ nodes: [{ id: "run", type, data: { prompt: "a typed fox" } }], edges: [] }, "run")])))
 }, scaledTimeout(300_000))
 
