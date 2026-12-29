@@ -51,8 +51,6 @@ const ALLOWED = new Map([
   // longer list stands beside it, it is filled past that one too, only while that one is no longer
   // than the constant LONGEST_LIST_OUTGROWN: never with a count multiplied through the graph.
   ["backend/src/ee/billing/credits.ts#withListItemCount: count", "the saved items of a stored List plus one, else held to the constant LONGEST_LIST_OUTGROWN"],
-  // The pictures one wire gives one run, each by a name of its own: the first ITEMS_NAMED_AT_MOST of them at most.
-  ["backend/src/ee/billing/minimax-h3-wired-pictures.ts#picturesOn: count - known.length", "held to the constant ITEMS_NAMED_AT_MOST"],
 ])
 
 const SOURCE = /^(?:backend\/src|frontend\/src|packages\/[^/]+\/src)\/.*\.[cm]?[jt]sx?$/
