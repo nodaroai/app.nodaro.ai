@@ -11,11 +11,11 @@ import { getOutputType } from "@nodaro/shared/apps";
 import { ASPECT_RATIO_DIMENSIONS, sunoSeparateHandleUrl } from "@nodaro/shared/models";
 import { overlayVariantIdFromHandle } from "@nodaro/shared/media";
 import { featuredMetaAdOutputs, featuredInstagramOutputs, isTelegramAccountTriggerNamedHandle, telegramAccountTriggerOutputs, isSocialSearchPickFrozen, socialPostsFrom, socialPostsDigest, telegramPostsFrom } from "@nodaro/shared/social";
-import { resolveVideoLinkOutput } from "@nodaro/shared/video";
+import { listColumnMediaType, resolveVideoLinkOutput } from "@nodaro/shared/video";
 import type { Transcript } from "@nodaro/shared/edl";
 import { loneMediaUrlKind, savedRenderOutput, isRenderNodeType, isRenderDataHandle, renderTranscriptOutputOf, RENDER_JSON_HANDLE, siteCaptureNodeOutputs } from "@nodaro/shared/nodes";
 import { UGC_NODE_TYPES, ugcPipValue } from "@nodaro/shared/ugc";
-import { drawnSourceId, firstListCell, outputMedium, sceneOutput, savedDesignedVoiceId, savedStringList, splitMediaPickedPart } from "@nodaro/render-rules";
+import { drawnSourceId, drivingLinkMedium, firstListCell, outputMedium, sceneOutput, savedDesignedVoiceId, savedStringList, splitMediaPickedPart } from "@nodaro/render-rules";
 import { getParameterPromptHint } from "@nodaro/prompts/picker-catalogs"
 import { isUseCaseNodeType } from "@nodaro/render-rules"
 import type {
@@ -1250,6 +1250,12 @@ export function detectPreviewItemType(
   return "text"
 }
 
+/** The kind of file a lone link says it is by its ending. */
+const linkKind = (value: string): "image" | "video" | "audio" | undefined => {
+  const medium = drivingLinkMedium(value);
+  return medium === "image" && loneMediaUrlKind(value) !== "image" ? undefined : medium;
+};
+
 export function collectMediaAssets(
   node: WorkflowNode,
   allEdges: WorkflowEdge[],
@@ -1279,8 +1285,8 @@ export function collectMediaAssets(
     if (!sourceNode) continue;
     const output = onWire ? onWire(edge) : extractNodeOutput(sourceNode);
     if (!output) continue;
-    // What the wire's output is counts, or, in a column of words, what its link says.
-    const kinds = onWire ? [outputMedium({ type: sourceNode.type ?? "", data: sourceNode.data as Record<string, unknown> }, edge.sourceHandle), loneMediaUrlKind(output)] : [];
+    // What the wire's output or the List's column is counts, or, in a column of words, what its link says.
+    const kinds = onWire ? [outputMedium({ type: sourceNode.type ?? "", data: sourceNode.data as Record<string, unknown> }, edge.sourceHandle), listColumnMediaType(sourceNode.type, sourceNode.data, edge.sourceHandle), linkKind(output)] : [];
     const kind = kinds.find((one) => one === "image" || one === "video" || one === "audio");
     const srcType = kind ? `upload-${kind}` : sourceNode.type ?? "";
     const srcData = sourceNode.data as Record<string, unknown>;

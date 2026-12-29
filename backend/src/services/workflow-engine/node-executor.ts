@@ -1226,10 +1226,10 @@ export function buildSyncHttpBody(
     case "video-composer": {
       // Build assets array from resolved inputs (matches frontend collectMediaAssets)
       const assets: Array<{ id: string; type: string; url: string }> = []
-      if (resolvedInputs.referenceImageUrls) {
-        for (const url of resolvedInputs.referenceImageUrls) {
-          assets.push({ id: `img_${assets.length}`, type: "image", url })
-        }
+      // Every wired picture, in the order of the wires; those with an input of their own stand among the references as well.
+      const pictures = [...(resolvedInputs.wiredPictures ?? []).map(({ url }) => url), ...(resolvedInputs.referenceImageUrls ?? []), resolvedInputs.imageUrl]
+      for (const url of new Set(pictures)) {
+        if (url) assets.push({ id: `img_${assets.length}`, type: "image", url })
       }
       if (resolvedInputs.videoUrl) {
         assets.push({ id: `vid_${assets.length}`, type: "video", url: resolvedInputs.videoUrl })

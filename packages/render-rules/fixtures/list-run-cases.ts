@@ -551,6 +551,7 @@ const POSTS_AND_PAGES: readonly ListRunCase[] = [
   about("links of a picture and of a clip in a column of words, as a Bundle on a carousel post", [words("L", A, KA), node(RUN, "instagram-post", { action: "post-carousel", caption: TYPED })], [wire("L.W", `${RUN}.in`, "all")],
     [{ fields: { "mediaItems.0.url": A, "mediaItems.0.type": "photo", "mediaItems.1.url": KA, "mediaItems.1.type": "video", caption: TYPED } }]),
   about("links of pictures in a column of words on the Prompt of Generate Text", [linked, node(RUN, "llm-chat", { userInput: TYPED })], [wire("L.W", `${RUN}.prompt`)], each([A, B], (one) => ({ images: [one], fields: { userInput: TYPED } }))),
+  about("a List's pictures on the Prompt of Generate Text: each run looks at its own", [L, node(RUN, "llm-chat", { userInput: TYPED })], [wire("L.P", `${RUN}.prompt`)], each([A, B, C], (one) => ({ images: [one], fields: { userInput: TYPED } }))),
   about("addresses of pages in a column of words on the Prompt of Generate Text", [pages, node(RUN, "llm-chat", { userInput: TYPED })], [wire("L.W", `${RUN}.prompt`)], each(PAGES, (one) => ({ fields: { userInput: one } }))),
   ...READS_AN_ADDRESS.flatMap(([type, data, field]) => [
     about(`addresses of pages in a column of words into a node of type ${type}: each run its page`, [pages, node(RUN, type, data)], [wire("L.W", `${RUN}.in`)], each(PAGES, (one) => ({ fields: { [field]: one } }))),

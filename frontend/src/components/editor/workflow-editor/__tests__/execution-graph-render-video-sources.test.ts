@@ -79,3 +79,18 @@ describe("a Trailer wired into a render", () => {
     expect(assets).toEqual([{ id: "t", type: "video", url: "https://a/9x16.mp4", label: "episode-trailer", thumbnailUrl: "https://a/9x16.jpg" }])
   })
 })
+
+describe("a run that a List makes", () => {
+  const render = node("r", "render-video")
+  const kindOf = (type: string, value: string) => collectMediaAssets(render, [{ id: "e", source: "l", sourceHandle: "col", target: "r" }], [node("l", "list", { columns: [{ id: "c", handleId: "col", name: "col", type }], rows: [[value]] }), render], () => value).map((asset) => asset.type)
+
+  it("takes its row's file as the kind its column says", () => {
+    expect(["image-url", "video-url", "audio-url"].flatMap((type) => kindOf(type, "https://a/files/1"))).toEqual(["image", "video", "audio"])
+  })
+
+  it("takes a link among words as the kind its ending says", () => {
+    expect(["1.png", "1.mp4", "1.mp3"].flatMap((name) => kindOf("text", `https://a/${name}`))).toEqual(["image", "video", "audio"])
+    expect(kindOf("text", "https://a/page")).toEqual([])
+    expect(kindOf("text", "an owl")).toEqual([])
+  })
+})

@@ -154,6 +154,7 @@ function countsAs(node: SimpleNode, sourceHandle: string | null | undefined, sta
 
 type Medium = "image" | "video" | "audio"
 const UPLOAD_OF: Readonly<Record<Medium, string>> = { image: "upload-image", video: "upload-video", audio: "upload-audio" }
+const UPLOADS: ReadonlySet<string> = new Set(Object.values(UPLOAD_OF))
 const SCENE_FILE: Readonly<Record<string, string>> = { last_frame: UPLOAD_OF.image, audio_track: UPLOAD_OF.audio }
 /** Nodes that change the first picture on Image and look at the others. */
 const TAKES_FURTHER_PICTURES: ReadonlySet<string> = new Set(["modify-image", "image-to-image"])
@@ -340,10 +341,14 @@ export function resolveNodeInputs(
     const reading = readWire(outputListOf(source, sourceHandle, graph), read, unset, row)
     if (reading.kind === "none") return
     const isBundle = read?.outputMode === "all"
-    const as = hasRow || source.type === "scene" || (isBundle && reading.kind === "values") || landsOnItsInput(source.type, targetType, handle)
-      ? countsAs(source, sourceHandle, nodeStates[source.id])
+    const counted = countsAs(source, sourceHandle, nodeStates[source.id])
+    // Generate Text looks at a file its Prompt brings, a List's column or an upload, as at one on its References.
+    const isLookedAt = targetType === "llm-chat" && (!handle || handle === "prompt") && UPLOADS.has(counted)
+    const lookedAt = { ...edge, targetHandle: "references" }
+    const as = isLookedAt || hasRow || source.type === "scene" || (isBundle && reading.kind === "values") || landsOnItsInput(source.type, targetType, handle)
+      ? counted
       : source.type
-    const wire: PlacedWire = { edge, source, as, sourceHandle }
+    const wire: PlacedWire = { edge: isLookedAt ? lookedAt : edge, source, as, sourceHandle }
 
     if (reading.kind === "shown") {
       const file = isOnlyForAFile(targetType, handle) ? fileOfMessage(source, sourceHandle, handle, nodeStates[source.id]) : undefined
@@ -376,13 +381,13 @@ export function resolveNodeInputs(
     const wordsAs: PlacedWire = targetType === "video-analysis" && as === "list" ? { ...wire, as: "text-prompt" } : wire
     const own = placeWire(inputs, isJoined ? [told.join(", ")] : told, (into, value, index) => place(into, value, wordsAs, index))
     const files = lands.flatMap(({ value, file }) => (file ? [{ value, file }] : []))
-    // Generate Text looks at a file its Prompt links to, as at one on its References.
-    const lookedAt: PlacedWire = targetType === "llm-chat" ? { ...wire, edge: { ...edge, targetHandle: "references" } } : wire
-    const ownFiles = placeWire(inputs, files.map(({ value }) => value), (into, value, index) => place(into, value, { ...lookedAt, as: UPLOAD_OF[files[index]!.file] }, index))
+    // A link on that Prompt too.
+    const linked: PlacedWire = targetType === "llm-chat" ? { ...wire, edge: lookedAt } : wire
+    const ownFiles = placeWire(inputs, files.map(({ value }) => value), (into, value, index) => place(into, value, { ...linked, as: UPLOAD_OF[files[index]!.file] }, index))
     // The words of a link are an address: they never take the place of a prompt.
     const isAddress = files.length > 0 || (holdsWords && told.some(isFanOutUrlItem))
     placedByWire.set(edge.id, [...(isAddress ? [] : own), ...ownFiles])
-    if (isBundle && handle === "image" && TAKES_FURTHER_PICTURES.has(targetType) && inputs.imageUrl === values[0]) further = values.slice(1)
+    if (isBundle && (targetType === "video-composer" || (handle === "image" && TAKES_FURTHER_PICTURES.has(targetType))) && inputs.imageUrl === values[0]) further = values.slice(1)
   }
 
   for (const edge of inPlacingOrder(incomingEdges, targetType, driver)) {
