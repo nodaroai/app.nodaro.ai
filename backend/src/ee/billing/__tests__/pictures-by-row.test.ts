@@ -86,3 +86,16 @@ it("a picture is found behind any chain of steps, one of thousands or a ring", (
   expect(countOf([picture], [{ source: "u", target: "s0", sourceHandle: "image", targetHandle: "in" }])).toBe(1)
   expect(countOf([], [{ source: `s${LONG - 1}`, target: "s0", sourceHandle: null, targetHandle: "in" }])).toBe(0)
 })
+
+it("many wires behind one long chain of Teleports, or behind a ring, walk it once", () => {
+  const LONG = 2_000
+  const pairs = Array.from({ length: LONG }, (_, i) => ({ id: `t${i}`, type: i % 2 ? "teleport-receive" : "teleport-send", data: { skipped: true } }))
+  const chain = pairs.slice(1).map(({ id }, i) => ({ source: `t${i}`, target: id, sourceHandle: "out", targetHandle: "in" }))
+  const wires = Array.from({ length: LONG }, () => ({ source: `t${LONG - 1}`, target: "v", sourceHandle: "out", targetHandle: "prompt" }))
+  const picture = { id: "u", type: "upload-image", data: { url: "https://cdn.example/u.png" } }
+  const start = performance.now()
+  const countOf = (into: { source: string; sourceHandle: string }) => wiredImageCount(image, { nodes: [picture, ...pairs, image], edges: [{ ...into, target: "t0", targetHandle: "in" }, ...chain, ...wires], itemsOnWire: () => 1 })
+  expect(countOf({ source: "u", sourceHandle: "image" })).toBe(LONG)
+  expect(countOf({ source: `t${LONG - 1}`, sourceHandle: "out" })).toBe(0)
+  expect(performance.now() - start).toBeLessThan(LIMIT_MS)
+})

@@ -31,7 +31,7 @@ import { savedListRows } from "./saved-string-list"
 import { savedScenes, scenePicturesOnWire } from "./script-scenes"
 import { namesTooManyToWrite, selectedItemCount } from "./selected-count"
 import { UNIT_LIST_OUTPUTS } from "./unit-list-outputs.generated"
-import { isTeleportNodeType } from "./teleport-bypass"
+import { teleportOrigins } from "./teleport-bypass"
 import { hasText, readable, runsEachItem } from "./video-start-rows"
 import { LISTS_WORDS } from "./wire-landing"
 import { entityPicturesOf, type WiredImageGraph } from "./wired-entity-pictures"
@@ -168,19 +168,16 @@ interface HandedBy {
   readonly source: EstimateGraphNode
   readonly pip: string | null | undefined
 }
+const behindPairs = oncePerGraph((_nodes: readonly unknown[]) => new WeakMap<object, ReturnType<typeof teleportOrigins>>())
 /** What a wire hands on: behind a Teleport that is left out of the run, which its graph still names, the output that enters the pair. */
 function handedBy(wire: FanOutGraphEdge, { nodes, edges }: WiredImageGraph): HandedBy | undefined {
-  const [nodeOf, into] = [nodesOf(nodes), wiresInto(edges)]
-  const met = new Set<string>()
-  let [source, pip] = [nodeOf(wire.source), wire.sourceHandle]
-  while (source && isTeleportNodeType(source.type) && !met.has(source.id)) {
-    met.add(source.id)
-    const [entering] = into(source.id)
-    const behind = entering && nodeOf(entering.source)
-    if (!behind) break
-    ;[source, pip] = [behind, entering.sourceHandle]
-  }
-  return source && { source, pip }
+  const nodeOf = nodesOf(nodes)
+  const byEdges = behindPairs(nodes)
+  const originOf = byEdges.get(edges) ?? teleportOrigins((id) => nodeOf(id)?.type, edges)
+  byEdges.set(edges, originOf)
+  const origin = originOf(wire.source)
+  const source = nodeOf(origin?.nodeId ?? wire.source)
+  return source && { source, pip: origin ? origin.sourceHandle : wire.sourceHandle }
 }
 
 /** What one wire brings a run. */
