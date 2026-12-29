@@ -3,6 +3,8 @@ import { overlayVariantIdFromHandle } from "@nodaro/shared/media"
 import { useUnitQuoteCredits } from "@/hooks/use-unit-quote-credits"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { estimateVideoUtilityBaseCredits } from "@/lib/video-utility-estimate"
+// It hands the estimate its counter of the clips on a wire when it loads.
+import "@/components/editor/workflow-editor/video-run-start"
 import type { WorkflowNode } from "@/types/nodes"
 
 /** Returns the estimated credit cost for a video-utility node by walking

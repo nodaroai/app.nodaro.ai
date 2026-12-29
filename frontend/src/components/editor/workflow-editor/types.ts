@@ -2,12 +2,13 @@ import { STILL_VIDEO_RATE, stillVideoCredits, videoSecondRateRow } from "@nodaro
 import type { GeneratedResult, WorkflowNode, WorkflowEdge, GenerateVideoProNodeData, EditVideoProNodeData, ProbedVideoInfo } from "@/types/nodes";
 import { StorageExceededError, SubscriptionRequiredError } from "@/lib/api";
 import { promptCreditsShortfall, type CreditsShortfall } from "./credits-shortfall";
-import { NO_RERUNS, readNodeRuns } from "./priced-run";
+import { NO_RERUNS } from "./priced-run";
+import { runsOf } from "@/lib/run-counts";
 import { useWorkflowStore } from "@/hooks/use-workflow-store";
 import { resolveApplyEdlEstimateMinutes, speakerFramesEstimateBlocks } from "@/lib/apply-edl-estimate";
 import { editPlanOutputOf } from "@/lib/edit-plan-saved-output";
 import { editVideoProSpan } from "@/lib/edit-video-pro-span";
-import { EACH_WIRE_FAN_OUT as SHARED_EACH_WIRE_FAN_OUT, GENERATE_VIDEO_PRO_DEFAULT_DURATION_SEC, gvpRenderResolution, gvpSegmentAudio, nodeFanOut, PRODUCER_FAN_OUT as SHARED_PRODUCER_FAN_OUT, runsCounted, renderEstimateCreditId, videoProSeconds, type ProducerFanOut } from "@nodaro/render-rules";
+import { EACH_WIRE_FAN_OUT as SHARED_EACH_WIRE_FAN_OUT, GENERATE_VIDEO_PRO_DEFAULT_DURATION_SEC, gvpRenderResolution, gvpSegmentAudio, PRODUCER_FAN_OUT as SHARED_PRODUCER_FAN_OUT, renderEstimateCreditId, videoProSeconds, type ProducerFanOut } from "@nodaro/render-rules";
 import { audioIsolationQuotedSec, audioIsolationPricingUnits, dubbingQuotedMinutesOf, lipSyncPricingUnits, maskCompositePricingUnits, motionTransferPricingUnits, motionTransferQuote, videoOverlayPricingUnits, videoToVideoQuote, videoUpscalePricingUnits, videoUtilityPricingUnits, voiceChangerPricingUnits } from "@/lib/video-utility-estimate";
 import { extendVideoPricingUnits } from "@/lib/extend-video-estimate";
 import { videoRetakePricingUnits } from "@/lib/video-retake-estimate";
@@ -1046,9 +1047,9 @@ export function isExecutableNode(node: WorkflowNode): boolean {
 export { FAN_OUT_EACH_TYPES };
 
 /**
- * Estimate the fan-out multiplier for a node based on upstream list/loop nodes.
- * Returns 1 if no fan-out, or the number of list items if fan-out is detected.
- * Multiplies by repeatCount so credit estimates reflect repeated execution.
+ * How many times the run executes a node: once per item of the longest list that
+ * drives it, times its Repeat, counted as the engine that makes the run plans it
+ * (`@/lib/run-counts`). 0 for a node that nothing is left to run on.
  */
 export function getFanOutMultiplier(
   node: WorkflowNode,
@@ -1056,10 +1057,7 @@ export function getFanOutMultiplier(
   edges: WorkflowEdge[],
   rerunIds: ReadonlySet<string> = NO_RERUNS,
 ): number {
-  // `@nodaro/render-rules`' rule — the stored listing reads it too (decided 2026-10-07).
-  const counted = nodeFanOut(node, allNodes, edges, rerunIds, readPlan);
-  // The two whose price needs the run's own count: a Generate Video, and a node of several models.
-  return runsCounted(node, counted, (id) => readNodeRuns(id, allNodes, edges, rerunIds));
+  return runsOf(node, allNodes, edges, rerunIds);
 }
 
 export { NO_RERUNS };
@@ -1232,7 +1230,7 @@ export function getCostFactors(
   };
 }
 
-/** The editor's Edit Plan reader, handed to the shared fan-out rule. */
+/** The editor's Edit Plan reader, handed to the producers' counts. */
 const readPlan = (data: Readonly<Record<string, unknown>>) => editPlanOutputOf(data);
 
 /** A shared producer table with the editor's Edit Plan reader bound. */

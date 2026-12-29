@@ -152,8 +152,8 @@ export async function workflowRenderFinalRoutes(app: FastifyInstance) {
         edges,
         runNodeIds: derived.nodeIds,
         overrides: effective,
-        // A use-case node the run would resume is priced as the run prices it,
-        // on the states the run seeds from (read only for such a node).
+        // Priced on the states the run seeds from: how often its steps run on
+        // what the nodes before them made, and a use-case node it resumes.
         continuation: {
           sentOverrides: derived.inputOverrides,
           source: () =>

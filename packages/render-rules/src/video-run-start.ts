@@ -1,7 +1,7 @@
 /**
  * What a Generate Video run starts from, read off its graph: the one answer the
- * server's run estimate, the listing and every quote of the editor read. They
- * also take from it how many times the node runs (`runsCounted`).
+ * server's run estimate, the listing and every quote of the editor read, beside
+ * how often each node runs (`run-counter.ts`).
  *
  * Several models render, and charge, another clip from text than from a
  * picture: Hailuo 02 Standard at 768P whatever size the node asks, others at
@@ -55,12 +55,13 @@ import {
 } from "@nodaro/shared/workflow"
 import type { FanOutGraphEdge } from "./clip-fan-out"
 import { drivingLinkMedium } from "./driving-item"
-import { isMeasured, listsRunning, listWiresOf, nodeRunsBy, runListsOf, type ListWire, type NodeRuns } from "./node-run-lists"
+import { isMeasured, listWiresOf, nodeRunsBy, runListsOf, type ListWire, type NodeRuns } from "./node-run-lists"
 import { isPictureSet } from "./output-medium"
 import { promptWiresLeftOut } from "./prompt-wires"
+import { NO_WIRES_COUNTED, pricedRuns, runCounterOf, type RunCounter } from "./run-counter"
 import type { RunEngineReading } from "./run-engine-reading"
 import { joinsReferences, startGraphOf, type OutputPip, type StartGraph, type VideoStartGraphNode, type VideoStartReaders } from "./video-start-outputs"
-import { hasText, itemOf, MADE_WORDS, modeOf, picked, picksOne, readable, rowCount, runsOfLists, valueAt, valueCount, withoutBlanks, type ListRuns, type Rows, type RowsOnInput } from "./video-start-rows"
+import { asLastTime, hasText, itemOf, MADE_WORDS, modeOf, picked, picksOne, readable, rowCount, runsOfLists, valueAt, valueCount, withoutBlanks, type ListRuns, type Rows, type RowsOnInput } from "./video-start-rows"
 
 export type { VideoStartGraphNode, VideoStartReaders } from "./video-start-outputs"
 
@@ -70,6 +71,9 @@ export type { VideoStartGraphNode, VideoStartReaders } from "./video-start-outpu
  * store selector may return it.
  */
 export type VideoRunStart = "frame" | "images" | "text"
+
+/** What a run may start from, the dearest first. */
+const DEAREST_FIRST: readonly VideoRunStart[] = ["text", "images", "frame"]
 
 /** One wire into the video. */
 interface VideoWire extends ListWire {
@@ -86,12 +90,10 @@ export interface VideoRuns extends NodeRuns {
   readonly start: VideoRunStart
 }
 
-/** What a price reads of the runs in one graph. Undefined when the wires, or the node, are not known. */
-export interface GraphRuns {
-  /** The runs of a Generate Video node. */
+/** What a price reads of the runs in one graph. */
+export interface GraphRuns extends RunCounter {
+  /** The runs of a Generate Video node. Undefined when the wires, or the node, are not known. */
   readonly videoRuns: (nodeId: string | undefined) => VideoRuns | undefined
-  /** How often its lists run a node of any type (`runsCounted`). */
-  readonly nodeRuns: (nodeId: string | undefined) => NodeRuns | undefined
 }
 
 /**
@@ -106,21 +108,22 @@ export function graphRunsOf(
   rerunIds: ReadonlySet<string>,
   readers: VideoStartReaders,
 ): GraphRuns {
-  if (!drawnEdges) return { videoRuns: () => undefined, nodeRuns: () => undefined }
+  if (!drawnEdges) return { ...NO_WIRES_COUNTED, videoRuns: () => undefined }
   let built: StartGraph | undefined
   const graphOf = () => (built ??= startGraphOf(nodes, drawnEdges, rerunIds, readers))
   return {
+    ...runCounterOf(graphOf),
     videoRuns: (nodeId) => {
       if (nodeId === undefined) return undefined
       const graph = graphOf()
       const wires = wiresOf(graph, nodeId)
       const lists = runListsOf(graph, nodeId, wires)
-      const runs = runsOfLists(withEveryRow(lists, wires, graph), "generate-video") ?? runsOfModels(graph.nodeOf(nodeId)?.data)
-      return { start: dearestStart(wires, runs, graph), ...nodeRunsBy(lists, { type: "generate-video" }) }
-    },
-    nodeRuns: (nodeId) => {
-      const node = nodeId === undefined ? undefined : graphOf().nodeOf(nodeId)
-      return node && nodeRunsBy(listsRunning(graphOf(), node), node)
+      const startOf = (lists: readonly RowsOnInput[], read?: (rows: Rows) => Rows) =>
+        dearestStart(wires, runsOfLists(lists, "generate-video") ?? runsOfModels(graph.nodeOf(nodeId)?.data), graph, read)
+      // A list the run finds again may be as it was, with the blank rows it had then, or longer.
+      const lastTime = lists.map((list) => ({ ...list, rows: asLastTime(list.rows) }))
+      const starts = [startOf(withEveryRow(lists, wires, graph)), startOf(withEveryRow(lastTime, wires, graph, asLastTime), asLastTime)]
+      return { start: DEAREST_FIRST.find((start) => starts.includes(start))!, ...pricedRuns(nodeRunsBy(lists, { type: "generate-video" })) }
     },
   }
 }
@@ -132,8 +135,8 @@ function runsOfModels(data: unknown): ListRuns | undefined {
 }
 
 /** The dearest start of the runs: text before reference images before a frame. */
-function dearestStart(wires: readonly VideoWire[], runs: ListRuns | undefined, graph: StartGraph): VideoRunStart {
-  const pictures = wires.filter((wire) => wire.place !== "text").map((wire) => ({ place: wire.place, values: valuesOf(wire, runs !== undefined, graph) }))
+function dearestStart(wires: readonly VideoWire[], runs: ListRuns | undefined, graph: StartGraph, read = (rows: Rows) => rows): VideoRunStart {
+  const pictures = wires.filter((wire) => wire.place !== "text").map((wire) => ({ place: wire.place, values: read(valuesOf(wire, runs !== undefined, graph)) }))
   const startOf = (item: string, hasOne: (values: Rows) => boolean): VideoRunStart => {
     const has = (place: VideoRunStart) => pictures.some(({ place: at, values }) => at === place && hasOne(values))
     if (drivingLinkMedium(item) === "image" || has("frame")) return "frame"
@@ -141,12 +144,12 @@ function dearestStart(wires: readonly VideoWire[], runs: ListRuns | undefined, g
   }
   const inRow = (row: number) => (values: Rows) => hasText(valueAt(values, row % rowCount(values)))
   const { count, item, row, made } = runs ?? { count: 1, item: () => "", row: () => 0, made: false }
-  const read = made ? Math.min(count, RUNS_READ_AT_MOST) : count
+  const told = made ? Math.min(count, RUNS_READ_AT_MOST) : count
   const starts = new Set<VideoRunStart>()
-  for (let run = 0; run < read && !starts.has("text"); run++) starts.add(startOf(item(run), inRow(row(run))))
+  for (let run = 0; run < told && !starts.has("text"); run++) starts.add(startOf(item(run), inRow(row(run))))
   // A run past those has no picture from a wire with an empty row in its list.
-  if (read < count) starts.add(startOf(item(read), (values) => valueCount(values) === rowCount(values)))
-  return starts.has("text") ? "text" : starts.has("images") ? "images" : "frame"
+  if (told < count) starts.add(startOf(item(told), (values) => valueCount(values) === rowCount(values)))
+  return DEAREST_FIRST.find((start) => starts.has(start)) ?? "frame"
 }
 
 /** What each Generate Video node of a graph starts from: `graphRunsOf`, asked for that alone. */
@@ -204,10 +207,10 @@ function wiresOf(graph: StartGraph, videoId: string): readonly VideoWire[] {
  * list that may turn out the longest is of words. Else the pictures go where
  * their input puts them.
  */
-function withEveryRow(lists: readonly RowsOnInput[], wires: readonly VideoWire[], graph: StartGraph): readonly RowsOnInput[] {
+function withEveryRow(lists: readonly RowsOnInput[], wires: readonly VideoWire[], graph: StartGraph, read = (rows: Rows) => rows): readonly RowsOnInput[] {
   const open = lists.find((list) => !isMeasured(list))
   if (!open) return lists
-  const beside = [...lists.map(({ rows }) => rows), ...wires.map((wire) => valuesOf(wire, true, graph))]
+  const beside = [...lists.map(({ rows }) => rows), ...wires.map((wire) => read(valuesOf(wire, true, graph)))]
   const count = beside.reduce((most, rows) => Math.max(most, rowCount(rows)), 2)
   const least = lists.reduce((most, list) => (isMeasured(list) ? most : Math.max(most, rowCount(list.rows))), 1)
   const mayDrive = lists.filter((list) => !isMeasured(list) || rowCount(list.rows) >= least)

@@ -69,6 +69,7 @@ async function resumeCredits(type: UseCaseNodeType, jobId: string, userId: strin
       const steps = await fromFailedStepCredits({
         graph: plan.graph,
         nodeIds: plan.nodeIds,
+        source: plan.source,
         overrides: continuationInputOverrides(plan.source, undefined),
       })
       return steps + (hasCredits() ? plan.feeCredits : 0)

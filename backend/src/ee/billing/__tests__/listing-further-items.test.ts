@@ -252,12 +252,42 @@ describe("other nodes two lists run", () => {
     const items = (id: string, urls: string[]): SimpleNode => ({ id, type: "list", data: { items: urls.join("\n") } })
     const tighten: SimpleNode = { id: "t", type: "tighten-episode", data: { captions: false } }
     const media: DrawnWire = { source: "episodes", target: "t", sourceHandle: "text", targetHandle: "media" }
-    const alone = await listed([items("episodes", ["https://cdn.example/a.mp4"]), tighten], [media], "app", ["episodes"])
-    expect(alone.perItem).toBeGreaterThan(STATIC_CREDIT_COSTS["use-case-fee:tighten-episode"]!)
-    const other: DrawnWire = { source: "creators", target: "t", sourceHandle: "text", targetHandle: "music" }
-    const nodes = [items("creators", ["one", "two", "three"]), items("episodes", ["https://cdn.example/a.mp4"]), tighten]
-    for (const wires of [[other, media], [media, other]]) {
-      expect((await listed(nodes, wires, "app", ["episodes"])).perItem).toBe(alone.perItem)
+    const music: DrawnWire = { source: "songs", target: "t", sourceHandle: "text", targetHandle: "music" }
+    const beside = (songs: string[], wires: DrawnWire[]) =>
+      listed([items("songs", songs), items("episodes", ["https://cdn.example/a.mp4"]), tighten], wires, "app", ["episodes"])
+    // Every run of the node mixes a song in, so an episode past the songs adds that step too.
+    const alone = await beside(["one"], [media, music])
+    const noSong = await listed([items("episodes", ["https://cdn.example/a.mp4"]), tighten], [media], "app", ["episodes"])
+    expect(noSong.perItem).toBeGreaterThan(STATIC_CREDIT_COSTS["use-case-fee:tighten-episode"]!)
+    expect(alone.perItem).toBeGreaterThan(noSong.perItem)
+    for (const wires of [[music, media], [media, music]]) {
+      expect((await beside(["one", "two", "three"], wires)).perItem).toBe(alone.perItem)
     }
+  })
+})
+
+describe("wires that each take only some of the user's prompts, beside a list of the creator's", () => {
+  const EACH = { outputMode: "each" } as const
+  /** One image node per range of rows, each beside `names` names of the creator's; they run `ran` times with so many prompts. */
+  const drawn = (ranges: ReadonlyArray<{ readonly from: number; readonly to: number | "last"; readonly step?: number }>, names: number) => ({
+    nodes: [pictures(names), prompts(1, 40), ...ranges.map((_, i): SimpleNode => ({ id: `i${i}`, type: "generate-image", data: { provider: "nano-banana" } }))],
+    wires: ranges.flatMap(({ from, to, step = 1 }, i): DrawnWire[] => [
+      { source: "pictures", target: `i${i}`, sourceHandle: "n", targetHandle: "prompt", data: EACH },
+      { source: "prompts", target: `i${i}`, sourceHandle: "p", targetHandle: "in", data: { ...EACH, selectorMode: "range", rangeFrom: `${from}`, rangeTo: `${to}`, rangeStep: step } },
+    ]),
+    ran: (count: number) => ranges.reduce((sum, { from, to, step = 1 }) => sum + Math.max(names, Math.floor((Math.min(count, to === "last" ? count : to) - from) / step) + 1), 0),
+  })
+  const image = STATIC_CREDIT_COSTS["nano-banana"]!
+
+  it.each<readonly [string, Parameters<typeof drawn>, number]>([
+    ["eight that start one row after another run again together once the last of them does", [Array.from({ length: 8 }, (_, i) => ({ from: i + 1, to: "last" })), 4], 8],
+    ["one that stops at the fifth row before another starts", [[{ from: 1, to: 5 }, { from: 6, to: "last" }], 3], 1],
+    ["every second row", [[{ from: 1, to: "last", step: 2 }], 3], 1],
+    ["all the prompts beside those from the third row on", [[{ from: 1, to: "last" }, { from: 3, to: "last" }], 3], 2],
+  ])("%s", async (_, shape, runs) => {
+    const { nodes, wires, ran } = drawn(...shape)
+    const { from, perItem } = await listed(nodes, wires)
+    expect({ from, perItem }).toEqual({ from: ran(1) * image, perItem: runs * image })
+    for (let count = 2; count <= 40; count++) expect(from + (count - 1) * perItem, `${count} entered`).toBeGreaterThanOrEqual(ran(count) * image)
   })
 })

@@ -176,6 +176,7 @@ async function whatTheResumeCharges(): Promise<number> {
     graph: plan.graph,
     nodeIds: plan.nodeIds,
     overrides: continuationInputOverrides(plan.source, undefined),
+    source: plan.source,
     feeCredits: plan.feeCredits,
     webFreeMode: false,
   })

@@ -7,7 +7,7 @@
  * "up to") counts by it (decided 2026-12-25).
  *
  * Two readers, both the unit's own rules: an Each wire from the list output
- * counts the output's `listLimit` (node-fan-out.ts `unitListFanOut`), and the
+ * counts the output's `listLimit` (node-fan-out.ts `unitListItems`), and the
  * unit's own price, where it follows the count, prices the most a run holds
  * (`listCountIsOpen` in its hold rule: object-segment.ts, layer-split.ts). A
  * unit whose price follows its list count reads the mark there, so its own

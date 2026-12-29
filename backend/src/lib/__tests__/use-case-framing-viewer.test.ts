@@ -103,7 +103,9 @@ describe("the estimate's expansion reads the viewer's framing (framesWithheld)",
   it("auto, Speaker Frames withheld: the static chain, exactly a node without a framing source", () => {
     const withheld = expandUseCaseNodes([rec, node("auto")], edges, { framesWithheld: true })
     expect(frames(withheld)).toBe(false)
-    expect(withheld.nodes).toEqual(expandUseCaseNodes([rec, node()], edges).nodes)
+    // The chain it builds: each step also names the node it is part of, as it stands on the graph.
+    const stepsOf = (x: typeof withheld) => x.nodes.map(({ id, type, data }) => ({ id, type, data }))
+    expect(stepsOf(withheld)).toEqual(stepsOf(expandUseCaseNodes([rec, node()], edges)))
   })
   it("auto with no answer (or available): the tracking chain", () => {
     expect(frames(expandUseCaseNodes([rec, node("auto")], edges))).toBe(SPEAKER_FRAMES_PRICED)

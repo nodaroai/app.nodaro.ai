@@ -16,6 +16,8 @@ const tighten = { id: "t1", type: "tighten-episode", data: { label: "Tighten Epi
 const after = { id: "post", type: "social-media-format", data: {} }
 /** The estimate for a viewer who may use Speaker Map: several recordings and a Master audio are read (decided 2026-10-19). */
 const MC = { multicam: true } as const
+/** The chain alone: its steps without the node that each says it is part of. */
+const built = <X extends { readonly nodes: ReadonlyArray<object> }>(x: X) => ({ ...x, nodes: x.nodes.map(({ partOf: _, ...step }: { readonly partOf?: unknown }) => step) })
 
 describe("expandUseCaseNodes", () => {
   it("leaves a graph without use-case nodes untouched", () => {
@@ -32,6 +34,19 @@ describe("expandUseCaseNodes", () => {
     expect(x.fees).toEqual([{ nodeId: "t1", creditId: "use-case-fee:tighten-episode" }])
     expect(x.members.get("t1")).toHaveLength(4)
     expect(x.nodes.find((n) => n.id === "t1::uc-plan")!.data).toMatchObject({ sourceOrder: ["rec"] })
+  })
+  it("each step names the node it is part of, the wires into that node and the outputs that wires leave it by", () => {
+    const [into, out] = [{ source: "rec", target: "t1", sourceHandle: "video", targetHandle: "media", data: { outputMode: "each" } }, { source: "t1", target: "post", sourceHandle: "media", targetHandle: "in" }]
+    const x = expandUseCaseNodes([rec, tighten, after], [into, out])
+    const steps = x.nodes.filter((n) => x.members.get("t1")!.includes(n.id!))
+    expect(steps).toHaveLength(4)
+    for (const step of steps) expect(step).toMatchObject({ partOf: { node: tighten, wires: [into], outputs: [{ pip: "media", step: "t1::uc-render", stepPip: "media" }] } })
+    expect(x.nodes.filter((n) => "partOf" in n)).toHaveLength(4)
+  })
+  it("the steps of a Render final name none: they are priced as any other nodes", () => {
+    const final = { ...tighten, data: { ...tighten.data, reviewBeforeRender: true, useCaseContinue: { mode: "render-final", jobId: "job-1" } } }
+    const x = expandUseCaseNodes([rec, final, after], [{ source: "rec", target: "t1", sourceHandle: "video", targetHandle: "media" }])
+    expect(x.nodes.some((n) => "partOf" in n)).toBe(false)
   })
   it("wires the music input's real source and rewires downstream consumers to the mapped output", () => {
     const x = expandUseCaseNodes([rec, bed, tighten, after], [
@@ -168,7 +183,7 @@ describe("expandUseCaseNodes: a Trailer (one delivery per format)", () => {
   it("its deliveries leave from a stand-in List of its formats, newline-joined, on an Each wire (priced once per format)", () => {
     const x = expandUseCaseNodes([rec, trailer(), cap], [recWire, capWire])
     const list = x.nodes.find((n) => n.id === "tr::uc-deliveries")
-    expect(list).toEqual({ id: "tr::uc-deliveries", type: "list", data: { items: "tr::uc-format-9x16\ntr::uc-format-1x1\ntr::uc-format-4x5" } })
+    expect(list).toMatchObject({ id: "tr::uc-deliveries", type: "list", data: { items: "tr::uc-format-9x16\ntr::uc-format-1x1\ntr::uc-format-4x5" } })
     expect(x.edges).toContainEqual({ ...capWire, source: "tr::uc-deliveries", sourceHandle: "text", data: { outputMode: "each" } })
     // The stand-in runs whenever the node does, and costs nothing (a List): one fee.
     expect(x.members.get("tr")).toContain("tr::uc-deliveries")
@@ -373,7 +388,7 @@ describe("expandUseCaseNodes: Master audio", () => {
     const chapters = { id: "t1", type: "episode-chapters", data: {} }
     const plain = expandUseCaseNodes([rec, chapters], [recWire], MC)
     const x = expandUseCaseNodes([rec, mic, chapters], [recWire, micWire], MC)
-    expect({ ...x, nodes: x.nodes.filter((n) => n.id !== "mic") }).toEqual(plain)
+    expect(built({ ...x, nodes: x.nodes.filter((n) => n.id !== "mic") })).toEqual(built(plain))
   })
 })
 
@@ -427,16 +442,16 @@ describe("expandUseCaseNodes: several recordings (decided 2026-10-17)", () => {
 
     it("one camera wired into both: the one-recording expansion, priced alike (no Audio Sync of a file against itself)", () => {
       const plain = expandUseCaseNodes([up("a", 3300), t], [media("a")], MC)
-      expect(expandUseCaseNodes([up("a", 3300), t], [media("a"), master("a")], MC)).toEqual(plain)
+      expect(built(expandUseCaseNodes([up("a", 3300), t], [media("a"), master("a")], MC))).toEqual(built(plain))
     })
     it("a Split Media's video into Recordings and its audio into Master audio: the same node, so no master (the engines compare nodes too)", () => {
       const split = { id: "s", type: "split-media", data: { metadata: { durationSeconds: 3300 } } }
       const plain = expandUseCaseNodes([split, t], [media("s")], MC)
-      expect(expandUseCaseNodes([split, t], [media("s"), master("s", "audio")], MC)).toEqual(plain)
+      expect(built(expandUseCaseNodes([split, t], [media("s"), master("s", "audio")], MC))).toEqual(built(plain))
     })
     it("two cameras with camera 2 wired into Master audio too: the two-camera expansion with no master", () => {
       const none = expandUseCaseNodes([up("a", 3300), up("b", 3420), t], [media("a"), media("b")], MC)
-      expect(expandUseCaseNodes([up("a", 3300), up("b", 3420), t], [media("a"), media("b"), master("b")], MC)).toEqual(none)
+      expect(built(expandUseCaseNodes([up("a", 3300), up("b", 3420), t], [media("a"), media("b"), master("b")], MC))).toEqual(built(none))
     })
     it("a master from its own node is still a master", () => {
       const x = expandUseCaseNodes([up("a", 3300), { id: "mic", type: "upload-audio", data: { metadata: { durationSeconds: 3300 } } }, t], [media("a"), master("mic", "audio")], MC)
@@ -448,6 +463,6 @@ describe("expandUseCaseNodes: several recordings (decided 2026-10-17)", () => {
     const one = expandUseCaseNodes([up("a", 3300), { id: "t", type: "tighten-episode", data: { captions: false } }], [media("a")])
     const nodes = [up("a", 3300), up("b", 3420), { id: "mic", type: "upload-audio", data: {} }, { id: "t", type: "tighten-episode", data: { captions: false } }]
     const x = expandUseCaseNodes(nodes, [media("a"), media("b"), { source: "mic", target: "t", sourceHandle: "audio", targetHandle: "masterAudio" }])
-    expect({ ...x, nodes: x.nodes.filter((n) => n.id !== "b" && n.id !== "mic") }).toEqual(one)
+    expect(built({ ...x, nodes: x.nodes.filter((n) => n.id !== "b" && n.id !== "mic") })).toEqual(built(one))
   })
 })

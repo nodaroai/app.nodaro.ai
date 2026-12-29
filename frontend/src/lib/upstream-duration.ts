@@ -69,7 +69,7 @@ export function getCombineUpstreamDurations(
 /**
  * Combine Videos' clips as an estimate prices them: one run per incoming wire,
  * in {@link getCombineUpstreamDurations}' order — `count` the clips the wire
- * hands the node in one run (`wireFanInCount`: an estimate passes `fanInClipCount`,
+ * hands the node in one run (`wireFanInCount`: an estimate passes `itemsOnWire`,
  * so a Bundle from a fanned-out source counts every run's clip), each at the
  * wire's length (`durationOf`) and frame rate (`fpsOf`). Counted, never
  * listed clip by clip, so the estimate costs the same however many clips a

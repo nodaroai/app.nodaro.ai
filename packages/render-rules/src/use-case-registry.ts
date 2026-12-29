@@ -80,6 +80,8 @@ export interface UseCaseDescriptor {
   readonly triesEvery?: readonly string[]
   /** The length of each video it delivers (video-output-length.ts makes it the node's length rule); absent for a node that is not a video producer. */
   readonly outputLength?: UseCaseOutputLength
+  /** How many items the result of one run has, for a node whose result is a list (`usecaseListsItsResult`): one per format, or as many clips as it is asked for, of which its plan may find fewer. */
+  resultItems?(settings: UseCaseSettings): number
   /**
    * Its render frames one recording whole (Speaker View's video mode): the
    * route measures that recording and applies Speaker View's source-shape rule
@@ -154,6 +156,13 @@ export function usecaseListsItsResult(type: string | null | undefined): boolean 
   if (!isUseCaseNodeType(type)) return false
   const kind = USE_CASE_DESCRIPTORS[type].resultKind
   return kind === "clips" || kind === "formats"
+}
+
+/** How many items one run of a node whose own result is a list hands on, by its settings (`resultItems`). Undefined for any other node. */
+export function usecaseResultItems(type: string | null | undefined, data: UseCaseSettings | undefined): number | undefined {
+  if (!isUseCaseNodeType(type)) return undefined
+  const descriptor = USE_CASE_DESCRIPTORS[type]
+  return descriptor.resultItems?.(descriptor.resolveSettings(data, "video"))
 }
 
 /**

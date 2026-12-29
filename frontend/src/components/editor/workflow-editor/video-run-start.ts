@@ -1,18 +1,21 @@
 // @registry-lookup asks of the one node behind a wire whether its type is run (EXECUTABLE_TYPES.has)
 /**
  * What a Generate Video run starts from (a frame, reference images or text) and
- * how many times its lists run it, over what the nodes hold on the canvas:
- * `graphRunsOf` (`@nodaro/render-rules`), the rule the server's estimate reads.
- * Every quote and every default size the editor shows for the node reads it here.
+ * how often a run executes any node (`@/lib/run-counts`), over what the nodes
+ * hold on the canvas: `graphRunsOf` (`@nodaro/render-rules`), the rule the
+ * server's estimate reads. Every quote and every default size the editor shows
+ * for a Generate Video reads it here.
  */
-import { BROWSER_READING, graphRunsOf, isTeleportNodeType, SERVER_READING, type GraphRuns, type NodeRuns, type VideoRuns, type VideoRunStart, type VideoStartGraphNode, type VideoStartReaders } from "@nodaro/render-rules"
-import { isListOutputHandle } from "@nodaro/shared/nodes"
-import { TELEGRAM_ACCOUNT_TRIGGER_NODE_TYPE, TELEGRAM_TRIGGER_NODE_TYPE } from "@nodaro/shared/workflow"
-import { unitSourceJsonOf } from "@/lib/edit-plan-saved-output"
+import { BROWSER_READING, graphRunsOf, isTeleportNodeType, savedStringList, SERVER_READING, type GraphRuns, type ListRead, type VideoRuns, type VideoRunStart, type VideoStartGraphNode, type VideoStartReaders } from "@nodaro/render-rules"
+import { isListOutputHandle, ownsItsList, rendersLatestBatch } from "@nodaro/shared/nodes"
+import { extractAllGeneratedResults, TELEGRAM_ACCOUNT_TRIGGER_NODE_TYPE, TELEGRAM_TRIGGER_NODE_TYPE } from "@nodaro/shared/workflow"
+import { editPlanOutputOf, unitSourceJsonOf } from "@/lib/edit-plan-saved-output"
+import { pricedGraph, type PricedGraph } from "@/lib/priced-graph"
+import { registerRunCounter } from "@/lib/run-counts"
 import { RUN_WAITS_FOR_INPUT } from "@/lib/run-engine"
 import { extractNodeOutput } from "./execution-graph"
 import { heldNodeList } from "./node-input-resolver"
-import { NO_RERUNS, registerNodeRunsReader, RUN_READS_SAVED_CELLS, runsInBrowser } from "./priced-run"
+import { NO_RERUNS, RUN_READS_SAVED_CELLS, runsInBrowser } from "./priced-run"
 import { EXECUTABLE_TYPES } from "./types"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
 
@@ -36,6 +39,27 @@ const LISTS_BESIDE_ITS_RESULTS: ReadonlySet<string> = new Set(["split-text", "we
 const isOneInColumnOnServer = (source: WorkflowNode, sourceHandle: string | null | undefined): boolean =>
   LISTS_BESIDE_ITS_RESULTS.has(source.type ?? "") || isListOutputHandle(source.type, sourceHandle) || unitSourceJsonOf(source, sourceHandle) !== undefined
 
+/** What a list step takes in, in a server run, from a node that holds its results: the list of the last run, never every result it ever had, nor the parts of a recording. */
+function gatheredOnServer(source: WorkflowNode, sourceHandle: string | null | undefined): readonly string[] | undefined {
+  const { type, data } = source as { readonly type?: string; readonly data: Record<string, unknown> }
+  const hasList = (savedStringList(data.__listResults)?.length ?? 0) > 0
+  if (!hasList && (type === "split-media" || sourceHandle === "text")) return undefined
+  const isHistory = !hasList && Array.isArray(data.generatedResults) && data.generatedResults.length > 0 && !ownsItsList(type) && !isListOutputHandle(type, sourceHandle)
+  return isHistory ? undefined : heldNodeList(source, sourceHandle, "gathered")
+}
+
+/** The list a node hands on in a server run. */
+function listOnServer(source: WorkflowNode, sourceHandle: string | null | undefined, read: ListRead): readonly string[] | undefined {
+  if (isEmptyOnServer(source, sourceHandle) || (read === "column" && isOneInColumnOnServer(source, sourceHandle))) return undefined
+  if (read === "gathered") return gatheredOnServer(source, sourceHandle)
+  // The JSON of a render is listed by every result the node holds.
+  if (read === "runs" && sourceHandle === "json" && rendersLatestBatch(source.type)) {
+    const results = extractAllGeneratedResults(source.data as Record<string, unknown>)
+    if (results) return results
+  }
+  return heldNodeList(source, sourceHandle, read === "row" ? "runs" : read)
+}
+
 /**
  * What each run knows of the nodes. A node's own Run is the browser's: every
  * other node hands on what the canvas holds. Any other run is the server's, a
@@ -55,29 +79,26 @@ function readersOf(onServer: boolean): VideoStartReaders {
     },
     heldList: (held, sourceHandle, read) => {
       const source = held as WorkflowNode
-      if (onServer && (isEmptyOnServer(source, sourceHandle) || (read === "column" && isOneInColumnOnServer(source, sourceHandle)))) return undefined
-      return heldNodeList(source, sourceHandle, onServer && read === "row" ? "runs" : read)
+      return onServer ? listOnServer(source, sourceHandle, read) : heldNodeList(source, sourceHandle, read)
     },
     filledBeforeRun: (source) => isMarked(source, RUN_WAITS_FOR_INPUT),
     clearsCells: (list) => !isMarked(list, RUN_READS_SAVED_CELLS),
+    planOutputOf: editPlanOutputOf,
   }
 }
 
-interface GraphReader {
-  readonly nodes: readonly WorkflowNode[]
-  readonly edges: readonly WorkflowEdge[] | undefined
-  readonly rerunIds: ReadonlySet<string>
-  readonly runs: GraphRuns
-}
-
-/** The reader of the graph asked about last: the nodes of one canvas share its index, built once per change. */
-let lastReader: GraphReader | undefined
+/** What each graph was read as, by the nodes a run of it executes: read once per change of the canvas, and not again while its nodes only move. */
+const known = new WeakMap<PricedGraph, WeakMap<ReadonlySet<string>, GraphRuns>>()
 
 function runsIn(nodes: readonly WorkflowNode[], edges: readonly WorkflowEdge[] | undefined, rerunIds: ReadonlySet<string>): GraphRuns {
-  if (!lastReader || lastReader.nodes !== nodes || lastReader.edges !== edges || lastReader.rerunIds !== rerunIds) {
-    lastReader = { nodes, edges, rerunIds, runs: graphRunsOf(nodes, edges, rerunIds, readersOf(!runsInBrowser(rerunIds))) }
-  }
-  return lastReader.runs
+  const read = () => graphRunsOf(nodes, edges, rerunIds, readersOf(!runsInBrowser(rerunIds)))
+  if (!edges) return read()
+  const graph = pricedGraph(nodes, edges)
+  const byRun = known.get(graph) ?? new WeakMap<ReadonlySet<string>, GraphRuns>()
+  known.set(graph, byRun)
+  const runs = byRun.get(rerunIds) ?? read()
+  byRun.set(rerunIds, runs)
+  return runs
 }
 
 /**
@@ -94,8 +115,7 @@ export function videoRuns(
   return runsIn(nodes, edges, rerunIds).videoRuns(nodeId)
 }
 
-// `types.ts` counts a node's runs, and may not import this module: it sits in the editor's import cycle.
-registerNodeRunsReader((nodeId, nodes, edges, rerunIds): NodeRuns | undefined => runsIn(nodes, edges, rerunIds).nodeRuns(nodeId))
+registerRunCounter(runsIn)
 
 /** What the runs of this node start from (`videoRuns`): the dearest of their starts. */
 export function videoRunStart(

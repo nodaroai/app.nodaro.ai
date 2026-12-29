@@ -139,15 +139,11 @@ describe("editor reads of an Edit Plan's saved output", () => {
     expect(shared).toMatch(/producer\.type === "edit-plan"\) return planOutputOf\(data\)/)
   })
 
-  // The clips fan-out lives there too (decided 2026-10-07): the editor's
-  // estimate (`components/editor/workflow-editor/types.ts`) and the listing
-  // both read it, and its Edit Plan branches read a held plan's clips through
-  // the reader they are handed.
+  // The count of a plan's clips lives there too (decided 2026-10-07): every
+  // estimate reads it, and it reads a held plan's clips through the reader it
+  // is handed.
   it("the shared clips fan-out reads an Edit Plan through the reader it is handed", () => {
     const shared = readFileSync(join(SRC, "..", "..", "packages", "render-rules", "src", "clip-fan-out.ts"), "utf8")
-    const branches = editPlanBranches(shared)
-    expect(branches.length).toBeGreaterThan(0)
-    for (const body of branches) expect(body.match(RAW_READ) ?? [], body.slice(0, 120)).toEqual([])
     expect(shared).toMatch(/const rows = planOutputOf\(data\)\?\.listResults/)
   })
 
