@@ -2,12 +2,12 @@
   "cloud/every-scope": {
     "tools": 287,
     "bytes": 627683,
-    "sha256": "d05729e13ce6edf1b9f3402f9c65ac7c8f689cfcc98ff4ee4cf5b49933ebc524"
+    "sha256": "8410d1d3ad28236156297d656fa2727ffd383a99193a86de565e3dc3de80199e"
   },
   "cloud/all": {
     "tools": 270,
     "bytes": 606045,
-    "sha256": "206c3c3cbe18cc260521ed0074f2ed8b9baad91dad3689d247fdd8c86e4357ea"
+    "sha256": "7348f747cb2972d9bfbb6b5b53e09a54c3874d3ae6b588875816d1fbfe64cc7c"
   },
   "cloud/jobs": {
     "tools": 29,
@@ -37,12 +37,12 @@
   "cloud/every-scope+crew": {
     "tools": 289,
     "bytes": 635491,
-    "sha256": "c59931b29df274975c3a45fd3547374742e02bde223518032fc94047332d3468"
+    "sha256": "995cd018e3ebea607a93bbf2fd32eb1462f4870dd416bc65383c00f19b6e0f0d"
   },
   "cloud/all+crew": {
     "tools": 270,
     "bytes": 606045,
-    "sha256": "206c3c3cbe18cc260521ed0074f2ed8b9baad91dad3689d247fdd8c86e4357ea"
+    "sha256": "7348f747cb2972d9bfbb6b5b53e09a54c3874d3ae6b588875816d1fbfe64cc7c"
   },
   "community/every-scope+crew": {
     "tools": 211,
@@ -52,12 +52,12 @@
   "cloud/every-scope+runs": {
     "tools": 291,
     "bytes": 634248,
-    "sha256": "92a6c0765424a16668f27471b980cb90fcc34540bec5c03d92f7266109574fda"
+    "sha256": "8ce6f89863d618b74e0ebd3c9d3bbf5e56a33069479b53479b709b5110eb3b4e"
   },
   "cloud/all+runs": {
     "tools": 270,
     "bytes": 606045,
-    "sha256": "206c3c3cbe18cc260521ed0074f2ed8b9baad91dad3689d247fdd8c86e4357ea"
+    "sha256": "7348f747cb2972d9bfbb6b5b53e09a54c3874d3ae6b588875816d1fbfe64cc7c"
   },
   "community/every-scope+runs": {
     "tools": 211,
@@ -67,17 +67,17 @@
   "cloud/every-scope+crew+runs": {
     "tools": 293,
     "bytes": 642056,
-    "sha256": "23f40340b18ac7da7d7a0494936e90d7d00d345a13e795f60ef0fbb36d8e2bb4"
+    "sha256": "a4aee86b03d8222ecaf86529f77b8febd2d1fc84ecb7274ffc27d4232bedcb15"
   },
   "cloud/every-scope+projects": {
     "tools": 289,
     "bytes": 631827,
-    "sha256": "3dc4de7cd91839d774082135a66215f080e3d2c8c47a62a03da8ab32472d6945"
+    "sha256": "97c8b89db2ef29450a2e360100849c2cc19aca32877fa7463712afc2751a16d1"
   },
   "cloud/all+projects": {
     "tools": 270,
     "bytes": 606045,
-    "sha256": "206c3c3cbe18cc260521ed0074f2ed8b9baad91dad3689d247fdd8c86e4357ea"
+    "sha256": "7348f747cb2972d9bfbb6b5b53e09a54c3874d3ae6b588875816d1fbfe64cc7c"
   },
   "community/every-scope+projects": {
     "tools": 211,
@@ -87,6 +87,6 @@
   "cloud/every-scope+crew+runs+projects": {
     "tools": 295,
     "bytes": 646200,
-    "sha256": "5928a74677a0410709c60cc9cc559cd16bf12651c766e9468d060e670709d0b6"
+    "sha256": "94f1a167769bb7d57d95cdb8efa5c315af5178ff4a2a284f2201cb2832a58f41"
   }
 }
