@@ -1,5 +1,26 @@
 # @nodaro/prompts
 
+## 1.68.0
+
+### Minor Changes
+
+- 7ec8565: Ideogram 4.6 Dev joins the catalog as a text-to-image id (`ideogram-4-6-dev`, in `IMAGE_GEN_PROVIDERS`) and an edit id (`ideogram-4-6-dev-i2i`, in `IMAGE_I2I_PROVIDERS`); a text-to-image request with images runs on the edit id (`T2I_TO_I2I_VARIANT`). It is a new Ideogram model beside Ideogram V3, Ideogram Edit and Ideogram Remix, which stay as they are. It renders at `1K`, `2K` (the default) or `4K` in nine aspect ratios, each one fixed pixel size (`IDEOGRAM_4_6_DEV_OUTPUT_SIZES`, also the entries' `outputSizes`; `ideogram46DevOutputSize` reads it). The edit adds `auto`, listed last: the result is the source image's own size, the one setting that keeps what was not asked to change. An edit takes the image it edits and up to 4 references (5 in all), and both ids take a seed.
+
+  It is priced by the size of the picture alone, the same on both ids, 1K and 2K at one price and 4K above it, with no charge per input image: `ideogram46DevCreditId` builds `ideogram-4-6-dev:<size>` and, whenever an image is sent, `ideogram-4-6-dev-i2i:<size>`. An edit on `auto` is priced by its source image (the catalog entry's new `autoRendersSourceSize`): above 2048 x 2048 pixels at 4K, otherwise at the size asked (2K when 4K was asked), and at 4K while the image's size is not known. `resolveNormalizedImageGen` applies it; `normalizeModelInput` does only when its context carries the new `pricesRun`, so a stored node's size is never rewritten. `sourceImageSizeNeeded` now asks for the size on such a run. New: the `IDEOGRAM_4_6_DEV_*` constants, `isIdeogram46Dev`, `isIdeogram46DevI2i`, `ideogram46DevResolution`, `ideogram46DevRatio`, `ideogram46DevIsLarge`, `ideogram46DevPricedLarge`, `autoRendersSourceSize`, `autoSourcePricedResolution`, `estimatedAutoSourceResolution` (the size an estimate prices such a node at) and `autoSizeSettledCreditId` (the row a run held at 4K settles on once its picture is known to be at or below the line); `priceReadsInputImages` is true for both ids. The prompt wizard describes both new ids. `imageGenAutoAspectNeedsSourceImage` is also true for such a run, so a Generate Image run reads its picture. Also new: `firstSentImageSize` (the size of the first picture a node's run sends, when the graph makes that picture certain; a node type on `SizedGraphNode`) and `autoSourcePricingOfNode` (which nodes' runs price an edit on `auto` by its picture). A picture is placed against the line with each side rounded up to a multiple of 32 (`IDEOGRAM_4_6_DEV_SIDE_MULTIPLE`, the rule's `sideMultiple`). `firstSentImageSize` takes the ids of the nodes a run makes again, and answers nothing for a wired node among them: its picture is not made yet.
+
+- 7ec8565: The prompt wizard's description of Kling 4.5 Preview (`PROVIDER_CAPABILITIES`) says it takes up to 9 reference images.
+
+  `effectiveVideoPromptCeiling` and `videoPromptCeilingFor` take an optional third argument, the run (`{ referenceImages }`): for a model whose run with reference pictures takes a shorter prompt, the ceiling is that run's limit less the sentence that names a wired frame (`FRAME_SENTENCE_JOIN`). Without it they answer as before.
+
+### Patch Changes
+
+- Updated dependencies [7ec8565]
+- Updated dependencies [7ec8565]
+- Updated dependencies [7ec8565]
+- Updated dependencies [7ec8565]
+- Updated dependencies [7ec8565]
+  - @nodaro/shared@3.97.0
+
 ## 1.67.1
 
 ### Patch Changes
