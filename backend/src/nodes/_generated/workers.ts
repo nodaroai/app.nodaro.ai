@@ -14,6 +14,7 @@ import { worker as unit_speaker_map } from "../speaker-map/worker.js" // unit:sp
 import { worker as unit_split_into_layers } from "../split-into-layers/worker.js" // unit:split-into-layers
 import { worker as unit_suno_remove_fx } from "../suno-remove-fx/worker.js" // unit:suno-remove-fx
 import { worker as unit_suno_speech } from "../suno-speech/worker.js" // unit:suno-speech
+import { worker as unit_texture_a_mesh } from "../texture-a-mesh/worker.js" // unit:texture-a-mesh
 
 export const UNIT_WORKERS: Readonly<Record<string, UnitWorker>> = Object.assign(Object.create(null), {
   "gif-to-video": unit_gif_to_video, // unit:gif-to-video
@@ -28,4 +29,5 @@ export const UNIT_WORKERS: Readonly<Record<string, UnitWorker>> = Object.assign(
   "split-into-layers": unit_split_into_layers, // unit:split-into-layers
   "suno-remove-fx": unit_suno_remove_fx, // unit:suno-remove-fx
   "suno-speech": unit_suno_speech, // unit:suno-speech
+  "texture-a-mesh": unit_texture_a_mesh, // unit:texture-a-mesh
 } satisfies Readonly<Record<string, UnitWorker>>)

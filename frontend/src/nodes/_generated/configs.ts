@@ -19,6 +19,7 @@ import { ConfigPanel as unit_speaker_map } from "../speaker-map/config" // unit:
 import { ConfigPanel as unit_split_into_layers } from "../split-into-layers/config" // unit:split-into-layers
 import { ConfigPanel as unit_suno_remove_fx } from "../suno-remove-fx/config" // unit:suno-remove-fx
 import { ConfigPanel as unit_suno_speech } from "../suno-speech/config" // unit:suno-speech
+import { ConfigPanel as unit_texture_a_mesh } from "../texture-a-mesh/config" // unit:texture-a-mesh
 import { ConfigPanel as unit_tighten_episode } from "../tighten-episode/config" // unit:tighten-episode
 
 export const UNIT_CONFIGS: { readonly [K in keyof UnitNodeDataByType]?: UnitConfigPanel<UnitNodeDataByType[K]> } = Object.assign(Object.create(null), {
@@ -38,5 +39,6 @@ export const UNIT_CONFIGS: { readonly [K in keyof UnitNodeDataByType]?: UnitConf
   "split-into-layers": unit_split_into_layers, // unit:split-into-layers
   "suno-remove-fx": unit_suno_remove_fx, // unit:suno-remove-fx
   "suno-speech": unit_suno_speech, // unit:suno-speech
+  "texture-a-mesh": unit_texture_a_mesh, // unit:texture-a-mesh
   "tighten-episode": unit_tighten_episode, // unit:tighten-episode
 } satisfies { readonly [K in keyof UnitNodeDataByType]?: UnitConfigPanel<UnitNodeDataByType[K]> })

@@ -687,7 +687,14 @@ describe("a size-scaled download (downloadRate)", () => {
   async function runUntil(settled: Promise<unknown>, stepMs: number, maxMs: number): Promise<number> {
     let done = false
     void settled.then(() => { done = true })
-    await vi.waitFor(() => expect(h.fetched).toContain(OUTSIDE))
+    // Wait in REAL time for the fetch to start: under fake timers `vi.waitFor`
+    // spends its whole second of fake time in a few real milliseconds, less
+    // than the real I/O ahead of the fetch (the temp directory) can take on a
+    // busy CI host. A copy left running that way also kept its slot into the
+    // tests after it. setImmediate and performance are real here.
+    const t0 = performance.now()
+    while (!h.fetched.includes(OUTSIDE) && performance.now() - t0 < 30_000) await new Promise((r) => setImmediate(r))
+    expect(h.fetched).toContain(OUTSIDE)
     let elapsed = 0
     while (!done && elapsed < maxMs) {
       await vi.advanceTimersByTimeAsync(stepMs)

@@ -344,6 +344,10 @@ const LANES: Readonly<Record<string, Lane>> = {
   "nodes/split-into-layers/quote.ts": BODY_OF("POST /v1/split-into-layers (nodes/split-into-layers/route.ts)"),
   "nodes/segment-objects/quote.ts": BODY_OF("POST /v1/segment-objects (nodes/segment-objects/route.ts)"),
   "nodes/image-to-3d/quote.ts": BODY_OF("POST /v1/image-to-3d (nodes/image-to-3d/route.ts)"),
+  "nodes/texture-a-mesh/quote.ts": asks(
+    "the precheck of POST /v1/texture-a-mesh and of its quote asks the switch about the model link before any hold; the job that copies the link asks again through the outside-input copy (lib/model3d-input.ts)",
+    { readsElsewhere: "the link is fetched by the job's worker (nodes/texture-a-mesh/worker.ts), from the job the route queues only after the ask has refused nothing" },
+  ),
   "nodes/long-image/quote.ts": BODY_OF("POST /v1/long-image (nodes/long-image/route.ts)"),
   "nodes/merge-layers/quote.ts": BODY_OF("POST /v1/merge-layers (nodes/merge-layers/route.ts)"),
   "nodes/tighten-episode/use-case.ts": BODY_OF("POST /v1/tighten-episode (routes/use-case-run.ts)"),

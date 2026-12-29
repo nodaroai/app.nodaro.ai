@@ -272,6 +272,7 @@ Call `get_node_skill(<type>)` for the full schema of any node type:
 - `text-to-dialogue` — Text to Dialogue
 - `text-to-speech` — Text to Speech
 - `text-to-video` — Text to Video
+- `texture-a-mesh` — Texture a Mesh
 - `tighten-episode` — Tighten Episode
 - `tiktok-post` — TikTok Post
 - `tone` — Tone

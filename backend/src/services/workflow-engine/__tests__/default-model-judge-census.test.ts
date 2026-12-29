@@ -59,6 +59,7 @@ const JOB_JUDGE_EXEMPT: Readonly<Record<string, string>> = {
   // KIE's nano-banana-3-segment, which has no catalog entry.
   "segment-objects": OUTSIDE_CATALOG,
   "image-to-3d": OUTSIDE_CATALOG,
+  "texture-a-mesh": OUTSIDE_CATALOG,
   // KIE's ai-music-api/speech, which has no catalog entry.
   "suno-speech": OUTSIDE_CATALOG,
   // KIE's ai-music-api/remove-fx, which has no catalog entry.

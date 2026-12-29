@@ -14,6 +14,7 @@ import { executor as unit_speaker_map } from "../speaker-map/exec" // unit:speak
 import { executor as unit_split_into_layers } from "../split-into-layers/exec" // unit:split-into-layers
 import { executor as unit_suno_remove_fx } from "../suno-remove-fx/exec" // unit:suno-remove-fx
 import { executor as unit_suno_speech } from "../suno-speech/exec" // unit:suno-speech
+import { executor as unit_texture_a_mesh } from "../texture-a-mesh/exec" // unit:texture-a-mesh
 
 export const UNIT_EXECUTORS: Readonly<Record<string, UnitExecutor>> = Object.assign(Object.create(null), {
   "gif-to-video": unit_gif_to_video, // unit:gif-to-video
@@ -28,4 +29,5 @@ export const UNIT_EXECUTORS: Readonly<Record<string, UnitExecutor>> = Object.ass
   "split-into-layers": unit_split_into_layers, // unit:split-into-layers
   "suno-remove-fx": unit_suno_remove_fx, // unit:suno-remove-fx
   "suno-speech": unit_suno_speech, // unit:suno-speech
+  "texture-a-mesh": unit_texture_a_mesh, // unit:texture-a-mesh
 } satisfies Readonly<Record<string, UnitExecutor>>)

@@ -18,6 +18,7 @@ import { definition as unit_speaker_map } from "../speaker-map/definition.genera
 import { definition as unit_split_into_layers } from "../split-into-layers/definition.generated" // unit:split-into-layers
 import { definition as unit_suno_remove_fx } from "../suno-remove-fx/definition.generated" // unit:suno-remove-fx
 import { definition as unit_suno_speech } from "../suno-speech/definition.generated" // unit:suno-speech
+import { definition as unit_texture_a_mesh } from "../texture-a-mesh/definition.generated" // unit:texture-a-mesh
 import { definition as unit_tighten_episode } from "../tighten-episode/definition.generated" // unit:tighten-episode
 import type { ClipPackData as unit_clip_pack_data } from "../clip-pack/types" // unit:clip-pack
 import type { EpisodeChaptersData as unit_episode_chapters_data } from "../episode-chapters/types" // unit:episode-chapters
@@ -35,6 +36,7 @@ import type { SpeakerMapData as unit_speaker_map_data } from "../speaker-map/typ
 import type { SplitIntoLayersData as unit_split_into_layers_data } from "../split-into-layers/types" // unit:split-into-layers
 import type { SunoRemoveFxData as unit_suno_remove_fx_data } from "../suno-remove-fx/types" // unit:suno-remove-fx
 import type { SunoSpeechData as unit_suno_speech_data } from "../suno-speech/types" // unit:suno-speech
+import type { TextureAMeshData as unit_texture_a_mesh_data } from "../texture-a-mesh/types" // unit:texture-a-mesh
 import type { TightenEpisodeData as unit_tighten_episode_data } from "../tighten-episode/types" // unit:tighten-episode
 
 export const UNIT_DEFINITIONS: ReadonlyArray<UnitDefinition> = [
@@ -54,6 +56,7 @@ export const UNIT_DEFINITIONS: ReadonlyArray<UnitDefinition> = [
   unit_split_into_layers, // unit:split-into-layers
   unit_suno_remove_fx, // unit:suno-remove-fx
   unit_suno_speech, // unit:suno-speech
+  unit_texture_a_mesh, // unit:texture-a-mesh
   unit_tighten_episode, // unit:tighten-episode
 ]
 
@@ -75,6 +78,7 @@ export type UnitNodeType =
   | "split-into-layers" // unit:split-into-layers
   | "suno-remove-fx" // unit:suno-remove-fx
   | "suno-speech" // unit:suno-speech
+  | "texture-a-mesh" // unit:texture-a-mesh
   | "tighten-episode" // unit:tighten-episode
 
 // Each unit's data type (types.ts) by its type id: the units' half of NodeDataByType (types/nodes.ts).
@@ -95,6 +99,7 @@ export type UnitNodeDataByType = {
   "split-into-layers": unit_split_into_layers_data // unit:split-into-layers
   "suno-remove-fx": unit_suno_remove_fx_data // unit:suno-remove-fx
   "suno-speech": unit_suno_speech_data // unit:suno-speech
+  "texture-a-mesh": unit_texture_a_mesh_data // unit:texture-a-mesh
   "tighten-episode": unit_tighten_episode_data // unit:tighten-episode
 }
 
@@ -104,4 +109,5 @@ export type UnitAppFieldsChecked = [
   UnitAppFieldsFit<unit_long_image_data, typeof unit_long_image.appFields>, // unit:long-image
   UnitAppFieldsFit<unit_segment_objects_data, typeof unit_segment_objects.appFields>, // unit:segment-objects
   UnitAppFieldsFit<unit_split_into_layers_data, typeof unit_split_into_layers.appFields>, // unit:split-into-layers
+  UnitAppFieldsFit<unit_texture_a_mesh_data, typeof unit_texture_a_mesh.appFields>, // unit:texture-a-mesh
 ]

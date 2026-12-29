@@ -7,21 +7,12 @@
 import { imageModel3dImagesOfRequest, imageModel3dRunSettings, IMAGE_MODEL3D_IMAGE_INPUTS, type ImageModel3dView } from "@nodaro/render-rules"
 import { makeOnTaskCreated } from "../../lib/reconcile/persistence.js"
 import { SEED3D_IMAGE_MODEL_KEY } from "../../providers/kie/models.js"
-import { runSeed3dImage } from "../../providers/kie/seed3d-image.js"
+import { SEED3D_PHOTO_INPUT, runSeed3dImage } from "../../providers/kie/seed3d-image.js"
 import { ensureImageForProvider } from "../../providers/kie/video.js"
 import { setJobProgress, startProgressRamp } from "../../workers/shared.js"
 import type { UnitWorker } from "../kit.js"
 import { descriptor } from "./descriptor.generated.js"
 import { deliverImageTo3d } from "./recover.js"
-
-/**
- * The provider documents no format or size for its photos beyond "a publicly
- * accessible image", so each is sent as a PNG or JPEG of at most 10 MB — what
- * every picture model on this provider takes — converted first when it is
- * anything else (decided 2026-12-27, the conservative reading; unproven on a
- * real run).
- */
-const PHOTO_INPUT = { acceptedFormats: new Set(["png", "jpeg"]), maxBytes: 10 * 1024 * 1024 } as const
 
 export const worker: UnitWorker = async function handleImageTo3d(job, ctx) {
   const source = job.data as Record<string, unknown>
@@ -36,7 +27,7 @@ export const worker: UnitWorker = async function handleImageTo3d(job, ctx) {
   const images: Partial<Record<ImageModel3dView, string>> = {}
   for (const view of IMAGE_MODEL3D_IMAGE_INPUTS) {
     const url = given[view]
-    if (url) images[view] = await ensureImageForProvider(url, SEED3D_IMAGE_MODEL_KEY, { context: "Image to 3D", inputLabel: `${view} photo`, ...PHOTO_INPUT })
+    if (url) images[view] = await ensureImageForProvider(url, SEED3D_IMAGE_MODEL_KEY, { context: "Image to 3D", inputLabel: `${view} photo`, ...SEED3D_PHOTO_INPUT })
   }
   await setJobProgress(job, ctx.jobId, 10)
   const ramp = startProgressRamp(job, ctx.jobId, { start: 10, cap: 80 })

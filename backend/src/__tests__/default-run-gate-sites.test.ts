@@ -123,6 +123,7 @@ const NEVER_A_ROUTABLE_RUN: Readonly<Record<string, string>> = {
   "providers/kie/nb3-layer-decomposition.ts::*": "image layers only",
   "providers/kie/nb3-segment.ts::*": "image cutouts only",
   "providers/kie/seed3d-image.ts::*": "3D models only",
+  "providers/kie/seed3d-texture.ts::*": "3D models only",
   "providers/kie/nemotron-transcribe.ts::*": "transcription only",
   "providers/kie/suno-market.ts::*": "music only",
   "providers/kie/suno-separate-market.ts::*": "music stems only",

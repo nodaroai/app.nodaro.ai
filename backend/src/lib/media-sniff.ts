@@ -5,8 +5,11 @@
  * `outside-input-copy.ts`, which re-exports it, decided 2026-11-24).
  */
 
-/** The kind of file a lane expects. */
-export type SniffKind = "image" | "video" | "audio"
+/**
+ * The kind of file a lane expects. `model` is a 3D model in one binary file:
+ * a GLB (binary glTF 2.0), the one 3D format read here (decided 2026-12-27).
+ */
+export type SniffKind = "image" | "video" | "audio" | "model"
 
 
 /** ISO-BMFF brands of a still image (AVIF, HEIF): every other `ftyp` brand is an audio-or-video container. */
@@ -31,6 +34,10 @@ export function sniffInputType(head: Buffer, kind: SniffKind): { readonly ext: s
   const audio = kind === "audio"
   const video = kind === "video"
   const image = kind === "image"
+  // A GLB's 12-byte header: the magic "glTF", then its container version (2), little-endian.
+  if (kind === "model") {
+    return head.length >= 12 && ascii(0, 4) === "glTF" && head.readUInt32LE(4) === 2 ? { ext: "glb", contentType: "model/gltf-binary" } : undefined
+  }
   if (head.length >= 12 && ascii(4, 8) === "ftyp") {
     const brand = ascii(8, 12)
     if (AVIF_BRANDS.has(brand)) return image ? { ext: "avif", contentType: "image/avif" } : undefined

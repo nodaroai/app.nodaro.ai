@@ -403,6 +403,7 @@ const HANDLE_LABELS_JA: Record<string, string> = {
   "Top photo": "上からの写真",
   "Bottom photo": "下からの写真",
   "3D model": "3Dモデル",
+  "Textured 3D model": "テクスチャ付き3Dモデル",
   "Objects": "オブジェクト",
   "Product image 1": "商品画像 1",
   "Product image 2": "商品画像 2",

@@ -586,6 +586,7 @@ Helpers for debugging and workflow organization.
 | [Split into Layers](./ai-image/split-into-layers.md) | Split one image into a base picture and separate layers, each element on its own transparent PNG, with each layer's name, description, position box and stacking order. | Pull a picture apart into its elements — each on its own transparent PNG, with its name, position box and stacking order — to edit, animate or recompose them one by one |
 | [Remove FX](./suno-music/suno-remove-fx.md) | Remove reverb, delay and other effects from one audio track (a vocal or an instrument) and get it back dry. Each run returns two dry files. | Clean a vocal or an instrument track of its reverb, delay and other effects before mixing, re-processing or layering it |
 | [Suno Speech](./suno-music/suno-speech.md) | Generate spoken audio with Suno Speech: from a one-line brief (Suno writes and performs the script) or from your own script with tone, variety, voice gender and optional background music. Returns two takes. | Voice a scene in Suno's expressive speech — from a one-line brief it scripts itself, or from your own words with a tone, a voice and optional background music |
+| [Texture a Mesh](./composition/texture-a-mesh.md) | Paint a texture onto a 3D model (a GLB file) from one to six photos of the same object, and get the textured model back as a 3D file: GLB, OBJ, USD, USDZ, FBX or 3MF (Seed3D 3.0). | Paint a texture onto a 3D model from photos of the same object, and download the textured model |
 <!-- gen:units end -->
 
 ---
