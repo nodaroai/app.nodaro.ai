@@ -8341,7 +8341,7 @@ function h3PicturesOf(
   if (id === undefined) return undefined
   const { provider } = videoNodeAsRun(withWiredSettings(node, nodes, edges)).data ?? {}
   // A model that only the run knows may be this one.
-  const models = [provider, ...getEffectiveProviders(data ?? {}), ...groups(id).flatMap(({ settings, rest }) => [...("provider" in settings ? [settings.provider] : []), ...(rest?.settings.provider ?? [])].map((model) => model ?? MINIMAX_H3_ID))]
+  const models = [provider, ...(getEffectiveProviders(data ?? {}) ?? []), ...groups(id).flatMap(({ settings, rest }) => [...("provider" in settings ? [settings.provider] : []), ...(rest?.settings.provider ?? [])].map((model) => model ?? MINIMAX_H3_ID))]
   if (!models.some((model) => typeof model === "string" && isMinimaxH3Provider(model))) return undefined
   const given = filledIds(prices)
   return minimaxH3PicturesByRow({ ...node, data: { ...data, provider: MINIMAX_H3_ID } }, nodes, listingGateEdges(edges), {
