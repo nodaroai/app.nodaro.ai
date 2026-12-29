@@ -521,7 +521,10 @@ generic `lipSync()` / `buildLipSyncInput`, shaped by its config:
   measures THE ENCODE (read as MP3 only), and refuses (deterministic) one that
   plays past the held seconds (or the padded 4 s) by more than
   `LIP_SYNC_ENCODE_TOLERANCE_SEC`, or that is 15 MB or more. The MP3 of the PCM
-  decodes back to exactly its sample count; `lip-sync-audio-parity.test.ts`
+  decodes back to exactly the samples it was made from. For a length ffmpeg
+  would write a few samples too long, the PCM is first made up to 46 samples
+  (about a millisecond) shorter (`wholeMp3Samples`), so the copy never plays
+  past the length that was counted. `lip-sync-audio-parity.test.ts`
   holds the price check's count EQUAL to the samples sent, on files that change
   format mid-stream too. Only the encode, stored in the job's scratch folder
   (`lip-sync-prepared`), is sent. Never trimmed.
