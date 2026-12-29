@@ -16,7 +16,9 @@ The YouTube Upload node uploads video content from your workflow to a connected 
 | Category | selector | `22` (People & Blogs) | The video's YouTube category. |
 | Made for kids | toggle | off | Turn on when the video is directed at children. |
 | Label as AI-generated | toggle | on | Tells YouTube that the video holds realistic content made or altered with AI. Turn it off when it does not. |
-| Caption | string | `""` | Additional caption text. Maximum 5,000 characters. |
+| Paid promotion (disclosure) | toggle | off | Turn it on when you were paid, or given a product or a perk, for this post. YouTube shows viewers its own notice. It buys no ad. |
+| Thumbnail | picture | none | The picture YouTube shows for the video. Without one YouTube picks a frame. Not offered for a Short. |
+| Caption | string | `""` | The description, when no separate one is set. Maximum 5,000 characters. |
 | Connection | selector | none | Connected YouTube account (configured in Integrations). |
 
 ### Content Specifications
@@ -50,5 +52,6 @@ None. This is a terminal output node.
 - OAuth tokens are encrypted at rest using AES-256-GCM.
 - The node is done once YouTube has received the whole video. YouTube then keeps processing it, so it can take a few minutes to be watchable.
 - YouTube does not allow `<` and `>` in a title or a description, so they are removed. A title over 100 characters is shortened.
-- Videos can be up to 500 MB.
+- Videos can be up to 500 MB here. A post scheduled on the calendar takes a video of up to 5 GB.
+- YouTube takes a thumbnail only from a channel with a verified phone number. When it refuses one, the video is still published and the step says so.
 - One YouTube account can be connected per user.

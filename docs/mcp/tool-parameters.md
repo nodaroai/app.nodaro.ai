@@ -2937,6 +2937,17 @@ Needs `assets:write`.
 |---|---|---|---|
 | `object_id` | string | yes | The object id (uuid). |
 
+## `recommend_social_times`
+
+Needs `assets:read`.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `accounts` | string[] | yes | From 1 to 30 items. |
+| `audience` | string |  | Where the audience is: a country code (FR), or a state in the US, Canada, Australia or Brazil (US-TX). Default: the account's own, else US-NY. At most 6 characters. |
+| `vertical` | boolean |  | The video is vertical: on YouTube a Short has other hours. |
+| `post_id` | string |  | A saved post being moved, with its one account. |
+
 ## `reduce`
 
 Needs `workflows:execute`.
@@ -3234,9 +3245,18 @@ Needs `workflows:execute` and `assets:read`.
 | `image_url` | string (URL) |  | A picture in the user's Nodaro library, instead of a video. |
 | `vertical` | boolean |  | The video is vertical: on YouTube it becomes a Short. |
 | `title` | string |  | YouTube title; default: the first line of the text. At most 100 characters. |
+| `youtube_description` | string |  | Default: the text. At most 5000 characters. |
+| `thumbnail_url` | string (URL) |  | YouTube thumbnail: a picture in the user's Nodaro library. Not for a Short. |
 | `youtube_privacy` | string |  | Default public. One of `public`, `unlisted`, `private`. |
 | `ai_generated` | boolean |  | Label it as made with AI on YouTube, X, Instagram and Facebook reels. Default true. |
+| `paid_promotion` | boolean |  | Disclose a paid promotion on YouTube and X: only when the user said they were paid for it. |
+| `instagram_collaborators` | string[] |  | Instagram usernames to invite to share the post: only ones the user named. At most 3 items. |
+| `link_url` | string (URL) |  | LinkedIn, without a file: show a card of this page. |
+| `first_comment` | string |  | X and LinkedIn: a comment added under the post once it is out. X charges it as another post. At most 1250 characters. |
+| `first_comment_delay_minutes` | integer |  | Counted from when the post goes out. Default 0. From 0 to 43200. |
 | `scheduled_at` | string |  | ISO 8601 with the user's own UTC offset. A draft may leave it out. |
+| `recommended_time` | boolean |  | Instead of scheduled_at: each account gets its own recommended time (see recommend_social_times). |
+| `audience` | string |  | Where the audience is: a country code (FR), or a state in the US, Canada, Australia or Brazil (US-TX). Default: the account's own, else US-NY. At most 6 characters. |
 | `schedule` | boolean |  | Default false (a draft). Set true ONLY when the user asked for this exact post to go out at this time: it publishes publicly by itself and is charged credits then. |
 
 ## `scan_competitor`

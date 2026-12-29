@@ -52,6 +52,9 @@ import { watchShareLocaleColumn } from "./lib/share-links/locale-column.js"
 import { watchFavoritesTables } from "./lib/favorites-tables.js"
 import { watchViewLinksTable } from "./lib/workflow-view/table.js"
 import { watchSocialCalendar } from "./lib/social-calendar-column.js"
+import { watchSocialAutoAccept } from "./lib/social-auto-accept-column.js"
+import { watchSocialPostTimes } from "./lib/social-post-times-column.js"
+import { startInstagramAutoAcceptCron, stopInstagramAutoAcceptCron } from "./lib/instagram-auto-accept-cron.js"
 import { ensureStorageBucket } from "./lib/storage.js"
 import { logStorageDeletesAtBoot } from "./lib/storage-deletes-setting.js"
 import { providerDetailsBootLine } from "./lib/provider-details.js"
@@ -247,6 +250,8 @@ async function main() {
   watchViewLinksTable()
   // And the social calendar's columns (migration 999018, lib/social-calendar-column.ts).
   watchSocialCalendar()
+  watchSocialAutoAccept()
+  watchSocialPostTimes()
 
   // The shared Voice Library (≈21,700 voices over ≈220 pages, what the facet
   // counts read): adopt the Redis snapshot, or start the one walk per
@@ -293,6 +298,7 @@ async function main() {
   // Not edition-gated — scheduling works on self-host too (credit calls
   // inside the worker no-op when !hasCredits()).
   startScheduledPostsCron()
+  startInstagramAutoAcceptCron()
   const socialPublishWorker = createSocialPublishWorker()
   console.log("[social-publish] Worker started in-process")
 
@@ -419,6 +425,7 @@ async function main() {
       stopServerOccupancy()
       stopLaneHistory?.()
       stopScheduledPostsCron()
+      stopInstagramAutoAcceptCron()
       stopRecastDriverCron()
       stopCompetitorScanCron()
       stopTrendRadarCron()

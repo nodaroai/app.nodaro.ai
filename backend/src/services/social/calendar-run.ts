@@ -15,7 +15,7 @@ import {
   type DraftReason,
   type UsualHour,
 } from "./calendar-plan.js"
-import { ownMediaRefs, scheduledPostProblem, type ScheduledPostDraft } from "./schedule-post.js"
+import { ownMediaRefs, scheduledPostProblem, thumbnailProblem, type ScheduledPostDraft } from "./schedule-post.js"
 
 /**
  * One run of the Calendar step: a post for each chosen account, saved together.
@@ -92,6 +92,9 @@ async function planPost(body: SocialCalendarRunBody, asked: SocialCalendarAccoun
   const reason = body.mode === "auto" ? (draftReason(platform, body.text, account.reconnect_needed === true, asked.settings) ?? noClock) : null
   const media = file ? await ownMediaRefs(userId, [{ type: file.type, url: file.url }]) : []
   if (!Array.isArray(media)) throw new DeterministicJobError("A connected file is not in your library. Upload it first.")
+  if (platform === "youtube" && (await thumbnailProblem(userId, asked.settings?.thumbnailUrl))) {
+    throw new DeterministicJobError("The YouTube thumbnail is not in your library. Upload it first.")
+  }
   const clock = { zone: validTimeZone(body.timeZone), now: Date.now() }
   const rowAs = (status: "draft" | "queued"): PlannedPost["row"] => ({
     connection_id: account.id,

@@ -11003,8 +11003,16 @@ function executeNodeCore(
         privacy: d.privacy,
         tiktok: isTiktokPost(runType, d.platform) ? d.tiktok : undefined,
         aiGenerated: d.aiGenerated,
+        paidPromotion: d.platform === "youtube" || d.platform === "x" ? d.paidPromotion : undefined,
         madeForKids: d.madeForKids,
         categoryId: d.categoryId,
+        thumbnailUrl: d.platform === "youtube" && action !== "upload-short" ? d.youtubeThumbnailUrl : undefined,
+        collaborators: d.platform === "instagram" && action !== "post-story" ? d.collaborators : undefined,
+        replySettings: d.platform === "x" ? d.replySettings : undefined,
+        linkUrl: d.platform === "linkedin" && action === "post-text" ? d.linkUrl : undefined,
+        ...((d.platform === "x" || d.platform === "linkedin") && d.firstComment
+          ? { firstComment: d.firstComment, firstCommentDelayMinutes: d.firstCommentDelayMinutes }
+          : {}),
         chatId: d.chatId,
       }).then(
         (result) => {

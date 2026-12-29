@@ -30,6 +30,11 @@ export interface SocialConnection {
   reconnect_needed: boolean | null
   is_default: boolean | null
   posting_hours?: PostingHour[] | null
+  /** Instagram usernames whose invitations to a shared post this account accepts by itself. */
+  collab_accept_from?: string[] | null
+  /** The country its posts were last given a recommended time for (ISO 3166-1 alpha-2, or a state such as `US-TX`), and its time zone. */
+  audience_country?: string | null
+  audience_timezone?: string | null
 }
 
 /** A network this deployment knows; one it has no credentials for is listed with `available: false`. */
@@ -57,6 +62,12 @@ export interface TiktokPostSettings {
   yourBrand?: boolean
   brandedContent?: boolean
   aiGenerated?: boolean
+  /** A video's cover: the moment of the video it shows, in milliseconds. */
+  coverMs?: number
+  /** A picture post's title, up to 90 characters. */
+  title?: string
+  /** A picture post's description, up to 4,000 characters. Default: the post's caption. */
+  description?: string
 }
 
 export interface ScheduledPostContent {
@@ -67,12 +78,29 @@ export interface ScheduledPostContent {
   privacy?: "private" | "unlisted" | "public"
   tiktok?: TiktokPostSettings
   aiGenerated?: boolean
+  /** YouTube and X: disclose that the post is a paid promotion. */
+  paidPromotion?: boolean
   madeForKids?: boolean
   /** YouTube's category number, as text. */
   categoryId?: string
+  /** YouTube: the picture shown for the video, a file in your library. `null` takes a saved one off. */
+  thumbnailUrl?: string | null
+  /** Instagram image, reel and carousel posts: up to 3 usernames invited to share the post. It shows on their profile once they accept. */
+  collaborators?: string[]
+  /** X: who can reply. Default: everyone. */
+  replySettings?: "everyone" | "following" | "mentionedUsers" | "verified" | "subscribers"
+  /** LinkedIn, on a post without media: the page to show a card of. `null` takes a saved one off. */
+  linkUrl?: string | null
+  /** X and LinkedIn: a comment added under the post once it is out. On X it is charged as another post. */
+  firstComment?: string
+  /** Whole minutes from the moment the post goes out until its first comment does: 0 (default) to 43200. */
+  firstCommentDelayMinutes?: number
   chatId?: string
   parseMode?: "Markdown" | "HTML"
 }
+
+/** How a post's time was chosen. */
+export type PostTimeChoice = "now" | "usual" | "manual" | "recommended_48h" | "recommended_week"
 
 export interface SaveScheduledPostInput extends ScheduledPostContent {
   connectionId: string
@@ -82,19 +110,40 @@ export interface SaveScheduledPostInput extends ScheduledPostContent {
   scheduledAt?: string | null
   /** `queued` (the server's default) publishes by itself at `scheduledAt`; `draft` never does. */
   status?: "queued" | "draft"
+  /**
+   * How `scheduledAt` was chosen; kept with the post. Default: `manual`.
+   * `recommended_48h`, and `recommended_week` for another day's recommended
+   * time, need `audienceCountry` and are checked again: a time that passed or was taken since answers `409 time_taken`.
+   */
+  timeChoice?: PostTimeChoice
+  /** The country the post is timed for (ISO 3166-1 alpha-2, or a state such as `US-TX`). */
+  audienceCountry?: string
 }
 
 export type UpdateScheduledPostInput = Partial<SaveScheduledPostInput>
 
-/** A post on the calendar, as the API answers it. */
+/** What the calendar entry of a first comment holds. */
+export interface FirstCommentContent {
+  commentText: string
+  /** The network's id of the post it goes under. */
+  targetPostId: string
+  parentPostUrl?: string
+  /** The calendar entry of that post, when it had one. */
+  parentPostId?: string
+}
+
+/**
+ * A post on the calendar, as the API answers it. A `first-comment` entry is made
+ * by the server when its post goes out; it can be cancelled, not edited.
+ */
 export interface ScheduledPost {
   id: string
   user_id: string
   /** Null once the account was disconnected. */
   connection_id: string | null
   platform: string
-  action: SocialPostAction
-  payload: ScheduledPostContent
+  action: SocialPostAction | "first-comment"
+  payload: ScheduledPostContent & Partial<FirstCommentContent>
   media: Array<{ type: "photo" | "video"; r2Key: string }>
   scheduled_at: string | null
   status: ScheduledPostStatus
@@ -109,6 +158,38 @@ export interface ScheduledPost {
   group_id?: string | null
   account_name?: string | null
   account_avatar_url?: string | null
+  audience_country?: string | null
+  audience_timezone?: string | null
+  time_choice?: PostTimeChoice | (string & {}) | null
+  /** Of a recommended time: the weekly slot it came from, and the version of the table that held it. */
+  recommended_slot?: string | null
+  slot_table_version?: string | null
+}
+
+/** A country, or a state of a country with several clocks (`US-TX`), a time can be recommended for, and the time zone its hours are read in. */
+export interface AudienceCountry {
+  code: string
+  timeZone: string
+}
+
+export interface RecommendedTimeInput {
+  /** Where the audience is (ISO 3166-1 alpha-2, or a state such as `US-TX`). */
+  country: string
+  /** What will be posted: a Short and a long YouTube video have different hours. */
+  action: SocialPostAction
+  /** A saved post being changed: its own time is not in its way. */
+  postId?: string
+}
+
+/** A starting point from published studies, not a promise of results. */
+export interface RecommendedTime {
+  scheduledAt: string
+  timeZone: string
+  /** False when nothing was free in the next 48 hours, so it is further away. */
+  withinHorizon: boolean
+  /** The best time on each day of the coming week that has one, this one included. Save another day's with `timeChoice: "recommended_week"`. */
+  days: string[]
+  tableVersion: string
 }
 
 export interface ListScheduledPostsParams {
@@ -120,6 +201,13 @@ export interface ListScheduledPostsParams {
   undated?: boolean
   /** 1-1000, default 200. */
   limit?: number
+}
+
+/** An invitation to share someone else's Instagram post. */
+export interface CollabInvite {
+  id: string
+  /** The username of the account that sent it. */
+  from: string
 }
 
 /**
@@ -145,6 +233,32 @@ export class SocialResource {
   /** `PUT /v1/social/connections/:id/posting-hours` → the account's usual hours; an empty list clears them. Nothing publishes because of them. */
   async setPostingHours(connectionId: string, postingHours: PostingHour[]): Promise<void> {
     await this.client.request("PUT", `/v1/social/connections/${encodeURIComponent(connectionId)}/posting-hours`, { body: { postingHours } })
+  }
+
+  /** `GET /v1/social/connections/:id/collab-invites` → invitations to share someone else's Instagram post that wait for an answer. */
+  async collabInvites(connectionId: string): Promise<CollabInvite[]> {
+    return (await this.client.request<{ invites: CollabInvite[] }>("GET", `/v1/social/connections/${encodeURIComponent(connectionId)}/collab-invites`)).invites
+  }
+
+  /** `POST /v1/social/connections/:id/collab-invites/:inviteId` → accept (the post shows on this account's profile too) or decline. */
+  async answerCollabInvite(connectionId: string, inviteId: string, accept: boolean): Promise<void> {
+    await this.client.request("POST", `/v1/social/connections/${encodeURIComponent(connectionId)}/collab-invites/${encodeURIComponent(inviteId)}`, { body: { accept } })
+  }
+
+  /** `PUT /v1/social/connections/:id/collab-auto-accept` → accept invitations from these usernames without asking; an empty list stops it. */
+  async setCollabAutoAccept(connectionId: string, usernames: string[]): Promise<void> {
+    await this.client.request("PUT", `/v1/social/connections/${encodeURIComponent(connectionId)}/collab-auto-accept`, { body: { usernames } })
+  }
+
+  /** `GET /v1/social/audience-countries` → every country a time can be recommended for, and the states of the United States, Canada, Australia and Brazil. */
+  async audienceCountries(): Promise<AudienceCountry[]> {
+    return (await this.client.request<{ countries: AudienceCountry[] }>("GET", "/v1/social/audience-countries")).countries
+  }
+
+  /** `GET /v1/social/connections/:id/recommended-time` → a time for the account's next post, in its audience's day and at least 4 hours from its other posts; null when the week has none. Nothing is saved. */
+  async recommendedTime(connectionId: string, { country, action, postId }: RecommendedTimeInput): Promise<RecommendedTime | null> {
+    const path = `/v1/social/connections/${encodeURIComponent(connectionId)}/recommended-time`
+    return (await this.client.request<{ recommendation: RecommendedTime | null }>("GET", path, { query: { country, action, postId } })).recommendation
   }
 
   /** `GET /v1/social/scheduled-posts` → drafts, waiting posts and past ones, earliest first. */

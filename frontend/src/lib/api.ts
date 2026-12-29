@@ -10433,11 +10433,18 @@ export async function socialPublishApi(params: {
   privacy?: string
   tiktok?: import("@/lib/tiktok-post").TiktokPostSettings
   aiGenerated?: boolean
+  paidPromotion?: boolean
   madeForKids?: boolean
   categoryId?: string
+  thumbnailUrl?: string
+  collaborators?: readonly string[]
+  replySettings?: string
+  linkUrl?: string
+  firstComment?: string
+  firstCommentDelayMinutes?: number
   chatId?: string
   parseMode?: string
-}): Promise<{ jobId: string; success: boolean; platformPostId?: string; platformPostUrl?: string }> {
+}): Promise<{ jobId: string; success: boolean; platformPostId?: string; platformPostUrl?: string; warning?: string }> {
   const body: Record<string, unknown> = { platform: params.platform, action: params.action }
   if (params.connectionId) body.connectionId = params.connectionId
   if (params.mediaUrl) body.mediaUrl = params.mediaUrl
@@ -10449,8 +10456,15 @@ export async function socialPublishApi(params: {
   if (params.privacy) body.privacy = params.privacy
   if (params.tiktok) body.tiktok = params.tiktok
   if (params.aiGenerated !== undefined) body.aiGenerated = params.aiGenerated
+  if (params.paidPromotion) body.paidPromotion = true
   if (params.madeForKids !== undefined) body.madeForKids = params.madeForKids
   if (params.categoryId) body.categoryId = params.categoryId
+  if (params.thumbnailUrl) body.thumbnailUrl = params.thumbnailUrl
+  if (params.collaborators?.length) body.collaborators = params.collaborators
+  if (params.replySettings) body.replySettings = params.replySettings
+  if (params.linkUrl) body.linkUrl = params.linkUrl
+  if (params.firstComment) body.firstComment = params.firstComment
+  if (params.firstCommentDelayMinutes) body.firstCommentDelayMinutes = params.firstCommentDelayMinutes
   if (params.chatId) body.chatId = params.chatId
   if (params.parseMode) body.parseMode = params.parseMode
 

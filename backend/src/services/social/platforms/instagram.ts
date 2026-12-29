@@ -26,16 +26,20 @@ export interface InstagramHost {
    * so this is per-host rather than a combined `fields=` list.
    */
   readonly postUrlField: "shortcode" | "permalink"
+  /** Whether a post here can invite accounts to share it: Meta documents it for Facebook Login. */
+  readonly invites: boolean
 }
 
 export const FACEBOOK_GRAPH_HOST: InstagramHost = {
   graph: "https://graph.facebook.com/v25.0",
   postUrlField: "shortcode",
+  invites: true,
 }
 
 export const INSTAGRAM_GRAPH_HOST: InstagramHost = {
   graph: "https://graph.instagram.com/v25.0",
   postUrlField: "permalink",
+  invites: false,
 }
 
 /**
@@ -101,6 +105,16 @@ function clampToDeadline(budgetMs: number, deadlineMs: number | undefined): numb
 /** Instagram's "AI info" label. It goes on the post itself: Meta refuses it on a carousel's items. */
 const aiLabel = (request: PublishRequest): Record<string, unknown> => (request.aiGenerated === false ? {} : { is_ai_generated: true })
 
+/** The accounts invited to share the post. Like the label, it goes on the post itself, never on a carousel's items. */
+function invitations(host: InstagramHost, request: PublishRequest): Record<string, unknown> {
+  if (!request.collaborators?.length) return {}
+  if (!host.invites) {
+    throw new BadBodyError("Only an Instagram account connected through Facebook can invite collaborators. Nothing was posted.")
+  }
+  if (request.action === "post-story") throw new BadBodyError("An Instagram story cannot invite collaborators. Nothing was posted.")
+  return { collaborators: request.collaborators }
+}
+
 export function createInstagramPublisher(host: InstagramHost): PlatformPublisher {
   return {
     async publish(accessToken: string, request: PublishRequest, metadata: Record<string, unknown>): Promise<PublishResult> {
@@ -109,9 +123,10 @@ export function createInstagramPublisher(host: InstagramHost): PlatformPublisher
 
       const { action, caption, mediaUrl } = request
       const deadlineMs = readDeadlineMs(metadata)
+      const invites = invitations(host, request)
 
       if (action === "post-image" || action === "post-reel" || action === "post-story") {
-        const containerParams: Record<string, unknown> = { access_token: accessToken, ...aiLabel(request) }
+        const containerParams: Record<string, unknown> = { access_token: accessToken, ...aiLabel(request), ...invites }
         if (action === "post-image") {
           containerParams.image_url = mediaUrl!
           if (caption) containerParams.caption = caption
@@ -171,6 +186,7 @@ export function createInstagramPublisher(host: InstagramHost): PlatformPublisher
             media_type: "CAROUSEL",
             children: itemIds,
             ...aiLabel(request),
+            ...invites,
             ...(caption ? { caption } : {}),
           },
           "carousel container creation failed",

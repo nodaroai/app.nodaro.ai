@@ -11510,6 +11510,11 @@ node with `client.nodes`.
 networks(): Promise<SocialNetwork[]>
 connections(): Promise<SocialConnection[]>
 setPostingHours(connectionId: string, postingHours: PostingHour[]): Promise<void>
+collabInvites(connectionId: string): Promise<CollabInvite[]>
+answerCollabInvite(connectionId: string, inviteId: string, accept: boolean): Promise<void>
+setCollabAutoAccept(connectionId: string, usernames: string[]): Promise<void>
+audienceCountries(): Promise<AudienceCountry[]>
+recommendedTime(connectionId: string, input: { country, action, postId? }): Promise<RecommendedTime | null>
 posts(params?: ListScheduledPostsParams): Promise<ScheduledPost[]>
 savePost(input: SaveScheduledPostInput): Promise<ScheduledPost>
 savePosts(posts: SaveScheduledPostInput[]): Promise<{ groupId: string; scheduledPosts: ScheduledPost[] }>
@@ -11522,6 +11527,11 @@ cancelPost(id: string): Promise<void>
 | `networks()` | `GET /v1/social/providers` |
 | `connections()` | `GET /v1/social/connections` |
 | `setPostingHours()` | `PUT /v1/social/connections/:id/posting-hours` |
+| `collabInvites()` | `GET /v1/social/connections/:id/collab-invites` |
+| `answerCollabInvite()` | `POST /v1/social/connections/:id/collab-invites/:inviteId` |
+| `setCollabAutoAccept()` | `PUT /v1/social/connections/:id/collab-auto-accept` |
+| `audienceCountries()` | `GET /v1/social/audience-countries` |
+| `recommendedTime()` | `GET /v1/social/connections/:id/recommended-time` |
 | `posts()` | `GET /v1/social/scheduled-posts` |
 | `savePost()` | `POST /v1/social/scheduled-posts` |
 | `savePosts()` | `POST /v1/social/scheduled-posts/batch` (up to 30, all saved or none) |

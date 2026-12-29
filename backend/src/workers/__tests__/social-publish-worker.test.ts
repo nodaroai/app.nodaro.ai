@@ -9,6 +9,7 @@ vi.mock("../../lib/supabase.js", () => ({
   supabase: {
     from(table: string) {
       const b: Record<string, unknown> = {}
+      let patching = false
       Object.assign(b, {
         select: () => b,
         eq: () => b,
@@ -18,11 +19,12 @@ vi.mock("../../lib/supabase.js", () => ({
           ),
         insert: () => b,
         update: (patch: Record<string, unknown>) => {
+          patching = true
           if (table === "scheduled_posts") rowUpdates.push(patch)
           if (table === "jobs") jobUpdates.push(patch)
           return b
         },
-        then: (resolve: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(resolve),
+        then: (resolve: (v: unknown) => unknown) => Promise.resolve({ data: patching ? [{ id: "taken" }] : [], error: null }).then(resolve),
       })
       return b
     },
@@ -31,8 +33,10 @@ vi.mock("../../lib/supabase.js", () => ({
 
 let lockAvailable = true
 const releaseMock = vi.fn()
+const stopKeepingMock = vi.fn()
 vi.mock("../../services/social/connection-lock.js", () => ({
   acquireConnectionLock: async () => (lockAvailable ? "lock-token" : null),
+  keepConnectionLock: () => stopKeepingMock,
   releaseConnectionLock: (...args: unknown[]) => releaseMock(...args),
 }))
 
@@ -167,13 +171,30 @@ describe("processScheduledPost", () => {
   })
 
   it("hands on what the person declared about the video", async () => {
-    const said = { aiGenerated: false, madeForKids: true, categoryId: "27" }
+    const said = { aiGenerated: false, paidPromotion: true, madeForKids: true, categoryId: "27", thumbnailUrl: "https://cdn.test/t.png" }
     scheduledRow = baseRow({ payload: { caption: "hi", ...said } })
     executeMock.mockResolvedValue({ connectionId: "c1", platformPostId: "pp", platformPostUrl: "https://x/pp" })
 
     await processScheduledPost(fakeJob())
 
     expect(executeMock).toHaveBeenCalledWith(expect.objectContaining({ request: expect.objectContaining(said) }))
+  })
+
+  it("keeps a warning on the published post, where the person reads it", async () => {
+    scheduledRow = baseRow()
+    executeMock.mockResolvedValue({ connectionId: "c1", platformPostId: "pp", warning: "no thumbnail" })
+    await processScheduledPost(fakeJob())
+    expect(rowUpdates.at(-1)).toMatchObject({ status: "published", last_error: "no thumbnail" })
+    expect(jobUpdates.at(-1)).toMatchObject({ status: "completed", output_data: { warning: "no thumbnail" } })
+  })
+
+  it("stops renewing the connection lock, published or not", async () => {
+    stopKeepingMock.mockClear()
+    scheduledRow = baseRow()
+    executeMock.mockResolvedValueOnce({ connectionId: "c1" }).mockRejectedValueOnce(new BadBodyError("no"))
+    await processScheduledPost(fakeJob())
+    await expect(processScheduledPost(fakeJob())).rejects.toThrow("no")
+    expect(stopKeepingMock).toHaveBeenCalledTimes(2)
   })
 
   it("names its job to the executor, so a resized photo is stored in that job's scratch folder", async () => {

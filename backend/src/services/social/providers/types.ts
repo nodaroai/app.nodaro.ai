@@ -164,6 +164,12 @@ export interface SocialProvider {
    * posting screen show it (TikTok). Read live: it is never cached.
    */
   creatorInfo?(accessToken: string): Promise<TiktokCreatorInfo>
+  /**
+   * End the access at the network when the user disconnects, given the refresh
+   * token (or the access token when there is none). It ends every grant that
+   * account gave this app. Throws when the network refuses.
+   */
+  revokeAccess?(token: string): Promise<void>
   readonly publisher: PlatformPublisher
 }
 

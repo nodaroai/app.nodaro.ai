@@ -2440,7 +2440,7 @@ export function buildNodeOutputFromJobData(
     const postUrl = typeof outputData.platformPostUrl === "string" && outputData.platformPostUrl ? outputData.platformPostUrl : undefined
     if (postUrl !== undefined || postId !== undefined) {
       output.text = postUrl ?? postId
-      output.json = { platformPostId: postId ?? null, platformPostUrl: postUrl ?? null }
+      output.json = { platformPostId: postId ?? null, platformPostUrl: postUrl ?? null, ...(typeof outputData.warning === "string" ? { warning: outputData.warning } : {}) }
     }
   }
 

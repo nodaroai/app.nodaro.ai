@@ -292,7 +292,7 @@ describe("buildSyncHttpBody — field shape matches route Zod schemas", () => {
     })
 
     it("hands on what the person declared about a YouTube video", () => {
-      const said = { aiGenerated: false, madeForKids: true, categoryId: "27" }
+      const said = { aiGenerated: false, paidPromotion: true, madeForKids: true, categoryId: "27" }
       expect(buildSyncHttpBody(node("youtube-upload", said), {}, CTX)).toMatchObject(said)
     })
   })
