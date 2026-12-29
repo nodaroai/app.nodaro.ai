@@ -1342,6 +1342,8 @@
         "backend/src/nodes/suno-remove-fx/price.ee.ts",
         "backend/src/nodes/suno-speech/descriptor.generated.ts",
         "backend/src/nodes/suno-speech/price.ee.ts",
+        "backend/src/nodes/texture-a-mesh/descriptor.generated.ts",
+        "backend/src/nodes/texture-a-mesh/price.ee.ts",
         "backend/src/nodes/tighten-episode/descriptor.generated.ts",
         "backend/src/nodes/tighten-episode/price.ee.ts",
         "backend/src/nodes/tighten-episode/use-case.ts",

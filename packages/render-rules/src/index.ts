@@ -1293,6 +1293,35 @@ export {
   type ImageModel3dTexture,
   type ImageModel3dView,
 } from "./image-model3d"
+// Texture a Mesh's model input, texture sizes, formats and credit ids (route, payload, stamp, worker, panel, Run, price.ee.ts).
+export {
+  MESH_TEXTURE_DEFAULT_FORMAT,
+  MESH_TEXTURE_DEFAULT_RESOLUTION,
+  MESH_TEXTURE_FORMATS,
+  MESH_TEXTURE_INPUT_FORMAT,
+  MESH_TEXTURE_LINK_MAX_BYTES,
+  MESH_TEXTURE_LINK_MAX_LENGTH,
+  MESH_TEXTURE_MODEL_FIELD,
+  MESH_TEXTURE_MODEL_INPUT,
+  MESH_TEXTURE_RESOLUTIONS,
+  meshTextureCreditId,
+  meshTextureCreditIds,
+  meshTextureFormat,
+  meshTextureHoldCreditId,
+  meshTextureLinkExtension,
+  meshTextureLinkProblem,
+  meshTextureModel,
+  meshTextureProblem,
+  meshTextureProblemPath,
+  meshTextureProblemText,
+  meshTextureResolution,
+  meshTextureRunSettings,
+  type MeshTextureFormat,
+  type MeshTextureModelProblem,
+  type MeshTextureProblem,
+  type MeshTextureResolution,
+  type MeshTextureRunSettings,
+} from "./mesh-texture"
 // Long Image's modes, sizes, picture inputs and credit ids (route, payload, worker, panel, Run, price.ee.ts).
 export {
   LONG_IMAGE_DEFAULT_LENGTH,

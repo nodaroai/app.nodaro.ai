@@ -401,6 +401,7 @@ const HANDLE_LABELS_DE: Record<string, string> = {
   "Top photo": "Foto von oben",
   "Bottom photo": "Foto von unten",
   "3D model": "3D-Modell",
+  "Textured 3D model": "Texturiertes 3D-Modell",
   "Objects": "Objekte",
   "Product image 1": "Produktbild 1",
   "Product image 2": "Produktbild 2",

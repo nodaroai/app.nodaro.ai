@@ -16,6 +16,7 @@ export const UNIT_CONTRACTS: ReadonlyArray<readonly [type: string, producer: "au
   ["merge-layers", "image"], // unit:merge-layers
   ["gif-to-video", "video"], // unit:gif-to-video
   ["image-to-3d", "model3d"], // unit:image-to-3d
+  ["texture-a-mesh", "model3d"], // unit:texture-a-mesh
   ["split-into-layers", "image"], // unit:split-into-layers
   ["segment-objects", "image"], // unit:segment-objects
   ["suno-remove-fx", "audio"], // unit:suno-remove-fx
@@ -66,6 +67,7 @@ export const UNIT_PRESENTS: ReadonlyArray<readonly [type: string, presents: "ima
   ["episode-chapters", "text"], // unit:episode-chapters
   ["clip-pack", "video"], // unit:clip-pack
   ["image-to-3d", "model3d"], // unit:image-to-3d
+  ["texture-a-mesh", "model3d"], // unit:texture-a-mesh
 ]
 
 // The outputs an "each" edge reads item by item when the unit ran once per item, and the pip an edge naming none reads (contract.fanOutEach) — producer-types.ts.

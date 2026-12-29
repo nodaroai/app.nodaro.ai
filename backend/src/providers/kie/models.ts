@@ -3629,6 +3629,28 @@ export const SEED3D_IMAGE_KIE_HUNDREDTHS = {
 } as const
 
 /**
+ * Seed3D 3.0's mesh texturing (the Texture a Mesh node): one 3D model, a GLB
+ * file, and one to six photos of the same object in; the model textured, as a
+ * temporary ZIP package, out. Sent directly by seed3d-texture.ts: no routing
+ * config of its own, so no menu offers it. `mesh_url` must be a direct link to
+ * a GLB (no ZIP package, no other 3D format). It takes no content-filter
+ * parameter. Unknown fields are refused, so the body is allow-listed. A failed
+ * task is not billed.
+ * Doc: https://docs.kie.ai/market/bytedance/seed3d-3-0-mesh-to-texture (read 2026-12-27).
+ */
+export const SEED3D_TEXTURE_WIRE_MODEL = "bytedance/seed3d-3-0-mesh-to-texture"
+export const SEED3D_TEXTURE_MODEL_KEY = "seed3d-3-mesh-to-texture"
+
+/**
+ * The provider's listed figure for one textured model, in hundredths of a KIE
+ * credit, by texture size (read 2026-12-27). The file format, the UV setting
+ * and the number of photos do not change it. A job's provider cost records the
+ * task's own figure when its record states one, else these
+ * (seed3d-texture.ts `seed3dTextureCostUsd`). Unmeasured on a real run.
+ */
+export const SEED3D_TEXTURE_KIE_HUNDREDTHS = { "4k": 5184, "8k": 7776 } as const
+
+/**
  * Kling 4.0's long image (the Long Image node): one very tall picture, a
  * webpage design or a product detail page. No routing config of its own —
  * long-image.ts sends it directly — so it is no image model any menu offers.

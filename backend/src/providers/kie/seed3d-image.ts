@@ -44,8 +44,17 @@ export interface Seed3dImageRequest {
   readonly geometryDetail?: ImageModel3dDetail
 }
 
-/** The model's key for each view. */
-const VIEW_KEYS: Readonly<Record<ImageModel3dView, string>> = {
+/**
+ * The provider documents no format or size for its photos beyond "a publicly
+ * accessible image", so each is sent as a PNG or JPEG of at most 10 MB — what
+ * every picture model on this provider takes — converted first when it is
+ * anything else (decided 2026-12-27, the conservative reading; unproven on a
+ * real run). The texturing model's photos are held to the same.
+ */
+export const SEED3D_PHOTO_INPUT = { acceptedFormats: new Set(["png", "jpeg"]), maxBytes: 10 * 1024 * 1024 } as const
+
+/** The model's key for each view (the texturing model, seed3d-texture.ts, names its photos the same). */
+export const SEED3D_VIEW_KEYS: Readonly<Record<ImageModel3dView, string>> = {
   front: "front_image_url",
   back: "back_image_url",
   left: "left_image_url",
@@ -54,14 +63,19 @@ const VIEW_KEYS: Readonly<Record<ImageModel3dView, string>> = {
   bottom: "bottom_image_url",
 }
 
+/** The photos given, each under the model's key for its view: only the ones set. */
+export function seed3dViewInputs(images: Partial<Record<ImageModel3dView, string>>): Record<string, string> {
+  const views = (Object.keys(SEED3D_VIEW_KEYS) as ImageModel3dView[]).flatMap((view) => {
+    const url = images[view]
+    return typeof url === "string" && url !== "" ? [[SEED3D_VIEW_KEYS[view], url] as const] : []
+  })
+  return Object.fromEntries(views)
+}
+
 /** The request body's `input` (pure, allow-listed): every optional key only when set; no texture sends no resolution. */
 export function seed3dImageInput(req: Seed3dImageRequest): Record<string, unknown> {
-  const views = (Object.keys(VIEW_KEYS) as ImageModel3dView[]).flatMap((view) => {
-    const url = req.images[view]
-    return typeof url === "string" && url !== "" ? [[VIEW_KEYS[view], url] as const] : []
-  })
   return {
-    ...Object.fromEntries(views),
+    ...seed3dViewInputs(req.images),
     geometry_quality: req.quality,
     ...(req.faceCount !== undefined ? { face_count: req.faceCount } : {}),
     ...(req.geometryDetail !== undefined ? { geometry_detail: req.geometryDetail } : {}),
@@ -72,7 +86,7 @@ export function seed3dImageInput(req: Seed3dImageRequest): Record<string, unknow
 }
 
 /** What a run sends: its photos, and no text (the content check's request hook). */
-const SEED3D_IMAGE_SEND: KieSendCheck = { check: { texts: [], images: Object.values(VIEW_KEYS) } }
+const SEED3D_IMAGE_SEND: KieSendCheck = { check: { texts: [], images: Object.values(SEED3D_VIEW_KEYS) } }
 
 /**
  * How many times a task is polled before the run gives up (the client backs
@@ -99,7 +113,7 @@ const MODERATION_RE = /content moderation|flagged/i
 const MODERATION_MESSAGE = "The photos or the 3D model made from them were flagged by content moderation (for example a real person, or copyrighted or sensitive content). Try other photos."
 
 /** The model's moderation refusal as a content refusal in our own words; undefined for every other failure (the client's own error). */
-function moderationRefusal(failCode: string, failMsg: string): Error | undefined {
+export function seed3dModerationRefusal(failCode: string, failMsg: string): Error | undefined {
   if (!MODERATION_RE.test(failMsg)) return undefined
   return createUpstreamFailureError(`task failed: [${failCode}] ${failMsg}`, CONTEXT, {
     contentPolicy: true,
@@ -121,7 +135,7 @@ export async function runSeed3dImage(req: Seed3dImageRequest, reconcileOpts?: Re
       dimensions: { quality: req.quality, texture: req.texture, ...reconcileOpts?.dimensions },
     })
     await fireOnTaskCreated(reconcileOpts, taskId, "[KIE.ai Seed3D image]")
-    const { resultJson, providerMs, rawRecordInfo } = await pollKieTask(taskId, attempts, undefined, { onFail: moderationRefusal })
+    const { resultJson, providerMs, rawRecordInfo } = await pollKieTask(taskId, attempts, undefined, { onFail: seed3dModerationRefusal })
     return seed3dImageResultOf({ taskId, resultJson, kieCredits: kieTaskCreditsConsumed(rawRecordInfo), providerMs })
   })
 }

@@ -15,8 +15,8 @@
  *  - `nodes.run(type)` gets the slow limit exactly for the node types whose
  *    run route is marked.
  */
-import { readFileSync } from "node:fs"
-import { join } from "node:path"
+import { existsSync, readFileSync } from "node:fs"
+import { dirname, join } from "node:path"
 import { describe, it, expect, vi, beforeAll, afterAll } from "vitest"
 import type { FastifyInstance } from "fastify"
 import { NODE_RUN_ROUTES, nodeRunRoute } from "@nodaro/shared/nodes"
@@ -197,7 +197,9 @@ describe("a route file that can keep a request waiting", () => {
     const unmarked: string[] = []
     const callers = new Set<string>()
     for (const file of files) {
-      const source = readFileSync(join(SRC, file), "utf8")
+      // A node unit's route registers its quote.ts chain as its preHandlers: a wait in there is the route's.
+      const unitQuote = /^nodes\/[^/]+\/route(\.ee)?\.ts$/.test(file) ? join(SRC, dirname(file), "quote.ts") : undefined
+      const source = readFileSync(join(SRC, file), "utf8") + (unitQuote && existsSync(unitQuote) ? `\n${readFileSync(unitQuote, "utf8")}` : "")
       const call = SLOW_CALL.exec(source)
       if (!call) continue
       callers.add(file)

@@ -1,0 +1,329 @@
+{
+  "keys": {
+    "apiErr.startTextureMesh": {
+      "en": "Failed to start Texture a Mesh",
+      "de": "„Mesh texturieren“ konnte nicht gestartet werden",
+      "es": "No se pudo iniciar Texturizar una malla",
+      "he": "התחלת הוספת טקסטורה למודל נכשלה",
+      "ja": "「メッシュにテクスチャを付ける」を開始できませんでした",
+      "ko": "메시 텍스처 입히기를 시작하지 못했습니다",
+      "pt-br": "Não foi possível iniciar Texturizar uma malha"
+    },
+    "textureMesh.fileFormat": {
+      "en": "File format",
+      "de": "Dateiformat",
+      "es": "Formato de archivo",
+      "he": "פורמט הקובץ",
+      "ja": "ファイル形式",
+      "ko": "파일 형식",
+      "pt-br": "Formato do arquivo"
+    },
+    "textureMesh.hint": {
+      "en": "Connect a 3D model (a GLB file) and a front photo of the same object. Photos of its back, sides, top and bottom help paint the sides the front photo does not show.",
+      "de": "Verbinde ein 3D-Modell (eine GLB-Datei) und ein Foto desselben Objekts von vorn. Fotos von hinten, von den Seiten, von oben und von unten helfen, die Seiten zu bemalen, die das Foto von vorn nicht zeigt.",
+      "es": "Conecta un modelo 3D (un archivo GLB) y una foto frontal del mismo objeto. Las fotos de atrás, de los lados, de arriba y de abajo ayudan a pintar los lados que la foto frontal no muestra.",
+      "he": "חברו מודל תלת־ממד (קובץ GLB) ותמונה מלפנים של אותו אובייקט. תמונות מאחור, מהצדדים, מלמעלה ומלמטה עוזרות לצבוע את הצדדים שהתמונה מלפנים אינה מראה.",
+      "ja": "3Dモデル（GLB ファイル）と、同じ物体の正面の写真を接続してください。背面・側面・上面・底面の写真があると、正面の写真に写っていない面も塗れます。",
+      "ko": "3D 모델(GLB 파일)과 같은 물체의 정면 사진을 연결하세요. 뒷면, 옆면, 윗면, 아랫면 사진이 있으면 정면 사진에 보이지 않는 면도 칠할 수 있습니다.",
+      "pt-br": "Conecte um modelo 3D (um arquivo GLB) e uma foto frontal do mesmo objeto. Fotos de trás, dos lados, de cima e de baixo ajudam a pintar os lados que a foto frontal não mostra."
+    },
+    "textureMesh.meshUrl": {
+      "en": "Link to a 3D model",
+      "de": "Link zu einem 3D-Modell",
+      "es": "Enlace a un modelo 3D",
+      "he": "קישור למודל תלת־ממד",
+      "ja": "3Dモデルへのリンク",
+      "ko": "3D 모델 링크",
+      "pt-br": "Link para um modelo 3D"
+    },
+    "textureMesh.meshUrlHint": {
+      "en": "Optional. A link to a GLB file of up to {mb} MB, used when no 3D model is connected.",
+      "de": "Optional. Ein Link zu einer GLB-Datei mit bis zu {mb} MB, der verwendet wird, wenn kein 3D-Modell verbunden ist.",
+      "es": "Opcional. Un enlace a un archivo GLB de hasta {mb} MB, que se usa cuando no hay un modelo 3D conectado.",
+      "he": "אופציונלי. קישור לקובץ GLB של עד {mb} MB, שמשמש כשלא מחובר מודל תלת־ממד.",
+      "ja": "任意。最大 {mb} MB の GLB ファイルへのリンク。3Dモデルが接続されていないときに使われます。",
+      "ko": "선택 사항. 최대 {mb} MB의 GLB 파일 링크로, 3D 모델이 연결되지 않았을 때 사용됩니다.",
+      "pt-br": "Opcional. Um link para um arquivo GLB de até {mb} MB, usado quando nenhum modelo 3D está conectado."
+    },
+    "textureMesh.modelHint": {
+      "en": "The 3D model must be a GLB file. From Image to 3D: set its file format to GLB, and its Texture to None for a bare model to paint.",
+      "de": "Das 3D-Modell muss eine GLB-Datei sein. Aus „Bild zu 3D“: Stelle das Dateiformat auf GLB und die Textur auf Keine, um ein unbemaltes Modell zu erhalten.",
+      "es": "El modelo 3D debe ser un archivo GLB. Desde Imagen a 3D: pon el formato de archivo en GLB y la Textura en Ninguna para obtener un modelo sin pintar.",
+      "he": "מודל התלת־ממד חייב להיות קובץ GLB. מתוך תמונה לתלת־ממד: קבעו את פורמט הקובץ ל־GLB ואת הטקסטורה ללא, כדי לקבל מודל חשוף לצביעה.",
+      "ja": "3Dモデルは GLB ファイルである必要があります。「画像から3D」から使う場合は、ファイル形式を GLB に、テクスチャを「なし」にすると、塗る前の素のモデルになります。",
+      "ko": "3D 모델은 GLB 파일이어야 합니다. 이미지를 3D로에서 가져올 때는 파일 형식을 GLB로, 텍스처를 없음으로 하면 칠하기 전의 모델이 됩니다.",
+      "pt-br": "O modelo 3D precisa ser um arquivo GLB. A partir de Imagem para 3D: defina o formato do arquivo como GLB e a Textura como Nenhuma para obter um modelo sem pintura."
+    },
+    "textureMesh.packageHint": {
+      "en": "{format} is several files: you download them as one ZIP.",
+      "de": "{format} besteht aus mehreren Dateien: Du lädst sie als ein ZIP herunter.",
+      "es": "{format} son varios archivos: se descargan en un solo ZIP.",
+      "he": "{format} מורכב מכמה קבצים: מורידים אותם כקובץ ZIP אחד.",
+      "ja": "{format} は複数のファイルで構成され、1 つの ZIP としてダウンロードします。",
+      "ko": "{format}은(는) 여러 파일로 이루어져 있어 하나의 ZIP으로 내려받습니다.",
+      "pt-br": "{format} são vários arquivos: você os baixa em um único ZIP."
+    },
+    "textureMesh.pipBack": {
+      "en": "Back photo",
+      "de": "Foto von hinten",
+      "es": "Foto trasera",
+      "he": "תמונה מאחור",
+      "ja": "背面の写真",
+      "ko": "뒷면 사진",
+      "pt-br": "Foto de trás"
+    },
+    "textureMesh.pipBottom": {
+      "en": "Bottom photo",
+      "de": "Foto von unten",
+      "es": "Foto inferior",
+      "he": "תמונה מלמטה",
+      "ja": "下からの写真",
+      "ko": "아래쪽 사진",
+      "pt-br": "Foto de baixo"
+    },
+    "textureMesh.pipFront": {
+      "en": "Front photo",
+      "de": "Foto von vorn",
+      "es": "Foto frontal",
+      "he": "תמונה מלפנים",
+      "ja": "正面の写真",
+      "ko": "정면 사진",
+      "pt-br": "Foto frontal"
+    },
+    "textureMesh.pipLeft": {
+      "en": "Left photo",
+      "de": "Foto von links",
+      "es": "Foto izquierda",
+      "he": "תמונה משמאל",
+      "ja": "左側の写真",
+      "ko": "왼쪽 사진",
+      "pt-br": "Foto da esquerda"
+    },
+    "textureMesh.pipModel": {
+      "en": "3D model",
+      "de": "3D-Modell",
+      "es": "Modelo 3D",
+      "he": "מודל תלת־ממד",
+      "ja": "3Dモデル",
+      "ko": "3D 모델",
+      "pt-br": "Modelo 3D"
+    },
+    "textureMesh.pipModelOut": {
+      "en": "Textured 3D model",
+      "de": "Texturiertes 3D-Modell",
+      "es": "Modelo 3D texturizado",
+      "he": "מודל תלת־ממדי עם טקסטורה",
+      "ja": "テクスチャ付き3Dモデル",
+      "ko": "텍스처가 입혀진 3D 모델",
+      "pt-br": "Modelo 3D texturizado"
+    },
+    "textureMesh.pipRight": {
+      "en": "Right photo",
+      "de": "Foto von rechts",
+      "es": "Foto derecha",
+      "he": "תמונה מימין",
+      "ja": "右側の写真",
+      "ko": "오른쪽 사진",
+      "pt-br": "Foto da direita"
+    },
+    "textureMesh.pipTop": {
+      "en": "Top photo",
+      "de": "Foto von oben",
+      "es": "Foto superior",
+      "he": "תמונה מלמעלה",
+      "ja": "上からの写真",
+      "ko": "위쪽 사진",
+      "pt-br": "Foto de cima"
+    },
+    "textureMesh.preserveUv": {
+      "en": "UV layout",
+      "de": "UV-Layout",
+      "es": "Disposición UV",
+      "he": "פריסת UV",
+      "ja": "UV レイアウト",
+      "ko": "UV 레이아웃",
+      "pt-br": "Layout UV"
+    },
+    "textureMesh.preserveUvAuto": {
+      "en": "Automatic",
+      "de": "Automatisch",
+      "es": "Automático",
+      "he": "אוטומטי",
+      "ja": "自動",
+      "ko": "자동",
+      "pt-br": "Automático"
+    },
+    "textureMesh.preserveUvOff": {
+      "en": "Make a new one",
+      "de": "Ein neues erstellen",
+      "es": "Crear una nueva",
+      "he": "ליצור חדשה",
+      "ja": "新しく作る",
+      "ko": "새로 만들기",
+      "pt-br": "Criar um novo"
+    },
+    "textureMesh.preserveUvOn": {
+      "en": "Keep the model's own",
+      "de": "Das eigene des Modells behalten",
+      "es": "Conservar la del modelo",
+      "he": "לשמור את זו של המודל",
+      "ja": "モデルのものを保つ",
+      "ko": "모델의 것을 유지",
+      "pt-br": "Manter o do modelo"
+    },
+    "textureMesh.problemFrontMissing": {
+      "en": "Connect a front photo of the object.",
+      "de": "Verbinde ein Foto des Objekts von vorn.",
+      "es": "Conecta una foto frontal del objeto.",
+      "he": "חברו תמונה של האובייקט מלפנים.",
+      "ja": "物体の正面写真を接続してください。",
+      "ko": "물체의 정면 사진을 연결하세요.",
+      "pt-br": "Conecte uma foto frontal do objeto."
+    },
+    "textureMesh.problemModelEmpty": {
+      "en": "The 3D model input is wired, but it holds no GLB file: set the node before it to the GLB format and run it.",
+      "de": "Der 3D-Modell-Eingang ist verbunden, enthält aber keine GLB-Datei: Stelle den Knoten davor auf das GLB-Format und führe ihn aus.",
+      "es": "La entrada del modelo 3D está conectada, pero no contiene un archivo GLB: pon el nodo anterior en formato GLB y ejecútalo.",
+      "he": "קלט מודל התלת־ממד מחובר, אך אין בו קובץ GLB: קבעו את הרכיב שלפניו לפורמט GLB והריצו אותו.",
+      "ja": "3Dモデルの入力は接続されていますが、GLB ファイルがありません。前のノードの形式を GLB にして実行してください。",
+      "ko": "3D 모델 입력이 연결되어 있지만 GLB 파일이 없습니다. 앞 노드의 형식을 GLB로 하고 실행하세요.",
+      "pt-br": "A entrada do modelo 3D está conectada, mas não contém um arquivo GLB: defina o nó anterior para o formato GLB e execute-o."
+    },
+    "textureMesh.problemModelFormat": {
+      "en": "The 3D model must be a GLB file: {format} files cannot be textured.",
+      "de": "Das 3D-Modell muss eine GLB-Datei sein: Dateien im Format {format} können nicht texturiert werden.",
+      "es": "El modelo 3D debe ser un archivo GLB: un archivo {format} no se puede texturizar.",
+      "he": "מודל התלת־ממד חייב להיות קובץ GLB: לא ניתן להוסיף טקסטורה לקובץ {format}.",
+      "ja": "3Dモデルは GLB ファイルである必要があります。{format} ファイルにはテクスチャを付けられません。",
+      "ko": "3D 모델은 GLB 파일이어야 합니다. {format} 파일에는 텍스처를 입힐 수 없습니다.",
+      "pt-br": "O modelo 3D precisa ser um arquivo GLB: um arquivo {format} não pode ser texturizado."
+    },
+    "textureMesh.problemModelLinkLong": {
+      "en": "The link to the 3D model is longer than {max} characters.",
+      "de": "Der Link zum 3D-Modell ist länger als {max} Zeichen.",
+      "es": "El enlace al modelo 3D tiene más de {max} caracteres.",
+      "he": "הקישור למודל התלת־ממד ארוך מ־{max} תווים.",
+      "ja": "3Dモデルへのリンクが {max} 文字を超えています。",
+      "ko": "3D 모델 링크가 {max}자를 넘습니다.",
+      "pt-br": "O link para o modelo 3D tem mais de {max} caracteres."
+    },
+    "textureMesh.problemModelMissing": {
+      "en": "Connect a 3D model (a GLB file), or give a link to one.",
+      "de": "Verbinde ein 3D-Modell (eine GLB-Datei) oder gib einen Link zu einem an.",
+      "es": "Conecta un modelo 3D (un archivo GLB) o indica un enlace a uno.",
+      "he": "חברו מודל תלת־ממד (קובץ GLB), או תנו קישור לאחד.",
+      "ja": "3Dモデル（GLB ファイル）を接続するか、そのリンクを指定してください。",
+      "ko": "3D 모델(GLB 파일)을 연결하거나 링크를 입력하세요.",
+      "pt-br": "Conecte um modelo 3D (um arquivo GLB) ou informe um link para um."
+    },
+    "textureMesh.problemModelNotLink": {
+      "en": "The 3D model must be a link to a GLB file.",
+      "de": "Das 3D-Modell muss ein Link zu einer GLB-Datei sein.",
+      "es": "El modelo 3D debe ser un enlace a un archivo GLB.",
+      "he": "מודל התלת־ממד חייב להיות קישור לקובץ GLB.",
+      "ja": "3Dモデルは GLB ファイルへのリンクである必要があります。",
+      "ko": "3D 모델은 GLB 파일 링크여야 합니다.",
+      "pt-br": "O modelo 3D precisa ser um link para um arquivo GLB."
+    },
+    "textureMesh.problemPreserveUv": {
+      "en": "UV layout must be Automatic, Keep the model's own or Make a new one.",
+      "de": "UV-Layout muss Automatisch, Das eigene des Modells behalten oder Ein neues erstellen sein.",
+      "es": "La disposición UV debe ser Automático, Conservar la del modelo o Crear una nueva.",
+      "he": "פריסת UV חייבת להיות אוטומטי, לשמור את זו של המודל או ליצור חדשה.",
+      "ja": "UV レイアウトは「自動」「モデルのものを保つ」「新しく作る」のいずれかにしてください。",
+      "ko": "UV 레이아웃은 자동, 모델의 것을 유지 또는 새로 만들기 중 하나여야 합니다.",
+      "pt-br": "O layout UV deve ser Automático, Manter o do modelo ou Criar um novo."
+    },
+    "textureMesh.problemStlFormat": {
+      "en": "STL files carry no texture: pick another file format.",
+      "de": "STL-Dateien enthalten keine Textur: Wähle ein anderes Dateiformat.",
+      "es": "Los archivos STL no llevan textura: elige otro formato.",
+      "he": "קובצי STL אינם נושאים טקסטורה: בחרו פורמט אחר.",
+      "ja": "STL ファイルはテクスチャを持てません。別の形式を選んでください。",
+      "ko": "STL 파일에는 텍스처가 없습니다. 다른 형식을 선택하세요.",
+      "pt-br": "Arquivos STL não levam textura: escolha outro formato."
+    },
+    "textureMesh.problemViewEmpty": {
+      "en": "The {view} is wired, but its input made no picture.",
+      "de": "{view} ist verbunden, aber der Eingang hat kein Bild geliefert.",
+      "es": "{view} está conectada, pero su entrada no produjo ninguna imagen.",
+      "he": "{view} מחוברת, אבל הקלט שלה לא יצר תמונה.",
+      "ja": "{view}は接続されていますが、入力から画像が得られませんでした。",
+      "ko": "{view}이(가) 연결되어 있지만 입력에서 이미지가 만들어지지 않았습니다.",
+      "pt-br": "{view} está conectada, mas a entrada não gerou nenhuma imagem."
+    },
+    "textureMesh.problemViewNotImage": {
+      "en": "The {view} is wired to something that is not a picture.",
+      "de": "{view} ist mit etwas verbunden, das kein Bild ist.",
+      "es": "{view} está conectada a algo que no es una imagen.",
+      "he": "{view} מחוברת למשהו שאינו תמונה.",
+      "ja": "{view}が画像ではないものに接続されています。",
+      "ko": "{view}이(가) 이미지가 아닌 것에 연결되어 있습니다.",
+      "pt-br": "{view} está conectada a algo que não é uma imagem."
+    },
+    "textureMesh.resolution": {
+      "en": "Texture size",
+      "de": "Texturgröße",
+      "es": "Tamaño de la textura",
+      "he": "גודל הטקסטורה",
+      "ja": "テクスチャサイズ",
+      "ko": "텍스처 크기",
+      "pt-br": "Tamanho da textura"
+    },
+    "textureMesh.resolution4k": {
+      "en": "4K",
+      "de": "4K",
+      "es": "4K",
+      "he": "4K",
+      "ja": "4K",
+      "ko": "4K",
+      "pt-br": "4K"
+    },
+    "textureMesh.resolution8k": {
+      "en": "8K",
+      "de": "8K",
+      "es": "8K",
+      "he": "8K",
+      "ja": "8K",
+      "ko": "8K",
+      "pt-br": "8K"
+    },
+    "textureMesh.resolution8kHint": {
+      "en": "An 8K texture takes longer than a 4K one.",
+      "de": "Eine 8K-Textur dauert länger als eine 4K-Textur.",
+      "es": "Una textura 8K tarda más que una 4K.",
+      "he": "טקסטורת 8K אורכת יותר זמן מטקסטורת 4K.",
+      "ja": "8K のテクスチャは 4K より時間がかかります。",
+      "ko": "8K 텍스처는 4K보다 오래 걸립니다.",
+      "pt-br": "Uma textura 8K demora mais do que uma 4K."
+    },
+    "textureMesh.problemResolution": {
+      "en": "The texture size must be 4K or 8K.",
+      "de": "Die Texturgröße muss 4K oder 8K sein.",
+      "es": "El tamaño de la textura debe ser 4K u 8K.",
+      "he": "גודל הטקסטורה חייב להיות 4K או 8K.",
+      "ja": "テクスチャサイズは 4K または 8K にしてください。",
+      "ko": "텍스처 크기는 4K 또는 8K여야 합니다.",
+      "pt-br": "O tamanho da textura deve ser 4K ou 8K."
+    },
+    "textureMesh.problemFormat": {
+      "en": "Pick a file format from the list.",
+      "de": "Wähle ein Dateiformat aus der Liste.",
+      "es": "Elige un formato de archivo de la lista.",
+      "he": "בחרו פורמט קובץ מהרשימה.",
+      "ja": "リストからファイル形式を選んでください。",
+      "ko": "목록에서 파일 형식을 선택하세요.",
+      "pt-br": "Escolha um formato de arquivo da lista."
+    }
+  },
+  "labels": {
+    "Texture a Mesh": {
+      "de": "Mesh texturieren",
+      "es": "Texturizar una malla",
+      "he": "טקסטורה למודל תלת־ממד",
+      "ja": "メッシュにテクスチャを付ける",
+      "ko": "메시 텍스처 입히기",
+      "pt-br": "Texturizar uma malha"
+    }
+  }
+}

@@ -94,8 +94,16 @@ import { JobCancelledError } from "./job-cancellation.js"
 import { isDrainAbortError } from "./worker-drain.js"
 import { createInflightSlots, type InflightSlots } from "./inflight-slots.js"
 
-/** What kind of media the input is: the type its first bytes must show, and the upload policy's kind. */
-export type OutsideInputKind = "image" | "video" | "audio"
+/**
+ * What kind of file the input is: the type its first bytes must show, and the
+ * upload policy's kind. `model` is a 3D model in one GLB file (decided
+ * 2026-12-27): the upload policy is asked about it as kind `other`, under its
+ * own content type.
+ */
+export type OutsideInputKind = "image" | "video" | "audio" | "model"
+
+/** How a refusal names a file of each kind. */
+const KIND_NOUN: Readonly<Record<OutsideInputKind, string>> = { image: "an image", video: "a video", audio: "an audio file", model: "a 3D model file (GLB)" }
 
 /**
  * Copies: at most this many outside inputs are downloaded at once for one
@@ -255,7 +263,7 @@ export class OutsideInputUnreadableError extends OutsideInputRefusal {
 export class OutsideInputWrongKindError extends OutsideInputRefusal {
   readonly code = "input_wrong_kind" as const
   constructor(readonly expected: OutsideInputKind) {
-    super(`The file is not ${expected === "audio" ? "an audio file" : `a${expected === "image" ? "n image" : " video"}`} this step can read.`)
+    super(`The file is not ${KIND_NOUN[expected]} this step can read.`)
     this.name = "OutsideInputWrongKindError"
   }
 }
@@ -549,7 +557,7 @@ async function askUploadPolicies(
 ): Promise<void> {
   if (!hasUploadPolicies()) return
   const decision = await applyUploadPolicies({
-    kind: local.kind,
+    kind: local.kind === "model" ? "other" : local.kind,
     lane: "media-import",
     mime: local.contentType,
     sizeBytes: local.bytes,

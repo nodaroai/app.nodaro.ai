@@ -97,8 +97,6 @@ export const LIVE_STRIPE_CATALOG: StripeCatalog = Object.freeze({
       yearly: "price_1T8T0s6EOX16l3P8VRjmbJhr",
     },
   }),
-  // The first month of a new customer: $47 for Pro ($12 off once) and for Business ($82 off once).
-  firstMonth: Object.freeze({ pro: "9Y2ajGIY", business: "abj62WYq" }),
   retired: LIVE_RETIRED,
   topUps: Object.freeze({
     price_1UoTFu6EOX16l3P8n7kRjVWT: 8000, // $25

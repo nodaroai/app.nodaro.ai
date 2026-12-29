@@ -456,6 +456,7 @@ const NODE_DATA_INPUTS = [
   "suno-remove-fx audioUrl",
   "switchx maskUrl",
   "switchx referenceImageUrl",
+  "texture-a-mesh meshUrl",
   "ugc-creator photoUrl",
   "video-analysis videoUrl",
   "video-analysis youtubeUrl",

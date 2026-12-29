@@ -415,6 +415,7 @@ const HANDLE_LABELS_HE: Record<string, string> = {
   "Top photo": "תמונה מלמעלה",
   "Bottom photo": "תמונה מלמטה",
   "3D model": "מודל תלת־ממדי",
+  "Textured 3D model": "מודל תלת־ממדי עם טקסטורה",
   "Objects": "אובייקטים",
   "Product image 1": "תמונת מוצר 1",
   "Product image 2": "תמונת מוצר 2",
