@@ -538,6 +538,11 @@ const grid = [{ caption: "one owl", images: [A] }, { caption: "two foxes", image
 const feed = node("feed", "telegram-channel-feed", { generatedJson: [{ id: 1, text: "one owl" }, { id: 2, text: "two owls" }] })
 const place = node("place", "location", { locationName: "a harbour", sourceImageUrl: U, referencePhotos: [{ kind: "wide", url: A }, { kind: "detail", url: B }] })
 const routed = { mode: "radio", routes: [{ id: "one", name: "one", active: true }] }
+/** The steps that read an address out of the words on In, and where their request keeps it. */
+const READS_AN_ADDRESS: ReadonlyArray<readonly [type: string, data: Record<string, unknown>, field: string]> = [
+  ["site-capture", {}, "url"],
+  ["web-scrape", { actor: "content-crawler" }, "url"],
+]
 const POSTS_AND_PAGES: readonly ListRunCase[] = [
   about("the posts of a Social Search on Video Analysis' Video, on Each: each run its own post", [node("search", "social-search", { generatedJson: [postWithClip("one", KA), postWithClip("two", KB)] }), node(RUN, "video-analysis")],
     [wire("search.json", `${RUN}.video`, "each")], each([KA, KB], (one) => ({ clip: one }))),
@@ -547,6 +552,10 @@ const POSTS_AND_PAGES: readonly ListRunCase[] = [
     [{ fields: { "mediaItems.0.url": A, "mediaItems.0.type": "photo", "mediaItems.1.url": KA, "mediaItems.1.type": "video", caption: TYPED } }]),
   about("links of pictures in a column of words on the Prompt of Generate Text", [linked, node(RUN, "llm-chat", { userInput: TYPED })], [wire("L.W", `${RUN}.prompt`)], each([A, B], (one) => ({ images: [one], fields: { userInput: TYPED } }))),
   about("addresses of pages in a column of words on the Prompt of Generate Text", [pages, node(RUN, "llm-chat", { userInput: TYPED })], [wire("L.W", `${RUN}.prompt`)], each(PAGES, (one) => ({ fields: { userInput: one } }))),
+  ...READS_AN_ADDRESS.flatMap(([type, data, field]) => [
+    about(`addresses of pages in a column of words into a node of type ${type}: each run its page`, [pages, node(RUN, type, data)], [wire("L.W", `${RUN}.in`)], each(PAGES, (one) => ({ fields: { [field]: one } }))),
+    about(`addresses of pages in a column of words into a node of type ${type}, on Item 2`, [pages, node(RUN, type, data)], [wire("L.W", `${RUN}.in`, item("2"))], [{ fields: { [field]: PAGES[1] } }]),
+  ]),
   ...["remove-audio", "shot-cuts"].map((type) => about(`links of clips without an ending in a column of words into a node of type ${type}`, [words("L", "https://cdn.example.com/files/1", "https://cdn.example.com/files/2"), node(RUN, type)],
     [wire("L.W", `${RUN}.in`)], each([1, 2], (one) => ({ clip: `https://cdn.example.com/files/${one}` })))),
   ...["remove-audio", "shot-cuts"].map((type) => about(`the link of a clip, without an ending, in a Text into a node of type ${type}`, [text("says", "https://cdn.example.com/files/1"), node(RUN, type)],
