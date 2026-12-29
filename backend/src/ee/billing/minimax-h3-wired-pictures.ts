@@ -76,6 +76,7 @@ function nameOf({ id, type }: SimpleNode, edge?: Pick<SimpleEdge, "sourceHandle"
 
 /** The most items of one wire that are told apart: the model takes fewer pictures by far. */
 const ITEMS_NAMED_AT_MOST = 100
+const PLACES = Array.from({ length: ITEMS_NAMED_AT_MOST }, (_, place) => place)
 /** The most pictures that are gone through for the runs of a video together: a run past them counts as many as any may send. */
 const PICTURES_READ_AT_MOST = 200_000
 
@@ -90,7 +91,7 @@ function picturesOfEveryRun({ edge, drawn, source, toCome, pictureSet }: VideoWi
   const count = Math.min(ITEMS_NAMED_AT_MOST, Math.max(1, pictureSet.length, itemsOnWire(drawn)))
   if (known.length >= count) return known
   const name = nameOf(source, edge)
-  return [...known, ...Array.from({ length: count - known.length }, (_, i) => (count === 1 ? name : `${name} ${i}`))]
+  return [...known, ...PLACES.slice(known.length, count).map((place) => (count === 1 ? name : `${name} ${place - known.length}`))]
 }
 
 /**
