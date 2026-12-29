@@ -131,3 +131,23 @@ export function useSiteSteps(days: SiteStepsDays | null) {
   const search = days ? new URLSearchParams({ from: days.fromDay, to: days.toDay }).toString() : ""
   return useQuery<SiteStepsResponse>({ ...siteStepsQuery(search, hasAdmin() && days !== null), placeholderData: keepPreviousData })
 }
+
+interface PaymentPeriod {
+  firstSubscribers: number
+  earlierSignups: number
+  recentSignups: number
+  repeatPayments: number
+  topUps: number
+  unverified: number
+}
+
+/** Never display a previous range's sales while the new dates load. */
+export function usePaymentPeriod(range: { from: string; to: string }) {
+  const search = new URLSearchParams(range).toString()
+  return useQuery({
+    queryKey: ["admin", "journey", "payments", search],
+    enabled: hasAdmin(),
+    queryFn: ({ signal }) => getJson<PaymentPeriod>(`/v1/admin/journey/payments?${search}`, "Failed to load payments", signal),
+    refetchInterval: 60_000,
+  })
+}
