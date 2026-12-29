@@ -9,7 +9,7 @@
  * The answers it keeps (`UPDATE_LIST_RUN_ANSWERS=1` writes them) are what both
  * engines are compared by where no request is written down.
  */
-import { readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { readdirSync, readFileSync, writeFileSync, writeSync } from "node:fs"
 import { join } from "node:path"
 import { gzipSync } from "node:zlib"
 
@@ -158,7 +158,8 @@ describe.skipIf(IS_WRITING)("on every input of every node type", () => {
 /** Prints what a run on GitHub made, to be read off its log. */
 const print = (label: string, value: unknown): void => {
   const packed = gzipSync(JSON.stringify(value)).toString("base64").match(/.{1,4000}/g) ?? []
-  console.log(packed.map((part, k) => `@@${label}#${k}/${packed.length}#${part}@@`).join("\n"))
+  // The setup file silences the console.
+  for (const [k, part] of packed.entries()) writeSync(1, `\n@@${label}#${k}/${packed.length}#${part}@@\n`)
 }
 it("prints what the server sends", () => {
   print("server-one", one())
