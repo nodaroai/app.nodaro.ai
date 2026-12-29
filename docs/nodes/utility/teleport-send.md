@@ -47,3 +47,4 @@ All Receive nodes on the same channel receive the value the Send node produces d
 - The `out` handle on Send is a pass-through: wire it when you want both a visible edge and the wireless broadcast at the same time.
 - Channel names are cosmetic and are synced to all paired Receive nodes automatically.
 - Teleport edges behave identically to normal edges during DAG execution; the "teleport" is purely visual.
+- A setting of a node that reads its value from another node (a mapped field) reads it through a Teleport pair too, in the node's own Run and in a workflow run alike.

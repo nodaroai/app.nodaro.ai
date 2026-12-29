@@ -143,14 +143,16 @@ inputValues[loopNodeId] = {
 
 **Execution flow:**
 
-1. **Detect** — In `node-executor.ts`, before executing a node, call `getListInputForNode()`. If items[] returned and edge outputMode is "each", enter fan-out loop.
+1. **Detect** — In `node-executor.ts`, before executing a node, read the lists on its **Each** wires. The one with the most values sets the rows; when it holds more than one, enter the fan-out loop. A node that gathers a list (`FAN_IN_TARGETS`) never fans out: it runs once on all of it.
 2. **Iterate** — For each item: build payload with every input read at that item's row — a file lands on the input its wire is connected to — and with `overridePrompt` where the item is text for the prompt, execute via same node-executor path. Sequential within node. Check `ctx.cancelled` before each iteration.
 3. **Collect** — Store results in existing `nodeStates[nodeId].output.listResults[]`. Set `output.text` / `output.url` to first result for backwards compatibility.
 4. **Downstream** — Already implemented: `input-resolver.ts` resolves from `listResults` based on edge outputMode:
-   - `"each"` → downstream also fans out, **zipped by index** (item[i] → downstream iteration[i], producing N results not N×N)
-   - `"all"` → `listResults.join(", ")`
-   - `"last"` → `listResults[listResults.length - 1]`
-   - `"item:N"` → `listResults[N]`
+   - `"each"` → downstream also fans out, **zipped by index** (item[i] → downstream iteration[i], producing N results not N×N); a shorter list starts over
+   - `"all"` → every value, after the wire's range: files one by one on the input they are wired to, texts joined
+   - `"last"` → the result the source shows; of a source that shows none, its last value
+   - `"item"` with `itemIndex` → that one value, counted from 1 without the empty ones (`"item:N"`, the older spelling, counts from 0)
+
+**One reading for both run engines:** `readWire` and `gatherWire` (`packages/render-rules/src/wire-reading.ts`) say what a wire hands a run, and `wire-landing.ts` beside it says where it lands. The server and the editor each place it among their own inputs. A case file (`packages/render-rules/fixtures/list-run-cases.ts`) and generated canvases hold the two to the same answer (`list-runs-parity.test.ts` in both).
 
 **Edge outputMode in app mode:** Edge data (including outputMode) is frozen in the workflow snapshot at publish time. App users have no access to edge configuration. The published app uses whatever outputMode the creator set in the editor.
 

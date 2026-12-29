@@ -47,7 +47,11 @@ A per-row prompt **replaces** the prompt typed on the downstream node (it is not
 
 Lists with a **different number of rows** are not paired row-to-row: the one holding more values sets the number of runs, and the shorter one starts over from its first row when it runs out. This does not depend on which wire was connected first either. The same goes for two columns of one table when only one of the wires has a range or item filter on it — the filter changes that wire's row count.
 
-Only a wire in **Each** mode runs the node once per row. A wire set to **Bundle** hands the whole list over in a single run.
+Only a wire in **Each** mode runs the node once per row. A wire set to **Bundle** hands the whole list over in a single run, and one set to **Item** hands every run the one row it names.
+
+**Every value lands on the input its wire is connected to.** A column of pictures wired to End Frame is the end frame of each run, and wired to References a reference of each run; it never replaces the picture on another input. The node's own Run, a workflow run and an app run do the same.
+
+**A list of links** in a text column works on an input that takes a file: a link to a picture, a video or a sound is that file there. On an input for words it stays the words it is.
 
 ## Best Practices
 

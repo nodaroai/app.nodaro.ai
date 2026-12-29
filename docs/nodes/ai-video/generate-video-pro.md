@@ -35,6 +35,8 @@ with `503 nodaro_connection_required`.
 | `settings` | target | Aspect Ratio / Duration / Provider / Motion | Sets the aspect ratio, the total duration and the model from a wired node, and adds a Motion clause to every segment's prompt, as on [Generate Video](generate-video.md#settings-input) — except that a wired Duration is the **total** length to stitch (clamped to this node's range, like the Duration field), and a wired Provider must name one of this node's models |
 | `video` | source | n/a | Output — the final stitched video |
 
+**Lists and groups on an input.** A [List](../input/list.md) wired to any input gives each run the value in its own row, on that input: a list of pictures on `endFrame` leaves the start frame as it is wired, and one on `imageReferences` is a reference of each run. A [Group](../utility/group.md) or a [Collect](../utility/collect.md) on a reference input hands on every member of that kind as a reference, never as the start frame.
+
 Generate Video Pro exposes **exactly Generate Video's input handles** — same names, same accepted producers (guarded by an automated parity test). The only behavioral deltas are the ones long-video stitching requires: `videoReferences` is the single Extend Source rather than a style-reference pool, reference images/audio are carried into every segment rather than a single call, and a lone `@mention` stays a reference instead of being promoted to the start frame (identity must persist beyond segment 1).
 
 ## Configuration

@@ -165,6 +165,8 @@ Wav2Lip, VideoReTalking and SadTalker are retired from Lip Sync. A saved node, a
 - Video (required for HeyGen Lipsync Precision, Sync Lipsync 2 Pro, Sync Lipsync v3, and Volcengine Lip Sync) — the source clip to dub. OmniHuman 2.0 takes an image only
 - Audio (required) — speech or voiceover track
 
+With several nodes wired to one input, the run takes the one picked in the settings panel, or the last one wired when none is picked. A picked node that is no longer wired is used only when nothing is wired to that input. A [List](../input/list.md) wired to any of these inputs gives each run the picture, video or audio in its own row, on that input.
+
 **Outputs:**
 - Lip-synced video
 

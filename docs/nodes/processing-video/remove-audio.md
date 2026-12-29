@@ -12,7 +12,7 @@ There are no settings — connect a video and run.
 
 ## Inputs & Outputs
 
-**Inputs:** Video (required)
+**Inputs:** Video (required). A video node, or a Text or a [List](../input/list.md) that holds the video's link; a List on **Each** runs the node once per link.
 
 **Outputs:**
 - Video (silent)

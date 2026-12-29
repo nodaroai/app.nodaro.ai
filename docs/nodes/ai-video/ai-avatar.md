@@ -90,6 +90,8 @@ Both pickers return empty when HeyGen is not configured for the deployment; an "
 - Script (optional) — verbatim spoken text wired from a text producer (text mode)
 - Audio (optional, required when `speechMode = audio`) — pre-recorded audio track
 
+With several nodes wired to one input, the run takes the one picked in the settings panel, or the last one wired when none is picked. A [List](../input/list.md) wired to any of these inputs gives each run the picture, script or audio in its own row, on that input.
+
 **Outputs:**
 - Generated video URL
 

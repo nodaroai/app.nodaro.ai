@@ -91,6 +91,8 @@ If you don't see anything special on the edge, it's in **Selected** mode — the
 - **Batch generation** — turn a list of 10 prompts into 10 images, or a list of articles into 10 videos
 - **Loop tables** — use a Loop node to define 5 variations (subject × style) and generate one result per row
 
+**Each run reads its own row, on the input the wire is connected to.** A list of pictures on End Frame gives every run its own end frame; on References, its own reference; on Mask, its own mask. The node's other inputs keep what is wired to them. A row that is empty gives that run nothing on that input. This is the same whether you press Run on the node, run the workflow, or run it as an app or through the API.
+
 > **Tip:** The credit estimate on the downstream node multiplies by the fan-out count. If Each produces 5 items and the node costs 4 credits<!-- credits: n/a -->, expect ~20 credits.
 
 **All or nothing, and one list output.** When some items fail, a node run with Each normally keeps the ones that succeeded. A node marked all-or-nothing (today only [UGC Clip](./nodes/ai-video/ugc-clip.md)) fails as a whole when any item fails instead, so a **Bundle** edge after it never receives a partial list: a joined video is never made with a clip missing. And a node can fan out from one of its outputs only: [UGC Clips](./nodes/ai-video/ugc-clips.md)' **Clips** output runs the next node once per clip, while its other two outputs pass one value.
@@ -121,6 +123,8 @@ If you don't see anything special on the edge, it's in **Selected** mode — the
 - **After Effects / Motion Graphics** — feed a set of clips into a composite scene
 - Any node whose input is "a list of things to process together"
 
+**Some nodes always take the whole list.** Reduce, Filter List, Sort List, Merge Lists, Deduplicate and Selector run once on every item, also when the wire is set to **Each**. [Combine Text](./nodes/processing-text/combine-text.md), [Split Text](./nodes/processing-text/split-text.md) and [Extract Field](./nodes/utility/extract-field.md) do too, unless the wire is set to **Item** or **Selected**: then they take that one item.
+
 > **Rule of thumb:** If the next node's icon suggests *merging* or *composing*, use **Bundle**. If it suggests *transforming one thing*, use **Each**.
 
 ---
@@ -141,7 +145,7 @@ If you don't see anything special on the edge, it's in **Selected** mode — the
        │  img3
 ```
 
-**What happens:** You type an index (like `1`, `3`, or `last`) and the edge pulls just that one item through.
+**What happens:** You type an index (like `1`, `3`, or `last`) and the edge pulls just that one item through, on the input the wire is connected to. Empty items are not counted. When another list runs the node several times, every run gets this same item.
 
 **Use it for:**
 
@@ -162,6 +166,8 @@ Three fields: **From**, **To**, **Step**.
 - `From: 2, To: last` → skip the first item
 - `From: 1, To: 5` → only the first 5 items
 - `From: 1, To: last, Step: 2` → every other item (1, 3, 5, …)
+
+On an **Each** wire the numbers count rows, so an empty row keeps its number and gives its run nothing. On a **Bundle** wire, and in **Item** mode, they count only the items that hold a value.
 
 ### List Tab
 

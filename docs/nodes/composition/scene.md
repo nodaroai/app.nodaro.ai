@@ -29,6 +29,8 @@ A Scene renders on the canvas with one of three switchable views (plus a placeho
 
 All three outputs are `null` in Phase 1B.2 — they are populated by the internal scene-animation pipeline shipping in Phase 1C.
 
+What a scene holds is handed on when you run the next node alone and in a workflow run alike.
+
 ## SceneNodeData schema (Phase 1B.2)
 
 Per `@nodaro/shared/scene-node-types`:

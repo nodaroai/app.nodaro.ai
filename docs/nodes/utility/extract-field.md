@@ -37,7 +37,7 @@ To use two fields of the same JSON array together — for example `prompt` and `
 
 When the lists are fanned out together they are paired **by array element**: run 3 gets element 3's `prompt` and element 3's `negative`. An element with no `negative` gives that run no negative; it does not shift the ones after it. A run is never started for an element that has no value at all, so a field that only some elements carry (a `videoUrl` that only some posts have) still fans out over exactly the values that exist.
 
-Addressing by position is unchanged: **Item N**, ranges and **Bundle** count only the values that exist, and the `text` output is still those values, one per line.
+Addressing by position is unchanged: **Item N** and **Bundle**, with or without a range, count only the values that exist; a range on an **Each** wire counts the elements, and the `text` output is still those values, one per line.
 
 If the upstream is an LLM, it must return **raw JSON** — no code fence and no sentence before or after it — or the node fails with "Input is not valid JSON".
 

@@ -27,7 +27,7 @@ The Filter List node filters an upstream list down to the items that satisfy a s
 
 ## Inputs & Outputs
 
-**Inputs:** A list from an upstream node. Filter List always works on the whole list it is wired to: it runs once, never once per item, whatever the wire's mode says.
+**Inputs:** A list from an upstream node. Filter List always works on the whole list it is wired to: it runs once, never once per item, whatever the wire's mode says. A [List](../input/list.md) hands on every row of the column that is wired, and a [Group](./group.md) every member.
 
 **Outputs:** The filtered list (items that passed the conditions).
 
