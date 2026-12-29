@@ -179,12 +179,6 @@ const unexplained = (differing: readonly string[], lines: ReadonlyArray<readonly
   ...lines.filter(([names]) => !differing.some((name) => names.test(name))).map(([names]) => `no longer differs: ${names.source}`),
 ]
 
-/** What the runs of one node carry of its canvas, a run after the other. */
-const carried = async (canvas: Parameters<typeof browserRunsOf>[0], asked: string): Promise<string> => {
-  const type = canvas.nodes.find(({ id }) => id === asked)!.type!
-  return (await browserRunsOf(canvas, asked)).map((run) => saysOf(type, run)).join(" | ")
-}
-
 it("every input of a node that is ready to run is told what a workflow run tells it", async () => {
   const differing = new Set<string>()
   const compared = readyCases(inputs).filter((of) => EXECUTABLE_TYPES.has(of.type) && ANSWERS.one[nameOf(of)] !== undefined)

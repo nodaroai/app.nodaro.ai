@@ -154,7 +154,8 @@ function countsAs(node: SimpleNode, sourceHandle: string | null | undefined, sta
 
 type Medium = "image" | "video" | "audio"
 const UPLOAD_OF: Readonly<Record<Medium, string>> = { image: "upload-image", video: "upload-video", audio: "upload-audio" }
-const UPLOADS: ReadonlySet<string> = new Set(Object.values(UPLOAD_OF))
+/** Where Generate Text looks at a file of each kind that its Prompt brings. */
+const LOOKED_AT_ON: ReadonlyMap<string, string> = new Map([[UPLOAD_OF.image, "references"], [UPLOAD_OF.video, "reference-videos"], [UPLOAD_OF.audio, "reference-audio"]])
 const SCENE_FILE: Readonly<Record<string, string>> = { last_frame: UPLOAD_OF.image, audio_track: UPLOAD_OF.audio }
 /** Nodes that change the first picture on Image and look at the others. */
 const TAKES_FURTHER_PICTURES: ReadonlySet<string> = new Set(["modify-image", "image-to-image"])
@@ -342,13 +343,12 @@ export function resolveNodeInputs(
     if (reading.kind === "none") return
     const isBundle = read?.outputMode === "all"
     const counted = countsAs(source, sourceHandle, nodeStates[source.id])
-    // Generate Text looks at a file its Prompt brings, a List's column or an upload, as at one on its References.
-    const isLookedAt = targetType === "llm-chat" && (!handle || handle === "prompt") && UPLOADS.has(counted)
-    const lookedAt = { ...edge, targetHandle: "references" }
-    const as = isLookedAt || hasRow || source.type === "scene" || (isBundle && reading.kind === "values") || landsOnItsInput(source.type, targetType, handle)
+    // Generate Text looks at a file its Prompt brings, a List's column or an upload, as a file of its own kind.
+    const lookedAtOn = targetType === "llm-chat" && (!handle || handle === "prompt") ? LOOKED_AT_ON.get(counted) : undefined
+    const as = lookedAtOn || hasRow || source.type === "scene" || (isBundle && reading.kind === "values") || landsOnItsInput(source.type, targetType, handle)
       ? counted
       : source.type
-    const wire: PlacedWire = { edge: isLookedAt ? lookedAt : edge, source, as, sourceHandle }
+    const wire: PlacedWire = { edge: lookedAtOn ? { ...edge, targetHandle: lookedAtOn } : edge, source, as, sourceHandle }
 
     if (reading.kind === "shown") {
       const file = isOnlyForAFile(targetType, handle) ? fileOfMessage(source, sourceHandle, handle, nodeStates[source.id]) : undefined
@@ -382,8 +382,11 @@ export function resolveNodeInputs(
     const own = placeWire(inputs, isJoined ? [told.join(", ")] : told, (into, value, index) => place(into, value, wordsAs, index))
     const files = lands.flatMap(({ value, file }) => (file ? [{ value, file }] : []))
     // A link on that Prompt too.
-    const linked: PlacedWire = targetType === "llm-chat" ? { ...wire, edge: lookedAt } : wire
-    const ownFiles = placeWire(inputs, files.map(({ value }) => value), (into, value, index) => place(into, value, { ...linked, as: UPLOAD_OF[files[index]!.file] }, index))
+    const linkedAs = (file: Medium): PlacedWire => {
+      const as = UPLOAD_OF[file]
+      return targetType === "llm-chat" ? { ...wire, as, edge: { ...edge, targetHandle: LOOKED_AT_ON.get(as) } } : { ...wire, as }
+    }
+    const ownFiles = placeWire(inputs, files.map(({ value }) => value), (into, value, index) => place(into, value, linkedAs(files[index]!.file), index))
     // The words of a link are an address: they never take the place of a prompt.
     const isAddress = files.length > 0 || (holdsWords && told.some(isFanOutUrlItem))
     placedByWire.set(edge.id, [...(isAddress ? [] : own), ...ownFiles])
