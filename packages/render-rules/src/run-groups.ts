@@ -138,7 +138,7 @@ function broughtTo(graph: StartGraph, node: VideoStartGraphNode, wires: readonly
     const taken = rowsHandedOn({ wire: edge, list, unset })
     if (taken === "none") return one(undefined)
     if (taken === "shown") return one(output.one())
-    return { wire, rows: [isMadeRows(taken) ? lands(taken.item) : together(taken.map(lands))], isBlank: () => false }
+    return { wire, rows: [isMadeRows(taken) ? lands(taken.item) : together(taken.map((value) => lands(value)))], isBlank: () => false }
   })
 }
 

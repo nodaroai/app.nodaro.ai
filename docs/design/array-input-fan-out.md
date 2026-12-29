@@ -190,6 +190,8 @@ These fields are on `NodeExecutionState` (the per-node status in `node_states` J
 - how many items a range or a list expression names is counted in arithmetic (`selected-count.ts`), so an expression that names a long list many times over costs no more than reading it;
 - where a list is only written during the run, its length is what the node holds now, at least one, and the count is marked open.
 
+Both engines read a graph alike, so there is one reading for both kinds of run. The counter also says which runs get the same inputs (`groups`, `run-groups.ts`): for each group how many runs it has, which wires bring them nothing, the settings a list fills in for them, and for a video what it starts from. Every row a person wrote is read; lists that the run still makes are counted and never written out. A node has 32 groups at most. The runs past them, and those that nothing tells apart before the run, are one last group that says which values their settings may have and starts from the dearest start among them, so it is never priced below a run in it. `dearestStart` is one start for the whole node, for its menus and default size, never for a price.
+
 ### 6. Output Display
 
 **Two display modes per output node:**

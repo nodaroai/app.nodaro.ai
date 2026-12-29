@@ -407,6 +407,13 @@ export const START_CASES: readonly StartCase[] = [
     },
   ]),
   {
+    name: "a Bundle of words of which the second is a link to a picture, on Assets of a video that another List runs",
+    nodes: [table("prompts", ["text"], ["x"], ["y"]), table("words", ["text"], ["a hen"], [A]), video()],
+    wires: [wire("prompts.c1", "video.prompt"), wire("words.c1", "video.assets", "all")],
+    made: {},
+    starts: every("frame"),
+  },
+  {
     name: "a 3D render's clip into Assets",
     starts: every("text"),
     nodes: [node("render", "pro-3d-render", { generatedResults: [{ url: "https://cdn.example.com/clip.mp4" }] }), video()],

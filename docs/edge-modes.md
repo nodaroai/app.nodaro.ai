@@ -98,7 +98,8 @@ If you don't see anything special on the edge, it's in **Selected** mode — the
 **How the runs are counted.** Every price you see (the Run button, the settings panel, the confirm window, a published app's price) counts the runs the workflow will really make:
 
 - **Several lists on one node:** the longest one says how often it runs. A list of 2 and a list of 4 make 4 runs.
-- **Empty rows** make no run. A list of 4 with one empty row makes 3.
+- **Empty rows** make no run. A list of 4 with one empty row makes 3. A row counts as empty when every column wired into the node is empty there; with a value in one of them it runs, without the others.
+- **Combine Text, Split Text and Extract Field** run once, on all the items of a list, so the node after them is counted from what they hand on.
 - **Steps after steps:** a node that ran 4 times hands on 4 results, so an Each edge after it makes 4 runs of the next node too.
 - **Repeat** multiplies the runs of the list.
 - **Sort, Merge, Filter, Deduplicate and Selector** are counted from the lists wired into them, before they run: a Sort of 5 items hands on 5, a Selector set to items 1 to 3 hands on 3. Where the result depends on what the items say (a Filter with conditions, Deduplicate, a Selector that looks for a value), the price counts the most there can be, which is all of them. The run makes fewer when fewer are kept, and you pay for the runs it makes.
