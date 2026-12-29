@@ -246,6 +246,7 @@ describe("every length, size and shape the page moves is in the table", () => {
       "speaker-view.targetAspect",
       "split-into-layers.size",
       "text-to-audio.duration",
+      "texture-a-mesh.textureResolution",
       "ugc-script.targetDurationSec",
       "video-retake.aspectRatio",
     ])
