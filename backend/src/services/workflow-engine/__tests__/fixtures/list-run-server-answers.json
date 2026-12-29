@@ -237,7 +237,7 @@
   "suno-separate": "audio/audio:66jpjmycmt,66jpjmycmt",
   "suno-style-boost": "prompt/image:1uzt5vb8ygr,1uzt5vb8ygr prompt/video:1uzt5vb8ygr,1uzt5vb8ygr prompt/audio:1uzt5vb8ygr,1uzt5vb8ygr prompt/text:k937piwy4k,k937piwy4k",
   "suno-upload-extend": "audio/audio:1x1h7ys1fy,1x1h7ys1fy prompt/image:1k9baiyuggj,1k9baiyuggj prompt/video:1k9baiyuggj,1k9baiyuggj prompt/audio:1x1h7ys1fy,1x1h7ys1fy prompt/text:23yyadci2ee,23yyadci2ee",
-  "switchx": "video/video:ajvqn8qls4,44xpdv0f05 image/image:295fkud7aoc,1jahkhjpbr1 mask/image:b407dt93t3,uem4xyvgqv mask-video/video:z787ikevh3,1kzd1135f4k prompt/image:295fkud7aoc,1jahkhjpbr1 prompt/video:ajvqn8qls4,xctwah2vwm prompt/audio:2fl1tg83j1j,1ib6xyplr0o prompt/text:1xdg61lyy3w,2fbln8lyhx6",
+  "switchx": "video/video:ajvqn8qls4,44xpdv0f05 image/image:295fkud7aoc,1jahkhjpbr1 mask/image:b407dt93t3,uem4xyvgqv mask-video/video:z787ikevh3,1kzd1135f4k prompt/image:2fl1tg83j1j,1jahkhjpbr1 prompt/video:ajvqn8qls4,xctwah2vwm prompt/audio:2fl1tg83j1j,1ib6xyplr0o prompt/text:1xdg61lyy3w,2fbln8lyhx6",
   "telegram-account-send": "in/image:270ztds93d5,270ztds93d5 in/video:270ztds93d5,270ztds93d5 in/audio:270ztds93d5,270ztds93d5 in/text:270ztds93d5,270ztds93d5",
   "telegram-post": "in/image:26xeh8d1g71,26xeh8d1g71 in/video:za048pmrwh,za048pmrwh in/audio:1n4mdq3enn4,1n4mdq3enn4 in/text:3iq95ocoy8,3iq95ocoy8",
   "teleport-receive": "in/image:253vapigx3u,253vapigx3u in/video:253vapigx3u,253vapigx3u in/audio:253vapigx3u,253vapigx3u in/text:253vapigx3u,253vapigx3u",
