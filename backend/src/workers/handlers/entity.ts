@@ -1,3 +1,4 @@
+import { autoSourceForSend } from "../../lib/auto-source-input.js"
 import { imageStoredAsItsBytes } from "../../lib/image-output-store.js"
 import type { Job } from "bullmq"
 import {
@@ -198,7 +199,14 @@ function makeEntityImageHandler(
       ctx.jobId,
       providerKindForImageModel(resolvedProvider),
     )
-    const result = await generateImage(prompt, resolvedProvider, referenceImageUrls, hasExtraParams ? extraParams : undefined, { onTaskCreated })
+    // The picture a run follows the size of goes as a file of our own storage (lib/auto-source-input.ts).
+    const firstSent = await autoSourceForSend(
+      job.data as Record<string, unknown>,
+      { modelId: resolvedProvider, aspectRatio: effectiveAspectRatio, url: referenceImageUrls?.[0] },
+      { userId: ctx.jobUserId, jobId: ctx.jobId },
+    )
+    const sentRefs = firstSent !== undefined && referenceImageUrls ? [firstSent, ...referenceImageUrls.slice(1)] : referenceImageUrls
+    const result = await generateImage(prompt, resolvedProvider, sentRefs, hasExtraParams ? extraParams : undefined, { onTaskCreated })
     await setJobProgress(job, ctx.jobId, 50)
 
     // Upload → CAS-complete → commit credits → write the result back onto the

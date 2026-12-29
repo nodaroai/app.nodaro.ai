@@ -152,7 +152,8 @@
                     "audio",
                     "image",
                     "look",
-                    "text"
+                    "text",
+                    "model3d"
                   ]
                 }
               },
@@ -203,7 +204,8 @@
                   "approve",
                   "list",
                   "variables",
-                  "control"
+                  "control",
+                  "model3d"
                 ]
               },
               "from": {
@@ -301,7 +303,8 @@
                 "approve",
                 "list",
                 "variables",
-                "control"
+                "control",
+                "model3d"
               ]
             },
             "noun": {
@@ -345,6 +348,7 @@
             "video",
             "audio",
             "text",
+            "model3d",
             "data",
             "none"
           ]
@@ -516,7 +520,8 @@
             "audio",
             "video",
             "image",
-            "dynamic"
+            "dynamic",
+            "model3d"
           ]
         },
         "jsonPips": {
@@ -546,7 +551,8 @@
             "image",
             "video",
             "audio",
-            "text"
+            "text",
+            "model3d"
           ],
           "description": "How a published app shows the result, where the producer sets do not decide it."
         },

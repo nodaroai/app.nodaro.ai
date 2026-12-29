@@ -309,6 +309,11 @@ describe("resolveNormalizedImageGen — source image", () => {
             // the image-to-image / edit routes price without it.
             for (const swapToI2i of [false, true]) {
               const base = { provider: id, quality, resolution, refCount, swapToI2i }
+              // A model whose own "auto" renders the source image's size is priced BY
+              // that image (`autoRendersSourceSize`: Ideogram 4.6 Dev's edit). Its own
+              // invariant, that a run with no size known is priced at the dearest
+              // size and never under, is pinned in ideogram-4-6-dev.test.ts.
+              if (MODEL_CATALOG[normalizedImageGenModelId(base)]?.autoRendersSourceSize) continue
               const at = `${id} q=${quality} r=${resolution} refs=${refCount} swap=${swapToI2i}`
               const priced = resolveNormalizedImageGen({ ...base, aspectRatio: "auto" }).identifier
               const sizes = [{ width: 1104, height: 1472 }, { width: 2390, height: 1000 }]

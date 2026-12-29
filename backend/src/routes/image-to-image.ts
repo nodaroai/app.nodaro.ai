@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyRequest } from "fastify"
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { imagePromptTooShort } from "../lib/image-prompt-minimum.js"
 import { imageInputLimitProblem } from "../lib/image-input-limit.js"
 import { sendInternalError } from "../lib/http-errors.js"
@@ -17,6 +17,8 @@ import { applySnappedLevers, withAdjustments } from "../lib/image-gen-normalize.
 import { imageFormatFields, maskFormatConflict } from "../lib/image-format-schema.js"
 import { imageToImageAspectRatio } from "../lib/image-auto-aspect.js"
 import { probeImageDisplaySize, sourceImageForAutoAspect } from "../lib/image-source-size.js"
+import { autoSizeHold } from "../lib/auto-size-settle.js"
+import { autoSourceRefusal, autoSourceStamp, runFollowsSourceSize, storeAutoSource } from "../lib/auto-source-input.js"
 import { applyPromptPolicies } from "../lib/prompt-policy.js"
 import { llmComplete } from "../lib/llm-client.js"
 import { MODIFY_IMAGE_PROVIDERS, IMAGE_ASPECT_RATIO_VALUES, IMAGE_RESOLUTION_VALUES, IMAGE_QUALITY_VALUES, IMAGE_BACKGROUND_VALUES, IMAGE_RENDERING_SPEED_VALUES, IMAGE_PROMPT_MAX, PROMPT_HARD_CEILING, MAX_REQUEST_IMAGE_LIMIT, requestImageLimit } from "@nodaro/shared/models"
@@ -157,8 +159,40 @@ export async function readImageSourceSize(req: FastifyRequest): Promise<void> {
     : defaultImageModel("edit", typeof body.aspectRatio === "string" ? body.aspectRatio : undefined)
   const aspectRatio = imageToImageAspectRatio(provider, body.aspectRatio)
   if (!sourceImageSizeNeeded(provider, aspectRatio, isMasked(body.maskUrl), body.resolution)) return
+  // A run that follows its source's size stores the source first and reads the stored bytes (below).
+  if (runFollowsSourceSize(provider, body.aspectRatio)) return
   if (typeof body.imageUrl !== "string" || !safeUrlSchema.safeParse(body.imageUrl).success) return
   req.imageSourceSize = (await probeImageDisplaySize(body.imageUrl)) ?? null
+}
+
+/**
+ * The credit guard's `beforePricing` step: the source of an edit that follows
+ * its source's size (the ratio on "auto", or not named, on a model whose
+ * "auto" renders its source at the source's own size) is stored on this
+ * install and read from the stored bytes, once and before the check
+ * (lib/auto-source-input.ts). The check and the reservation price that size
+ * (`req.imageSourceSize`) and the job sends that file
+ * (`req.imageAutoSources`). A quote reads and stores nothing. A source that
+ * is refused answers the request here, before anything is held.
+ */
+export async function prepareImageToImageAutoSource(req: FastifyRequest, reply: FastifyReply): Promise<void> {
+  const body = req.body as Record<string, unknown> | null
+  if (!body || !req.userId) return
+  const provider = typeof body.provider === "string" && body.provider.length > 0
+    ? body.provider
+    : defaultImageModel("edit", typeof body.aspectRatio === "string" ? body.aspectRatio : undefined)
+  if (!runFollowsSourceSize(provider, body.aspectRatio)) return
+  const imageUrl = body.imageUrl
+  if (typeof imageUrl !== "string" || !safeUrlSchema.safeParse(imageUrl).success) return
+  try {
+    const stored = await storeAutoSource(imageUrl, { userId: req.userId, quote: req.quoteOnly === true })
+    req.imageSourceSize = stored.size
+    req.imageAutoSources = new Map([[imageUrl, stored]])
+  } catch (err) {
+    const refusal = autoSourceRefusal(err)
+    if (!refusal) throw err
+    reply.status(refusal.status).send({ error: { code: refusal.code, message: refusal.message } })
+  }
 }
 
 /**
@@ -178,7 +212,7 @@ export async function imageToImageRoutes(app: FastifyInstance) {
     preHandler: [
       readImageSourceSize,
       refuseUnusableVideoReference,
-      creditGuard(resolveImageToImageCreditIdentifier, { runModel: resolveImageToImageRunModel }),
+      creditGuard(resolveImageToImageCreditIdentifier, { runModel: resolveImageToImageRunModel, beforePricing: prepareImageToImageAutoSource }),
       // The lane last, and only for a request that will make the LLM call.
       laneGuard("llm", {
         // The studio refine drafts a missing description with an LLM before it reserves.
@@ -390,6 +424,9 @@ export async function imageToImageRoutes(app: FastifyInstance) {
     const tooShort = imagePromptTooShort(normalized.modelId, prompt)
     if (tooShort) return reply.status(400).send({ error: tooShort })
 
+    // The stored copy of the source an edit follows the size of, beside the caller's own link.
+    const autoSourceOfRun = req.imageAutoSources?.get(imageUrl)
+    const autoSourceStampOfRun = autoSourceOfRun ? autoSourceStamp(imageUrl, autoSourceOfRun.url) : {}
     const mcpClient = extractMcpClient(req.body)
     const forcePrivate = isStudioPath ? true : (extractForcePrivate(req.body) || undefined)
     const { data: job, error } = await insertJob(req, {
@@ -398,7 +435,9 @@ export async function imageToImageRoutes(app: FastifyInstance) {
         force_private: forcePrivate,
         user_id: userId,
         status: "pending",
-        input_data: withResolvedModel(buildJobInputData(parsed.data, "image-to-image"), "image-to-image"),
+        // An edit on "auto" held at the larger size settles on the picture it
+        // makes (lib/auto-size-settle.ts), from the hold recorded here.
+        input_data: withResolvedModel({ ...buildJobInputData(parsed.data, "image-to-image"), ...autoSizeHold(normalized.modelId, normalized.aspectRatio, modelIdentifier), ...autoSourceStampOfRun }, "image-to-image"),
         ...(mcpClient ? { mcp_client: mcpClient } : {}),
       })
 
@@ -413,6 +452,7 @@ export async function imageToImageRoutes(app: FastifyInstance) {
     await enqueueRouteJob(req, reply, job.id, () => videoQueue.add("image-to-image", {
       jobId: job.id,
       imageUrl,
+      ...autoSourceStampOfRun,
       referenceImageUrls,
       prompt,
       provider,

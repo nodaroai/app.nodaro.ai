@@ -6,6 +6,7 @@
 // proves every seam on an in-memory fixture unit, and an EMPTY unit
 // collection returns every legacy table unchanged.
 import { unitBatchSideOutputs, unitHeldBatch, unitSideFieldOf, type UnitSideOutputsRow, type UnitSideRead } from "@nodaro/render-rules"
+import { model3dOutputOf, type Model3dJobOutput } from "@nodaro/shared/media"
 import type { NodeOption } from "@/lib/node-compatibility"
 import type { NodeTypeDefinition, SceneNodeData, SceneNodeType } from "@/types/nodes"
 import type { UnitDefinition, UnitHandleKind, UnitLabels, UnitOutputHandle, UnitProducerKind } from "@/nodes/kit"
@@ -517,6 +518,53 @@ export function unitJsonJobLanding(u: UnitDefinition): UnitJsonLanding {
       if (!landsSomething(patch)) return undefined
       const primary = looks[0]
       return { patch, result: (primary && Object.hasOwn(outputData, primary.id) ? unitJsonString(outputData[primary.id]) : undefined) ?? "" }
+    },
+  }
+}
+
+/**
+ * The worker units whose result is a 3D model file (decided 2026-12-27): one
+ * `model3d` output and nothing beside it (tools/units/manifest.mjs). Their run
+ * lands through the shared run-result mapping (json-run-result.ts), never as
+ * a media take: a model has no player, so no take history.
+ */
+export const unitModelWorkers = (units: ReadonlyArray<UnitDefinition>): UnitDefinition[] =>
+  units.filter((u) => u.execution.kind === "worker" && u.handles.outputs.length > 0 && u.handles.outputs.every((h) => h.kind === "model3d"))
+
+/** The node field a 3D model unit keeps its whole result on (`Model3dJobOutput`): what its file card reads. */
+export const UNIT_MODEL_RESULT_FIELD = "generatedModel"
+
+/**
+ * A 3D model unit's finished run, as node data — ONE patch for every lane (a
+ * job row's output_data and a server run's node output carry the same model
+ * fields): the whole result on `generatedModel`, and the model FILE on the
+ * output's `from` field, which is what its pip hands on. A format delivered
+ * as a package has no bare model, so that field is written as undefined (an
+ * earlier run's file never stays beside this run's package). Undefined when
+ * the output names no model.
+ */
+export function unitModelRunPatch(u: UnitDefinition, output: unknown): Record<string, unknown> | undefined {
+  const model = model3dOutputOf(output)
+  if (!model) return undefined
+  const from = u.handles.outputs[0]?.from
+  const result: Model3dJobOutput = {
+    ...(model.modelUrl !== undefined ? { modelUrl: model.modelUrl } : { modelArchiveUrl: model.downloadUrl }),
+    modelFormat: model.format,
+    modelFileName: model.fileName,
+    modelBytes: model.bytes ?? 0,
+  }
+  return { ...(from ? { [from]: model.modelUrl } : {}), [UNIT_MODEL_RESULT_FIELD]: result }
+}
+
+/** A 3D model unit's canvas-run landing (`runModelNode`): every lane's patch (`unitModelRunPatch`) over the job row; the run resolves with the download. */
+export function unitModelJobLanding(u: UnitDefinition): UnitJsonLanding {
+  const from = u.handles.outputs[0]?.from
+  return {
+    fields: [...(from ? [from] : []), UNIT_MODEL_RESULT_FIELD],
+    land(outputData) {
+      const patch = unitModelRunPatch(u, outputData)
+      const model = model3dOutputOf(outputData)
+      return patch && model ? { patch, result: model.downloadUrl } : undefined
     },
   }
 }

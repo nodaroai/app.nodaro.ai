@@ -215,6 +215,7 @@ export {
   FAN_IN_TARGETS,
   isFanInNodeType,
   isFanInEdge,
+  MODEL3D_PRODUCER_TYPES,
 } from "../producer-types.js"
 export * from "../fan-out-meta.js"
 export { loneMediaUrlKind, isLoneMediaLinkSource } from "../lone-media-url.js"
@@ -224,6 +225,7 @@ export {
   SOURCE_IMAGE_NODE_TYPES,
   AUTO_ASPECT_AT_RUN_NODE_TYPES,
   PHOTO_AUTO_ASPECT_NODE_TYPES,
+  autoSourcePricingOfNode,
   nodeAspectRatio,
   normalizeNodeModelParams,
   withListedReferenceTaskTypes,

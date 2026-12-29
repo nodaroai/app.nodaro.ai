@@ -575,6 +575,7 @@ Helpers for debugging and workflow organization.
 <!-- gen:units start -->
 | Node | Description | When to Use |
 |------|-------------|-------------|
+| [Image to 3D](./composition/image-to-3d.md) | Turn one to six photos of an object into a 3D model file (GLB, OBJ, USD, USDZ, FBX, 3MF or STL), with or without a texture (Seed3D 3.0). | Turn photos of a product or an object into a 3D model file you can download and open in a 3D tool |
 | [Long Image](./ai-image/long-image.md) | Make one very tall image from a prompt: a webpage design (with an optional style and subject picture), or a product detail page from one to three product pictures. | Design a whole web page, or a product detail page from your product photos, as one tall picture |
 | [Segment Objects](./ai-image/segment-objects.md) | Cut named objects out of a picture: one transparent PNG per object, in the order named, or the object marked on a copy of the picture (Nano Banana 3 Segment). | Cut the objects you name out of a picture, each on its own transparent PNG, to place, animate or reuse them on their own |
 | [Shot Cuts](./processing-video/shot-cuts.md) | Find where every shot of a video starts and ends, measured from the file (every decoded frame scored; clips up to 30 minutes). Optionally saves each shot's first and last frame as images. | Get a clip's shot list — every shot's start, end and length — and, on request, each shot's first and last frame |

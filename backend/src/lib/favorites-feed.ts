@@ -133,7 +133,8 @@ export interface FavoriteItem {
     readonly id: string
     readonly type: string | null
     readonly status: string | null
-    readonly mediaType: "image" | "video" | "audio" | null
+    /** `model3d`: a 3D model file; `url` is its download (the model file, or the ZIP package of a format that is several files) and it has no thumbnail. */
+    readonly mediaType: "image" | "video" | "audio" | "model3d" | null
     readonly url: string | null
     readonly thumbnailUrl: string | null
     readonly createdAt: string | null
@@ -163,8 +164,11 @@ export interface FavoritesPage {
 
 const str = (v: unknown): string | null => (typeof v === "string" && v !== "" ? v : null)
 
-function jobMedia(out: Record<string, unknown> | null): { mediaType: "image" | "video" | "audio" | null; url: string | null; thumbnailUrl: string | null } {
+export function jobMedia(out: Record<string, unknown> | null): { mediaType: "image" | "video" | "audio" | "model3d" | null; url: string | null; thumbnailUrl: string | null } {
   const o = out ?? {}
+  // A 3D model: its own kind and its download, and no thumbnail (it has no picture).
+  const modelUrl = o.imageUrl || o.videoUrl || o.audioUrl ? null : (str(o.modelUrl) ?? str(o.modelArchiveUrl))
+  if (modelUrl) return { mediaType: "model3d", url: modelUrl, thumbnailUrl: null }
   const mediaType = o.imageUrl ? "image" : o.videoUrl ? "video" : o.audioUrl ? "audio" : null
   const url = str(o.imageUrl) ?? str(o.videoUrl) ?? str(o.audioUrl) ?? str(o.outputUrl) ?? str(o.url)
   return { mediaType, url, thumbnailUrl: str(o.thumbnailUrl) ?? (mediaType === "image" ? url : null) }

@@ -37,6 +37,7 @@ export const RUN_RESULT_KEEP_KEYS: ReadonlyMap<string, string> = new Map([
   // does, and lifting the mark would let a pending read-only freeze land before
   // that run's result does (`showsARunInFlight`).
   ["__runsInFlight", "a paid run still out (`withRunInFlight`), which the clear does not stop"],
+  ["calendarPosts", "the posts a Calendar run put on the calendar, which stay there: its panel reads them to say an account still has one"],
 ])
 
 /**

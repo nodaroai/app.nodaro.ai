@@ -43,7 +43,8 @@ import {
   type AssembledImageRequest,
   type ImageJobPlan,
 } from "./generate-image-plan.js"
-import { imageCreditIdentifierFor, modelCreditIdentifier, resolveImageCreditIdentifier, resolveImageRunModel } from "./generate-image-credit-id.js"
+import { autoSourceRefusal } from "../lib/auto-source-input.js"
+import { imageCreditIdentifierFor, modelCreditIdentifier, prepareGenerateImageAutoSources, resolveImageCreditIdentifier, resolveImageRunModel } from "./generate-image-credit-id.js"
 import { enqueueRouteJob } from "../lib/enqueue-route-job.js"
 import { imageVideoReferencePreHandler } from "../lib/image-video-reference.js"
 import { generateImageRunModelOfBody } from "../lib/generate-image-run-model.js"
@@ -84,7 +85,7 @@ export function resolveImageBatchCreditIdentifiers(req: FastifyRequest): string[
   if (!batch) return undefined
   const perModel = batch.models
     ? batch.models.map((model) => modelCreditIdentifier(req, body, model))
-    : [imageCreditIdentifierFor(body, undefined, userDirectionOf(req))]
+    : [imageCreditIdentifierFor(body, undefined, userDirectionOf(req), req.imageAutoSources)]
   const all = perModel.flatMap((identifier) => Array.from({ length: batch.count }, () => identifier))
   const toPrice = batchPositionsToPrice(req)
   return toPrice ? all.filter((_, position) => toPrice.has(position)) : all
@@ -246,7 +247,15 @@ export async function generateImageRoutes(app: FastifyInstance) {
       userDirectionPreHandler,
       // On the body that will run (a preset applied), before anything is held.
       refuseUnusableVideoReference,
-      creditGuard(resolveImageCreditIdentifier, { batchIdentifiers: resolveImageBatchCreditIdentifiers, runModel: resolveImageRunModel }),
+      creditGuard(resolveImageCreditIdentifier, {
+        batchIdentifiers: resolveImageBatchCreditIdentifiers,
+        runModel: resolveImageRunModel,
+        // The picture a run follows the size of (an edit on "auto", or with no
+        // ratio, that renders its source at the source's own size) is stored
+        // here and read once, past the cheaper gates: the check, the plan and
+        // the send see one file.
+        beforePricing: prepareGenerateImageAutoSources,
+      }),
     ],
   }, async (req, reply) => {
     const parsed = parseGenerateImageRequest(req.body)
@@ -358,8 +367,16 @@ export async function generateImageRoutes(app: FastifyInstance) {
     // Looked up once: every model of a fan-out appends the same text.
     const identityText = await characterIdentityText(data, userId)
     const plans: ImageJobPlan[] = []
-    for (const [i, request] of perModel.entries()) {
-      plans.push(await planImageJob({ data: request, assembled: assembled[i]!, resolvedLora: trained.lora, identityText, userDirection, log: req.log }))
+    try {
+      for (const [i, request] of perModel.entries()) {
+        plans.push(await planImageJob({ data: request, assembled: assembled[i]!, resolvedLora: trained.lora, identityText, userDirection, log: req.log, autoSources: req.imageAutoSources, userId }))
+      }
+    } catch (err) {
+      // The picture a plan follows the size of was refused (it stores one the
+      // check did not): answered here, before any job row or reservation.
+      const refusal = autoSourceRefusal(err)
+      if (!refusal) throw err
+      return reply.status(refusal.status).send({ error: { code: refusal.code, message: refusal.message } })
     }
     // A prompt shorter than the model sent takes is refused here, before any job
     // row or reservation: the provider would refuse it after both.

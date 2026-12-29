@@ -39,6 +39,7 @@ const snapshot: Snapshot = JSON.parse(readFileSync(join(__dirname, "..", "node-d
 const AWAITING_DOCS_PAGE: Readonly<Record<string, string>> = {
   "social-calendar": "new node (decided 2026-12-27): its page is in docs/nodes/output/social-calendar.md and reaches the docs site with the next release",
   "segment-objects": "new node (decided 2026-12-19): its page is in docs/nodes/ai-image/segment-objects.md and reaches the docs site with the next release",
+  "image-to-3d": "new node (decided 2026-12-27): its page is in docs/nodes/composition/image-to-3d.md and reaches the docs site with the next release",
   "suno-remove-fx": "new node (decided 2026-12-27): its page is in docs/nodes/suno-music/suno-remove-fx.md and reaches the docs site with the next release",
 }
 

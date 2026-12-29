@@ -6,14 +6,17 @@
  * route imports these and re-exports `resolveImageCreditIdentifier`.
  */
 import { klingImage4PricedItems, klingImage4Subjects, subjectSourcesOf } from "../lib/kling-image-4-subjects.js"
-import type { FastifyRequest } from "fastify"
+import type { FastifyReply, FastifyRequest } from "fastify"
 import { config } from "../lib/config.js"
 import { rawImageBatchOf } from "../lib/image-batch.js"
 import { presetFanOutBodies } from "../lib/presets/generate-image-preset-hook.js"
 import { userDirectionOf, type ResolvedUserDirection } from "../lib/user-direction.js"
 import { FLUX_LORA_CHARACTER_MODEL_ID } from "@nodaro/shared/models"
-import { resolveNormalizedImageGen } from "@nodaro/shared/credits"
+import { normalizedImageGenModelId, resolveNormalizedImageGen } from "@nodaro/shared/credits"
 import { defaultImageModel, pricedSentImages } from "@nodaro/shared/model-catalog"
+import { imageJobPhotoUrl } from "../lib/image-auto-aspect.js"
+import { autoSourceRefusal, runFollowsSourceSize, storeAutoSource, type AutoSourceStored } from "../lib/auto-source-input.js"
+import { safeUrlSchema } from "../lib/url-validator.js"
 import { generateImageRunModelOfBody } from "../lib/generate-image-run-model.js"
 import { rawBodyRecord } from "../lib/run-model.js"
 import { assembledRefsForPricing, isStructuredImageMode } from "./generate-image-plan.js"
@@ -63,8 +66,56 @@ export function modelCreditIdentifier(req: FastifyRequest, body: Record<string, 
   // exactly as they will in the handler's DEBIT.
   const userDirection = userDirectionOf(req)
   return presetBody
-    ? imageCreditIdentifierFor(presetBody, undefined, userDirection)
-    : imageCreditIdentifierFor(body, model, userDirection)
+    ? imageCreditIdentifierFor(presetBody, undefined, userDirection, req.imageAutoSources)
+    : imageCreditIdentifierFor(body, model, userDirection, req.imageAutoSources)
+}
+
+/** The bodies the check prices: the request's own, or one per model of a fan-out (a preset's own request for it). */
+function pricedBodiesOf(req: FastifyRequest): Array<{ body: Record<string, unknown>; model: string | undefined }> {
+  const body = (req.body ?? {}) as Record<string, unknown>
+  const models = rawImageBatchOf(body)?.models
+  if (!models || models.length === 0) return [{ body, model: undefined }]
+  return models.map((model) => {
+    const presetBody = presetFanOutBodies(req)?.get(model)
+    return presetBody ? { body: presetBody, model: undefined } : { body, model }
+  })
+}
+
+/**
+ * The credit guard's `beforePricing` step: stores on this install, ONCE and
+ * before the check, the picture a run follows the size of, and reads its size
+ * from the stored bytes. That is the first picture the run sends
+ * (`imageJobPhotoUrl`: the base image, else the first assembled reference) on
+ * an edit on "auto", or with no ratio, of a model whose "auto" renders its
+ * source at the source's own size (Ideogram 4.6 Dev). The check and the
+ * handler's plan read the answer (`req.imageAutoSources`), so the check, the
+ * reservation and the send see one file. A quote reads and stores nothing. A
+ * picture that is refused (too large, not an image, outside links turned off,
+ * a size nothing reads) answers the request here, before anything is held.
+ * Every other request stores nothing. Runs before Zod: it reads only a url
+ * the platform may fetch.
+ */
+export async function prepareGenerateImageAutoSources(req: FastifyRequest, reply: FastifyReply): Promise<void> {
+  if (!req.body || typeof req.body !== "object" || !req.userId) return
+  const userDirection = userDirectionOf(req)
+  const urls = new Set<string>()
+  for (const { body, model } of pricedBodiesOf(req)) {
+    const url = imagePricingOf(body, model, userDirection)?.autoSourcePhotoUrl
+    if (url !== undefined && safeUrlSchema.safeParse(url).success) urls.add(url)
+  }
+  if (urls.size === 0) return
+  const sources = new Map<string, AutoSourceStored>()
+  for (const url of urls) {
+    try {
+      sources.set(url, await storeAutoSource(url, { userId: req.userId, quote: req.quoteOnly === true }))
+    } catch (err) {
+      const refusal = autoSourceRefusal(err)
+      if (!refusal) throw err
+      reply.status(refusal.status).send({ error: { code: refusal.code, message: refusal.message } })
+      return
+    }
+  }
+  req.imageAutoSources = sources
 }
 
 /**
@@ -75,7 +126,27 @@ export function imageCreditIdentifierFor(
   body: Record<string, unknown>,
   model: string | undefined,
   userDirection: ResolvedUserDirection | undefined,
+  /** The pictures stored before the check (`prepareGenerateImageAutoSources`), by the caller's link. */
+  autoSources?: ReadonlyMap<string, AutoSourceStored>,
 ): string {
+  const pricing = imagePricingOf(body, model, userDirection)
+  if (pricing === undefined) return FLUX_LORA_CHARACTER_MODEL_ID
+  const { autoSourcePhotoUrl, ...levers } = pricing
+  // A run that follows the first picture it sends: that picture's size, when it was stored.
+  const sourceImage = autoSourcePhotoUrl !== undefined ? autoSources?.get(autoSourcePhotoUrl)?.size : undefined
+  return resolveNormalizedImageGen({ ...levers, ...(sourceImage !== undefined && { sourceImage }) }).identifier
+}
+
+/**
+ * What one image of `body` is priced from: the levers `resolveNormalizedImageGen`
+ * takes and, for a run priced by the first picture it sends, that picture's
+ * url. `undefined` for a Character LoRA run, which has its own id.
+ */
+function imagePricingOf(
+  body: Record<string, unknown>,
+  model: string | undefined,
+  userDirection: ResolvedUserDirection | undefined,
+): (Parameters<typeof resolveNormalizedImageGen>[0] & { autoSourcePhotoUrl: string | undefined }) | undefined {
   // Character LoRA single-node Run hint — runs BEFORE Zod, so credits
   // reserve as flux-lora-character (3cr) instead of the default nano-banana
   // (2cr). Without this short-circuit, the preHandler would silently
@@ -88,7 +159,7 @@ export function imageCreditIdentifierFor(
     "_internalLora" in body &&
     config.CHARACTER_LORA_ROUTING_ENABLED
   ) {
-    return FLUX_LORA_CHARACTER_MODEL_ID
+    return undefined
   }
   // One model of a fan-out is assembled AS that model: the reference gate
   // inside the assembler is per provider, so the ref count (a pricing input)
@@ -143,7 +214,15 @@ export function imageCreditIdentifierFor(
   // break CHECK === DEBIT (see `resolveNormalizedImageGen`'s docstring).
   // `aspectRatio` is threaded too: it does not price on its own, but the
   // cross-field rules (GPT Image 2.5's 1K-only ratios) re-price through it.
-  return resolveNormalizedImageGen({
+  // An edit on "auto", or with no ratio, of a model whose "auto" renders its
+  // source at the source's own size follows the first picture the job sends
+  // (and on "auto" is priced by it).
+  const sentModelId = normalizedImageGenModelId({ provider: rawProvider, refCount, swapToI2i: true })
+  const autoSourcePhotoUrl = runFollowsSourceSize(sentModelId, aspectRatio)
+    ? imageJobPhotoUrl({ baseImageUrl: body?.baseImageUrl, referenceImageUrls: references })
+    : undefined
+  return {
+    autoSourcePhotoUrl,
     provider: rawProvider,
     aspectRatio,
     quality,
@@ -159,5 +238,5 @@ export function imageCreditIdentifierFor(
     // A set's images, on a model that makes sets; an inpaint returns one picture.
     imageSetCount: body?.imageSetCount,
     imageSetMasked: typeof body?.maskUrl === "string" && body.maskUrl.length > 0,
-  }).identifier
+  }
 }

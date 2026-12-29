@@ -8238,7 +8238,8 @@ export async function cancelAllJobs(userId: string): Promise<{ success: boolean;
 
 export interface LibraryAsset {
   id: string
-  type: "image" | "video" | "audio"
+  /** `model3d` (decided 2026-12-27): a 3D model file, a download with no picture or preview. */
+  type: "image" | "video" | "audio" | "model3d"
   filename: string
   mimeType: string
   sizeBytes: number

@@ -1456,3 +1456,37 @@ describe("W1-a: subjectMinor arms the minor-age floor at the entity image chokep
     expect(mocks.mockGenerateImage.mock.calls[0]?.[0]).toBe(MINOR_PROMPT)
   })
 })
+
+// ---------------------------------------------------------------------------
+// A model that follows its picture's size (Ideogram 4.6 Dev's edit on "auto",
+// or with no ratio) is sent a file of our own storage: a lane that prices
+// without the copy stores an outside picture here, before the provider call.
+// The job names the TEXT-TO-IMAGE id; the picture moves the request onto the
+// edit, and that is the model the copy is decided for (decided 2026-12-27).
+// ---------------------------------------------------------------------------
+const copyMocks = vi.hoisted(() => ({ copyOutsideInput: vi.fn() }))
+vi.mock("@/lib/outside-input-copy.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../lib/outside-input-copy.js")>()),
+  copyOutsideInput: copyMocks.copyOutsideInput,
+}))
+
+describe("a picture a run follows the size of is copied to our storage first", () => {
+  const OUTSIDE = "https://pictures.example.org/p.png"
+  const COPY = "https://cdn.example.com/tmp/provider-input/job-1/outside-input-1.png"
+  beforeEach(() => {
+    vi.stubEnv("R2_PUBLIC_URL", "https://cdn.example.com")
+    copyMocks.copyOutsideInput.mockResolvedValue({ url: COPY, bytes: 10, copied: true, inspected: { width: 1024, height: 768 } })
+  })
+
+  it("an entity job naming ideogram-4-6-dev with no ratio: the source picture goes as the copy", async () => {
+    await entityHandlers["generate-character"](makeJob("generate-character", { prompt: "x", provider: "ideogram-4-6-dev", sourceImageUrl: OUTSIDE }) as never, makeCtx())
+    expect(mocks.mockGenerateImage.mock.calls.at(-1)?.[2]).toEqual([COPY])
+    expect(copyMocks.copyOutsideInput).toHaveBeenCalledWith(OUTSIDE, expect.objectContaining({ userId: "user-1", jobId: "job-1" }))
+  })
+
+  it("another model copies nothing", async () => {
+    await entityHandlers["generate-character"](makeJob("generate-character", { prompt: "x", provider: "flux", sourceImageUrl: OUTSIDE }) as never, makeCtx())
+    expect(mocks.mockGenerateImage.mock.calls.at(-1)?.[2]).toEqual([OUTSIDE])
+    expect(copyMocks.copyOutsideInput).not.toHaveBeenCalled()
+  })
+})

@@ -24,6 +24,7 @@ export {
   imageFormatInputOf,
   imageSetCountInputOf,
   normalizedImageGenModelId,
+  estimatedAutoSourceResolution,
   imageGenAutoAspectNeedsSourceImage,
   buildVideoCreditModelIdentifier,
   referenceVideoInputPartCreditId,

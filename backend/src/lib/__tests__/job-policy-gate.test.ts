@@ -371,6 +371,35 @@ describe("verdict → action", () => {
     expect(storage.batchDeleteFromR2).not.toHaveBeenCalled()
   })
 
+  it("a 3D model result reaches the policy as a 3D model, and a hold withholds its file like any held media", async () => {
+    const MODEL = { modelArchiveUrl: "https://cdn.example.com/models/job-1.zip", modelFormat: "obj", modelFileName: "model-obj.zip", modelBytes: 9 }
+    const seen: Array<{ mediaKind: string; outputs: number }> = []
+    registerJobPolicy({
+      id: "p",
+      // A policy that cannot open a model decides by its kind: here, a person looks first.
+      checkResult: (ctx) => {
+        seen.push({ mediaKind: ctx.mediaKind, outputs: ctx.outputs.length })
+        return ctx.mediaKind === "model3d" ? { verdict: "hold", reason: "a 3D model is reviewed by a person" } : { verdict: "allow" }
+      },
+    })
+    const outcome = await applyResultGate("job-1", { output_data: MODEL, provider: "kie" }, "finalize")
+    expect(seen).toEqual([{ mediaKind: "model3d", outputs: 1 }])
+    expect(outcome).toBe("held")
+    const held = db.updateArgs[0]!
+    expect(held.status).toBe("pending_review")
+    // The owner's row names no link while it is held: the output is parked beside it.
+    expect(held).toHaveProperty("output_data", null)
+    expect(held.held_output_data).toEqual(MODEL)
+    expect(held.held_objects).toEqual([{ key: "models/job-1.zip", kind: "model3d", index: 0 }])
+  })
+
+  it("a block of a 3D model result deletes its file", async () => {
+    registerJobPolicy({ id: "p", checkResult: (ctx) => (ctx.mediaKind === "model3d" ? { verdict: "block", reason: "no 3D models here" } : { verdict: "allow" }) })
+    const outcome = await applyResultGate("job-1", { output_data: { modelUrl: "https://cdn.example.com/models/job-1.glb", modelFormat: "glb", modelFileName: "model.glb" }, provider: "kie" }, "finalize")
+    expect(outcome).toBe("blocked")
+    expect(storage.batchDeleteFromR2.mock.calls.flat(2)).toContain("models/job-1.glb")
+  })
+
   it("hold announces itself once on the surface an operator already watches (Q16)", async () => {
     registerJobPolicy({ id: "p", checkResult: () => ({ verdict: "hold", reason: "needs eyes" }) })
     await applyResultGate("job-1", { output_data: OUT }, "finalize")
@@ -931,6 +960,27 @@ describe("extractJobOutputs — two extractions, and why they differ (§5.4)", (
     expect(mediaKindOf({ audioUrl: "x" })).toBe("audio")
     expect(mediaKindOf({ imageUrl: "x" })).toBe("image")
     expect(mediaKindOf({ text: "x" })).toBe("other")
+  })
+
+  it("a 3D model result is its own kind, never `other`: a policy is told what it is deciding on", () => {
+    expect(mediaKindOf({ modelUrl: "x", modelFormat: "glb", modelFileName: "model.glb" })).toBe("model3d")
+    expect(mediaKindOf({ modelArchiveUrl: "x", modelFormat: "obj", modelFileName: "model-obj.zip" })).toBe("model3d")
+    // The model fields decide, whatever else the output names beside them.
+    expect(mediaKindOf({ modelUrl: "x", thumbnailImageUrl: "y" })).toBe("model3d")
+    // Only a model's own two link fields count: a setting that merely mentions a model does not.
+    expect(mediaKindOf({ imageUrl: "x", model: "some-model", modelFormat: "glb" })).toBe("image")
+    for (const output of [
+      { modelUrl: "https://cdn.example.com/models/job-1.glb" },
+      { modelUrl: "https://cdn.example.com/models/job-1.usdz" },
+      { modelUrl: "https://cdn.example.com/models/job-1.3mf" },
+      { modelUrl: "https://cdn.example.com/models/job-1.stl" },
+      { modelArchiveUrl: "https://cdn.example.com/models/job-1.zip" },
+    ]) {
+      const [held] = ownedHeldObjects("job-1", extractJobOutputs(output))
+      expect(held, JSON.stringify(output)).toMatchObject({ kind: "model3d", index: 0 })
+    }
+    // A ZIP outside the model folder is not called a model.
+    expect(ownedHeldObjects("job-1", extractJobOutputs({ bundleUrl: "https://cdn.example.com/exports/job-1.zip" }))[0]).toMatchObject({ kind: "other" })
   })
 })
 

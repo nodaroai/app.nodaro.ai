@@ -2,11 +2,13 @@
 // @registry frontend/src/nodes/*/price-id.ts
 // @registry-exports price-ids: UNIT_PRICE_IDS
 import type { UnitCreditId } from "../kit"
+import { creditId as unit_image_to_3d } from "../image-to-3d/price-id" // unit:image-to-3d
 import { creditId as unit_long_image } from "../long-image/price-id" // unit:long-image
 import { creditId as unit_segment_objects } from "../segment-objects/price-id" // unit:segment-objects
 import { creditId as unit_split_into_layers } from "../split-into-layers/price-id" // unit:split-into-layers
 
 export const UNIT_PRICE_IDS: Readonly<Record<string, UnitCreditId>> = Object.assign(Object.create(null), {
+  "image-to-3d": unit_image_to_3d, // unit:image-to-3d
   "long-image": unit_long_image, // unit:long-image
   "segment-objects": unit_segment_objects, // unit:segment-objects
   "split-into-layers": unit_split_into_layers, // unit:split-into-layers

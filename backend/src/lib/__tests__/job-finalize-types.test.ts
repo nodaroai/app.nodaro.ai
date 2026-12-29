@@ -12,6 +12,7 @@ import {
   IMAGE_JOB_TYPES,
   VIDEO_JOB_TYPES,
   AUDIO_JOB_TYPES,
+  MODEL3D_JOB_TYPES,
   NOT_GENERIC_RECOVERABLE,
 } from "../job-finalize.js"
 
@@ -45,10 +46,10 @@ describe("isFinalizeJobType", () => {
     for (const t of FINALIZE_JOB_TYPES) expect(isFinalizeJobType(t)).toBe(true)
   })
 
-  it("keeps the three category arrays pairwise disjoint with no internal duplicates", () => {
-    const groups = [IMAGE_JOB_TYPES, VIDEO_JOB_TYPES, AUDIO_JOB_TYPES]
+  it("keeps the four category arrays pairwise disjoint with no internal duplicates", () => {
+    const groups = [IMAGE_JOB_TYPES, VIDEO_JOB_TYPES, AUDIO_JOB_TYPES, MODEL3D_JOB_TYPES]
     const seen = new Map<string, string>()
-    const groupNames = ["IMAGE_JOB_TYPES", "VIDEO_JOB_TYPES", "AUDIO_JOB_TYPES"]
+    const groupNames = ["IMAGE_JOB_TYPES", "VIDEO_JOB_TYPES", "AUDIO_JOB_TYPES", "MODEL3D_JOB_TYPES"]
     groups.forEach((group, i) => {
       for (const t of group) {
         expect(seen.has(t), `"${t}" appears in both ${seen.get(t)} and ${groupNames[i]}`).toBe(false)
@@ -57,8 +58,8 @@ describe("isFinalizeJobType", () => {
     })
   })
 
-  it("has the three category arrays jointly cover FINALIZE_JOB_TYPES with no overlap", () => {
-    const total = IMAGE_JOB_TYPES.length + VIDEO_JOB_TYPES.length + AUDIO_JOB_TYPES.length
+  it("has the four category arrays jointly cover FINALIZE_JOB_TYPES with no overlap", () => {
+    const total = IMAGE_JOB_TYPES.length + VIDEO_JOB_TYPES.length + AUDIO_JOB_TYPES.length + MODEL3D_JOB_TYPES.length
     expect(total).toBe(FINALIZE_JOB_TYPES.size)
   })
 
@@ -118,10 +119,12 @@ describe("NOT_GENERIC_RECOVERABLE", () => {
   // cutout and settle the hold, losing the other cutouts and the per-cutout
   // charge) to 79, and Remove FX (a worker unit declaring finalize:own-writer:
   // it stores both dry files, which the generic media finalize would cut to
-  // one) to 80, and Calendar (a worker unit declaring finalize:own-writer: it
-  // makes no media, it saves posts) to 81.
-  it("has exactly 81 members", () => {
-    expect(NOT_GENERIC_RECOVERABLE.size).toBe(81)
+  // one) to 80, and Image to 3D (a worker unit declaring finalize:own-writer:
+  // its result is a 3D model package the generic media finalize would store as
+  // a picture; its own delivery names the format) to 81, and Calendar (a worker
+  // unit declaring finalize:own-writer: it makes no media, it saves posts) to 82.
+  it("has exactly 82 members", () => {
+    expect(NOT_GENERIC_RECOVERABLE.size).toBe(82)
   })
 
   it("denies generate-script and no other entity handler key", () => {

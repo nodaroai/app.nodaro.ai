@@ -103,6 +103,7 @@ import {
   SEED_AUDIO_DUBBING_ID,
   SEED_AUDIO_V2A_ID,
   veoExtendTier,
+  countVideoReferencePictureWires,
   wanRun,
 } from "@nodaro/shared/models";
 import { dialogueFillerWordsFor, dialogueHoldsReplica, dialogueLineStyleFor, dialogueSpeakersFor, dialogueTakesReplica } from "@/lib/dialogue-direction";
@@ -2845,7 +2846,9 @@ function executeNodeCore(
     // The one video fold the orchestrator runs too, against the model's limit
     // measured on the prompt the mention step hands the route: over it, motion
     // shortens to its bare term before any clause is dropped.
-    const i2vCap = videoPromptCeilingFor(nodeProvider || undefined, i2vNegativePrompt);
+    // The run's own limit: a model that takes a shorter prompt beside reference pictures is sized to it. The pictures the run
+    // resolved (an asset made earlier in this run included), or those its wiring carries, whichever is more.
+    const i2vCap = videoPromptCeilingFor(nodeProvider || undefined, i2vNegativePrompt, { referenceImages: Math.max(referenceImageUrls?.length ?? 0, countVideoReferencePictureWires(nodeProvider || undefined, edges, node.id, nodes)) });
     prompt = foldVideoPrompt({
       prompt,
       hints: i2vHints,
@@ -3346,7 +3349,7 @@ function executeNodeCore(
     // The model and length SENT are the ones the node shows — see the i2v branch.
     const { provider: t2vProvider, duration: t2vDuration } = videoSelectionSent("text-to-video", t2vData);
     // The one video fold the orchestrator runs too — see the i2v branch.
-    const t2vCap = videoPromptCeilingFor(t2vProvider, t2vNegativePrompt);
+    const t2vCap = videoPromptCeilingFor(t2vProvider, t2vNegativePrompt, { referenceImages: Math.max(inputs.referenceImageUrls?.length ?? 0, countVideoReferencePictureWires(t2vProvider, edges, node.id, nodes)) });
     const resolveT2vFinal = (body: string | undefined) =>
       appendScene3DStillScopingLines(resolveT2vMentions(body).prompt ?? body, t2vScene3D);
     prompt = foldVideoPrompt({

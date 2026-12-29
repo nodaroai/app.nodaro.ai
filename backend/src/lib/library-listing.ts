@@ -30,7 +30,7 @@ export interface LibraryListing {
   readonly userId: string
   /** The storage page's view: every file of the caller's. Else the library's: saved to it, or shared. */
   readonly owned: boolean
-  readonly type: "all" | "image" | "video" | "audio"
+  readonly type: "all" | "image" | "video" | "audio" | "model3d"
   /** `or=` filters of the word search (lib/text-search.ts), one per word, ANDed. */
   readonly searchFilters: readonly string[]
   readonly source?: string

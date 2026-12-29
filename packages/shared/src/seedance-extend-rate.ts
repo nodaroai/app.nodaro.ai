@@ -71,11 +71,12 @@ export const SEEDANCE_EXTEND_RATE_SECONDS = 2
 /**
  * The seconds one rate row prices, where a provider's differ from
  * {@link SEEDANCE_EXTEND_RATE_SECONDS}: Seedance 2.6 Flash Extend is charged
- * per exact second at Seedance 2.6 Flash's rate (decided 2026-12-21: 25.7045
- * credits a second at 720p, 51.485 at 1080p, the price of no whole number of
- * seconds below 2,000), so its row is the price of 2,000 seconds (51,409 /
- * 102,970) and a run is that row × its seconds ÷ 2,000, rounded up once: the
- * exact rate, never the next two-second step.
+ * per exact second at Seedance 2.6 Flash's rate (decided 2026-12-21, lowered
+ * 2026-12-27: 20.68 credits a second at 720p, 41.545 at 1080p, neither a
+ * whole number of credits), so its row is the price of 2,000 seconds, a
+ * whole number at both sizes (41,360 / 83,090), and a run is that row × its
+ * seconds ÷ 2,000, rounded up once: the exact rate, never the next
+ * two-second step.
  */
 export const SEEDANCE_EXTEND_RATE_SECONDS_BY_PROVIDER: Readonly<Partial<Record<SentPricedSeedanceExtendProvider, number>>> = {
   "seedance-2-6-flash-extend": 2000,

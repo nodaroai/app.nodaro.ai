@@ -32,42 +32,42 @@ describe("the rate rows: the price of 2,000 billed seconds, each decided rate ex
     expect(STATIC_CREDIT_COSTS["seedance-2-6:720p-ref:per-2000s"]).toBe(128635) // 64.3175 a second
     expect(STATIC_CREDIT_COSTS["seedance-2-6:1080p-ref:per-2000s"]).toBe(318247) // 159.1235
     expect(STATIC_CREDIT_COSTS["seedance-2-6:4k-ref:per-2000s"]).toBe(528629) // 264.3145
-    expect(STATIC_CREDIT_COSTS["seedance-2-6-flash:720p-ref:per-2000s"]).toBe(51409) // 25.7045
-    expect(STATIC_CREDIT_COSTS["seedance-2-6-flash:1080p-ref:per-2000s"]).toBe(102970) // 51.485
+    expect(STATIC_CREDIT_COSTS["seedance-2-6-flash:720p-ref:per-2000s"]).toBe(41360) // 20.68
+    expect(STATIC_CREDIT_COSTS["seedance-2-6-flash:1080p-ref:per-2000s"]).toBe(83090) // 41.545
     // The extend at Flash's rates, on rows of its own; its two-second rows are gone.
-    expect(STATIC_CREDIT_COSTS["seedance-2-6-flash-extend:720p:per-2000s"]).toBe(51409)
-    expect(STATIC_CREDIT_COSTS["seedance-2-6-flash-extend:1080p:per-2000s"]).toBe(102970)
+    expect(STATIC_CREDIT_COSTS["seedance-2-6-flash-extend:720p:per-2000s"]).toBe(41360)
+    expect(STATIC_CREDIT_COSTS["seedance-2-6-flash-extend:1080p:per-2000s"]).toBe(83090)
     expect(STATIC_CREDIT_COSTS["seedance-2-6-flash-extend:720p:per-2s"]).toBeUndefined()
     expect(STATIC_CREDIT_COSTS["seedance-2-6-flash-extend:1080p:per-2s"]).toBeUndefined()
   })
 })
 
 describe("Seedance 2.6 Flash Extend: billed seconds × the Flash rate, rounded up once", () => {
-  it("+8 s on a 10 s tail at 720p: 18 billed seconds = 463 (two-second units made it 468)", () => {
+  it("+8 s on a 10 s tail at 720p: 18 billed seconds = 373", () => {
     const price = seedanceExtendPrice({ provider: "seedance-2-6-flash-extend", duration: 8, resolution: "720p", sourcePictureSec: 10 })
     expect(price.rateId).toBe("seedance-2-6-flash-extend:720p:per-2000s")
-    expect(quoteBaseCredits(STATIC_CREDIT_COSTS[price.rateId]!, price.units)).toBe(463)
+    expect(quoteBaseCredits(STATIC_CREDIT_COSTS[price.rateId]!, price.units)).toBe(373)
     // The whole-run quote id a client names, read back as the price lookups read it.
     const id = seedanceExtendSourceCreditId(10, 8, "720p", "seedance-2-6-flash-extend")!
-    expect(quotedBase(id)).toBe(463)
-    expect(quotedBase(seedanceExtendFullWindowCreditId(8, "720p", "seedance-2-6-flash-extend"))).toBe(463)
+    expect(quotedBase(id)).toBe(373)
+    expect(quotedBase(seedanceExtendFullWindowCreditId(8, "720p", "seedance-2-6-flash-extend"))).toBe(373)
   })
 
-  it("+4 s on a 2 s source at 720p: billed the 5/3 floor, 7 s = 180 (two-second units made it 182)", () => {
+  it("+4 s on a 2 s source at 720p: billed the 5/3 floor, 7 s = 145", () => {
     const price = seedanceExtendPrice({ provider: "seedance-2-6-flash-extend", duration: 4, resolution: "720p", sourcePictureSec: 2 })
-    expect(quoteBaseCredits(STATIC_CREDIT_COSTS[price.rateId]!, price.units)).toBe(180)
-    expect(quotedBase(seedanceExtendSourceCreditId(2, 4, "720p", "seedance-2-6-flash-extend")!)).toBe(180)
+    expect(quoteBaseCredits(STATIC_CREDIT_COSTS[price.rateId]!, price.units)).toBe(145)
+    expect(quotedBase(seedanceExtendSourceCreditId(2, 4, "720p", "seedance-2-6-flash-extend")!)).toBe(145)
   })
 
-  it("a measured, fractional source: 8.3 s sent + 8 s added = 16.3 billed seconds = ceil(418.98) = 419", () => {
+  it("a measured, fractional source: 8.3 s sent + 8 s added = 16.3 billed seconds = ceil(337.084) = 338", () => {
     const id = seedanceExtendSourceCreditId(8.3, 8, "720p", "seedance-2-6-flash-extend")!
-    expect(quotedBase(id)).toBe(419)
+    expect(quotedBase(id)).toBe(338)
     const price = seedanceExtendPrice({ provider: "seedance-2-6-flash-extend", duration: 8, resolution: "720p", sourcePictureSec: 8.3 })
-    expect(quoteBaseCredits(STATIC_CREDIT_COSTS[price.rateId]!, price.units)).toBe(419)
+    expect(quoteBaseCredits(STATIC_CREDIT_COSTS[price.rateId]!, price.units)).toBe(338)
   })
 
-  it("1080p: +8 s on a 10 s tail = ceil(18 × 51.485) = 927", () => {
-    expect(quotedBase(seedanceExtendSourceCreditId(10, 8, "1080p", "seedance-2-6-flash-extend")!)).toBe(927)
+  it("1080p: +8 s on a 10 s tail = ceil(18 × 41.545) = 748", () => {
+    expect(quotedBase(seedanceExtendSourceCreditId(10, 8, "1080p", "seedance-2-6-flash-extend")!)).toBe(748)
   })
 
   it("the run's ids still name Seedance 2.6 Flash's extend to the route", () => {
@@ -86,8 +86,8 @@ describe("a Seedance 2.6 / 2.6 Flash run with a reference video: billed seconds 
   const base = (provider: string, resolution: string, outputDurationSec: number, inputVideoDurationSec: number) =>
     seedance2RefVideoBaseCredits({ provider, resolution, outputDurationSec, inputVideoDurationSec })
 
-  it("Flash 720p, 4 s with a 2 s clip: the 5/3 floor, 7 s = 180 (the 8 s row ÷ 8 made it 181)", () => {
-    expect(base("seedance-2-6-flash", "720p", 4, 2)).toBe(180)
+  it("Flash 720p, 4 s with a 2 s clip: the 5/3 floor, 7 s = 145", () => {
+    expect(base("seedance-2-6-flash", "720p", 4, 2)).toBe(145)
   })
 
   it("a fractional clip is billed as measured: 2.6 720p, 8 s + 12.2 s = ceil(20.2 × 64.3175) = 1300", () => {
@@ -112,7 +112,7 @@ describe("a Seedance 2.6 / 2.6 Flash run with a reference video: billed seconds 
       provider: "seedance-2-6-flash", resolution: "720p", duration: 4, draft: false, referenceTaskType: undefined,
       durationsSec: [2], unknownClips: 0, charge: (_id, b) => b,
     })
-    expect(quote.credits).toBe(180)
+    expect(quote.credits).toBe(145)
   })
 
   it("Seedance 2.5 keeps its 8 s row ÷ 8", () => {

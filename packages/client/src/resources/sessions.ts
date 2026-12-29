@@ -55,6 +55,8 @@ export interface ListSessionsParams {
   /** A project's id, or `"none"` for the sessions with no project. */
   projectId?: string | "none"
   tool?: string
+  /** Only the sessions whose title contains this, in any letter case (an untitled one never matches). An older server ignores it. */
+  q?: string
   /** Archived sessions are left out unless this is true. */
   includeArchived?: boolean
   /** Page size, 1–100 (server default 50). */
@@ -114,6 +116,7 @@ export class SessionsResource {
     const query: Record<string, string> = {}
     if (params.projectId) query.projectId = params.projectId
     if (params.tool) query.tool = params.tool
+    if (params.q?.trim()) query.q = params.q.trim()
     if (params.includeArchived) query.includeArchived = "true"
     if (params.limit !== undefined) query.limit = String(params.limit)
     if (params.cursor) query.cursor = params.cursor

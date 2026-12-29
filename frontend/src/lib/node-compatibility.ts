@@ -7,7 +7,7 @@ import { IDENTITY_TYPES, IMAGE_PRODUCER_TYPES, TEXT_PRODUCER_TYPES } from "./gen
 import { ACCEPTS_PARAMETER_PICKER, TARGET_HANDLE_ACCEPTS, offeredTargetHandles } from "./target-handle-registry"
 import { FFMPEG_NODE_TYPES, isValidFfmpegConnection } from "./ffmpeg-handles"
 import { unitConnectionVerdict } from "./unit-connections"
-import { AUDIO_PRODUCER_TYPES, VIDEO_PRODUCER_TYPES, SETTINGS_INPUT_HANDLE, SETTINGS_SOURCE_FIELDS } from "@nodaro/shared/nodes"
+import { AUDIO_PRODUCER_TYPES, MODEL3D_PRODUCER_TYPES, VIDEO_PRODUCER_TYPES, SETTINGS_INPUT_HANDLE, SETTINGS_SOURCE_FIELDS } from "@nodaro/shared/nodes"
 import { VIDEO_ONLY_PARAMETER_NODE_TYPES } from "@nodaro/shared/catalogs"
 import { UGC_NODE_TYPES } from "@nodaro/shared/ugc"
 import { resolveEffectiveSourceType } from "@nodaro/shared/entities"
@@ -17,7 +17,7 @@ import { SCRAPE_NODE_TYPES } from "./scrape-node-types"
 import { UGC_TARGET_HANDLES, ugcInputReading, ugcOutputReadBy, ugcTargetHandle } from "./ugc-handles"
 import { REPLACE_AUDIO_TARGET_HANDLES } from "./replace-audio-handles"
 import { isValidWorkflowConnection } from "./connection-validation"
-import { UNIT_NODE_DEFINITIONS } from "./unit-definitions"
+import { UNIT_NODE_DEFINITIONS, unitDefinitionOf } from "./unit-definitions"
 import { composeSet, unitJsonWorkers } from "./unit-compose"
 
 // `voice` target accepts voice-persona producers (suno-voice, voice-design's
@@ -320,6 +320,8 @@ export const TYPED_HANDLE_IDS: ReadonlySet<string> = new Set([
   //   - Segment Objects' marked copy (the image lane), image producers only.
   //     Drift mirror of the registry.
   "marked",
+  // A photos-to-3D-model unit's views of the object (one image each).
+  "front", "back", "left", "right", "top", "bottom",
   //   - The UGC video nodes' inputs, read from the rows their pips draw
   //     (ugc-handles.ts). Drift mirror of the registry.
   ...Object.values(UGC_TARGET_HANDLES).flatMap((rows) => rows.map((row) => row.handleId)),
@@ -397,6 +399,21 @@ export function getCompatibleNodes(
   // The UGC video nodes: what a drop accepts, by pip (ugcCompatibleNodes).
   const ugcOffer = ugcCompatibleNodes(handleId, direction, nodeOptions, consumerNodeType)
   if (ugcOffer) return ugcOffer
+
+  // A 3D model (decided 2026-12-27) goes only to an input that takes one, and
+  // such an input takes nothing else: the popup offers exactly the nodes the
+  // drop validator would accept (connection-validation.ts), never the generic
+  // "any node with an input" tier.
+  const takesModel = (type: string, handle?: string): boolean =>
+    (unitDefinitionOf(type)?.handles.inputs ?? []).some((h) => h.accepts.includes("model3d") && (handle === undefined || h.id === handle))
+  if (direction === "source" && consumerNodeType && MODEL3D_PRODUCER_TYPES.has(consumerNodeType)) {
+    const direct = nodeOptions.filter((option) => option.type !== consumerNodeType && takesModel(option.type))
+    return { direct, compatible: [], directTypes: new Set<SceneNodeType>(direct.map((o) => o.type)) }
+  }
+  if (direction === "target" && consumerNodeType && takesModel(consumerNodeType, handleId)) {
+    const direct = nodeOptions.filter((option) => option.type !== consumerNodeType && MODEL3D_PRODUCER_TYPES.has(option.type))
+    return { direct, compatible: [], directTypes: new Set<SceneNodeType>(direct.map((o) => o.type)) }
+  }
 
   // Replace Audio's inputs: exactly what each pip takes (a video on `in`; an
   // audio, or a video whose sound is used, on `music`), read from the rows the

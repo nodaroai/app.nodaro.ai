@@ -25,7 +25,8 @@ import { LIBRARY_APPS } from "../lib/library-made-in.js"
 // ============================================================
 
 const listLibraryQuery = z.object({
-  type: z.enum(["all", "image", "video", "audio"]).optional().default("all"),
+  // `model3d`: the 3D model files a job made (decided 2026-12-27), listed as files (name, format, size).
+  type: z.enum(["all", "image", "video", "audio", "model3d"]).optional().default("all"),
   // Search: up to five words, each of which must occur in the filename,
   // ignoring case, every character literal (lib/text-search.ts). Blank = no
   // search. `q` is the documented name, shared with the saved-entity lists;

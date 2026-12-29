@@ -97,6 +97,22 @@ export const EXECUTION_DATA_KEYS: ReadonlySet<string> = new Set([
   // (TA14, decided 2026-10-04): out of undo, presets, templates and exports,
   // and Clear results wipes it. Persisted — never transient.
   "editedEdl",
+  // The result fields a node unit's outputs read (each output's `from` in its
+  // manifest) beyond the media fields above, and a 3D model result's own
+  // fields: a person's results, never carried out with the graph.
+  // `unit-result-fields-are-execution-data.test.ts` (frontend) fails a unit
+  // output, or a new kind of result, whose field is not registered here.
+  "generatedModel",
+  "generatedModelUrl",
+  "generatedObjectUrls",
+  "generatedLayerUrls",
+  "generatedLayerData",
+  "generatedFirstFrames",
+  "generatedLastFrames",
+  "generatedEdl",
+  // Calendar: the posts its last run put on the calendar (its `posts` output
+  // reads it). The posts themselves stay on the calendar.
+  "calendarPosts",
   "subWorkflowProgress",
   "outputResults",
   "shots",

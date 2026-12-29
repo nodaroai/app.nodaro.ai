@@ -98,7 +98,12 @@ export interface JobResultContext {
    *  request gate saw (see `JobRequestContext.jobType`). A policy that keys off
    *  both hooks must map the pair itself. */
   readonly jobType: string | null
-  readonly mediaKind: "image" | "video" | "audio" | "other"
+  /** What the result is. `model3d` is a 3D model file or its package (its
+   *  link is `outputData.modelUrl` or `outputData.modelArchiveUrl`): a policy
+   *  that inspects pictures, video or sound cannot open one, so it decides on
+   *  the kind — allow, hold for a person, or block — and never meets a model
+   *  as an unnamed `other`. */
+  readonly mediaKind: "image" | "video" | "audio" | "model3d" | "other"
   readonly userId: string | null
   /** Stored request payload, supplied only after the result gate is active. */
   readonly inputData?: Record<string, unknown>

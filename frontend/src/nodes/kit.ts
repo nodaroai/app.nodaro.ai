@@ -63,7 +63,7 @@ export interface UnitOutputHandle {
 }
 
 /** `contract.producer` (tools/units/vocabulary.mjs PRODUCER_KINDS). */
-export type UnitProducerKind = "audio" | "video" | "image" | "dynamic"
+export type UnitProducerKind = "audio" | "video" | "image" | "dynamic" | "model3d"
 
 export type UnitExecutionKind = "source" | "inline" | "sync" | "worker" | "use-case"
 

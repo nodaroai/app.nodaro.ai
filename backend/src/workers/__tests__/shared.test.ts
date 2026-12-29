@@ -1303,6 +1303,33 @@ describe("createAssetFromJob", () => {
     expect(mocks.mockInsert).toHaveBeenLastCalledWith(expect.objectContaining({ type: "image", filename: name, mime_type: mime }))
   })
 
+  // A 3D model result (decided 2026-12-27) is filed as a `model3d` row, under its download's name, typed as its format.
+  it.each([
+    [{ modelUrl: "https://r2.example.com/models/job-1.glb", modelFormat: "glb", modelFileName: "model.glb", modelBytes: 10 }, "model.glb", "model/gltf-binary", "models/job-1.glb"],
+    [{ modelUrl: "https://r2.example.com/models/job-1.stl", modelFormat: "stl", modelFileName: "model.stl", modelBytes: 10 }, "model.stl", "model/stl", "models/job-1.stl"],
+    [{ modelArchiveUrl: "https://r2.example.com/models/job-1.zip", modelFormat: "obj", modelFileName: "model-obj.zip", modelBytes: 10 }, "model-obj.zip", "application/zip", "models/job-1.zip"],
+  ])("a 3D model result %j is filed as one model3d row", async (output, filename, mime, key) => {
+    mocks.mockSingle.mockResolvedValueOnce({ data: { status: "completed", output_data: output }, error: null })
+    mocks.mockMaybeSingle.mockResolvedValueOnce({ data: null, error: null })
+    await createAssetFromJob("job-1", "user-1")
+    expect(mocks.mockInsert).toHaveBeenCalledTimes(1)
+    expect(mocks.mockInsert).toHaveBeenLastCalledWith(expect.objectContaining({
+      type: "model3d", filename, mime_type: mime, r2_key: key, metadata: expect.objectContaining({ modelFormat: output.modelFormat }),
+    }))
+  })
+
+  it("a Library row the database refused is said in the log, with the job and the row's type (a database before the migration that allows a new type)", async () => {
+    mocks.mockSingle.mockResolvedValueOnce({ data: { status: "completed", output_data: { modelUrl: "https://r2.example.com/models/job-1.glb", modelFormat: "glb", modelFileName: "model.glb" } }, error: null })
+    mocks.mockMaybeSingle.mockResolvedValueOnce({ data: null, error: null })
+    mocks.mockInsert.mockReturnValueOnce({ error: { message: 'new row for relation "assets" violates check constraint "assets_type_check"' } })
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {})
+    await expect(createAssetFromJob("job-1", "user-1")).resolves.toBeUndefined()
+    expect(logged.mock.calls.map((c) => String(c[0]))).toEqual([
+      expect.stringMatching(/job job-1: its model3d result was not filed in the Library: .*assets_type_check/),
+    ])
+    logged.mockRestore()
+  })
+
   it("skips duplicate assets", async () => {
     mocks.mockSingle.mockResolvedValueOnce({
       data: { status: "completed", output_data: { imageUrl: "https://r2.example.com/images/test.png" } },

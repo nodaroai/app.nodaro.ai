@@ -42,7 +42,8 @@ export function sessionLine(s: SessionView): string {
 /** One feed item: what it is, its link, where it came from. */
 export function itemLine(i: ItemView): string {
   const out = i.job.output_data ?? {}
-  const link = ["imageUrl", "videoUrl", "audioUrl"].map((k) => out[k]).find((v) => typeof v === "string")
+  // A 3D model's download too: the model file, or the package of a format that is several files.
+  const link = ["imageUrl", "videoUrl", "audioUrl", "modelUrl", "modelArchiveUrl"].map((k) => out[k]).find((v) => typeof v === "string")
   const prompt = typeof i.job.input_data?.prompt === "string" ? ` "${i.job.input_data.prompt.slice(0, 80)}"` : ""
   const from = i.imported ? ` · imported${i.importedFrom?.title ? ` from "${i.importedFrom.title}"` : ""}` : ""
   const removed = i.removedAt ? ` · removed ${i.removedAt.slice(0, 16).replace("T", " ")}` : ""

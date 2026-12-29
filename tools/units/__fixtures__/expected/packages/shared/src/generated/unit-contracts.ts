@@ -6,7 +6,7 @@
 // prompt or doctrine string. Each block feeds a published table that composes its rows with the
 // hand-written ones (unit-contract-compose.ts); every row is an irrevocable Apache grant.
 
-export const UNIT_CONTRACTS: ReadonlyArray<readonly [type: string, producer: "audio" | "video" | "image" | "dynamic"]> = [
+export const UNIT_CONTRACTS: ReadonlyArray<readonly [type: string, producer: "audio" | "video" | "image" | "dynamic" | "model3d"]> = [
   ["fixture-echo", "video"], // unit:fixture-echo
 ]
 
@@ -29,7 +29,7 @@ export const UNIT_REVIEW_HOLDS: ReadonlyArray<string> = [
 ]
 
 // How a published app shows each unit's result where the producer sets do not decide it (contract.presents) — presentation-utils.ts.
-export const UNIT_PRESENTS: ReadonlyArray<readonly [type: string, presents: "image" | "video" | "audio" | "text"]> = [
+export const UNIT_PRESENTS: ReadonlyArray<readonly [type: string, presents: "image" | "video" | "audio" | "text" | "model3d"]> = [
   ["fixture-case", "text"], // unit:fixture-case
 ]
 

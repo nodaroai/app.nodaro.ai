@@ -8,6 +8,8 @@ import { isAutoVideoDuration, VIDEO_DURATION_AUTO } from "./video-duration-auto.
 import { explicitFourKOf } from "./explicit-4k.js"
 import { KLING_3_PROVIDER } from "./kling3-clip.js"
 import type { DeclaredSeedanceTaskType } from "./seedance-task-type.js"
+import { countRefModalityEdges, type RefModalityEdge } from "./node-refs.js"
+import { entityImageUrl } from "./entity-image-url.js"
 
 /** Base USD value of 1 Nodaro credit. Used for cost→credit conversion. */
 export const CREDIT_BASE_USD = 0.002
@@ -214,7 +216,9 @@ export const MAX_IMAGE_PROMPT_CHARS_BY_PROVIDER: Record<string, number> = {
   //   MIN_IMAGE_PROMPT_CHARS_BY_PROVIDER below;
   //   docs.kie.ai/market/seedream/5-5-text-to-image + 5-5-image-to-image),
   //   flux-3-klein, flux-3-klein-i2i (both "1–5000 characters";
-  //   docs.kie.ai/market/flux3/klein-text-to-image + klein-edit-image).
+  //   docs.kie.ai/market/flux3/klein-text-to-image + klein-edit-image),
+  //   ideogram-4-6-dev, ideogram-4-6-dev-i2i (both "1–5000 characters";
+  //   docs.kie.ai/market/ideogram/v4-6-dev-text-to-image + v4-6-dev-edit).
   // grok-i2i: doc states 390000 (78× its t2i sibling) — treated as a KIE schema
   //   typo and left at the 5000 default per the sanity-cap decision.
   // UNVERIFIED (no limit stated in schema) → 5000 default: flux-kontext(-max)
@@ -413,6 +417,8 @@ export const MAX_VIDEO_PROMPT_CHARS_BY_PROVIDER: Record<string, number> = {
   "kling-4-extend": KLING_4_PROMPT_MAX - KLING_4_EXTEND_PROMPT_OVERHEAD,
   // Kling 4.0 Flash — 8000 chars on both endpoints
   // (docs.kie.ai/market/kling/v4-flash-reference-to-video and /v4-flash-keyframe-to-video).
+  // Kling 4.5 Preview — 30000 chars on its text and frame requests. A run with
+  // reference pictures is cut to KLING_45_PREVIEW_REFERENCE_PROMPT_MAX at its send.
   "kling-4-5-preview": 30000,
   "kling-4-flash": 8000,
   // PixVerse V6 Max — 1-5000 chars on both endpoints
@@ -466,6 +472,85 @@ export const MAX_VIDEO_PROMPT_CHARS_BY_PROVIDER: Record<string, number> = {
   // `kling` (→1000 here, safely tighter) / `kling-3.0` ids, not a "motion-*" id.
   // UNVERIFIED (schema states no limit) → 8000 default: veo3_lite
   //   kling-3.0, kling-3-omni, runway-aleph.
+}
+
+/**
+ * The prompt length of a Kling 4.5 Preview run with reference pictures
+ * (docs.kie.ai/market/kling/v4-5-preview-reference-to-video: 1-20000), shorter
+ * than the model's text and frame requests take (30000, the model's cap
+ * above). The reference request's builder cuts a longer prompt to it, the
+ * sentence that names a wired frame kept (decided 2026-12-27).
+ */
+export const KLING_45_PREVIEW_REFERENCE_PROMPT_MAX = 20000
+
+/**
+ * The handle a Character, Location, Object or Creature is wired into: the
+ * run attaches each one's picture as a reference picture, after the pictures
+ * on the reference handles.
+ */
+export const VIDEO_ASSETS_HANDLE = "assets"
+
+/**
+ * How many wires bring a video run of `provider` its reference pictures: the
+ * wires on its reference-image handles, and each Character, Location, Object
+ * or Creature on its Assets handle (a picture each: what both engines'
+ * input resolvers attach to the request). An asset adds none on a model that
+ * takes no reference picture, nor on a `keyframes` model, whose image
+ * references are its in-between frames.
+ *
+ * The ONE count every reader that must agree with the run takes: the
+ * workflow estimate of a routed model, and the editor's levers and prompt
+ * counter. A reader that counts only the reference handles prices and offers
+ * a run with a wired Character as if it sent no picture.
+ *
+ * `nodes`: the graph's nodes, where the caller has them (the estimate, the
+ * panel, the quick strip and the editor's run do). An asset then counts only
+ * when it carries a picture (`wiredAssetCarriesPicture`): one with none yet
+ * attaches nothing to the run, so counting it would estimate and offer a
+ * reference run that is not sent. Without `nodes` every Assets wire counts.
+ *
+ * `runMakes`: the ids of the nodes the run executes, where the caller knows
+ * them (a workflow estimate). An asset among them is made by the run before
+ * the video, so it carries a picture by then and counts.
+ */
+export function countVideoReferencePictureWires(
+  provider: string | undefined,
+  edges: ReadonlyArray<RefModalityEdge & { readonly source?: string | null }> | null | undefined,
+  nodeId: string | undefined,
+  nodes?: ReadonlyArray<{ readonly id?: string; readonly data?: unknown }> | null,
+  runMakes?: ReadonlySet<string>,
+): number {
+  if (!nodeId || !edges) return 0
+  const onHandles = countRefModalityEdges(edges, nodeId, "image")
+  const features = provider ? MODEL_CATALOG[provider]?.features : undefined
+  if (!features?.includes("reference-image") || features.includes("keyframes")) return onHandles
+  const assets = edges.filter((e) => e.target === nodeId && e.targetHandle === VIDEO_ASSETS_HANDLE)
+  if (!nodes) return onHandles + assets.length
+  const dataById = new Map(nodes.map((n) => [n.id, n.data] as const))
+  return onHandles + assets.filter((e) => typeof e.source === "string" && dataById.has(e.source) && (runMakes?.has(e.source) === true || wiredAssetCarriesPicture(dataById.get(e.source)))).length
+}
+
+/**
+ * Whether an asset node (Character, Location, Object, Creature) carries a
+ * picture a video run can attach: the image its card shows
+ * (`entityImageUrl`), or one of the fields the run's own asset step reads.
+ */
+export function wiredAssetCarriesPicture(data: unknown): boolean {
+  if (entityImageUrl(data)) return true
+  const d = (data ?? {}) as Readonly<Record<string, unknown>>
+  return ["sourceImageUrl", "generatedImageUrl", "url", "referenceImageUrl"].some((f) => typeof d[f] === "string" && d[f] !== "")
+}
+
+/**
+ * The prompt length a run of `provider` sends, with `referenceImages`
+ * reference pictures (frames not counted): the model's cap
+ * ({@link getMaxVideoPromptChars}), or the shorter one of a Kling 4.5 Preview
+ * run with pictures. The editor's counter reads it, so what it shows as the
+ * limit is the limit of the run that will be sent.
+ */
+export function getMaxVideoPromptCharsForRun(provider: string | undefined, referenceImages: number): number {
+  const max = getMaxVideoPromptChars(provider)
+  return provider === "kling-4-5-preview" && referenceImages > 0 ? Math.min(max, KLING_45_PREVIEW_REFERENCE_PROMPT_MAX) : max
 }
 
 /** Max video-prompt length (chars) for a provider: verified override, else
@@ -732,6 +817,7 @@ export const MODELS_WITH_REFERENCE_IMAGE_SUPPORT = new Set([
   "flux",
   "flux-flex",
   "flux-3-klein",
+  "ideogram-4-6-dev",
   // Image editing / image-to-image (reference = source image)
   "nano-banana-edit",
   "gpt-image-i2i",
@@ -759,6 +845,7 @@ export const MODELS_WITH_REFERENCE_IMAGE_SUPPORT = new Set([
   "seedream-5-5-i2i",
   "kling-image-4-i2i",
   "flux-3-klein-i2i",
+  "ideogram-4-6-dev-i2i",
   "grok-i2i",
   // Upscale / background ops (source acts as the reference)
   "recraft-remove-bg",
@@ -813,6 +900,9 @@ export const T2I_TO_I2I_VARIANT: Record<string, string> = {
   // FLUX 3 Klein's text-to-image endpoint takes no image at all: its edit
   // endpoint reads them (the provider swaps too).
   "flux-3-klein": "flux-3-klein-i2i",
+  // Ideogram 4.6 Dev's text-to-image endpoint takes no image either: its edit
+  // endpoint edits the first and reads up to 4 more (the provider swaps too).
+  "ideogram-4-6-dev": "ideogram-4-6-dev-i2i",
 }
 
 /**
@@ -864,6 +954,9 @@ export const REF_IMAGE_MAX_LIMITS: Record<string, number> = {
   "kling-image-4-i2i": 10,
   // FLUX 3 Klein's edit takes 1–10 `image_urls` (docs.kie.ai/market/flux3/klein-edit-image).
   "flux-3-klein-i2i": 10,
+  // Ideogram 4.6 Dev's edit takes one `image_url` and 0 to 4
+  // `reference_image_urls` (docs.kie.ai/market/ideogram/v4-6-dev-edit): 5 in all.
+  "ideogram-4-6-dev-i2i": 5,
   // Single-source i2i (one input image)
   "flux-kontext": 1,
   "flux-kontext-max": 1,
@@ -946,6 +1039,8 @@ const REQUEST_IMAGE_LIMITS: Record<string, number> = {
   "seedream-5-5-i2i": 10,
   "kling-image-4-i2i": 10,
   "flux-3-klein-i2i": 10,
+  // The image it edits and up to 4 references.
+  "ideogram-4-6-dev-i2i": 5,
   // 14 input images in all, a source or base image counted (one image_input list).
   "nano-banana-3": 14,
 }
@@ -1067,6 +1162,9 @@ export const VARIABLE_PRICING_MODELS: Record<string, "quality" | "resolution" | 
   // By size alone, the same on both ids (`flux3KleinCreditId`).
   "flux-3-klein": "resolution",
   "flux-3-klein-i2i": "resolution",
+  // By size alone, the same on both ids (`ideogram46DevCreditId`).
+  "ideogram-4-6-dev": "resolution",
+  "ideogram-4-6-dev-i2i": "resolution",
 }
 
 
@@ -1142,6 +1240,7 @@ export const IMAGE_GEN_PROVIDERS = [
   "flux-kontext",
   "flux-kontext-max",
   "flux-3-klein",
+  "ideogram-4-6-dev",
   "z-image",
   "wan-2.7",
   "wan-2.7-pro",
@@ -1185,6 +1284,7 @@ export const IMAGE_I2I_PROVIDERS = [
   "flux-kontext",
   "flux-kontext-max",
   "flux-3-klein-i2i",
+  "ideogram-4-6-dev-i2i",
   // Replicate Open (uncensored) — multi-image Kontext via Replicate
   "kontext-multi",
   // BFL Flux 2 Pro — runs through Replicate
@@ -1746,12 +1846,15 @@ export function videoProviderTakesEndFrame(provider: string | undefined): boolea
  *     its runner always seats a start frame as a reference image named the
  *     opening frame, so a reference delivery would only seat it a second way,
  *     and the run would differ from the one its route admits (decided 2026-12-20).
+ *     Kling 4.5 Preview's reference request has none either: a frame beside
+ *     pictures is always seated after them by its runner, and a frame alone
+ *     is its exact-frame request (decided 2026-12-27).
  */
 export function videoProviderTakesReferenceDelivery(provider: string | undefined): boolean {
   if (!provider) return false
   const features = MODEL_CATALOG[provider]?.features
   if (!features?.includes("reference-image") || features.includes("keyframes")) return false
-  return !isMuseVideo2Provider(provider)
+  return !isMuseVideo2Provider(provider) && provider !== "kling-4-5-preview"
 }
 
 /**
@@ -2779,6 +2882,7 @@ export const IMAGE_MASK_MODE: Record<ImageGenProvider, ImageMaskMode> = {
   "seedream-5-5": "prompt",
   "kling-image-4": "prompt",
   "flux-3-klein": "prompt",
+  "ideogram-4-6-dev": "prompt",
   "qwen": "prompt",
   "flux-kontext": "prompt",
   "flux-kontext-max": "prompt",
@@ -2812,6 +2916,7 @@ export const SEED_SUPPORT = new Set([
   "flux-2-klein", "kontext-multi",
   "minimax-h3-image", "minimax-h3-image-i2i",
   "flux-3-klein", "flux-3-klein-i2i",
+  "ideogram-4-6-dev", "ideogram-4-6-dev-i2i",
 ])
 
 /** Ideogram models that support rendering_speed selection (TURBO/BALANCED/QUALITY) */
@@ -4342,6 +4447,11 @@ export const VIDEO_REF_LIMITS_BY_PROVIDER: Record<
   // runs on this endpoint. A video subject is billed like an image subject
   // (measured, decided 2026-11-14): no `videoCharactersBillAsReferenceVideo`.
   "kling-4-flash": { images: 10, videos: 5, audio: 7, characters: 7, materials: 15, audioBindsToCharacters: true, videoCharacters: 3 },
+  // Kling 4.5 Preview (decided 2026-12-27) — its reference request takes 1-9
+  // pictures and nothing else (docs.kie.ai/market/kling/v4-5-preview-reference-to-video);
+  // a wired start or end frame takes one of the 9 seats each, after the
+  // caller's own pictures. A longer list keeps its first ones (as on Kling 4.0).
+  "kling-4-5-preview": { images: 9 },
   "grok-i2v": { images: 7 },         // backend kie/models.ts maxRefImages: 7
   "happyhorse-ref2v": { images: 9 }, // backend kie/models.ts maxRefImages: 9
   // VEO 3.1 Lite — REFERENCE_2_VIDEO path caps refs at 3 (kie/video.ts slices

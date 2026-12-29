@@ -1,4 +1,4 @@
-import { checkKling45 } from "../lib/kling45-inputs.js"
+import { checkKling45, kling45Problem } from "../lib/kling45-inputs.js"
 import { kling3ShotsPreHandler } from "../lib/kling3-shots.js"
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 import { adjustmentsForRun, drivingAudioFreeVideoRequest } from "../lib/driving-audio-measure.js"
@@ -12,7 +12,7 @@ import { effectiveVideoPromptCeiling } from "../lib/video-prompt-ceiling.js"
 import { creditGuard, reserveCreditsForJob, type RoutePricing } from "../middleware/credit-guard.js"
 import { noteAutoDurationSettles, noteExtraReferenceImages, noteRefVideoPricing } from "../lib/video-price-notes.js"
 import { autoDurationRunSettles } from "../lib/seedance2-ref-video-settle.js"
-import { resolveVideoRequestNorm, videoRequestAsRun, videoRequestReferenceMedia, videoRequestSendsPicture } from "../lib/video-request-norm.js"
+import { resolveVideoRequestNorm, videoRequestAsRun, videoRequestReferenceMedia, videoRequestReferencePictureCount, videoRequestSendsPicture } from "../lib/video-request-norm.js"
 import { extractWorkflowId, extractNodeId, extractForcePrivate } from "../lib/request-helpers.js"
 import { extractMcpClient } from "../lib/extract-mcp-client.js"
 import { buildJobInputData } from "../lib/job-input-data.js"
@@ -449,7 +449,7 @@ export async function handleTextToVideoRequest(req: FastifyRequest, reply: Fasti
   // prompt is folded in as a "\nAvoid: …" suffix whose room the clamp reserves
   // FIRST, so budgeting on the cap would shed too little on exactly the runs
   // that get truncated. Same helper as generate-video, one mirror.
-  const promptCeiling = effectiveVideoPromptCeiling(provider, negativePrompt)
+  const promptCeiling = effectiveVideoPromptCeiling(provider, negativePrompt, { referenceImages: videoRequestReferencePictureCount(parsed.data) })
 
   // The framing the cap is measured through — identical to generate-video's,
   // and gated the same way as the assembly below. The resolver runs AFTER the
@@ -588,6 +588,14 @@ export async function handleTextToVideoRequest(req: FastifyRequest, reply: Fasti
   // buildJobInputData records what the worker receives. Inert by default.
   prompt = applyPromptPolicies({ prompt, negativePrompt: "", kind: "video" }).prompt
   parsed.data.prompt = prompt
+
+  // Kling 4.5 Preview's reference request needs a prompt: asked again on the
+  // settled prompt and picture list (a blank prompt beside a field the prompt
+  // is written from passes the prechecks), before the reservation.
+  const kling45PromptProblem = kling45Problem(provider, parsed.data, { referencePictures: referenceImageUrls?.length ?? 0, prompt: prompt ?? "" })
+  if (kling45PromptProblem) {
+    return reply.status(400).send({ error: { code: "validation_error", message: kling45PromptProblem } })
+  }
 
   // Determine model identifier for credit check (supports variable pricing by duration/audio/resolution/video-ref)
   const modelIdentifier = drivingAudio ? drivingAudio.creditId : buildVideoCreditModelIdentifier(

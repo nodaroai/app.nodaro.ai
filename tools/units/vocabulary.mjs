@@ -10,7 +10,7 @@
 export const CATEGORIES = ["input", "parameter", "ai", "processing", "output", "scene", "character", "face", "object", "creature", "location", "utility"]
 
 /** The keys of `HANDLE_COLORS` in frontend/src/lib/handle-colors.ts — what a handle carries. */
-export const HANDLE_KINDS = ["text", "image", "imageRef", "endFrame", "video", "audio", "audioRef", "look", "pickerJson", "reference", "identity", "negative", "face", "mask", "approve", "list", "variables", "control"]
+export const HANDLE_KINDS = ["text", "image", "imageRef", "endFrame", "video", "audio", "audioRef", "look", "pickerJson", "reference", "identity", "negative", "face", "mask", "approve", "list", "variables", "control", "model3d"]
 
 /**
  * The handle kinds a unit INPUT may accept today: the ones the editor has a
@@ -20,12 +20,14 @@ export const HANDLE_KINDS = ["text", "image", "imageRef", "endFrame", "video", "
  * kind; and text, a text input: any text producer or a node whose output is
  * decided at run time — its value lands in the input's `field`, routed by the
  * source's type on both engines, as every prompt pip's is; added for Suno
- * Speech, decided 2026-11-17). The canvas judges every unit input by them
+ * Speech, decided 2026-11-17; and model3d, a 3D model input: a node that
+ * makes a 3D model file, `MODEL3D_PRODUCER_TYPES`, and nothing else — decided
+ * 2026-12-27). The canvas judges every unit input by them
  * (frontend/src/lib/unit-connections.ts). A unit needing another kind adds its
  * rule there and its kind here in its own PR (decided 2026-10-16: a node that
  * needs a missing seam builds it).
  */
-export const ACCEPTS_KINDS = ["video", "audio", "image", "look", "text"]
+export const ACCEPTS_KINDS = ["video", "audio", "image", "look", "text", "model3d"]
 
 /** The kinds an input taking every wire (`handles.inputs[].many: true`) may accept: media streams, each wire one source row. */
 export const MANY_KINDS = ["video", "audio"]
@@ -35,11 +37,11 @@ export const MEDIA_INPUT_KINDS = ["video", "audio", "image"]
 
 /**
  * The producer sets of packages/shared/src/producer-types.ts a node can join
- * (`AUDIO_` / `VIDEO_` / `IMAGE_` / `DYNAMIC_PRODUCER_TYPES`). `contract.producer`
+ * (`AUDIO_` / `VIDEO_` / `IMAGE_` / `DYNAMIC_` / `MODEL3D_PRODUCER_TYPES`). `contract.producer`
  * is the only key a unit contributes to @nodaro/shared (decided 2026-10-16):
  * a type id and its producer kind, never a price, prompt or doctrine string.
  */
-export const PRODUCER_KINDS = ["audio", "video", "image", "dynamic"]
+export const PRODUCER_KINDS = ["audio", "video", "image", "dynamic", "model3d"]
 
 /**
  * The keys of a manifest's `contract`: the whitelist of what a unit adds to
@@ -73,7 +75,7 @@ export const SERVER_CATEGORIES = ["input", "parameter", "ai-image", "ai-video", 
 export const LIST_OUTPUT_KINDS = ["image", "video", "audio"]
 
 /** `OutputType | "none"` of backend/src/lib/node-registry.ts (`NodeDescriptor.outputType`). */
-export const OUTPUT_TYPES = ["image", "video", "audio", "text", "data", "none"]
+export const OUTPUT_TYPES = ["image", "video", "audio", "text", "model3d", "data", "none"]
 
 /**
  * How a node runs, and which unit files that requires:
@@ -103,7 +105,7 @@ export const PICKER_TABS = ["image", "video", "audio", "models", "assets", "auto
 export const JSON_PIP_KINDS = ["transcript", "edl", "other"]
 
 /** How a published app shows a node's result (`contract.presents`): `OutputType` of packages/shared/src/presentation-utils.ts but "data". */
-export const PRESENTS = ["image", "video", "audio", "text"]
+export const PRESENTS = ["image", "video", "audio", "text", "model3d"]
 
 /**
  * The kinds of setting a unit may expose to a published app (`appFields[].kind`,

@@ -37,7 +37,7 @@ const TAKES_ANY = new Set(["in", "prompt", "assets", "look", "references"])
 function kindOf(input: string): InputKind | undefined {
   if (/video|clip|sources|introCard/i.test(input)) return "video"
   if (/audio|music|voice/i.test(input)) return "audio"
-  if (/image|frame|mask|photo|product|face|overlay|screenshot|reference|background|marked/i.test(input)) return "image"
+  if (/image|frame|mask|photo|product|face|overlay|screenshot|reference|background|marked|^(?:front|back|left|right|top|bottom)$/i.test(input)) return "image"
   if (/^(?:field-.*|text|script|negative|system-prompt|qrText|story_prompt|link)$/.test(input)) return "text"
   return undefined
 }

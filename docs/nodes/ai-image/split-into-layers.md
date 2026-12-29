@@ -55,7 +55,8 @@ Two models do the splitting. **Seedream 5.5** (the default) lets you set **Max l
 - `box`: where the layer sits on the base picture, **in the base's pixels** — `x1`, `y1` the top-left corner, `x2`, `y2` the bottom-right.
 - `boxNormalized`: the same box on a 0–1000 scale of the base's width and height.
 - `width`, `height`: **the layer file's own pixels**. A layer is not cut at the base's scale: it is cropped to its element and saved at about the Size's pixel budget (about one megapixel at 1K), at the element's own shape. To put a layer back in place, scale it to its `box`.
-- `name`, `description`: what the element is. A layer may come without them.
+- `name`, `description`: what the element is, in English where it could be translated. A layer may come without them. When the model writes one in another language (any text with a letter outside plain A–Z, such as another script or an accented letter), it is translated to English before the run is stored, so the node, the Library file names, the API and any app built on the node all get English. The translation is part of the run: it adds nothing to the price. Where a translation cannot be made, the model's own words are kept for that name or description, so one run can hold both. A translated description longer than 500 characters is cut at a word.
+- `nameOriginal`, `descriptionOriginal`: the model's own words (at most 2,000 characters), present only on a layer whose `name` or `description` was translated.
 - `url`: the layer's file (the same as its entry in **Layers**).
 - `baseUrl`: the base picture the layer was cut from (the same as **Base**).
 

@@ -389,9 +389,9 @@ never applies here: the seconds billed out equal the seconds in.)
     credits = price of (2 × source clip seconds) at the 720p or 1080p rate, rounded up once
 
 For example, a 4 s clip edited at 720p is billed 8 s:
-**227**<!-- credits: seedance-2-6-flash:720p-ref:per-2000s@0.004 --> credits. A
-6 s clip is billed 12 s: **340**<!-- credits: seedance-2-6-flash:720p-ref:per-2000s@0.006 --> credits
-at 720p, **680**<!-- credits: seedance-2-6-flash:1080p-ref:per-2000s@0.006 --> at 1080p.
+**183**<!-- credits: seedance-2-6-flash:720p-ref:per-2000s@0.004 --> credits. A
+6 s clip is billed 12 s: **274**<!-- credits: seedance-2-6-flash:720p-ref:per-2000s@0.006 --> credits
+at 720p, **549**<!-- credits: seedance-2-6-flash:1080p-ref:per-2000s@0.006 --> at 1080p.
 The node's price, its Run button, `POST /v1/quote` and
 `POST /v1/credits/seedance-ref-estimate` all show this figure. While the source
 clip has not been produced yet, the node shows a range, from the shortest clip

@@ -8,6 +8,7 @@ import { loneMediaUrlKind } from "@nodaro/shared/nodes"
 import { listColumnMediaType } from "@nodaro/shared/video"
 import { FRAME_TARGET_HANDLES, REFERENCE_HANDLE_MAP, fanOutUrlItemIsText, isFanOutUrlItem, parseGroupHandle, referenceModalityForHandle } from "@nodaro/shared/workflow"
 import { drivingLinkMedium } from "./driving-item"
+import { IMAGE_MODEL3D_IMAGE_INPUTS } from "./image-model3d"
 import type { WirePick } from "./wire-reading"
 
 /** One place among a run's inputs that holds one value: a field, or a key (or an index) of a field that holds several. */
@@ -121,6 +122,7 @@ const TAKES_FILES_AND_WORDS: ReadonlySet<string> = new Set(["", "prompt", "in", 
 const FILE_INPUTS: ReadonlySet<string> = new Set([
   "images", "reference", "ref-image", "ref-video", "ref-audio", "prev_last_frame", "mask", "mask-video", "marked", "background", "background-video", "face",
   "videos", "photo", "product", "styleImage", "subjectImage", "media", "introCard", "clip", "clips", "sources", "music", "masterAudio",
+  ...IMAGE_MODEL3D_IMAGE_INPUTS,
 ])
 const NUMBERED_FILE_INPUT = /^(?:image|video|audio|overlay|screenshot|productImage)\d*$/
 /** Steps whose In is a file and nothing else, with what a link is there when its ending does not say. */

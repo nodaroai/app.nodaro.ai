@@ -209,6 +209,9 @@ const QUALITY_MAP: Record<string, QualityMapping> = {
   // FLUX 3 Klein: three sizes, 1K its default and cheapest (as GPT Image 2).
   "flux-3-klein":         { field: "resolution", values: { low: "1K", mid: "2K", high: "4K" } },
   "flux-3-klein-i2i":     { field: "resolution", values: { low: "1K", mid: "2K", high: "4K" } },
+  // Ideogram 4.6 Dev: three sizes, 1K and 2K at one price, 2K its default.
+  "ideogram-4-6-dev":     { field: "resolution", values: { low: "1K", mid: "2K", high: "4K" } },
+  "ideogram-4-6-dev-i2i": { field: "resolution", values: { low: "1K", mid: "2K", high: "4K" } },
   // Video gen — resolution-style (720p/1080p)
   "veo3_lite":           { field: "resolution", values: { low: "720p", mid: "1080p", high: "1080p" } },
   "kling":               { field: "resolution", values: { low: "720p", mid: "1080p", high: "1080p" } },

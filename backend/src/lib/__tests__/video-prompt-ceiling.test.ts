@@ -6,6 +6,7 @@ import {
   videoNegativeSuffix,
 } from "@nodaro/shared/models"
 import { effectiveVideoPromptCeiling } from "../video-prompt-ceiling.js"
+import { videoPromptCeilingFor } from "@nodaro/prompts/assembly"
 
 /**
  * The helper exists to keep the direction-fold truncation warning honest. Its
@@ -73,5 +74,25 @@ describe("effectiveVideoPromptCeiling", () => {
 
   it("never returns a negative ceiling for an absurdly long negative", () => {
     expect(effectiveVideoPromptCeiling(NON_NATIVE, "x".repeat(100_000))).toBe(0)
+  })
+})
+
+describe("the ceiling of the run that will be sent", () => {
+  const MODEL = "kling-4-5-preview"
+  it("a run with reference pictures is sized to its own request, less the widest frame sentence", () => {
+    const own = effectiveVideoPromptCeiling(MODEL, undefined)
+    const run = effectiveVideoPromptCeiling(MODEL, undefined, { referenceImages: 2 })
+    expect(own).toBe(30000)
+    expect(run).toBeLessThan(20000)
+    // Room for the sentence naming a start and an end frame, and the join before it.
+    expect(20000 - run).toBeGreaterThan(40)
+    expect(20000 - run).toBeLessThan(400)
+    // No picture: the model's own cap; the run is the same as no run.
+    expect(effectiveVideoPromptCeiling(MODEL, undefined, { referenceImages: 0 })).toBe(own)
+    expect(videoPromptCeilingFor(MODEL, undefined, { referenceImages: 2 })).toBe(run)
+  })
+  it("a model whose limit does not follow its pictures answers as before", () => {
+    expect(effectiveVideoPromptCeiling("seedance-2", undefined, { referenceImages: 4 })).toBe(effectiveVideoPromptCeiling("seedance-2", undefined))
+    expect(effectiveVideoPromptCeiling("seedance-2", "blurry", { referenceImages: 4 })).toBe(effectiveVideoPromptCeiling("seedance-2", "blurry"))
   })
 })

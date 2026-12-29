@@ -13,6 +13,7 @@ import {
   List,
   Braces,
   Circle,
+  Box,
 } from "lucide-react"
 import type { HandleColorType } from "./handle-colors"
 
@@ -52,6 +53,8 @@ export function handleTypeIcon(type: HandleColorType | undefined): ReactNode {
       return <List />
     case "variables":
       return <Braces />
+    case "model3d":
+      return <Box />
     default:
       return <Circle />
   }

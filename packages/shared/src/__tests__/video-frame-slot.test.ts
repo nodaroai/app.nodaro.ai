@@ -103,7 +103,7 @@ describe("frame delivery as a reference image (videoProviderTakesReferenceDelive
     expect(videoProviderTakesReferenceDelivery(undefined)).toBe(false)
   })
 
-  it("answers for every other catalog model exactly as the rule before it did (decided 2026-12-20: Muse alone changes)", () => {
+  it("answers for every other catalog model exactly as the rule before it did (Muse Video 2.0, decided 2026-12-20, and Kling 4.5 Preview, decided 2026-12-27, alone differ)", () => {
     // The rule the dispatch step and the Delivery select read before Muse
     // Video 2.0: reference images, and not a keyframes model's in-between frames.
     const before = (id: string): boolean => {
@@ -111,9 +111,13 @@ describe("frame delivery as a reference image (videoProviderTakesReferenceDelive
       return Boolean(features?.includes("reference-image") && !features.includes("keyframes"))
     }
     for (const id of Object.keys(MODEL_CATALOG)) {
-      if (id === "muse-video-2") continue
+      if (id === "muse-video-2" || id === "kling-4-5-preview") continue
       expect(videoProviderTakesReferenceDelivery(id), id).toBe(before(id))
     }
+    // Kling 4.5 Preview: a frame alone is its exact-frame request; only beside
+    // reference pictures does its runner seat the frame after them.
+    expect(before("kling-4-5-preview")).toBe(true)
+    expect(videoProviderTakesReferenceDelivery("kling-4-5-preview")).toBe(false)
   })
 
   it("takes an end frame only where the catalog lists end-frame", () => {

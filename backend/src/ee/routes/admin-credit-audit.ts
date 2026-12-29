@@ -20,6 +20,7 @@ import {
   VIDU_Q4_REFERENCE_MODEL,
   MAGI_2_REFERENCE_TO_VIDEO_MODEL,
   KLING_4_FLASH_KEYFRAME_MODEL,
+  KLING_45_PREVIEW_REFERENCE_MODEL,
 } from "../../providers/kie/models.js"
 import type { KieModelConfig } from "../../providers/kie/models.js"
 import { KIE_CREDIT_USD } from "../../providers/kie/models.js"
@@ -232,6 +233,10 @@ export function buildModelMap(): Map<string, ModelMapping[]> {
   // Kling 4.0 Flash: one key over two KIE endpoints — the keyframe endpoint is
   // not any config's `model` (the reference endpoint is), so map it back too.
   addAlias(KLING_4_FLASH_KEYFRAME_MODEL, "kling-4-flash", "i2v")
+
+  // Kling 4.5 Preview: one key over three KIE endpoints — the reference-to-video
+  // id is not any config's `model` (the frame and text ones are), so map it back too.
+  addAlias(KLING_45_PREVIEW_REFERENCE_MODEL, "kling-4-5-preview", "i2v")
 
   return map
 }

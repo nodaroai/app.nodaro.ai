@@ -109,6 +109,18 @@ for it. Unlike a request the route declines, it is not refused (decided
 2026-12-19). HappyWan's edit, where its switch is off here, is handled the
 same way.
 
+## Kling 4.5 Preview with reference images
+
+The alternate route takes Kling 4.5 Preview's text and frame runs, and its
+draft and silent runs. It takes no reference images for this model. A Kling
+4.5 Preview run that sends reference images, with or without a start or end
+frame beside them, is never offered to the route: it runs on the default
+provider, whatever is saved for the model, and is priced, held and charged
+there. The Run button, run estimates and `/v1/quote` show the default
+provider's price for it, and it is not refused (decided 2026-12-27). A draft
+or a silent run exists only on the route, so neither is offered beside
+reference images.
+
 ## The price of an extend, asked before it runs
 
 Where a model's price follows the alternate route, an Extend Video run is held

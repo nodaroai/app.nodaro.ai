@@ -25,8 +25,8 @@ const PIP = `"[a-zA-Z][\\w-]*"`
 /** The eight declarations, in order, each with the one row shape its block may hold, and how the block ends. */
 const DECLARATIONS: ReadonlyArray<{ readonly head: RegExp; readonly row: RegExp; readonly end: string }> = [
   {
-    head: /^export const UNIT_CONTRACTS: ReadonlyArray<readonly \[type: string, producer: "audio" \| "video" \| "image" \| "dynamic"\]> = \[$/,
-    row: new RegExp(`^ {2}\\["${TYPE}", "(?:audio|video|image|dynamic)"\\]${ROW_END}`),
+    head: /^export const UNIT_CONTRACTS: ReadonlyArray<readonly \[type: string, producer: "audio" \| "video" \| "image" \| "dynamic" \| "model3d"\]> = \[$/,
+    row: new RegExp(`^ {2}\\["${TYPE}", "(?:audio|video|image|dynamic|model3d)"\\]${ROW_END}`),
     end: "]",
   },
   { head: /^export const UNIT_USE_CASE_TYPES = \[$/, row: new RegExp(`^ {2}"${TYPE}"${ROW_END}`), end: "] as const" },
@@ -42,8 +42,8 @@ const DECLARATIONS: ReadonlyArray<{ readonly head: RegExp; readonly row: RegExp;
   },
   { head: /^export const UNIT_REVIEW_HOLDS: ReadonlyArray<string> = \[$/, row: new RegExp(`^ {2}"${TYPE}"${ROW_END}`), end: "]" },
   {
-    head: /^export const UNIT_PRESENTS: ReadonlyArray<readonly \[type: string, presents: "image" \| "video" \| "audio" \| "text"\]> = \[$/,
-    row: new RegExp(`^ {2}\\["${TYPE}", "(?:image|video|audio|text)"\\]${ROW_END}`),
+    head: /^export const UNIT_PRESENTS: ReadonlyArray<readonly \[type: string, presents: "image" \| "video" \| "audio" \| "text" \| "model3d"\]> = \[$/,
+    row: new RegExp(`^ {2}\\["${TYPE}", "(?:image|video|audio|text|model3d)"\\]${ROW_END}`),
     end: "]",
   },
   {
@@ -89,12 +89,12 @@ describe("generated/unit-contracts.ts carries only type ids with closed vocabula
     for (const row of UNIT_CONTRACTS) {
       expect(row).toHaveLength(2)
       expect(row[0]).toMatch(KEBAB)
-      expect(["audio", "video", "image", "dynamic"]).toContain(row[1])
+      expect(["audio", "video", "image", "dynamic", "model3d"]).toContain(row[1])
     }
     expect(new Set(UNIT_CONTRACTS.map(([t]) => t)).size).toBe(UNIT_CONTRACTS.length)
     for (const t of [...UNIT_USE_CASE_TYPES, ...UNIT_REVIEW_HOLDS, ...UNIT_JSON_PIPS.map(([x]) => x), ...UNIT_NON_PROMPT_INPUTS.map(([x]) => x), ...UNIT_PRESENTS.map(([x]) => x)]) expect(t).toMatch(KEBAB)
     for (const [, pips] of UNIT_JSON_PIPS) for (const v of Object.values(pips)) expect(["transcript", "edl", "other"]).toContain(v)
-    for (const [, p] of UNIT_PRESENTS) expect(["image", "video", "audio", "text"]).toContain(p)
+    for (const [, p] of UNIT_PRESENTS) expect(["image", "video", "audio", "text", "model3d"]).toContain(p)
     // A fan-out row is a type id and pip ids only.
     const PIP_ID = /^[a-zA-Z][\w-]*$/
     for (const [t, h] of UNIT_FAN_OUT_EACH) {

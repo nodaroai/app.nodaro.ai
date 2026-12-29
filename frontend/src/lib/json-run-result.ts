@@ -1,10 +1,10 @@
-// @registry-enumerates JSON_RUN_RESULT_TYPES carries every worker node unit whose outputs are JSON (look)
+// @registry-enumerates JSON_RUN_RESULT_TYPES carries every worker node unit whose outputs are JSON (look) or a 3D model
 // (unitSideRunFields / unitSideJobFields / unitSideBatchFields / unitBatchClearFields land the side outputs of the one node unit a lane writes — unitDefinitionOf(nodeType))
 import { editPlanResultPatch, unwrapEditPlanOutput } from "@nodaro/shared/edl"
 import { telegramPostsFrom } from "@nodaro/shared/social"
 import { COLLECTION_READ_TYPE, collectionReadOutputText } from "@nodaro/render-rules"
 import { UNIT_NODE_DEFINITIONS, unitDefinitionOf } from "./unit-definitions"
-import { composeSet, unitBatchClearPatch, unitJsonRunPatch, unitJsonWorkers, unitSideBatchPatch, unitSideJobPatch, unitSideRunPatch } from "./unit-compose"
+import { composeSet, UNIT_MODEL_RESULT_FIELD, unitBatchClearPatch, unitJsonRunPatch, unitJsonWorkers, unitModelRunPatch, unitModelWorkers, unitSideBatchPatch, unitSideJobPatch, unitSideRunPatch } from "./unit-compose"
 
 /**
  * A finished node's JSON result, under the fields its card and its output
@@ -82,12 +82,21 @@ export const JSON_RUN_RESULT_TYPES: ReadonlySet<string> = composeSet("JSON_RUN_R
   // …and every worker node unit whose outputs are JSON: each output's value on
   // its own field (unitJobLanding), from the job row or the node output's
   // per-pip carrier `unitOutputs`.
-]), unitJsonWorkers(UNIT_NODE_DEFINITIONS).map((u) => u.type))
+  // …and every worker node unit whose result is a 3D model file (decided
+  // 2026-12-27): its model fields on `generatedModel`, the model file on its
+  // output's field (unitModelRunPatch), from the job row or the node output.
+]), [...unitJsonWorkers(UNIT_NODE_DEFINITIONS), ...unitModelWorkers(UNIT_NODE_DEFINITIONS)].map((u) => u.type))
 
 /** The JSON worker unit of `nodeType`, if it is one. */
 function jsonUnitOf(nodeType: string | null | undefined) {
   const u = typeof nodeType === "string" ? unitDefinitionOf(nodeType) : undefined
   return u && unitJsonWorkers([u]).length > 0 ? u : undefined
+}
+
+/** The 3D model worker unit of `nodeType`, if it is one. */
+function modelUnitOf(nodeType: string | null | undefined) {
+  const u = typeof nodeType === "string" ? unitDefinitionOf(nodeType) : undefined
+  return u && unitModelWorkers([u]).length > 0 ? u : undefined
 }
 
 /**
@@ -132,6 +141,12 @@ export interface JsonRunOutput {
   /** A JSON worker unit: its values by output id — the server's per-pip
    *  carrier (each a JSON string), or a job row's output_data. */
   readonly unitOutputs?: unknown
+  /** A 3D model unit: the model fields (`Model3dJobOutput`), as the job row and the node output both carry them. */
+  readonly modelUrl?: unknown
+  readonly modelArchiveUrl?: unknown
+  readonly modelFormat?: unknown
+  readonly modelFileName?: unknown
+  readonly modelBytes?: unknown
 }
 
 /** The run a Transcribe take records. */
@@ -156,6 +171,8 @@ export function jobRunOutput(nodeType: string | null | undefined, outputData: un
   const o = outputData as Record<string, unknown>
   // A JSON worker unit writes each output's value under the output's id.
   if (jsonUnitOf(nodeType)) return { unitOutputs: o }
+  // A 3D model unit's row carries the model fields a node output carries, under the same names.
+  if (modelUnitOf(nodeType)) return o
   if (nodeType === "edit-plan") return { json: unwrapEditPlanOutput(o) }
   // Text to Dialogue: the worker writes the timings as `transcript` (the public
   // job-output key) — the backend's buildNodeOutputFromJobData reads it as json.
@@ -289,6 +306,8 @@ export function jsonRunResultPatch(
   if (!output || !isJsonRunResultType(nodeType)) return undefined
   const unit = jsonUnitOf(nodeType)
   if (unit) return unitJsonRunPatch(unit, output)
+  const modelUnit = modelUnitOf(nodeType)
+  if (modelUnit) return unitModelRunPatch(modelUnit, output)
   if (nodeType === "transcribe") return transcribePatch(output, take)
   if (nodeType === "text-to-dialogue") return dialoguePatch(output, take)
   if (nodeType === "extract-field") return extractFieldPatch(output)
@@ -432,6 +451,8 @@ export function holdsJsonRunResult(nodeType: string | null | undefined, data: Re
   // A JSON worker unit: any of its outputs' fields.
   const unit = jsonUnitOf(nodeType)
   if (unit) return unit.handles.outputs.some((h) => h.from !== undefined && data[h.from] !== undefined)
+  // A 3D model unit: its whole result (a package leaves the output's own field empty).
+  if (modelUnitOf(nodeType)) return data[UNIT_MODEL_RESULT_FIELD] !== undefined
   const field = (typeof nodeType === "string" && RESULT_FIELD[nodeType]) || "generatedJson"
   if (data[field] !== undefined) return true
   const takes = Array.isArray(data.generatedResults) && data.generatedResults.length > 0

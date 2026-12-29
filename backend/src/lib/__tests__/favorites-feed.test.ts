@@ -73,7 +73,7 @@ vi.mock("@/lib/surface-profile.js", async (importOriginal) => ({
   surfaceAllowsPublicOutputs: () => true,
 }))
 
-import { readFavoritesPage } from "../favorites-feed.js"
+import { jobMedia, readFavoritesPage } from "../favorites-feed.js"
 import { decodeFavoritesCursor, FAVORITE_KINDS } from "../favorites-cursor.js"
 import { setFavoritesTablesPresentForTests } from "../favorites-tables.js"
 import { OWNER_ONLY_RENDER_JOBS } from "../render-listing.js"
@@ -121,6 +121,19 @@ async function everyPage(limit: number, kinds = [...FAVORITE_KINDS]) {
   }
   throw new Error("did not end")
 }
+
+describe("a favorite generation's media", () => {
+  it("a 3D model answers its kind and its download, and no thumbnail (it has no picture)", () => {
+    expect(jobMedia({ modelUrl: "https://cdn.test/models/j.glb", modelFormat: "glb", modelFileName: "model.glb" })).toEqual({ mediaType: "model3d", url: "https://cdn.test/models/j.glb", thumbnailUrl: null })
+    expect(jobMedia({ modelArchiveUrl: "https://cdn.test/models/j.zip", modelFormat: "obj", modelFileName: "model-obj.zip" })).toEqual({ mediaType: "model3d", url: "https://cdn.test/models/j.zip", thumbnailUrl: null })
+  })
+
+  it("a picture, a video and a sound answer as before", () => {
+    expect(jobMedia({ imageUrl: "https://cdn.test/1.png" })).toEqual({ mediaType: "image", url: "https://cdn.test/1.png", thumbnailUrl: "https://cdn.test/1.png" })
+    expect(jobMedia({ videoUrl: "https://cdn.test/2.mp4", thumbnailUrl: "https://cdn.test/2.jpg" })).toEqual({ mediaType: "video", url: "https://cdn.test/2.mp4", thumbnailUrl: "https://cdn.test/2.jpg" })
+    expect(jobMedia({ text: "x" })).toEqual({ mediaType: null, url: null, thumbnailUrl: null })
+  })
+})
 
 describe("GET /v1/favorites' read", () => {
   const ALL = [

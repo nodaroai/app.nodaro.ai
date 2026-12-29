@@ -52,6 +52,13 @@ export interface UnitExecKit {
    * as a wire carries it ("" when the job wrote none of it).
    */
   runJsonNode(start: () => Promise<{ jobId: string }>, label: string): Promise<string>
+  /**
+   * Start a server job whose result is a 3D model file (the unit's one
+   * `model3d` output) and poll it to completion: the model fields land on
+   * `generatedModel` and the model file on the output's `from` field, as every
+   * server-run lane lands them (unitModelRunPatch); resolves with the download.
+   */
+  runModelNode(start: () => Promise<{ jobId: string }>, label: string): Promise<string>
   /** `Node "<label>": <message>` in the interface language, for a toast or an error. */
   nodeRunError(key: MessageKey, vars?: Record<string, string | number>): string
   setUserPromptTemplate(template: string | undefined): void

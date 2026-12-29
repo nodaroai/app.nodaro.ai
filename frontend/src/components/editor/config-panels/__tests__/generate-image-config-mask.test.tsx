@@ -218,3 +218,31 @@ describe("GenerateImageConfig inpaint", () => {
     expect(screen.queryByText(/Inpainting Mask/i)).not.toBeInTheDocument()
   })
 })
+
+// Ideogram 4.6 Dev's prompt expansion: the provider's switch, on unless turned
+// off, offered on text to image only (the edit a run with images moves to
+// takes no such switch).
+describe("GenerateImageConfig: Ideogram 4.6 Dev's prompt expansion", () => {
+  const box = () => document.getElementById("expandPromptIdeogram46") as HTMLInputElement | null
+
+  it("is shown checked when the node has not chosen, and follows the node's choice", () => {
+    const first = render(<GenerateImageConfig {...commonProps(baseData({ provider: "ideogram-4-6-dev" }))} />)
+    expect(box()?.checked).toBe(true)
+    first.unmount()
+    render(<GenerateImageConfig {...commonProps(baseData({ provider: "ideogram-4-6-dev", expandPrompt: false }))} />)
+    expect(box()?.checked).toBe(false)
+  })
+
+  it("is not offered once the run sends an image, nor on another model", () => {
+    const withRef = render(
+      <GenerateImageConfig {...commonProps(baseData({ provider: "ideogram-4-6-dev", referenceImageUrls: [{ id: "r1", url: "https://cdn.example.com/a.png" }] }))} />,
+    )
+    expect(box()).toBeNull()
+    withRef.unmount()
+    const withBase = render(<GenerateImageConfig {...commonProps(baseData({ provider: "ideogram-4-6-dev", baseImageUrl: "https://cdn.example.com/a.png" }))} />)
+    expect(box()).toBeNull()
+    withBase.unmount()
+    render(<GenerateImageConfig {...commonProps(baseData({ provider: "gpt-image-2" }))} />)
+    expect(box()).toBeNull()
+  })
+})

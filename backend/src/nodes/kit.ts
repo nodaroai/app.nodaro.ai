@@ -30,7 +30,7 @@ import type { RoutePricing } from "../middleware/credit-guard.js"
 /** What a handle carries (tools/units/vocabulary.mjs HANDLE_KINDS — the editor's HANDLE_COLORS keys). */
 export type UnitHandleKind =
   | "text" | "image" | "imageRef" | "endFrame" | "video" | "audio" | "audioRef" | "look" | "pickerJson"
-  | "reference" | "identity" | "negative" | "face" | "mask" | "approve" | "list" | "variables" | "control"
+  | "reference" | "identity" | "negative" | "face" | "mask" | "approve" | "list" | "variables" | "control" | "model3d"
 
 export interface UnitInputHandle {
   readonly id: string
@@ -100,11 +100,11 @@ export interface UnitDescriptor {
   /** The manifest's category (the editor's NodeCategory vocabulary). */
   readonly category: string
   readonly description: string
-  readonly outputType: "image" | "video" | "audio" | "text" | "data" | "none"
+  readonly outputType: "image" | "video" | "audio" | "text" | "model3d" | "data" | "none"
   /** Its /v1/nodes category when its own category is not one the server shares (unit.json registry.category). */
   readonly registryCategory?: string
   /** The medium of its output, `contract.producer` of unit.json (null: it outputs no media). */
-  readonly producer: "audio" | "video" | "image" | "dynamic" | null
+  readonly producer: "audio" | "video" | "image" | "dynamic" | "model3d" | null
   /** Where the unit sits among the nodes: right after this type (null = first). */
   readonly position: { readonly after: string | null }
   /** Its place in /v1/nodes (NODE_REGISTRY) when unit.json states one apart from position.after (registry.after). */

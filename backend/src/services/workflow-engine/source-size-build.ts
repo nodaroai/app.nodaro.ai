@@ -17,6 +17,10 @@
  * No photo, or a size that cannot be read: one build, without a size, and
  * "auto" snaps exactly as it always has.
  *
+ * A run that follows its photo's size (Ideogram 4.6 Dev's edit on "auto")
+ * stores the photo on this install first and reads the stored bytes; one it
+ * cannot store or read ends the node before anything is held.
+ *
  * For a node that names a house model it also makes the served house models
  * current before the build (the orchestrator's answer comes from its API,
  * lib/house-models-served.ts); every other node never asks.
@@ -25,6 +29,8 @@ import { FLUX_LORA_CHARACTER_MODEL_ID } from "@nodaro/shared/models"
 import { buildPayload, type PayloadBuildContext } from "./payload-builder.js"
 import { autoAspectSourceImageUrl, generateImageAutoNeedsPhotoSize, generateImageMayUsePhotoSize } from "./source-image.js"
 import { probeImageDisplaySize } from "../../lib/image-source-size.js"
+import { autoSourceRefusal, autoSourceStamp, runFollowsSourceSize, storeAutoSourceWaiting, type AutoSourceStored } from "../../lib/auto-source-input.js"
+import { normalizedImageGenModelId } from "@nodaro/shared/credits"
 import { imageJobPhotoUrl } from "../../lib/image-auto-aspect.js"
 import { refreshHouseModelsServed } from "../../lib/house-models-served.js"
 import { namesHouseModel } from "../../lib/surface-deny.js"
@@ -51,15 +57,47 @@ export async function buildPayloadWithSourceSize(
   // A drain during the ask rejects with its DrainAbortError: the run is handed back.
   if (namesHouseModel([node.data, resolvedInputs.provider])) await refreshHouseModelsServed()
   let photoUrl = autoAspectSourceImageUrl(node, resolvedInputs)
+  // A run that follows its photo's size (an edit on "auto" of a model that
+  // renders its source at the source's own size) stores the photo first. Only
+  // a node that may be one is built once to ask.
+  const mayFollow = ctx.runUserId !== undefined && mayFollowSourceSize(node, resolvedInputs)
   let firstPass: BuiltPayload | undefined
-  if (!photoUrl && generateImageMayUsePhotoSize(node)) {
+  if ((!photoUrl && generateImageMayUsePhotoSize(node)) || (photoUrl && mayFollow)) {
     firstPass = buildPayload(node, jobId, resolvedInputs, usageLogId, ctx)
-    photoUrl = generateImagePhotoUrl(node, firstPass.payload)
+    photoUrl ??= generateImagePhotoUrl(node, firstPass.payload)
   }
-  const sourceImage = photoUrl ? await probeImageDisplaySize(photoUrl) : undefined
+  // Such a run's photo is stored on this install, in the job's scratch folder,
+  // and read from the stored bytes, so the run is priced on the very file it
+  // sends (lib/auto-source-input.ts). The stored copy rides beside the node's
+  // own link. A photo that is refused ends the node here, before anything is
+  // held.
+  let stored: AutoSourceStored | undefined
+  if (photoUrl && mayFollow && firstPass && runFollowsSourceSize((firstPass.payload.model ?? firstPass.payload.provider) as string | undefined, firstPass.payload.aspectRatio)) {
+    try {
+      // A busy or slow copy is waited for, within a bound, before the node ends.
+      stored = await storeAutoSourceWaiting(photoUrl, { userId: ctx.runUserId!, jobId })
+    } catch (err) {
+      const refusal = autoSourceRefusal(err)
+      if (!refusal) throw err
+      throw Object.assign(new Error(refusal.message), { errorCode: refusal.code })
+    }
+  }
+  const sourceImage = stored ? stored.size : photoUrl ? await probeImageDisplaySize(photoUrl) : undefined
   // Nothing to resolve with: the build already made is the build that runs.
   if (!sourceImage && firstPass) return firstPass
-  return buildPayload(node, jobId, resolvedInputs, usageLogId, { ...ctx, sourceImage })
+  const built = buildPayload(node, jobId, resolvedInputs, usageLogId, { ...ctx, sourceImage })
+  return stored && photoUrl ? { ...built, payload: { ...built.payload, ...autoSourceStamp(photoUrl, stored.url) } } : built
+}
+
+/**
+ * True when a run of `node` may follow its photo's size: the model it names
+ * (in its data or handed in), or the edit sibling its pictures move it to,
+ * renders its source at the source's own size. Only such a node is built once
+ * more to ask.
+ */
+function mayFollowSourceSize(node: SimpleNode, resolvedInputs: ResolvedInputs): boolean {
+  const provider = [resolvedInputs.provider, node.data.provider].find((p): p is string => typeof p === "string" && p.length > 0)
+  return provider !== undefined && runFollowsSourceSize(normalizedImageGenModelId({ provider, refCount: 1, swapToI2i: true }), "auto")
 }
 
 /**

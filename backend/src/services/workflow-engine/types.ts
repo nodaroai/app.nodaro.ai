@@ -23,6 +23,15 @@ export interface NodeOutput {
   imageUrl?: string
   /** What the production of a Scene made, by the pip that hands it on. */
   sceneOutputs?: Readonly<Record<string, string>>
+  /** A 3D model result (decided 2026-12-27; `Model3dJobOutput`, @nodaro/shared):
+   *  the model as one file — what a `model3d` pip hands on — or, for a format
+   *  that is several files, its ZIP package (`modelArchiveUrl`, never handed
+   *  on: an input reads a model file, not a package). */
+  modelUrl?: string
+  modelArchiveUrl?: string
+  modelFormat?: string
+  modelFileName?: string
+  modelBytes?: number
   /** generate-mask second output — the generated mask PNG. Routed to the "mask"
    *  source handle by getPrimaryOutput (the "image" handle returns imageUrl). */
   maskUrl?: string

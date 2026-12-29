@@ -8,6 +8,7 @@
 import { executionOutcome } from "@nodaro/shared/workflow"
 import { getNodeLabel, getOutputNodes, getOutputType } from "@nodaro/shared/apps"
 import type { GenericEdge, GenericNode } from "@nodaro/shared/types"
+import { model3dOutputOf } from "@nodaro/shared/media"
 import { normalizeLegacyNodeTypes } from "../services/workflow-engine/normalize-node-types.js"
 import type { NodeExecutionState, NodeOutput } from "../services/workflow-engine/types.js"
 import { withoutProviderNames } from "./provider-names.js"
@@ -30,6 +31,8 @@ export interface NodeStateSummary {
   readonly textTruncated?: boolean
   /** Every media URL the node produced, in output order, cut at `mediaLimit`. */
   readonly media: NodeMediaRef[]
+  /** A 3D model result: its download (the model file, or the ZIP package of a format that is several files), file name and format. Never in `media`, which a grid draws. */
+  readonly model?: { readonly url: string; readonly fileName: string; readonly format: string }
 }
 
 export interface SummarizeOptions {
@@ -102,6 +105,7 @@ export function summarizeNodeStates(
     const fullText = textOfOutput(state.output)
     const text = fullText !== undefined && fullText.length > textLimit ? fullText.slice(0, textLimit) : fullText
     const media = mediaOfOutput(state.output).slice(0, mediaLimit)
+    const model = model3dOutputOf(state.output)
     return {
       nodeId,
       label: node ? getNodeLabel(node) : (state.nodeType ?? nodeId),
@@ -115,6 +119,7 @@ export function summarizeNodeStates(
       ...(text !== undefined ? { text } : {}),
       ...(fullText !== undefined && text !== fullText ? { textTruncated: true } : {}),
       media,
+      ...(model ? { model: { url: model.downloadUrl, fileName: model.fileName, format: model.format } } : {}),
     }
   })
 }
@@ -148,7 +153,8 @@ export function formatExecutionResult(
     if (!state || state.status !== "completed") continue
     const output = state.output
     if (!output) continue
-    const url = output.imageUrl ?? output.videoUrl ?? output.audioUrl
+    // A 3D model output (type "model3d"): its download, the model file or the ZIP package of a format that is several files.
+    const url = output.imageUrl ?? output.videoUrl ?? output.audioUrl ?? output.modelUrl ?? output.modelArchiveUrl
     const text = (output.text ?? output.script) as string | undefined
     outputs.push({
       nodeId: node.id,

@@ -19,6 +19,7 @@ import { videoSessionPreviews } from "../lib/video-session-previews.js"
 import type { FastifyInstance } from "fastify"
 import { supabase } from "../lib/supabase.js"
 import { requireAppScope } from "../lib/scope-prehandler.js"
+import { escapeLike } from "../lib/credit-history.js"
 import { sendInternalError } from "../lib/http-errors.js"
 import {
   EMPTY_PREVIEW,
@@ -78,7 +79,7 @@ export async function generationSessionRoutes(app: FastifyInstance) {
     if (!userId) return
     const parsed = listSessionsQuery.safeParse(req.query)
     if (!parsed.success) return badRequest(reply, parsed.error)
-    const { projectId, tool, includeArchived, limit = 50, cursor } = parsed.data
+    const { projectId, tool, q, includeArchived, limit = 50, cursor } = parsed.data
     const after = cursor ? decodeCursor(cursor) : null
     if (cursor && !after) return badCursor(reply)
 
@@ -96,6 +97,7 @@ export async function generationSessionRoutes(app: FastifyInstance) {
     if (projectId === NO_PROJECT) query = query.is("project_id", null)
     else if (projectId) query = query.eq("project_id", projectId)
     if (tool) query = query.eq("tool", tool)
+    if (q) query = query.ilike("title", `%${escapeLike(q)}%`)
     if (includeArchived !== "true") query = query.is("archived_at", null)
     if (after) query = query.or(afterKeyset("created_at", "id", after))
     query = query.order("created_at", { ascending: false }).order("id", { ascending: false }).limit(limit)
