@@ -23,8 +23,8 @@ beforeEach(() => {
   priced.edition = true
 })
 
-const show = (videoModel?: string, onChange = vi.fn()) => {
-  render(<FilmLipSyncSwitch videoModel={videoModel} checked={false} onChange={onChange} />)
+const show = (videoModel?: string, onChange = vi.fn(), checked = false) => {
+  render(<FilmLipSyncSwitch videoModel={videoModel} checked={checked} onChange={onChange} />)
   return screen.getByRole("switch", { name: tx("pipe.lipSync") })
 }
 const price = (n: number) => tx("pipe.lipSyncPrice", { credits: "137", unit: tx("credits.unit.other"), n })
@@ -46,10 +46,22 @@ describe("FilmLipSyncSwitch", () => {
     expect(screen.getByText(price(seconds))).toBeInTheDocument()
   })
 
-  it("a model that says the lines itself has no price for them", () => {
+  it("a model that says the lines itself has no price for their lip sync, but giving them a character's voice is charged", () => {
     show("veo3_lite")
     expect(screen.getByText(tx("pipe.lipSyncModelSpeaks"))).toBeInTheDocument()
+    expect(screen.getByText(tx("pipe.lipSyncRevoiceCharged"))).toBeInTheDocument()
+    expect(screen.queryByText(tx("pipe.lipSyncOffCharged"))).toBeNull()
     expect(screen.queryByText(/137/)).toBeNull()
+  })
+
+  it.each([undefined, "seedance-2"])("off, it says that the speech of the lines is charged all the same (%s)", (model) => {
+    show(model)
+    expect(screen.getByText(tx("pipe.lipSyncOffCharged"))).toBeInTheDocument()
+  })
+
+  it("on, the speech is in the clips: there is nothing to say about it", () => {
+    show(undefined, vi.fn(), true)
+    expect(screen.queryByText(tx("pipe.lipSyncOffCharged"))).toBeNull()
   })
 
   it("a model that is given the voice says which lines are lip-synced, with their price", () => {
@@ -68,5 +80,10 @@ describe("FilmLipSyncSwitch", () => {
     priced.edition = false
     priced.credits = credits
     expect(show()).toHaveAccessibleDescription(tx("pipe.lipSyncHint"))
+  })
+
+  it("nor for a model that says the lines itself", () => {
+    priced.edition = false
+    expect(show("veo3_lite")).toHaveAccessibleDescription(`${tx("pipe.lipSyncHint")} ${tx("pipe.lipSyncModelSpeaks")}`)
   })
 })

@@ -193,6 +193,30 @@ describe("POST …/shots/:shot_id/reanimate — the start frame is the owner's",
   })
 })
 
+describe("POST …/shots/:shot_id/reanimate — a shot whose lips were moved to its line", () => {
+  it("the new clip is not marked as lip-synced, and the other shots keep their mark", async () => {
+    const lips = { lipsynced_url: ownerUrl("video", "mp4", "-lips"), lipsynced_asset_id: "00000000-0000-4000-8000-000000000513" }
+    const line = { dialogue_line: "Hello.", has_dialogue: true, actual_audio_duration_sec: 3 }
+    db.tables.pipeline_entities![0]!.metadata = {
+      scene_node_data: {
+        scene_index: 1,
+        video_model: "kling-turbo",
+        cast_keys: [],
+        shots: ["s1", "s2"].map((id) => shot(id, { keyframe_url: ownerUrl(), video_url: lips.lipsynced_url, ...line, ...lips })),
+      },
+    }
+    const a = await app(pipelinesRoutes)
+    const res = await a.inject({ method: "POST", url: `/v1/pipelines/${PIPELINE}/scenes/${SCENE}/shots/s2/reanimate` })
+    await a.close()
+    expect(res.statusCode).toBe(200)
+    const { shots } = (db.updates.find((u) => u.table === "pipeline_entities")?.patch as { metadata: { scene_node_data: { shots: Row[] } } }).metadata.scene_node_data
+    expect(shots[0]).toMatchObject(lips)
+    expect(shots[1]).toMatchObject({ video_url: "https://media.test/videos/new-clip.mp4", ...line })
+    expect(shots[1]).not.toHaveProperty("lipsynced_url")
+    expect(shots[1]).not.toHaveProperty("lipsynced_asset_id")
+  })
+})
+
 describe("POST …/shots/:shot_id/reanimate — a shot that continues an earlier one", () => {
   /** The scene of `seed()`, set to continue: s2 goes on from s1, whose clip is `clipUrl`. */
   function continuing(clipUrl: string | undefined, over: { scene?: Row; s2?: Row } = {}): void {

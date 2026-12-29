@@ -2027,7 +2027,8 @@ export async function pipelinesRoutes(app: FastifyInstance) {
   // path. Synchronous (awaits the i2v job → needs the media worker) and charges
   // credits. Lets the user redo a clip with an edited prompt or a new model.
   // A shot that continues an earlier one is made from that shot's clip as it is
-  // now, at the price of a run with that reference video.
+  // now, at the price of a run with that reference video. The new clip is not
+  // lip-synced, whatever the film's setting: only making the scene does that.
   app.post<{ Params: { id: string; scene_id: string; shot_id: string } }>(
     "/v1/pipelines/:id/scenes/:scene_id/shots/:shot_id/reanimate",
     async (req, reply) => {
@@ -2188,7 +2189,10 @@ export async function pipelinesRoutes(app: FastifyInstance) {
         })
       }
 
-      const mergedShot = { ...shot, video_url: result.assetUrl }
+      // The lips were moved to the line in the clip this one replaces: nothing
+      // may take the new clip for one that says it.
+      const { lipsynced_url: _lipsUrl, lipsynced_asset_id: _lipsAsset, ...unsynced } = shot
+      const mergedShot = { ...unsynced, video_url: result.assetUrl }
       const newShots = shots.map((s, i) => (i === idx ? mergedShot : s))
       const { error: updErr } = await supabase
         .from("pipeline_entities")

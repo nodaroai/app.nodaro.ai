@@ -11,10 +11,13 @@ import { formatNumber } from "@/lib/i18n/format"
  * The lip sync choice of a film about to be started, on the film page and in
  * the Generative Pipeline panel: off until someone turns it on, with what a
  * spoken line costs beside it. The figure is the charged price of the id such a
- * line is held under (`filmLipSyncLineCost`), as the server answers it.
+ * line is held under (`filmLipSyncLineCost`), as the server answers it. It
+ * also says what a line costs without lip sync: a model that says the lines has
+ * them given the character's voice, and on any other the speech is made even
+ * when no clip takes it.
  */
 export function FilmLipSyncSwitch({ videoModel, checked, onChange, className }: {
-  /** The film's video model; undefined or "" when the engine picks. */
+  /** The model the film's shots are made with; undefined or "" when the engine picks. */
   readonly videoModel: string | undefined
   readonly checked: boolean
   readonly onChange: (on: boolean) => void
@@ -35,6 +38,7 @@ export function FilmLipSyncSwitch({ videoModel, checked, onChange, className }: 
         <p>{t("pipe.lipSyncHint")}</p>
         {line.lines === "none" && <p>{t("pipe.lipSyncModelSpeaks")}</p>}
         {line.lines === "unvoiced" && <p>{t("pipe.lipSyncModelTakesVoice")}</p>}
+        {hasCredits() && line.lines === "none" && <p>{t("pipe.lipSyncRevoiceCharged")}</p>}
         {hasCredits() && line.lines !== "none" && (
           <p>
             {credits === undefined
@@ -46,6 +50,7 @@ export function FilmLipSyncSwitch({ videoModel, checked, onChange, className }: 
                 })}
           </p>
         )}
+        {hasCredits() && line.lines !== "none" && !checked && <p>{t("pipe.lipSyncOffCharged")}</p>}
       </div>
     </div>
   )

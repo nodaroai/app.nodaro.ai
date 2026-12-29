@@ -7,7 +7,13 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { PipelineInputSchema } from "@nodaro/shared/pipeline"
 
 vi.mock("@/lib/pipelines-api", () => ({ pipelinesApi: { create: vi.fn() } }))
-vi.mock("@/hooks/use-model-credit-cost", () => ({ useModelCreditCost: () => ({ data: undefined }) }))
+const priced = vi.hoisted(() => ({ asked: [] as (string | undefined)[] }))
+vi.mock("@/hooks/use-model-credit-cost", () => ({
+  useModelCreditCost: (id: string | undefined) => {
+    priced.asked.push(id)
+    return { data: undefined }
+  },
+}))
 vi.mock("../model-search-select", () => ({ ModelSearchSelect: () => null }))
 
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
@@ -18,6 +24,7 @@ import { GenerativePipelineConfig } from "../generative-configs"
 
 beforeEach(() => {
   vi.clearAllMocks()
+  priced.asked = []
   vi.mocked(pipelinesApi.create).mockResolvedValue({ id: "film-1" })
   useWorkflowStore.setState({ selectedNodeId: "node-1" })
 })
@@ -54,6 +61,11 @@ describe("the panel's lip sync switch", () => {
     const { config } = await startedFilm({ lipsync_enabled: true })
     expect(screen.getByRole("switch", { name: tx("pipe.lipSync") })).toBeChecked()
     expect(config).toMatchObject({ lipsync_enabled: true })
+  })
+
+  it("prices a line for the model the shots are made with, which a node can name apart from the film's", () => {
+    showPanel({ video_model: "kling-turbo", stage_models: { shots_video: "minimax" } })
+    expect(new Set(priced.asked)).toEqual(new Set(["volcengine-lipsync:6s"]))
   })
 
   it("saves the choice on the node", () => {
