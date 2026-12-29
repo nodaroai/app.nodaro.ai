@@ -95,9 +95,6 @@ export function picked(rows: Rows, wire: FanOutGraphEdge): Rows {
   const selector = (wire.data ?? undefined) as SelectorFields | undefined
   return readable((): Rows => {
     if (!isMade(rows)) return pickedOfWritten(rows, selector)
-    // From the second to the first: nothing, but of a list of one item.
-    const longest = Number.MAX_SAFE_INTEGER
-    if (rows.open && selectedItemCount(longest, selector) === 0 && mostSelectedUpTo(longest, selector) <= 1) return { count: 0, item: rows.item }
     const last = rows.held && pickedOfWritten(rows.held, selector)
     const held = last && { held: isMade(last) ? undefined : last }
     // Some of the rows it picks may be blank ones, as they were last time.
