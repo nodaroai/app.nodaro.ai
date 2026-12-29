@@ -44,6 +44,8 @@ export interface RunGroup {
   readonly start: VideoRunStart | undefined
   /** The settings a price reads that a list fills in for these runs, by field; undefined for a value that only the run knows. A blank row leaves the node's own. */
   readonly settings: Readonly<Record<string, string | undefined>>
+  /** The type of the node, where a list fills in a setting of these runs: it says which models a run may name. */
+  readonly nodeType?: string
   /**
    * Set on the runs that cannot be told apart. Each costs no more than the dearest
    * of the node's other groups, those of 0 runs too, and of this one, in which every
@@ -88,6 +90,15 @@ function byRowOn({ edge, output }: ListWire, read: (rows: Rows) => Rows): { read
   if (list.sceneOf === undefined || isMadeRows(rows) || namesTooManyToWrite(rows.length, pickOf(edge))) return { rows: picked(rows, edge) }
   const places = picked(rows.map((_, place) => String(place)), edge) as readonly string[]
   return { rows: places.map((place) => rows[Number(place)] ?? ""), scenes: places.map((place) => list.sceneOf![Number(place)]!) }
+}
+
+/** What a wire that hands each run an item of its own gives them, by row: "" for a blank one, undefined for words the run has yet to find. None where it does no such thing. */
+export function valuesOnWire(graph: StartGraph, drawn: FanOutGraphEdge): readonly (string | undefined)[] {
+  const wire = listWireOf(graph, drawn)
+  if (!wire?.each) return []
+  graph.readBehind([{ source: wire.source.id, sourceHandle: wire.pip }])
+  const rows = byRowOn(wire, (list) => list)?.rows
+  return !rows || isMadeRows(rows) ? [] : rows.map((value) => (value === MADE_WORDS ? undefined : value))
 }
 
 /** What a value of this wire is where it lands. `makesTheRuns`: its list supplies the item of each run. */
@@ -235,6 +246,7 @@ export function groupsOf(graph: StartGraph, node: VideoStartGraphNode, total: nu
   // Wires that bring words alone tell no price anything here.
   const counts = now.brings.map((_, i) => files.some((ofReading) => ofReading[i]) && readings.some(({ brings }) => varies(brings[i]!) || brings[i]!.rows[0] !== now.brings[i]!.rows[0]))
   const setCounts = now.sets.map((_, i) => readings.some(({ sets }) => varies(sets[i]!) || sets[i]!.rows[0] !== now.sets[i]!.rows[0]))
+  const ofType = setCounts.includes(true) || now.sets.some(({ rows }) => rows.includes(undefined)) ? { nodeType: node.type } : {}
   const settingsAt = (sets: readonly Sets[], row: number | undefined): RunGroup["settings"] => Object.fromEntries(sets.flatMap((one, i) => {
     if (row === undefined) return setCounts[i] ? [] : [[one.field, one.rows[0]] as const] // the rest says which values there are
     return at(one, row) === "" ? [] : [[one.field, at(one, row)] as const]
@@ -259,6 +271,7 @@ export function groupsOf(graph: StartGraph, node: VideoStartGraphNode, total: nu
             empty: new Set(brings.flatMap((one, i) => (counts[i] && one.isBlank(row) ? [one.wire.drawn] : []))),
             start,
             settings: settingsAt(sets, row),
+            ...ofType,
           },
         })
       }
@@ -278,6 +291,7 @@ export function groupsOf(graph: StartGraph, node: VideoStartGraphNode, total: nu
     empty: new Set(now.brings.flatMap(({ wire }, i) => (mayBeBlank[i] ? [wire.drawn] : []))),
     start: isVideo ? dearestOf(new Set([standIn, ...groups.map(({ start }) => start)])) : undefined,
     settings: settingsAt(now.sets, undefined),
+    ...ofType,
     rest: { settings: Object.fromEntries(now.sets.flatMap(({ field }, i) => (setCounts[i] ? [[field, [...new Set(readings.flatMap(({ sets }) => sets[i]!.rows))]] as const] : []))) },
   }]
 }

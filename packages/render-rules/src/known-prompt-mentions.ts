@@ -10,12 +10,13 @@
  * others is a prompt here too. The texts behind a text, and those a text names
  * (`{Story}`), may or may not stand in what it says: it is read both with them
  * and without. One prompt per row of the Lists read, a shorter List starting
- * over; words nobody can know before the run are an empty one.
+ * over; words nobody can know before the run are an empty one. Asked of the run
+ * on one row, each List says what it has in that row alone.
  */
 import { PARAMETER_NODE_TYPES } from "@nodaro/shared/catalogs"
 import { PASSTHROUGH_TYPES, resolveEffectiveSourceType } from "@nodaro/shared/entities"
 import { readPromptAffixes } from "@nodaro/shared/nodes"
-import { extractReferencedLabels, fanOutTextFeedsPrompt, isFanOutUrlItem, liveRowColumn, referenceModalityForHandle } from "@nodaro/shared/workflow"
+import { extractReferencedLabels, fanOutTextFeedsPrompt, isFanOutUrlItem, liveRowColumn, referenceModalityForHandle, type SelectorFields } from "@nodaro/shared/workflow"
 import type { EstimateGraphNode } from "./apply-edl-estimate"
 import type { FanOutGraphEdge } from "./clip-fan-out"
 import { nodesOf, oncePerGraph, wiresInto } from "./graph-index"
@@ -23,6 +24,7 @@ import { outputMedium } from "./output-medium"
 import { placedByName, promptNameOf, promptWiresLeftOut } from "./prompt-wires"
 import { savedListRows } from "./saved-string-list"
 import { savedScenes, scenesOnWire } from "./script-scenes"
+import { namesTooManyToWrite } from "./selected-count"
 import { hasText, runsEachItem } from "./video-start-rows"
 
 /** The most characters of mentions that are made for a node, a prompt for every row of its Lists: past them, all it may mention stands in one prompt. */
@@ -55,6 +57,8 @@ interface Prompts {
 }
 
 type Pip = Pick<FanOutGraphEdge, "source" | "sourceHandle" | "data">
+/** What a wire gives the run that is asked about (`RunCounter.valueOnWire`, on its row). */
+export type ValueInRun = (wire: FanOutGraphEdge) => string | undefined
 type NodeData = Readonly<Record<string, unknown>>
 const dataOf = (node: EstimateGraphNode): NodeData => (node.data as NodeData | null | undefined) ?? {}
 
@@ -113,7 +117,9 @@ function readerOf(nodes: readonly EstimateGraphNode[]) {
         const cells = () => {
           if (type === "list") return cellsOf(saved, pip)
           if (!isScript) return Array.isArray(saved.splitResults) ? saved.splitResults : []
-          return scenesOnWire(savedScenes(saved), { data: picks }).map((scene) => (scene as { readonly imagePrompt?: unknown } | null)?.imagePrompt)
+          const scenes = savedScenes(saved)
+          // Each scene once says all that a pick of very many names does.
+          return (namesTooManyToWrite(scenes.length, (picks ?? undefined) as SelectorFields | undefined) ? scenes : scenesOnWire(scenes, { data: picks })).map((scene) => (scene as { readonly imagePrompt?: unknown } | null)?.imagePrompt)
         }
         known.columns.set(key, columnOf(cells()))
       }
@@ -177,11 +183,23 @@ function promptsOf(groups: readonly Prompts[]): string[] {
   return [...made]
 }
 
-export function knownPromptMentions(node: EstimateGraphNode, nodes: readonly EstimateGraphNode[], edges: readonly FanOutGraphEdge[]): string[] {
+/** `inRun`: of the run on one row only, by what its wires give it. */
+export function knownPromptMentions(node: EstimateGraphNode, nodes: readonly EstimateGraphNode[], edges: readonly FanOutGraphEdge[], inRun?: ValueInRun): string[] {
   const nodeOf = nodesOf(nodes)
   const into = wiresInto(edges)
   const graph = readerOf(nodes)
   const said = (...texts: readonly unknown[]): Said[] => texts.filter(hasText).map(graph.said)
+  /** The wires that are read in another mode than they are drawn with, by how they are read. */
+  const drawn = new Map<Pip, Pip>()
+  /** The rows a wire hands on: the one of the run that is asked about, or all. */
+  const columnOn = (source: EstimateGraphNode, wire: Pip | FanOutGraphEdge): Column | undefined => {
+    const column = graph.column(source, wire)
+    const asDrawn = drawn.get(wire) ?? wire
+    const value = column && inRun && "target" in asDrawn ? inRun(asDrawn) : undefined
+    if (!column || value === undefined) return column
+    const text = graph.said(value)
+    return { rows: [text.mentions], all: text, filled: hasText(value) ? 1 : 0 }
+  }
   let byName: ReadonlyMap<string, readonly string[]> | undefined
   const named = (name: string): readonly string[] => {
     byName ??= ancestorsByName(node, nodes, edges)
@@ -211,11 +229,12 @@ export function knownPromptMentions(node: EstimateGraphNode, nodes: readonly Est
     let isKnown = false
     const met = new Set<string>()
     const metRows = new Set<string>()
-    for (const { source: id, sourceHandle, data } of toRead) {
+    for (const wire of toRead) {
+      const { source: id, sourceHandle, data } = wire
       const source = nodeOf(id)
       if (!source || !bringsWords(source, sourceHandle)) continue
       const isWhole = (data as { readonly outputMode?: unknown } | null | undefined)?.outputMode === "all"
-      const column = graph.column(source, { sourceHandle, data })
+      const column = isWhole ? graph.column(source, wire) : columnOn(source, wire)
       const pip = `${id} ${sourceHandle ?? ""} ${JSON.stringify(data ?? {})}`
       if (column && !metRows.has(pip)) (isWhole ? say(column.all) : sayRows(column))
       metRows.add(pip)
@@ -235,7 +254,12 @@ export function knownPromptMentions(node: EstimateGraphNode, nodes: readonly Est
   const isScenes = ({ source, sourceHandle }: Pip) => sourceHandle === "images" && nodeOf(source)?.type === "generate-script"
   /** Whatever the mode of its wire, a script's scenes make a run each, or their prompts stand together in one. */
   const withScenes = (wires: readonly Pip[], outputMode: "each" | "all") =>
-    wires.map((wire) => (isScenes(wire) ? { ...wire, data: { ...(wire.data as object | null | undefined), outputMode } } : wire))
+    wires.map((wire) => {
+      if (!isScenes(wire)) return wire
+      const read = { ...wire, data: { ...(wire.data as object | null | undefined), outputMode } }
+      drawn.set(read, wire)
+      return read
+    })
   const bothWays = (own: readonly Said[], wires: readonly Pip[]) =>
     (wires.some(isScenes) ? [withScenes(wires, "each"), withScenes(wires, "all")] : [wires]).flatMap((brought) => [read(own, brought, false), read(own, brought, true)])
 
@@ -259,15 +283,16 @@ export function knownPromptMentions(node: EstimateGraphNode, nodes: readonly Est
   const edits = node.type === "modify-image"
   const draws = node.type === "generate-image"
   const words = wires.filter(({ wire, source }) => bringsWords(source, wire.sourceHandle))
-  const brought = words.map(({ wire, source, isLeftOut }): { readonly prompts: readonly Prompts[]; readonly replaces: boolean } => {
+  const brought = words.map(({ wire, source, isLeftOut }): { readonly prompts: readonly Prompts[]; readonly replaces: boolean; readonly isKnown: boolean; readonly isItem: boolean } => {
     const prompts = bothWays(affixes, [wire])
-    if (!prompts.some(({ isKnown }) => isKnown)) return { prompts: [{ always: [], columns: [] }], replaces: false }
-    const { rows, filled } = graph.column(source, wire) ?? { rows: [], filled: Infinity }
+    if (!prompts.some(({ isKnown }) => isKnown)) return { prompts: [{ always: [], columns: [] }], replaces: false, isKnown: false, isItem: false }
+    const { filled } = graph.column(source, wire) ?? { filled: Infinity }
+    const own = columnOn(source, wire)
     // A row with a blank cell runs with what is typed, where another list has it run.
-    const isInEachRun = filled >= rows.length || !wired.some((other) => other !== wire && runsNode(other))
+    const isInEachRun = !own || own.filled >= own.rows.length || !wired.some((other) => other !== wire && runsNode(other))
     // A Modify Image reads a wired text in place of its own, a Generate Image only an item of a list it runs on.
     const isItem = (runsNode(wire) || isScenes(wire)) && filled > 1
-    return { prompts: edits || (draws && isItem) ? prompts : [], replaces: !isLeftOut && !bringsNoPrompt(wire.targetHandle) && isInEachRun }
+    return { prompts: edits || (draws && isItem) ? prompts : [], replaces: !isLeftOut && !bringsNoPrompt(wire.targetHandle) && isInEachRun, isKnown: true, isItem: isItem && runsNode(wire) }
   })
   // The prompt may be filled in from a node that no wire of it names.
   const { sourceNodeId: filledFrom } = ((data.fieldMappings ?? {}) as { readonly prompt?: { readonly sourceNodeId?: unknown } }).prompt ?? {}
@@ -277,6 +302,9 @@ export function knownPromptMentions(node: EstimateGraphNode, nodes: readonly Est
   const standing = filling.length > 0 && (edits || draws) ? [own, affixes] : [own]
   /** What is read beside it: all that is wired, and each text by itself, for of several a Generate Image reads the last. */
   const beside: ReadonlyArray<readonly Pip[]> = [wires.map(({ wire }) => wire), ...(draws && words.length > 1 ? words.map(({ wire }) => [wire]) : [])]
-  const together = edits && brought.some(({ replaces }) => replaces) ? [] : standing.flatMap((texts) => beside.flatMap((wiredTo) => bothWays(texts, [...wiredTo, ...filling])))
+  // In the one run that is asked about, the only text a Generate Image is wired to is its prompt where that is the item of a list.
+  const [told, ...further] = brought.filter(({ isKnown }) => isKnown)
+  const isItsPrompt = inRun !== undefined && draws && filling.length === 0 && further.length === 0 && told?.isItem === true && told.replaces
+  const together = isItsPrompt || (edits && brought.some(({ replaces }) => replaces)) ? [] : standing.flatMap((texts) => beside.flatMap((wiredTo) => bothWays(texts, [...wiredTo, ...filling])))
   return promptsOf([...brought.flatMap(({ prompts }) => prompts), ...together])
 }

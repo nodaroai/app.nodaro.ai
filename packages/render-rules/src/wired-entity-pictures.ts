@@ -16,7 +16,7 @@ import {
 import type { EstimateGraphNode } from "./apply-edl-estimate"
 import type { FanOutGraphEdge } from "./clip-fan-out"
 import { nodesOf, wiresInto } from "./graph-index"
-import { knownPromptMentions } from "./known-prompt-mentions"
+import { knownPromptMentions, type ValueInRun } from "./known-prompt-mentions"
 import { placePicturesSent } from "./place-pictures"
 import { hasText } from "./video-start-rows"
 
@@ -28,6 +28,8 @@ export interface WiredImageGraph {
   readonly rerunIds?: ReadonlySet<string>
   /** How many items a wire brings one run (`RunCounter`), counted for the same run. */
   readonly itemsOnWire: (wire: FanOutGraphEdge) => number
+  /** Set where one run is asked about, not the one with the most pictures. */
+  readonly inRun?: ValueInRun
 }
 
 type NodeData = Readonly<Record<string, unknown>>
@@ -52,7 +54,7 @@ const objectPictures = (data: NodeData): number =>
  */
 export function entityPicturesOf(
   node: EstimateGraphNode,
-  { nodes, edges, rerunIds }: Omit<WiredImageGraph, "itemsOnWire">,
+  { nodes, edges, rerunIds, inRun }: Omit<WiredImageGraph, "itemsOnWire">,
 ): (wire: FanOutGraphEdge, source: EstimateGraphNode) => { readonly pictures: number; readonly isCharacter: boolean } | undefined {
   if (node.type === "reference-board") return () => undefined
   const { prompt: typed, extraRefs } = dataOf(node)
@@ -63,7 +65,7 @@ export function entityPicturesOf(
 
   let read: ReadonlyArray<{ readonly whole: string; readonly parts: readonly string[] }> | undefined
   /** What each prompt mentions, for a node with an entity wired to it only: the whole mentions, and those made of two texts (`@maya:1:{Mood}`). */
-  const prompts = () => (read ??= knownPromptMentions(node, nodes, edges).map((said) => {
+  const prompts = () => (read ??= knownPromptMentions(node, nodes, edges, inRun).map((said) => {
     const mentions = aliasRetiredCharacterMentions(said, names).split("\n")
     return { whole: mentions.filter((mention) => !mention.includes("{")).join("\n"), parts: mentions.filter((mention) => mention.includes("{")) }
   }))
@@ -103,12 +105,14 @@ export function entityPicturesOf(
     return mostOf(wired.slug, (prompt) => placePicturesSent(wired, prompt, !edits))
   }
 
+  // The first wire on Image brings what a Modify Image works on.
+  const firstOnImage = wires.find(({ targetHandle }) => targetHandle === "image")
   return (wire, source) => {
     switch (resolveEffectiveSourceType(source.type, wire.sourceHandle)) {
       case "character":
         return { pictures: viewsSent(source), isCharacter: true }
       case "location":
-        return takesApart() ? { pictures: placeSent(source, edits && wire.targetHandle === "image"), isCharacter: false } : undefined
+        return takesApart() ? { pictures: placeSent(source, edits && wire === firstOnImage), isCharacter: false } : undefined
       case "object":
       case "creature":
         return takesApart() ? { pictures: objectPictures(dataOf(source)), isCharacter: false } : undefined

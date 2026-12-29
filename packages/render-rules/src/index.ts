@@ -92,7 +92,7 @@ export {
   selectedFanOutCount,
   type FanOutGraphEdge,
 } from "./clip-fan-out"
-export { keepsAsManyOfLonger, selectedItemCount } from "./selected-count"
+export { keepsAsManyOfLonger, namesTooManyToWrite, selectedItemCount } from "./selected-count"
 export { UNIT_LIST_RULE_MODELS, UNIT_LIST_RULES, type UnitListRule, type UnitListRuleModels } from "./unit-list-rules"
 export { settingsRead, unitListCountOpens, unitListOpenModels, type SettingsRead } from "./unit-list-reads"
 export { UNIT_LIST_OUTPUTS } from "./unit-list-outputs.generated"
@@ -1057,14 +1057,14 @@ export {
 } from "./topaz-pricing.js"
 // The wires a node leaves out of its prompt (both engines' rule), and what the server gives a run the item that drives it as: a price reads both too.
 export { promptWiresLeftOut } from "./prompt-wires"
-export { drivingLinkMedium, drivingPictureOf } from "./driving-item"
+export { drivingLinkMedium } from "./driving-item"
 // A saved list read back, by both engines and by a price; and which of a node's lists a price asks an engine for.
 export { firstListCell, savedListRows, savedStringList } from "./saved-string-list"
 export { savedScenes, scenePicture, scenePicturesOnWire, scenesOnWire, scriptSceneList } from "./script-scenes"
 // The runs of a node, as both engines make them of the graph: how often its lists run it, what each gets, and what a Generate Video starts from.
 export { pickedFrames, type RestOfRuns, type RunGroup } from "./run-groups"
 // What those runs cost together: every estimate adds a node's groups up here.
-export { creditsOfRuns, shapesOf } from "./group-prices"
+export { creditsOfRuns, pricesOfRuns, SETTINGS_TRIED_AT_MOST, shapesOf } from "./group-prices"
 export type { NodeRuns } from "./node-run-lists"
 export type { RunCounter } from "./run-counter"
 export { withSettingsWired } from "./wired-settings"
@@ -1470,13 +1470,13 @@ export { MCP_ANONYMOUS_CONNECTION_NAMES, MCP_API_KEY_CONNECTION_NAME, MCP_CLIENT
 export { stillVideoCredits, STILL_VIDEO_RATE } from "./still-video-charge.js"
 // The model an image node's run goes to and the pictures its price counts, as the server's estimate and the editor's quote them.
 export { estimatedImageRun, type EstimatedImageRun, type ImageRunGraph } from "./estimated-image-run"
-export { wiredImageCount } from "./wired-images"
+export { picturesByRow, wiredImageCount } from "./wired-images"
 export type { WiredImageGraph } from "./wired-entity-pictures"
 // What one output of a node hands on: a picture, a clip, a sound, words or data.
 export { ENTITY_PICTURE_TYPES, outputMedium } from "./output-medium"
 // What the prompt of an image or a video may mention, read off its graph before the run.
-export { oncePerGraph, withoutWires } from "./graph-index"
-export { bringsWords, knownPromptMentions, mentionsIn } from "./known-prompt-mentions"
+export { oncePerGraph, wiresInto, withoutWires } from "./graph-index"
+export { bringsWords, knownPromptMentions, mentionsIn, type ValueInRun } from "./known-prompt-mentions"
 export { mostPicturesSent, withAddedPictures } from "./video-run-pictures"
 export type { CharacterView, RunPictures } from "./video-run-pictures"
 // The pictures of a Location: which variant stands for it and which reference photos a run sends.

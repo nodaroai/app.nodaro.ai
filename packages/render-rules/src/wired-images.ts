@@ -4,8 +4,8 @@
  *
  * `countImageInputEdges` counts one picture per reference wire. A run may send
  * more than that:
- *  - a unit's list (layers, cut-out objects) on a Bundle wire, the scenes of a
- *    script, a sheet's panels and a 3D render's stills are several pictures;
+ *  - a list on a Bundle wire, the scenes of a script, a sheet's panels and a 3D
+ *    render's stills are several pictures;
  *  - a character or a place is sent as several (`wired-entity-pictures.ts`);
  *  - a picture wired to another input (the prompt, Elements) is sent as well;
  *  - a Generate Image with no picture of its own sends those behind the text
@@ -23,7 +23,8 @@ import { countImageInputEdges, manualReferenceImages, parseGroupHandle, referenc
 import type { EstimateGraphNode } from "./apply-edl-estimate"
 import type { FanOutGraphEdge } from "./clip-fan-out"
 import { drivingLinkMedium } from "./driving-item"
-import { nodesOf, wiresInto } from "./graph-index"
+import { nodesOf, oncePerGraph, wiresInto } from "./graph-index"
+import { mentionsIn } from "./known-prompt-mentions"
 import { outputMedium } from "./output-medium"
 import { promptWiresLeftOut } from "./prompt-wires"
 import { savedListRows } from "./saved-string-list"
@@ -53,6 +54,18 @@ type NodeData = Readonly<Record<string, unknown>>
 const dataOf = (node: EstimateGraphNode): NodeData => (node.data as NodeData | null | undefined) ?? {}
 const listOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : [])
 
+const pictureColumns = oncePerGraph((_rows: readonly unknown[]) => new Map<number, boolean>())
+/** Whether a column has a link to a picture in any of its rows, among words too. A List is read once per column, however many nodes ask. */
+function holdsPictureLink(rows: unknown, column: number): boolean {
+  const read = Array.isArray(rows) ? pictureColumns(rows) : undefined
+  const holds = read?.get(column) ?? savedListRows(rows).some((row) => {
+    const cell = row[column]
+    return hasText(cell) && drivingLinkMedium(cell) === "image"
+  })
+  read?.set(column, holds)
+  return holds
+}
+
 /** Whether this output hands on a picture, one the run is still to make included. */
 function handsOnPicture(source: EstimateGraphNode, pip: string | null | undefined, graph: WiredImageGraph, met = new Set<string>()): boolean {
   const data = dataOf(source)
@@ -77,8 +90,7 @@ function handsOnPicture(source: EstimateGraphNode, pip: string | null | undefine
       })
     case "list": {
       const named = listOf(data.columns).findIndex((column) => (column as { readonly handleId?: unknown } | null)?.handleId === pip)
-      const cell = savedListRows(data.rows).map((row) => row[Math.max(named, 0)]).find(hasText)
-      return listColumnMediaType("list", data, pip) === "image" || (cell !== undefined && drivingLinkMedium(cell) === "image")
+      return listColumnMediaType("list", data, pip) === "image" || holdsPictureLink(data.rows, Math.max(named, 0))
     }
     default:
       return outputMedium(source, pip) === "image"
@@ -118,8 +130,8 @@ interface Brought {
 const NOTHING: Brought = { references: 0 }
 const MAIN: Brought = { references: 0, isMain: true }
 
-/** What a wire brings an image node, by the output it leaves and the input it lands on. */
-function brought(wire: FanOutGraphEdge, source: EstimateGraphNode, edits: boolean, graph: WiredImageGraph): Brought {
+/** What a wire brings an image node, by the output it leaves and the input it lands on. `edits`: what a Modify Image works on, its own picture or the first one it is handed. */
+function brought(wire: FanOutGraphEdge, source: EstimateGraphNode, edits: false | "its own picture" | "the first picture", graph: WiredImageGraph): Brought {
   const { sourceHandle: pip } = wire
   const type = source.type ?? ""
   const data = dataOf(source)
@@ -130,27 +142,28 @@ function brought(wire: FanOutGraphEdge, source: EstimateGraphNode, edits: boolea
     const held = pro3DRenderShotStills(listOf(data.generatedResults)[Number(data.activeResultIndex ?? 0)]).length
     return { references: held || Number(graph.rerunIds?.has(source.id) ?? false) }
   }
-  if (type === "group" || type === "collect") return parseGroupHandle(pip) === "image" ? { references: 1 } : NOTHING
-  if (SCRAPERS.has(type)) return pip === "image" || (type === "site-capture" && !pip) ? { references: 1 } : NOTHING
+  if (type === "group" || type === "collect") return parseGroupHandle(pip) === "image" ? { references: graph.itemsOnWire(wire) } : NOTHING
+  if (SCRAPERS.has(type)) return pip === "image" || (type === "site-capture" && !pip) ? { references: graph.itemsOnWire(wire) } : NOTHING
 
   const input = wire.targetHandle ?? ""
-  if (input === "image") return MAIN
+  // A Bundle on Image is the picture to work on, and further ones to look at.
+  if (input === "image") return { references: graph.itemsOnWire(wire) - 1, isMain: true }
   if (NO_REFERENCE_INPUTS.has(input) || !handsOnPicture(source, pip, graph)) return NOTHING
   const isReferences = referenceModalityForHandle(input) === "image"
   if (type === "scene" && !isReferences) {
     const assets = sceneAssets(source, graph.nodes)
-    return edits ? { references: assets, isMain: true } : { references: 1 + assets }
+    return edits === "the first picture" ? { references: assets, isMain: true } : { references: 1 + assets }
   }
   if (type === "generate-script" && !isReferences) {
     // A script the run writes has no pictures.
     if (graph.rerunIds?.has(source.id)) return NOTHING
     const [scenes, picks] = [savedScenes(data), (wire.data ?? undefined) as SelectorFields | undefined]
-    // Where the wire names too many scenes to write out, each counts as one that has its picture.
-    return { references: namesTooManyToWrite(scenes.length, picks) ? selectedItemCount(scenes.length, picks) : scenePicturesOnWire(scenes, wire).length }
+    // Where the wire names too many scenes to write out, each counts as one that has its picture. A run of its own for each scene has that scene's.
+    const pictures = namesTooManyToWrite(scenes.length, picks) ? selectedItemCount(scenes.length, picks) : scenePicturesOnWire(scenes, wire).length
+    return { references: Math.min(pictures, graph.itemsOnWire(wire)) }
   }
-  if (edits && !isReferences && TAKES_THE_SOURCES_PLACE.has(type)) return MAIN
-  const isUnitList = UNIT_LIST_OUTPUTS.some((unit) => unit.type === type && unit.pip === pip)
-  return { references: isUnitList ? graph.itemsOnWire(wire) : 1 }
+  if (edits === "the first picture" && !isReferences && TAKES_THE_SOURCES_PLACE.has(type)) return MAIN
+  return { references: graph.itemsOnWire(wire) }
 }
 
 /** Whether a wire runs the node on each picture of a list. A script's scenes run it on their words, and bring each run all their pictures. */
@@ -196,6 +209,8 @@ function picturesLeftOut(node: EstimateGraphNode, graph: WiredImageGraph, asItem
   if (into.length === 0) return 0
   const nodeOf = nodesOf(graph.nodes)
   const edits = node.type === "modify-image"
+  /** The first picture is the one to work on where nothing else is; those after it are looked at. */
+  let worksOn: "its own picture" | "the first picture" | false = edits && (hasText(dataOf(node).imageUrl) || into.some(({ targetHandle }) => targetHandle === "image") ? "its own picture" : "the first picture")
   const leavesOut = promptWiresLeftOut(node)
   const entityPictures = entityPicturesOf(node, graph)
   /** The items the views of a character make: one subject, but on a Modify Image of a workflow run an item each. */
@@ -211,7 +226,11 @@ function picturesLeftOut(node: EstimateGraphNode, graph: WiredImageGraph, asItem
     const read = { wire, source, isLeftOut: leavesOut(wire.targetHandle, source), runs: runsOnPictures(wire, source, graph) }
     // An entity is read off the graph: its pictures go even when the prompt leaves its wire out.
     const entity = entityPictures(wire, source)
-    if (!entity) return [{ ...read, ...(read.isLeftOut ? itemOf(wire, source, graph) : brought(wire, source, edits, graph)) }]
+    if (!entity) {
+      const what = read.isLeftOut ? itemOf(wire, source, graph) : brought(wire, source, worksOn, graph)
+      if (what.isMain && worksOn) worksOn = "its own picture"
+      return [{ ...read, ...what }]
+    }
     return [{ ...read, references: asItems && entity.isCharacter ? itemsOf(wire, entity.pictures) : entity.pictures, besideSource: true as const }]
   })
   const sum = (of: readonly Brought[]) => of.reduce((total, { references }) => total + references, 0)
@@ -233,7 +252,9 @@ function picturesLeftOut(node: EstimateGraphNode, graph: WiredImageGraph, asItem
     const placeOf = ({ source }: FanOutGraphEdge) => (order.includes(source) ? order.indexOf(source) : order.length)
     const [first] = wires.filter(({ references }) => references > 0).sort((a, b) => placeOf(a.wire) - placeOf(b.wire))
     const isOfASet = !hasSource && first?.wire.targetHandle === "image"
-    return besideSource + uncounted(onImage, sum(onImage) - (isOfASet ? 1 : 0))
+    // Of several wires on Image, each after the first brings one more.
+    const furtherWires = Math.max(0, onImage.filter(({ isMain }) => isMain).length - 1)
+    return besideSource + uncounted(onImage, sum(onImage) + furtherWires - (isOfASet ? 1 : 0))
   }
   const sure = wires.filter(({ source }) => !PASSES_ON.has(source.type ?? ""))
   // The picture on Image goes when no wire brings a reference.
@@ -248,6 +269,39 @@ function picturesLeftOut(node: EstimateGraphNode, graph: WiredImageGraph, asItem
 export function wiredImageCount(node: EstimateGraphNode, graph: WiredImageGraph): number {
   const counted = countImageInputEdges(wiresInto(graph.edges)(node.id), node.id, graph.nodes)
   return IMAGE_NODES.has(node.type ?? "") ? counted + picturesLeftOut(node, graph) : counted
+}
+
+const ENTITIES: ReadonlySet<string> = new Set(["character", "location", "object", "creature"])
+/** The most different prompts of one node's runs that are counted one by one. */
+const PROMPTS_COUNTED_AT_MOST = 200
+
+/**
+ * How the runs of an image node differ in the pictures they send, for
+ * `RunCounter.groups`: each row's prompt may mention others of a character or a
+ * place. Undefined where no such thing is wired to the node, whose runs all send
+ * as many. `rowOf` gives the row to count a run by, none for one that is counted as
+ * the run with the most.
+ */
+export function picturesByRow(node: EstimateGraphNode, graph: WiredImageGraph, valueOnWire: (wire: FanOutGraphEdge, row: number) => string | undefined): { readonly alike: (row: number | undefined) => string; readonly rowOf: (row: number | undefined) => number | undefined } | undefined {
+  if (!IMAGE_NODES.has(node.type ?? "")) return undefined
+  const nodeOf = nodesOf(graph.nodes)
+  const into = wiresInto(graph.edges)
+  const sources = into(node.id).flatMap((wire) => ({ wire, source: nodeOf(wire.source) }))
+  if (!sources.some(({ wire, source }) => ENTITIES.has(resolveEffectiveSourceType(source?.type, wire.sourceHandle) ?? ""))) return undefined
+  // The wires a prompt may be read from: those into the node, and into a Text wired to it.
+  const wires = sources.flatMap(({ wire, source }) => (source?.type === "text-prompt" ? [wire, ...into(source.id)] : [wire]))
+  const counted = new Map<string, string>()
+  const alike = (row: number | undefined): string => {
+    if (row === undefined) return ""
+    const said = wires.map((wire) => valueOnWire(wire, row) ?? "").map((value) => `${hasText(value)} ${mentionsIn(value)}`).join("\0")
+    const known = counted.get(said)
+    if (known !== undefined) return known
+    if (counted.size >= PROMPTS_COUNTED_AT_MOST) return ""
+    const count = String(wiredImageCount(node, { ...graph, inRun: (wire) => valueOnWire(wire, row) }))
+    counted.set(said, count)
+    return count
+  }
+  return { alike, rowOf: (row) => (alike(row) === "" ? undefined : row) }
 }
 
 /** The input items of a Kling Image 4.0 run that `klingImage4EstimatedItems` does not count. */

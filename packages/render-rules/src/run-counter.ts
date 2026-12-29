@@ -17,7 +17,7 @@
  */
 import type { FanOutGraphEdge } from "./clip-fan-out"
 import { itemsBundled, listsRunning, listWireOf, nodeRunsBy, outputsListed, runListsOf, type NodeRuns } from "./node-run-lists"
-import { dearestStartOf, groupsOf, type RunGroup } from "./run-groups"
+import { dearestStartOf, groupsOf, valuesOnWire, type RunGroup } from "./run-groups"
 import type { StartGraph, VideoStartGraphNode } from "./video-start-outputs"
 import type { VideoRunStart } from "./video-start-place"
 
@@ -28,6 +28,8 @@ export interface RunCounter {
   readonly itemsOnWire: (wire: FanOutGraphEdge) => number
   /** How often the list on a wire would run the node it lands on, were it the only one. */
   readonly runsOnWire: (wire: FanOutGraphEdge) => number
+  /** What a wire gives the run on `row` (`RunGroup.row`): "" where its list is blank there. Undefined where each run gets no item of its own from it, or none that is known yet. */
+  readonly valueOnWire: (wire: FanOutGraphEdge, row: number) => string | undefined
   /** The runs of a node by what they get, as far as a price can tell (`run-groups.ts`): they add up to `nodeRuns`. `alike` tells more of them apart, by their row. None when the node is not known, or does not run. */
   readonly groups: (nodeId: string, alike?: (row: number | undefined) => string) => readonly RunGroup[]
   /** The dearest start of a video's runs. For a node's default size and its menus only, never for a price: that is `groups`. */
@@ -35,7 +37,7 @@ export interface RunCounter {
 }
 
 /** The counter of a graph whose wires are not known: each caller keeps its answer for that. */
-export const NO_WIRES_COUNTED: RunCounter = { nodeRuns: () => undefined, itemsOnWire: () => 1, runsOnWire: () => 1, groups: () => [], dearestStart: () => undefined }
+export const NO_WIRES_COUNTED: RunCounter = { nodeRuns: () => undefined, itemsOnWire: () => 1, runsOnWire: () => 1, valueOnWire: () => undefined, groups: () => [], dearestStart: () => undefined }
 
 /** The runs that are priced of a node. */
 export function pricedRuns({ count, open }: NodeRuns): NodeRuns {
@@ -68,6 +70,7 @@ export function runCounterOf(graphOf: () => StartGraph): RunCounter {
     if (nodeId !== undefined && runs) counted.set(nodeId, runs)
     return runs
   }
+  const onWires = new Map<FanOutGraphEdge, readonly (string | undefined)[]>()
   const grouped = new Map<string, readonly RunGroup[]>()
   /** Of a node that does not run too: what its runs would get. */
   const groupsIn = (nodeId: string, alike?: (row: number | undefined) => string): readonly RunGroup[] => {
@@ -82,6 +85,11 @@ export function runCounterOf(graphOf: () => StartGraph): RunCounter {
     groups: (nodeId, alike) => (nodeRuns(nodeId)?.count ? groupsIn(nodeId, alike) : []),
     dearestStart: (nodeId) => (graphOf().nodeOf(nodeId)?.type === "generate-video" ? dearestStartOf(groupsIn(nodeId)) : undefined),
     itemsOnWire: (drawn) => itemsBundled(graphOf(), drawn),
+    valueOnWire: (drawn, row) => {
+      const values = onWires.get(drawn) ?? valuesOnWire(graphOf(), graphOf().wireOf(drawn))
+      onWires.set(drawn, values)
+      return values[row % Math.max(1, values.length)]
+    },
     runsOnWire: (drawn) => {
       const graph = graphOf()
       const wire = graph.wireOf(drawn)
