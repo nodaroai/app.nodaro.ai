@@ -1,5 +1,5 @@
 -- ============================================================================
--- Behavioral proof: migration 999110 adds one row per Kling 3 Omni clip for a run
+-- Behavioral proof: migration 999116 adds one row per Kling 3 Omni clip for a run
 -- with frames and reference images together
 -- (`kling-3-omni:frame-refs:<N>s:<720p|1080p>[:audio]`, 3 to 15 s), each at the
 -- price the same clip had and with the admin switches (`is_enabled`,
@@ -14,7 +14,7 @@
 -- static-costs-match-migrations.test.ts, not here.
 --
 -- Runs AFTER the whole migration chain, as `postgres`, in a transaction that
--- rolls back. It sets the earlier rows' switches, deletes the rows 999110 added
+-- rolls back. It sets the earlier rows' switches, deletes the rows 999116 added
 -- and runs the migration FILE again (`\ir`), so it proves the statements the
 -- migration ships, never a copy of them.
 --
@@ -43,7 +43,7 @@ LANGUAGE sql AS $$
     FROM model_pricing WHERE model_identifier = identifier
 $$;
 
--- The rows 999110 added.
+-- The rows 999116 added.
 CREATE FUNCTION pg_temp.is_new_row(identifier text) RETURNS boolean
 LANGUAGE sql AS $$ SELECT identifier LIKE 'kling-3-omni:frame-refs:%' $$;
 
@@ -66,7 +66,7 @@ SELECT pg_temp.assert_eq('at the price the clip had', pg_temp.holds('kling-3-omn
 
 -- ---------------------------------------------------------------------------
 -- 1. A deployment whose administrator set switches on the earlier rows, one
---    that lacks an earlier row, and a price somebody set. The rows 999110 added
+--    that lacks an earlier row, and a price somebody set. The rows 999116 added
 --    are removed, then the migration runs again.
 --      kling-3-omni:5s:720p          disabled
 --      kling-3-omni:10s:1080p:audio  kept to the pro plan, recategorised
@@ -81,7 +81,7 @@ DELETE FROM model_pricing WHERE pg_temp.is_new_row(model_identifier);
 
 SELECT pg_temp.assert_eq('no new row is left before the rerun', (SELECT count(*)::text FROM model_pricing WHERE pg_temp.is_new_row(model_identifier)), '0');
 
-\ir ../migrations/999110_kling_3_omni_frame_refs.sql
+\ir ../migrations/999116_kling_3_omni_frame_refs.sql
 
 SELECT pg_temp.assert_eq('every new row is back', (SELECT count(*)::text FROM model_pricing WHERE pg_temp.is_new_row(model_identifier)), '52');
 SELECT pg_temp.assert_eq('each with the switches of its clip, except the one whose clip has no row', pg_temp.taking_the_switches_of_their_clip(), '51');
@@ -98,7 +98,7 @@ UPDATE model_pricing SET credit_cost = 999, is_enabled = false WHERE model_ident
 CREATE TEMP TABLE before_rerun ON COMMIT DROP AS
 SELECT model_identifier, credit_cost, is_enabled, tier_restriction, category, admin_locked FROM model_pricing;
 
-\ir ../migrations/999110_kling_3_omni_frame_refs.sql
+\ir ../migrations/999116_kling_3_omni_frame_refs.sql
 
 SELECT pg_temp.assert_eq('a second run adds, drops and changes nothing',
   (SELECT count(*)::text FROM (

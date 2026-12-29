@@ -1,5 +1,5 @@
 -- ============================================================================
--- Behavioral proof: migration 999101 gives Gemini Omni Flash the prices of
+-- Behavioral proof: migration 999114 gives Gemini Omni Flash the prices of
 -- Gemini Omni Video: 1080p rows of its own and one row per second of a video
 -- edit (`:vref:<N>s`, 1 to 10 s) at each resolution, each taking its admin
 -- switches (`is_enabled`, `tier_restriction`, `category`) from the row that
@@ -14,7 +14,7 @@
 -- a locked price stays; and that a second run changes nothing.
 --
 -- Runs AFTER the whole migration chain, as `postgres`, in a transaction that
--- rolls back. It sets the earlier rows' switches, deletes the rows 999101 added,
+-- rolls back. It sets the earlier rows' switches, deletes the rows 999114 added,
 -- and runs the migration FILE again (`\ir`), so it proves the statements the
 -- migration ships, never a copy of them.
 --
@@ -59,7 +59,7 @@ LANGUAGE sql AS $$
     FROM model_pricing WHERE model_identifier = model OR model_identifier LIKE model || ':%'
 $$;
 
--- The rows 999101 adds.
+-- The rows 999114 adds.
 CREATE FUNCTION pg_temp.is_new(identifier text) RETURNS boolean
 LANGUAGE sql AS $$ SELECT identifier ~ '^gemini-omni-flash:(1080p:.*|(4k:)?vref:\d+s)$' $$;
 
@@ -76,7 +76,7 @@ SELECT pg_temp.assert_eq('Flash 1.2 is not touched: its own bare row and ladder'
 
 -- ---------------------------------------------------------------------------
 -- 1. A deployment whose administrator set switches on the earlier rows, one
---    that lacks an earlier row, and one with a locked price. The rows 999101
+--    that lacks an earlier row, and one with a locked price. The rows 999114
 --    added are removed, then the migration runs again.
 --      gemini-omni-flash:4        kept to the pro tier, at another price
 --      gemini-omni-flash:6        missing
@@ -93,7 +93,7 @@ DELETE FROM model_pricing WHERE pg_temp.is_new(model_identifier);
 
 SELECT pg_temp.assert_eq('no new row is left before the rerun', (SELECT count(*)::text FROM model_pricing WHERE pg_temp.is_new(model_identifier)), '0');
 
-\ir ../migrations/999101_gemini_omni_flash_reprice.sql
+\ir ../migrations/999114_gemini_omni_flash_reprice.sql
 
 SELECT pg_temp.assert_eq('a length kept to a tier is kept to it at 1080p', pg_temp.switches('^gemini-omni-flash:1080p:4$'), '1 true/pro/video');
 SELECT pg_temp.assert_eq('a missing earlier row gives its 1080p row the defaults', pg_temp.switches('^gemini-omni-flash:1080p:6$'), '1 true/<null>/video');
@@ -114,7 +114,7 @@ UPDATE model_pricing SET credit_cost = 999, is_enabled = false WHERE model_ident
 CREATE TEMP TABLE before_rerun ON COMMIT DROP AS
 SELECT model_identifier, credit_cost, is_enabled, tier_restriction, category, admin_locked FROM model_pricing;
 
-\ir ../migrations/999101_gemini_omni_flash_reprice.sql
+\ir ../migrations/999114_gemini_omni_flash_reprice.sql
 
 SELECT pg_temp.assert_eq('a second run adds, drops and changes nothing',
   (SELECT count(*)::text FROM (

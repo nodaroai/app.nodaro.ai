@@ -11,7 +11,7 @@
  * `kling-3-omni:<5|10|15>s` are the ids an older client still builds, which name
  * neither resolution nor sound: priced at the default render, 720p with audio.
  *
- * Migrations 999012 and 999110 seed the same figures (static-costs-match-migrations.test.ts).
+ * Migrations 999012 and 999116 seed the same figures (static-costs-match-migrations.test.ts).
  */
 import { lipSyncPricedLengths, usdToCredits } from "@nodaro/shared/credits"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"

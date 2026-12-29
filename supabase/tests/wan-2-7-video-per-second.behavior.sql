@@ -75,7 +75,7 @@ $$;
 SELECT pg_temp.assert_eq('the chain prices image-to-video per second at both sizes', pg_temp.new_rows('wan-2.7-i2v'), '28 there, 28 at price: true/<null>/image-to-video');
 SELECT pg_temp.assert_eq('the chain prices text-to-video per second at both sizes', pg_temp.new_rows('wan-2.7-t2v'), '28 there, 28 at price: true/<null>/text-to-video');
 SELECT pg_temp.assert_eq('the chain gives VideoEdit its 720p rate', pg_temp.new_rows('wan-videoedit:1080p:per-4s'), '1 there, 1 at price: true/<null>/video-to-video');
-SELECT pg_temp.assert_eq('the family has no other row on a longer id, VideoEdit''s per-second rows (999100) aside',
+SELECT pg_temp.assert_eq('the family has no other row on a longer id, VideoEdit''s per-second rows (999113) aside',
   (SELECT string_agg(p.model_identifier, ' ' ORDER BY p.model_identifier)
      FROM model_pricing p LEFT JOIN wan_new w ON w.id = p.model_identifier
     WHERE (p.model_identifier LIKE 'wan-2.7-i2v:%' OR p.model_identifier LIKE 'wan-2.7-t2v:%' OR p.model_identifier LIKE 'wan-videoedit:%')
@@ -111,7 +111,7 @@ SELECT pg_temp.assert_eq('the 720p edit rate copies the 1080p rate''s switches a
 SELECT pg_temp.assert_eq('the repriced wan-2.7-i2v is still off', pg_temp.price_row('wan-2.7-i2v'), '300/false/<null>/proof-category');
 SELECT pg_temp.assert_eq('the repriced wan-2.7-t2v is still limited to its plan', pg_temp.price_row('wan-2.7-t2v'), '300/true/pro/text-to-video');
 SELECT pg_temp.assert_eq('the 1080p edit rate is not touched', pg_temp.price_row('wan-videoedit:1080p:per-4s'), '240/<null>/basic/video-to-video');
-SELECT pg_temp.assert_eq('the bare edit row is not touched (999100 prices it)', pg_temp.price_row('wan-videoedit'), '300/true/<null>/video-to-video');
+SELECT pg_temp.assert_eq('the bare edit row is not touched (999113 prices it)', pg_temp.price_row('wan-videoedit'), '300/true/<null>/video-to-video');
 
 -- ---------------------------------------------------------------------------
 -- 2. A deployment that lacks an earlier row: the rows that would follow it get

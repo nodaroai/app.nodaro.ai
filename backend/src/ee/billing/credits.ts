@@ -3187,7 +3187,7 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "wan-flash:5s:1080p:audio": 150, "wan-flash:10s:1080p:audio": 300,
   // Wan 2.7 VideoEdit (`wanVideoEditCreditId`) — ONE ROW PER SECOND of the clip
   // it delivers, 2-10s, at the size it renders (1080p unless the run asks for
-  // 720p). Generated with migration 999100 — never edit one value by hand. The
+  // 720p). Generated with migration 999113 — never edit one value by hand. The
   // bare id (5s 1080p) and the per-4s rows (four seconds) are the ids of
   // earlier runs: none is charged them now.
   "wan-videoedit": 300,

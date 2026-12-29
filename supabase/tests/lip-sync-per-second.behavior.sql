@@ -1,5 +1,5 @@
 -- ============================================================================
--- Behavioral proof: migration 999102 gives Volcengine lip sync one row per whole
+-- Behavioral proof: migration 999115 gives Volcengine lip sync one row per whole
 -- second of audio (`volcengine-lipsync:<N>s`, 1 to 300 s) and InfiniTalk one per
 -- whole second at each size it renders (`infinitalk:<480p|720p>:<N>s`, 1 to
 -- 15 s), each taking its admin switches (`is_enabled`, `tier_restriction`,
@@ -15,7 +15,7 @@
 -- held to STATIC_CREDIT_COSTS by static-costs-match-migrations.test.ts, not here.
 --
 -- Runs AFTER the whole migration chain, as `postgres`, in a transaction that
--- rolls back. It sets the earlier rows' switches, deletes the rows 999102 added
+-- rolls back. It sets the earlier rows' switches, deletes the rows 999115 added
 -- and runs the migration FILE again (`\ir`), so it proves the statements the
 -- migration ships, never a copy of them.
 --
@@ -51,7 +51,7 @@ LANGUAGE sql AS $$
     ) AS grouped
 $$;
 
--- The rows 999102 added: every Volcengine second that was not a tier before, and every InfiniTalk second.
+-- The rows 999115 added: every Volcengine second that was not a tier before, and every InfiniTalk second.
 CREATE FUNCTION pg_temp.is_new_row(identifier text) RETURNS boolean
 LANGUAGE sql AS $$
   SELECT identifier ~ '^infinitalk:(480p|720p):\d+s$'
@@ -78,7 +78,7 @@ SELECT pg_temp.assert_eq('and with no size, at 720p', pg_temp.price('infinitalk'
 
 -- ---------------------------------------------------------------------------
 -- 1. A deployment whose administrator set switches on the earlier rows, and one
---    that lacks an earlier row. The rows 999102 added are removed, then the
+--    that lacks an earlier row. The rows 999115 added are removed, then the
 --    migration runs again.
 --      volcengine-lipsync:15s     switched off
 --      volcengine-lipsync:30s     kept to the pro tier, at another price
@@ -103,7 +103,7 @@ SELECT pg_temp.assert_eq('no new row is left before the rerun', (SELECT count(*)
 CREATE TEMP TABLE earlier_rows ON COMMIT DROP AS
 SELECT model_identifier, credit_cost, is_enabled, tier_restriction, category, admin_locked FROM model_pricing;
 
-\ir ../migrations/999102_lip_sync_per_second.sql
+\ir ../migrations/999115_lip_sync_per_second.sql
 
 SELECT pg_temp.assert_eq('every new row is back', (SELECT count(*)::text FROM model_pricing WHERE pg_temp.is_new_row(model_identifier)), '325');
 SELECT pg_temp.assert_eq('a length switched off stays off at every second it priced', pg_temp.switches('volcengine-lipsync', 1, 14), '14 false/<null>/lip-sync');
@@ -131,7 +131,7 @@ UPDATE model_pricing SET credit_cost = 999, is_enabled = false WHERE model_ident
 CREATE TEMP TABLE before_rerun ON COMMIT DROP AS
 SELECT model_identifier, credit_cost, is_enabled, tier_restriction, category, admin_locked FROM model_pricing;
 
-\ir ../migrations/999102_lip_sync_per_second.sql
+\ir ../migrations/999115_lip_sync_per_second.sql
 
 SELECT pg_temp.assert_eq('a second run adds, drops and changes nothing',
   (SELECT count(*)::text FROM (

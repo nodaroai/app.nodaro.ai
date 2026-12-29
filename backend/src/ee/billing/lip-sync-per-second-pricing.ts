@@ -8,7 +8,7 @@
  * `infinitalk:<480p|720p>` (15 s), and `infinitalk`, which names no size either
  * (720p, its default).
  *
- * Migration 999102 seeds the same figures (static-costs-match-migrations.test.ts).
+ * Migration 999115 seeds the same figures (static-costs-match-migrations.test.ts).
  */
 import { infinitalkCreditId, lipSyncPricedLengths, usdToCredits } from "@nodaro/shared/credits"
 import { KIE_CREDIT_USD, KIE_LIP_SYNC_MODELS } from "../../providers/kie/models.js"
