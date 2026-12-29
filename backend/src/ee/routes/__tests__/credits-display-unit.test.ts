@@ -95,8 +95,14 @@ vi.mock("@/lib/deployment-payer.js", async (importOriginal) => {
     deploymentPayerId: () => h.state.payerId,
   }
 })
+// The account's row, which a cached balance is checked against: BALANCE's own figures.
+const PROFILE = { subscription_credits: 1000, topup_credits: 500, app_credits_allowance: 3 }
 vi.mock("@/lib/supabase.js", () => ({
-  supabase: { from: vi.fn(), rpc: vi.fn(), auth: { getUser: vi.fn(), admin: { getUserById: vi.fn() } } },
+  supabase: {
+    from: (table: string) => (table === "profiles" ? { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: PROFILE, error: null }) }) }) } : undefined),
+    rpc: vi.fn(),
+    auth: { getUser: vi.fn(), admin: { getUserById: vi.fn() } },
+  },
 }))
 vi.mock("@/middleware/credit-guard.js", () => ({ creditGuard: () => async () => {}, reserveCreditsForJob: vi.fn() }))
 vi.mock("@/lib/private-plugins/load.js", () => ({ getPluginServices: () => ({ billing: undefined }) }))

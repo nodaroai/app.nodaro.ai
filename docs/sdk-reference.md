@@ -9866,6 +9866,10 @@ balance(): Promise<UserBalance>
 `GET /v1/user/credits` → the authenticated user's credit balance and tier info.
 Throws `UnauthorizedError` (401) when signed out.
 
+`total`, `subscription`, `topup`, `appCreditsAllowance` and, on a deployment with
+a single payer, `allowance` are current on every read, so a read right after a
+charge has the new number. The other fields can be up to 15 seconds old.
+
 **`UserBalance`:**
 
 | Field | Type | Description |
