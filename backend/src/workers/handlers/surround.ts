@@ -18,6 +18,7 @@ import type { PluginSurroundEngine } from "../../lib/private-plugins/types.js"
 import { IMAGE_MODEL_ROLE_DEFAULTS } from "@nodaro/shared/model-catalog"
 import { aspectRatioForStrictModel } from "../../lib/aspect-ratio.js"
 import { kieImageModelSent } from "../../providers/kie/image-edit-sibling.js"
+import { autoSourceForSend } from "../../lib/auto-source-input.js"
 
 const DEFAULT_REFINE_PROVIDER = "recraft-upscale"
 
@@ -98,7 +99,15 @@ function makeHandler(engine: PluginSurroundEngine): HandlerFn {
     const sentAspectRatio = aspectRatioForStrictModel(aspectRatio, kieImageModelSent(resolvedProvider, 1))
     const extraParams = sentAspectRatio ? { aspect_ratio: sentAspectRatio } : undefined
     const onTaskCreated = makeOnTaskCreated(ctx.jobId, providerKindForImageModel(resolvedProvider))
-    const result = await generateImage(prompt, resolvedProvider, [compositeUrl], extraParams, { onTaskCreated })
+    // The composite is a file of our own storage; a model that follows its
+    // picture's size is still asked through the one step every lane uses
+    // (lib/auto-source-input.ts), so a composite stored anywhere else is copied.
+    const sentComposite = (await autoSourceForSend(
+      job.data as Record<string, unknown>,
+      { modelId: resolvedProvider, aspectRatio: sentAspectRatio, url: compositeUrl },
+      { userId: ctx.jobUserId, jobId: ctx.jobId },
+    )) ?? compositeUrl
+    const result = await generateImage(prompt, resolvedProvider, [sentComposite], extraParams, { onTaskCreated })
     await setJobProgress(job, ctx.jobId, 50)
 
     // 2b. Optional refine of the painted output BEFORE harmonize — so harmonize

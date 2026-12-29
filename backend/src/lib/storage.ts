@@ -25,6 +25,7 @@ import { IMAGE_HEADER_MAX_READ_BYTES, forgetStoredImage, noteStoredImage } from 
 import { sniffInputType } from "./media-sniff.js"
 import { RASTER_SIGNATURE_BYTES, sniffRasterImageFormat, type RasterImageFormat } from "./image-format-sniff.js"
 import { IMAGE_OUTPUT_FORMAT_EXT, IMAGE_OUTPUT_FORMAT_MIME } from "@nodaro/shared/models"
+import { model3dContentType, model3dFileExtension, type Model3dFormat } from "@nodaro/shared/media"
 import type { TransferRateLimits } from "./transfer-watchdog.js"
 import { writeDownloadToFile } from "./download-incomplete.js"
 import {
@@ -916,6 +917,32 @@ export async function uploadFileToR2(
   if (type === "image") await noteStoredImage(url, filePath)
   else forgetStoredImage(url)
   return url
+}
+
+/**
+ * The storage key of a job's 3D model: `models/<jobId>.<ext>`, the format's
+ * own extension for a single-file model and `zip` for a package. In the job's
+ * key family (its stem is the job id), so a deleted or expired job takes it.
+ */
+export function modelObjectKey(jobId: string, format: Model3dFormat): string {
+  return `models/${jobId}.${model3dFileExtension(format)}`
+}
+
+/**
+ * Stream a job's 3D model file (or its ZIP package) from disk to storage,
+ * never through memory, served under the format's own content type and
+ * charged to `trackUserId` like every stored result.
+ */
+export async function uploadModelFileToR2(
+  filePath: string,
+  jobId: string,
+  format: Model3dFormat,
+  trackUserId?: string,
+): Promise<string> {
+  const fileStat = await stat(filePath)
+  await streamToR2(modelObjectKey(jobId, format), createReadStream(filePath), model3dContentType(format))
+  trackStorage(trackUserId, fileStat.size)
+  return r2Url(modelObjectKey(jobId, format))
 }
 
 /**

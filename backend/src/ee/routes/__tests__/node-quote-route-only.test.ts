@@ -235,7 +235,7 @@ describe("Video to Video's Seedance 2.6 Flash edit (a model served only by a rou
     return { quote, identifier, held: options?.creditOverride, runReply: run.json() as Record<string, unknown>, name, queued }
   }
 
-  it("a 4.0 s clip at 720p: the quote takes what the run takes and states what it holds, 227 (the clip's 4 s in and 4 s out)", async () => {
+  it("a 4.0 s clip at 720p: the quote takes what the run takes and states what it holds, 183 (the clip's 4 s in and 4 s out)", async () => {
     const { quote, identifier, held, name, queued } = await quoteThenRun(EDIT)
     // The run is the reference lane's own job.
     expect(insertedJob.row?.job_type).toBe("text-to-video")
@@ -246,7 +246,7 @@ describe("Video to Video's Seedance 2.6 Flash edit (a model served only by a rou
     const { STATIC_CREDIT_COSTS } = await import("../../billing/credits.js")
     const base = Math.ceil((STATIC_CREDIT_COSTS["seedance-2-6-flash:720p-ref:per-2000s"]! * 8) / 2000)
     expect(held).toBe(Math.ceil((base * 110) / 100))
-    expect(held).toBe(227)
+    expect(held).toBe(183)
     expect(quote.reserve).toBe(held)
     // Charged what it holds: nothing is settled down afterwards, so no lower figure is stated.
     expect(quote.expected ?? quote.reserve).toBe(held)

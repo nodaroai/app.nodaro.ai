@@ -6,8 +6,8 @@ import { STILL_VIDEO_RATE } from "@nodaro/render-rules"
 import { unitCreditIdOf, wiredInputsOf } from "@/lib/unit-price-ids"
 import { DEFAULT_TRANSCRIBE_NODE_PROVIDER, isSeedanceVideoEditProvider, videoToVideoProviderOf, isCatalogExtendProvider, isGrokExtendProvider, canonicalVideoProvider, applyDefaultVideoSelection, MUSIC_CREDIT_ID, dialogueProviderOf, sunoSeparateCreditId, sunoMashupVocalsOf, NODARO_VIDEO_UPSCALE_PROVIDER, wanRun } from "@nodaro/shared/models"
 import { videoMaskCreditId, resolveVideoMaskProvider, videoDepthCreditId, resolveVideoDepthProvider } from "@nodaro/shared/media"
-import { defaultImageModelForNode, imageFormatLeversOf, isFlux3Klein, imageResolutionFor8K, klingImage4SetCount, maskedEditResolution, resolutionAtAspectRatio, seedanceDraftFinalizeCreditId, type SourceImageSize } from "@nodaro/shared/model-catalog"
-import { nodeIsMasked, wiredImageSize } from "@nodaro/shared/workflow"
+import { defaultImageModelForNode, imageFormatLeversOf, isFlux3Klein, isIdeogram46Dev, imageResolutionFor8K, klingImage4SetCount, maskedEditResolution, resolutionAtAspectRatio, seedanceDraftFinalizeCreditId, type SourceImageSize } from "@nodaro/shared/model-catalog"
+import { firstSentImageSize, nodeIsMasked, wiredImageSize } from "@nodaro/shared/workflow"
 import {
   buildCreditModelIdentifier as sharedBuildCreditModelIdentifier,
   AUDIO_ISOLATION_RATE_ID,
@@ -43,6 +43,7 @@ import {
   lipSyncAudioRateOf,
   videoOverlayCreditId,
   geminiOmniExtendQuoteCreditId,
+  estimatedAutoSourceResolution,
   speechToVideoRun,
 } from "@nodaro/shared/credits"
 import {
@@ -57,7 +58,7 @@ import { captionRoutesToRemotion, captionsNeedTranscription } from "@nodaro/shar
 import { addCaptionsEngineHere } from "@/lib/caption-engine"
 import { referenceSheetCreditId } from "@nodaro/shared/entities"
 import { editPlanReserveCreditId, asEditPlanMode, asEditPlanTier } from "@nodaro/shared/edl"
-import { isRenderNodeType, transcribeNodeReturnsWords, withWiredSettings } from "@nodaro/shared/nodes"
+import { autoSourcePricingOfNode, isRenderNodeType, nodeAspectRatio, transcribeNodeReturnsWords, withWiredSettings } from "@nodaro/shared/nodes"
 import { videoAuditAnalysisWired } from "@/components/editor/workflow-editor/types"
 import { aiAvatarQuoteCreditId, switchXQuoteCreditId, EXTEND_VIDEO_DEFAULT_PROVIDER, geminiOmniExtendEstimateSource, geminiOmniExtendResolution, isGeminiOmniExtendProvider, LIP_SYNC_DEFAULT_PROVIDER, isSeedanceExtendPricedBySecondsSent, isUseCaseNodeType, nodaroImageUpscaleCreditId, nodaroVideoUpscaleModeCreditId, nodaroVideoUpscaleModeTierOf, renderEstimateCreditId, seedanceExtendRateCreditId, seedanceFinalizeResolutionOfNode, TOPAZ_VIDEO_UNIT_CREDIT_ID, usecaseFeeCreditId } from "@nodaro/render-rules"
 import { sendsPricedReferenceVideo } from "@/lib/seedance-ref-quote"
@@ -564,18 +565,20 @@ export function getModelIdentifier(
   // Entity nodes: use provider field (default nano-banana)
   if (nodeType === "character" || nodeType === "face" || nodeType === "object" || nodeType === "location") {
     const entityProvider = (data.provider as string) || IMAGE_MODEL_ROLE_DEFAULTS.character
-    // FLUX 3 Klein: the job sends no size and only the node's source image, so
-    // it is quoted at the size it renders, 1K, on the edit id with a source
-    // (the server's estimate and reservation, `plainEntityCreditIdentifier`).
-    if (isFlux3Klein(entityProvider)) {
+    // FLUX 3 Klein and Ideogram 4.6 Dev: the job sends no size and only the
+    // node's source image, so it is quoted at the size it renders (the model's
+    // default: 1K, 2K), on the edit id with a source (the server's estimate
+    // and reservation, `plainEntityCreditIdentifier`).
+    if (isFlux3Klein(entityProvider) || isIdeogram46Dev(entityProvider)) {
       const hasSource = typeof data.sourceImageUrl === "string" && data.sourceImageUrl.length > 0
       return sharedBuildCreditModelIdentifier(entityProvider, undefined, undefined, undefined, undefined, hasSource ? 1 : 0)
     }
     return buildCreditModelIdentifier(entityProvider, data, 0, undefined, undefined, nodeType)
   }
-  // A Creature node on FLUX 3 Klein is priced like the entities above (the
-  // server's estimate includes it); every other Creature quote is unchanged.
-  if (nodeType === "creature" && isFlux3Klein(data.provider as string)) {
+  // A Creature node on FLUX 3 Klein or Ideogram 4.6 Dev is priced like the
+  // entities above (the server's estimate includes it); every other Creature
+  // quote is unchanged.
+  if (nodeType === "creature" && (isFlux3Klein(data.provider as string) || isIdeogram46Dev(data.provider as string))) {
     const hasSource = typeof data.sourceImageUrl === "string" && data.sourceImageUrl.length > 0
     return sharedBuildCreditModelIdentifier(data.provider as string, undefined, undefined, undefined, undefined, hasSource ? 1 : 0)
   }
@@ -1046,6 +1049,10 @@ export function getModelIdentifier(
     {
       masked: nodeIsMasked(node.id, data, edges),
       sourceImage: edges && nodes ? wiredImageSize(node.id, nodes, edges) : undefined,
+      // The first picture the run sends, when the graph makes it certain: what an
+      // edit on Auto that renders its source at the source's own size is priced by.
+      firstSentImage: edges && nodes ? firstSentImageSize(node.id, data, nodes, edges, reruns) : undefined,
+      nodeType,
     },
     edges && nodes ? { nodeId: node.id, ...graph } : undefined,
     nodeType,
@@ -1070,7 +1077,8 @@ export function buildCreditModelIdentifier(
   provider: string,
   data: Record<string, unknown>,
   wiredImageRefs = 0,
-  photo?: { masked?: boolean; sourceImage?: SourceImageSize },
+  // `nodeType`: the node priced, when the caller prices a graph (unset is Auto only on some nodes).
+  photo?: { masked?: boolean; sourceImage?: SourceImageSize; firstSentImage?: SourceImageSize; nodeType?: string },
   // The node and its graph: Kling Image 4.0 then counts input items as its
   // run does (a character's views grouped, each image once).
   graph?: ImageRunGraph,
@@ -1097,9 +1105,22 @@ export function buildCreditModelIdentifier(
   // The size the run renders at its ratio: GPT Image 2.5 draws 27:16, 16:27,
   // 9:8 and 8:9 at 1K only, and the run is charged that size.
   const masked = photo?.masked ?? (typeof data.maskUrl === "string" && data.maskUrl.length > 0)
-  const followed = masked
+  // An edit on "auto" of a model whose auto renders the source at its own size
+  // (Ideogram 4.6 Dev) is priced by that image: its size when the node it
+  // comes from records it, else the larger size the run holds (the server's
+  // estimate). Unset is Auto on the nodes that run it, as their dropdown shows.
+  const autoSourcePricing = autoSourcePricingOfNode(photo?.nodeType)
+  const followed = (masked
     ? maskedEditResolution(provider, data, photo?.sourceImage)
-    : undefined
+    : undefined)
+    // Only on a node whose run prices it so (`autoSourcePricingOfNode`); a node
+    // whose run reads no picture holds the larger size whatever the graph records.
+    ?? (photo?.nodeType !== undefined && autoSourcePricing === undefined ? undefined : estimatedAutoSourceResolution(
+      provider,
+      { aspectRatio: photo?.nodeType !== undefined ? nodeAspectRatio(photo.nodeType, data.aspectRatio) : data.aspectRatio ?? "auto", resolution: data.resolution },
+      images,
+      autoSourcePricing === "held" ? undefined : photo?.firstSentImage,
+    ))
   // "8K" on a model that does not list it is priced at the size its run is
   // sent at, its largest (the catalog snap), as the estimate, hold and charge are.
   const asked = typeof data.resolution === "string" ? (imageResolutionFor8K(model, data.resolution) ?? data.resolution) : undefined

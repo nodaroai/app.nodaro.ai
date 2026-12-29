@@ -6,6 +6,7 @@ import { definition as unit_clip_pack } from "../clip-pack/definition.generated"
 import { definition as unit_episode_chapters } from "../episode-chapters/definition.generated" // unit:episode-chapters
 import { definition as unit_episode_trailer } from "../episode-trailer/definition.generated" // unit:episode-trailer
 import { definition as unit_gif_to_video } from "../gif-to-video/definition.generated" // unit:gif-to-video
+import { definition as unit_image_to_3d } from "../image-to-3d/definition.generated" // unit:image-to-3d
 import { definition as unit_long_image } from "../long-image/definition.generated" // unit:long-image
 import { definition as unit_remove_audio } from "../remove-audio/definition.generated" // unit:remove-audio
 import { definition as unit_segment_objects } from "../segment-objects/definition.generated" // unit:segment-objects
@@ -21,6 +22,7 @@ import type { ClipPackData as unit_clip_pack_data } from "../clip-pack/types" //
 import type { EpisodeChaptersData as unit_episode_chapters_data } from "../episode-chapters/types" // unit:episode-chapters
 import type { EpisodeTrailerData as unit_episode_trailer_data } from "../episode-trailer/types" // unit:episode-trailer
 import type { GifToVideoData as unit_gif_to_video_data } from "../gif-to-video/types" // unit:gif-to-video
+import type { ImageTo3dData as unit_image_to_3d_data } from "../image-to-3d/types" // unit:image-to-3d
 import type { LongImageData as unit_long_image_data } from "../long-image/types" // unit:long-image
 import type { RemoveAudioData as unit_remove_audio_data } from "../remove-audio/types" // unit:remove-audio
 import type { SegmentObjectsData as unit_segment_objects_data } from "../segment-objects/types" // unit:segment-objects
@@ -38,6 +40,7 @@ export const UNIT_DEFINITIONS: ReadonlyArray<UnitDefinition> = [
   unit_episode_chapters, // unit:episode-chapters
   unit_episode_trailer, // unit:episode-trailer
   unit_gif_to_video, // unit:gif-to-video
+  unit_image_to_3d, // unit:image-to-3d
   unit_long_image, // unit:long-image
   unit_remove_audio, // unit:remove-audio
   unit_segment_objects, // unit:segment-objects
@@ -57,6 +60,7 @@ export type UnitNodeType =
   | "episode-chapters" // unit:episode-chapters
   | "episode-trailer" // unit:episode-trailer
   | "gif-to-video" // unit:gif-to-video
+  | "image-to-3d" // unit:image-to-3d
   | "long-image" // unit:long-image
   | "remove-audio" // unit:remove-audio
   | "segment-objects" // unit:segment-objects
@@ -75,6 +79,7 @@ export type UnitNodeDataByType = {
   "episode-chapters": unit_episode_chapters_data // unit:episode-chapters
   "episode-trailer": unit_episode_trailer_data // unit:episode-trailer
   "gif-to-video": unit_gif_to_video_data // unit:gif-to-video
+  "image-to-3d": unit_image_to_3d_data // unit:image-to-3d
   "long-image": unit_long_image_data // unit:long-image
   "remove-audio": unit_remove_audio_data // unit:remove-audio
   "segment-objects": unit_segment_objects_data // unit:segment-objects
@@ -90,6 +95,7 @@ export type UnitNodeDataByType = {
 
 // Each unit's app fields (unit.json appFields) against its data type (types.ts): a value it does not take fails typecheck at its line.
 export type UnitAppFieldsChecked = [
+  UnitAppFieldsFit<unit_image_to_3d_data, typeof unit_image_to_3d.appFields>, // unit:image-to-3d
   UnitAppFieldsFit<unit_long_image_data, typeof unit_long_image.appFields>, // unit:long-image
   UnitAppFieldsFit<unit_segment_objects_data, typeof unit_segment_objects.appFields>, // unit:segment-objects
   UnitAppFieldsFit<unit_split_into_layers_data, typeof unit_split_into_layers.appFields>, // unit:split-into-layers

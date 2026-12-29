@@ -37,7 +37,11 @@ import { isOwnedObjectKey, keyStem } from "./job-key-family.js"
  *  deployments that configured one. */
 export interface HeldObject {
   readonly key: string
-  readonly kind: "image" | "video" | "audio" | "other"
+  /** `model3d` (decided 2026-12-27): a 3D model file or its package. It is its
+   *  own kind, never `other`, so a policy and a reviewer are told what the
+   *  file is: nothing here can open one, and a rule that cannot inspect a
+   *  result decides on its kind. */
+  readonly kind: "image" | "video" | "audio" | "model3d" | "other"
   readonly index: number
   readonly sizeBytes?: number
 }
@@ -69,7 +73,17 @@ function roleFor(keyPath: string, arrayIndex: number | null): JobOutputRef["role
   return "primary"
 }
 
-function kindFor(url: string, keyPath: string): HeldObject["kind"] {
+/** The storage folder every 3D model result is written to (`modelObjectKey`, lib/storage.ts). */
+const MODEL3D_KEY = /(?:^|\/)models\/[^/]+$/
+
+function kindFor(url: string, keyPath: string, key: string | null): HeldObject["kind"] {
+  // A stored model, by where the platform stores one: the model file, or the
+  // package of a format that is several files. Asked first, so a package's
+  // `.zip` is never an unnamed file. A relayed row's key is the far end's, in
+  // the same folder.
+  let path = key ?? ""
+  if (!path) { try { path = new URL(url).pathname } catch { path = "" } }
+  if (MODEL3D_KEY.test(path.split("?")[0]!.toLowerCase())) return "model3d"
   const s = `${keyPath} ${url}`.toLowerCase()
   if (/\bvideo|\.mp4|\.webm|\.mov\b/.test(s)) return "video"
   if (/\baudio|\.mp3|\.wav|\.m4a|\.ogg\b/.test(s)) return "audio"
@@ -112,6 +126,11 @@ export function extractJobOutputs(outputData: Record<string, unknown> | null | u
  *  imports `workers/shared.js` (sharp, youtube-dl-exec, @remotion), and the
  *  result gate must not. */
 export function mediaKindOf(outputData: Record<string, unknown> | null | undefined): HeldObject["kind"] {
+  // A 3D model result names its file on one of exactly two fields
+  // (`Model3dJobOutput`). Asked first and by those fields alone: a 3D model is
+  // never `other`, and a setting that merely mentions a model is not one.
+  const named = (field: string): boolean => typeof outputData?.[field] === "string" && outputData[field] !== ""
+  if (named("modelUrl") || named("modelArchiveUrl")) return "model3d"
   const keys = Object.keys(outputData ?? {}).join(" ").toLowerCase()
   if (keys.includes("video")) return "video"
   if (keys.includes("audio")) return "audio"
@@ -218,7 +237,7 @@ export function ownedHeldObjects(
       console.warn(`[job-policy] job ${jobId}: more than ${limit} owned objects — the rest are not in held_objects`)
       break
     }
-    held.push({ key: o.key, kind: kindFor(o.url, o.role), index: held.length, ...(o.sizeBytes ? { sizeBytes: o.sizeBytes } : {}) })
+    held.push({ key: o.key, kind: kindFor(o.url, o.role, o.key), index: held.length, ...(o.sizeBytes ? { sizeBytes: o.sizeBytes } : {}) })
   }
   return held
 }

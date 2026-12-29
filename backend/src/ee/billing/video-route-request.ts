@@ -4,7 +4,7 @@ import { applyVideoNegativePrompt, isGeminiOmniPerSecondProvider, isGrokVideo15P
 import { SEEDANCE_LIP_SYNC_SECONDS, seedanceLipSyncResolution, tailExtendResolution } from "@nodaro/shared/credits"
 import { isHappyWanExtendProvider, isSeedanceExtendProvider, type HappyWanExtendProvider, type SeedanceExtendProvider } from "@nodaro/shared/models"
 import { isSeedanceDraftCapable } from "@nodaro/shared/model-catalog"
-import { isRouteOnlyModel, routeRequestSettings, routeRequestVoiced, routeTakesReferenceTaskType, type RouteTaskTypeSwitches } from "@nodaro/render-rules"
+import { isRouteOnlyModel, routeRequestSettings, routeRequestTaskType, routeRequestVoiced, routeTakesReferenceTaskType, type RouteTaskTypeSwitches } from "@nodaro/render-rules"
 import { buildMagi2Request } from "../../providers/kie/magi-2.js"
 import { buildMuseVideo2Request, museVideo2DurationSec } from "../../providers/kie/muse-video-2.js"
 import { buildWan3Request, WAN_3_AUTO_DURATION, WAN_3_DEFAULT_DURATION_SEC } from "../../providers/kie/wan-3.js"
@@ -18,7 +18,7 @@ import { routedAdmissionLink, routedFrameAdmissionLink } from "../../providers/k
 import { alternateRouteRequestOf } from "../../lib/alternate-route-request.js"
 import { KIE_VIDEO_MODELS, KIE_TEXT_TO_VIDEO_MODELS } from "../../providers/kie/models.js"
 import { tailRecipeSeconds, TAIL_RECIPES } from "../../lib/extend-recipe.js"
-import { videoRequestSendsPicture } from "../../lib/video-request-norm.js"
+import { videoRequestReferencePictureCount, videoRequestSendsPicture } from "../../lib/video-request-norm.js"
 import { resolveSeedance2Inputs } from "@nodaro/prompts/assembly"
 import { SEEDANCE_2_REF_LIMITS, VIDEO_REF_LIMITS_BY_PROVIDER } from "@nodaro/shared/models"
 import type { AlternateRouteJobType } from "../../lib/alternate-route-request.js"
@@ -51,8 +51,10 @@ export function isRoutableExtendProvider(provider: unknown): provider is Routabl
 /**
  * The reference task type a job's request declares, as admission reads it: a
  * routable extension's recipe type (Seedance's and HappyWan's `extend`), else
- * the input's own `referenceTaskType` (the type the run route resolved and
- * stored). Undefined: none declared.
+ * the type its reference pictures make it (`routeRequestTaskType`,
+ * @nodaro/render-rules: Kling 4.5 Preview's), else the input's own
+ * `referenceTaskType` (the type the run route resolved and stored).
+ * Undefined: none declared.
  * Every gate that keeps a request off the route by its type
  * (`routeTakesReferenceTaskType`, decided 2026-12-10) reads it here, so the
  * gate and the request admission builds read one type.
@@ -62,7 +64,11 @@ export function routedRequestTaskType(args: { jobType: string; model: string; in
   const provider = str(i.provider) ?? (args.jobType === "extend-video" ? args.model + "-extend" : args.model)
   const extend = args.jobType === "extend-video" && isRoutableExtendProvider(provider) ? provider : undefined
   const recipe = extend ? TAIL_RECIPES[extend] : undefined
-  return recipe?.referenceTaskType ?? str(i.referenceTaskType)
+  if (recipe?.referenceTaskType) return recipe.referenceTaskType
+  // A model whose reference pictures make its request a type of its own (Kling 4.5 Preview's
+  // `reference`, decided 2026-12-27): read off the pictures the job sends, a quote's
+  // not-yet-assembled connected references included.
+  return str(routeRequestTaskType(args.model, str(i.referenceTaskType), videoRequestReferencePictureCount(i)))
 }
 
 /**

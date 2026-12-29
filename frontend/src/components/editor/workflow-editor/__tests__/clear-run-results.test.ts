@@ -643,6 +643,7 @@ describe("the key set is derived from the registry, and every exception is on th
   it("the keep list is exactly this — a key joins it only with a reason a reviewer has read", () => {
     expect([...RUN_RESULT_KEEP_KEYS.keys()].sort()).toEqual([
       "__runsInFlight",
+      "calendarPosts",
       "loraReplicateVersion",
       "loraTrainingStatus",
       "loraTriggerWord",

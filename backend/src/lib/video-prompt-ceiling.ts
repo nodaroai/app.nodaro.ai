@@ -13,6 +13,8 @@ export interface VideoPromptRun {
   readonly negativePrompt?: string
   /** The run sends its frames together with reference images, on a model that makes such a run apart (`requestSendsFramesWithReferences`). */
   readonly framesWithReferences?: boolean
+  /** How many reference images the run sends: a model may take a shorter prompt beside them (Kling 4.5 Preview). */
+  readonly referenceImages?: number
 }
 
 /**
@@ -28,7 +30,7 @@ export function appendToVideoPrompt(prompt: string | undefined, separator: strin
   const whole = `${base}${separator}${addition}`
   // A run made apart is sent as it is: its runner cuts nothing.
   if (!run.provider || run.framesWithReferences) return whole
-  const ceiling = effectiveVideoPromptCeiling(run.provider, run.negativePrompt)
+  const ceiling = effectiveVideoPromptCeiling(run.provider, run.negativePrompt, { referenceImages: run.referenceImages ?? 0 })
   const room = ceiling - separator.length - addition.length
   return whole.length <= ceiling || room <= 0 ? whole : `${base.slice(0, room).trimEnd()}${separator}${addition}`
 }

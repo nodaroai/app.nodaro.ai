@@ -414,6 +414,8 @@ export interface UnitSavedOutput extends UnitJsonOutput {
   readonly audioUrl?: string
   readonly imageUrl?: string
   readonly text?: string
+  /** A 3D model output's saved file (its `from` field): what its pip hands on. */
+  readonly modelUrl?: string
   /** A unit with side outputs that holds the batch of a run once per upstream item (`unitHeldBatch`): its batch of takes (`__listResults`), what its take pip lists. */
   readonly listResults?: string[]
   /** Beside `listResults`: the ACTIVE take's own side outputs — what a plain wire from a side pip reads (`unitPipValue`); `unitLists` / `unitOutputs` then hold every row's. */
@@ -460,6 +462,7 @@ export function unitSavedOutput(u: UnitDescriptor, data: Readonly<Record<string,
       const url = activeUrl ?? value
       if (url && out[`${h.kind}Url`] === undefined) out[`${h.kind}Url`] = url
     } else if (h.kind === "text" && typeof value === "string" && value && out.text === undefined) out.text = value
+    else if (h.kind === "model3d" && typeof value === "string" && value && out.modelUrl === undefined) out.modelUrl = value
   }
   // A JSON-only worker reads its node's fields as it always has.
   if (!unitHasSideOutputs(u)) {

@@ -119,7 +119,7 @@ const NORMALIZED_WITHOUT_SOURCE: Record<string, string> = {
 /** Builds that run WITHOUT a source size — each one a decision. */
 const BUILT_WITHOUT_SOURCE: Record<string, string> = {
   "services/workflow-engine/scene3d-http.ts:1": "builds the 3D-scene authoring nodes only, never a source-image node",
-  "services/workflow-engine/source-size-build.ts:1": "Generate Image's first pass, which only finds the photo the build sends; the build that runs is the second, with that photo's size",
+  "services/workflow-engine/source-size-build.ts:1": "the first pass, which only finds what the build sends: Generate Image's photo, and whether a run follows its photo's size; the build that runs is the second, with that photo's size",
 }
 
 function withoutSource(tallies: Record<string, CallTally>): string[] {

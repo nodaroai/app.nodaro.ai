@@ -146,7 +146,11 @@ export async function pipelineAnimateShot(
         prompt,
         "\n\n",
         `The on-screen character speaks this line aloud, lip-synced and clearly audible, in the scene's language: "${spokenDialogue.trim()}"`,
-        { provider: videoModel, framesWithReferences: requestSendsFramesWithReferences({ provider: videoModel, imageUrl: startFrameUrl, referenceImageUrls: referenceUrls }) },
+        {
+          provider: videoModel,
+          framesWithReferences: requestSendsFramesWithReferences({ provider: videoModel, imageUrl: startFrameUrl, referenceImageUrls: referenceUrls }),
+          referenceImages: referenceUrls.length,
+        },
       )
     : prompt
 

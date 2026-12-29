@@ -84,6 +84,8 @@ export interface RouteResult {
   providerUsed: ProviderUsed | (string & {})
   /** See ProviderResult.autoQualityKieCredits (GPT Image 2.6 at quality Auto). */
   autoQualityKieCredits?: number
+  /** See ProviderResult.renderedSizeTier (Ideogram 4.6 Dev's billed size, when seen). */
+  renderedSizeTier?: string
   kieTaskId?: string  // Provider task ID for chained operations (VEO/Runway extend-upscale; Grok task-chained edit/segment)
   /** Grok 2 segment-map only: named region metadata, order-aligned with
    *  [url, ...extraUrls]. See ProviderResult.segments. */
@@ -355,6 +357,7 @@ async function walkChainAndExecute(
       // conditional for the same reason: absent on every other result.
       ...(result.billedUnits !== undefined ? { billedUnits: result.billedUnits } : {}),
       ...(result.autoQualityKieCredits !== undefined ? { autoQualityKieCredits: result.autoQualityKieCredits } : {}),
+      ...(result.renderedSizeTier !== undefined ? { renderedSizeTier: result.renderedSizeTier } : {}),
       // A masked edit whose model redrew outside the mask: absent on every
       // other result, so a handler pastes the source back only when it is set.
       ...(result.maskEditSourceUrl ? { maskEditSourceUrl: result.maskEditSourceUrl } : {}),

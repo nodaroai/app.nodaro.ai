@@ -162,7 +162,8 @@ const WORK_OF_MEDIA: Readonly<Record<SharedMediaKind, ShareWorkKind>> = { image:
 function unitTool(type: string): ShareTool | null {
   const unit = unitDescriptorOf(type)
   const media = unit?.producer ?? (unit && (unit.outputType === "image" || unit.outputType === "video" || unit.outputType === "audio") ? unit.outputType : null)
-  if (!unit || !media || media === "dynamic") return unit ? { name: unit.label, work: "video" } : null
+  // A 3D model is a file, not one of the shared media kinds: named like a unit that makes none.
+  if (!unit || !media || media === "dynamic" || media === "model3d") return unit ? { name: unit.label, work: "video" } : null
   return { name: unit.label, work: WORK_OF_MEDIA[media] }
 }
 

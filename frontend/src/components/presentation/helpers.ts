@@ -1,7 +1,7 @@
 import type { WorkflowNode } from "@/types/nodes"
 import { EDIT_VIDEO_PRO_SPAN_DEFAULTS, EDIT_VIDEO_PRO_DEFAULT_SPAN_SEC } from "@/types/nodes"
 import { migrateToItems, canonicalExposedFieldKey, mergeNodeInputOverrides } from "@nodaro/shared/apps"
-import { deriveLottieSlotFields, LOTTIE_SLOT_FIELD_PREFIX } from "@nodaro/shared/media"
+import { deriveLottieSlotFields, LOTTIE_SLOT_FIELD_PREFIX, type Model3dResult } from "@nodaro/shared/media"
 import type { ExposableField, PresentationItem } from "@nodaro/shared/types"
 import type { VideoLinkGraphEdge, VideoLinkGraphNode } from "@nodaro/shared/video"
 import { getExposableFields, type ResolvedExposableField } from "./exposable-fields"
@@ -134,11 +134,14 @@ export function orderNodesByIds(nodes: WorkflowNode[], order: string[] | undefin
   return ordered
 }
 
+/** What an output card shows of a node: a medium's link, a text, or a 3D model file (never on `url`). */
+export interface CardResult { url?: string; text?: string; model?: Model3dResult }
+
 /** getNodeResult that also checks input node data fields (url, text) */
-export function getNodeResultWithInputFallback(node: WorkflowNode): { url?: string; text?: string } {
+export function getNodeResultWithInputFallback(node: WorkflowNode): CardResult {
   const data = node.data as Record<string, unknown>
   const result = getNodeResult(data)
-  if (result.url || result.text) return result
+  if (result.url || result.text || result.model) return result
 
   // List/table node (loop→list-unified): extract first media URL from rows
   if (node.type === "list") {

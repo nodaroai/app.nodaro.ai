@@ -37,6 +37,16 @@ import { LIP_SYNC_PROVIDERS } from "./lip-sync-providers.js"
 import { SEEDANCE_EDIT_REF_VIDEO_SEC, type DeclaredSeedanceTaskType } from "./seedance-task-type.js"
 import { SEEDREAM_5_5_BY_NAME_ONLY_RESOLUTIONS, SEEDREAM_5_5_DEFAULT_RESOLUTION, SEEDREAM_5_5_NATIVE_AUTO_RESOLUTIONS, SEEDREAM_5_5_RESOLUTIONS } from "./seedream-5-5.js"
 import { FLUX_3_KLEIN_DEFAULT_RESOLUTION, FLUX_3_KLEIN_RESOLUTIONS } from "./flux-3-klein.js"
+import {
+  IDEOGRAM_4_6_DEV_DEFAULT_RESOLUTION,
+  IDEOGRAM_4_6_DEV_I2I_RATIOS,
+  IDEOGRAM_4_6_DEV_LARGE_RESOLUTION,
+  IDEOGRAM_4_6_DEV_OUTPUT_SIZES,
+  IDEOGRAM_4_6_DEV_RATIOS,
+  IDEOGRAM_4_6_DEV_RESOLUTIONS,
+  IDEOGRAM_4_6_DEV_STANDARD_MAX_PIXELS,
+  IDEOGRAM_4_6_DEV_SIDE_MULTIPLE,
+} from "./ideogram-4-6-dev.js"
 import { KLING_IMAGE_4_ASPECT_RATIOS, KLING_IMAGE_4_DEFAULT_RESOLUTION, KLING_IMAGE_4_RESOLUTIONS, KLING_IMAGE_4_SET_MAX, KLING_IMAGE_4_SET_MIN } from "./kling-image-4.js"
 import {
   GEMINI_3_1_DEFAULT_VOICE,
@@ -531,6 +541,27 @@ export interface ModelCatalogEntryFields {
    * stays in `aspectRatios`, so every menu still offers it. Never served by
    * `GET /v1/models` or MCP `list_models`.
    */
+  /**
+   * This model's own "auto" renders the source image at its own size, and the
+   * provider bills by the pixels rendered (Ideogram 4.6 Dev's edit: only with
+   * "auto" are the parts of the picture nobody asked to change kept; a picture
+   * above 2048 x 2048 pixels is billed at the 4K rate;
+   * docs.kie.ai/market/ideogram/v4-6-dev-edit.md). So on "auto" the size a run
+   * is priced at is decided by the source image, not by the size asked
+   * (`normalizeModelInput`, decided 2026-12-27): a source above
+   * `largeAbovePixels` is priced at `large`; a smaller one at the size asked,
+   * or at `standard` when `large` was asked; and a source whose size is not
+   * known at `large`, the dearer case, settled afterwards on the picture the
+   * run really made. `sourceImageSizeNeeded` asks for the size on "auto".
+   * Never served by `GET /v1/models` or MCP `list_models`.
+   */
+  autoRendersSourceSize?: {
+    readonly largeAbovePixels: number
+    readonly large: string
+    readonly standard: string
+    /** A picture is placed against the line by its sides rounded UP to this multiple (the provider may render it so). */
+    readonly sideMultiple?: number
+  }
   nativeAutoAspect?: { readonly resolutions: readonly string[]; readonly withoutPhoto: string }
   /**
    * The provider's endpoint refuses an aspect ratio this model does not list.
@@ -2231,6 +2262,71 @@ const IMAGE_MODELS: Record<string, ModelCatalogEntry> = {
       { identifier: "ideogram-remix:QUALITY", credits: 60, note: "best quality" },
     ],
   },
+  // ── Ideogram 4.6 Dev ──
+  // A newer Ideogram model beside Ideogram V3 and the character models above,
+  // none of which it replaces (KIE `ideogram/v4-6-dev-text-to-image` and
+  // `ideogram/v4-6-dev-edit`, decided 2026-12-27). A prompt runs the
+  // text-to-image id; with images the run moves to the edit id
+  // (`T2I_TO_I2I_VARIANT`): the first image is the one edited, up to 4 more
+  // are references. Priced by the size of the picture alone, the same on both
+  // ids, 1K and 2K at one price and 4K above it: input images cost nothing
+  // (`ideogram46DevCreditId`). The provider takes a pixel size; each ratio and
+  // size here is one fixed size (`outputSizes`). The edit's "auto" is the
+  // source image's own size, the only setting that keeps what was not asked to
+  // change (`autoRendersSourceSize`). No mask, negative prompt, style or
+  // several pictures per request; prompt expansion on text to image only.
+  // See: docs.kie.ai/market/ideogram/v4-6-dev-text-to-image.md
+  //      docs.kie.ai/market/ideogram/v4-6-dev-edit.md
+  "ideogram-4-6-dev": {
+    id: "ideogram-4-6-dev",
+    kind: "image",
+    modes: ["t2i"] as const,
+    family: "Ideogram",
+    maker: "ideogram",
+    label: "Ideogram 4.6 Dev",
+    series: "Ideogram",
+    description: "Ideogram 4.6 Dev - pictures built around words: posters, logos, labels and signs whose lettering is spelled and laid out as written. 1K, 2K (the default, the same price as 1K) or 4K, in nine shapes. Add images and it edits one from up to 4 references, at the same price.",
+    useCases: ["typography", "poster", "logo", "illustration"],
+    features: ["reference-image"],
+    aspectRatios: IDEOGRAM_4_6_DEV_RATIOS,
+    resolutions: IDEOGRAM_4_6_DEV_RESOLUTIONS,
+    defaultResolution: IDEOGRAM_4_6_DEV_DEFAULT_RESOLUTION,
+    outputSizes: IDEOGRAM_4_6_DEV_OUTPUT_SIZES,
+    pricing: [
+      { identifier: "ideogram-4-6-dev", credits: 13, note: "2K default" },
+      { identifier: "ideogram-4-6-dev:1K", credits: 13, note: "1K, the same as 2K" },
+      { identifier: "ideogram-4-6-dev:2K", credits: 13, note: "2K" },
+      { identifier: "ideogram-4-6-dev:4K", credits: 25, note: "4K" },
+    ],
+  },
+  "ideogram-4-6-dev-i2i": {
+    id: "ideogram-4-6-dev-i2i",
+    kind: "image",
+    modes: ["i2i"] as const,
+    family: "Ideogram",
+    maker: "ideogram",
+    label: "Ideogram 4.6 Dev (I2I)",
+    series: "Ideogram",
+    description: "Ideogram 4.6 Dev edits - change the words or the scene of a picture and keep the rest: on auto the result is the source image's own size and what you did not ask to change stays as it was. Up to 4 reference images beside the source, none of them charged. 1K, 2K or 4K in nine shapes when a new shape is wanted.",
+    useCases: ["edit", "typography", "multi-reference"],
+    features: ["reference-image"],
+    aspectRatios: IDEOGRAM_4_6_DEV_I2I_RATIOS,
+    autoRendersSourceSize: {
+      largeAbovePixels: IDEOGRAM_4_6_DEV_STANDARD_MAX_PIXELS,
+      sideMultiple: IDEOGRAM_4_6_DEV_SIDE_MULTIPLE,
+      large: IDEOGRAM_4_6_DEV_LARGE_RESOLUTION,
+      standard: IDEOGRAM_4_6_DEV_DEFAULT_RESOLUTION,
+    },
+    resolutions: IDEOGRAM_4_6_DEV_RESOLUTIONS,
+    defaultResolution: IDEOGRAM_4_6_DEV_DEFAULT_RESOLUTION,
+    outputSizes: IDEOGRAM_4_6_DEV_OUTPUT_SIZES,
+    pricing: [
+      { identifier: "ideogram-4-6-dev-i2i", credits: 13, note: "2K default" },
+      { identifier: "ideogram-4-6-dev-i2i:1K", credits: 13, note: "1K, the same as 2K" },
+      { identifier: "ideogram-4-6-dev-i2i:2K", credits: 13, note: "2K" },
+      { identifier: "ideogram-4-6-dev-i2i:4K", credits: 25, note: "4K" },
+    ],
+  },
   // `ideogram-reframe` was retired 2026-09-15 — KIE's `ideogram/v3-reframe`
   // fails every task upstream (#1331); see IDEOGRAM_PROVIDERS in model-constants.
 
@@ -3363,9 +3459,15 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     maker: "kuaishou",
     label: "Kling 4.5 Preview",
     series: "Kling",
-    description: "Generate 3–45 seconds with sound from text or a start frame, optionally with an end frame. A draft can be finalized once at 1080p where available.",
-    useCases: ["narrative", "high-res"],
-    features: ["audio", "end-frame"],
+    description: "Generate 3–45 seconds with sound from text, a start frame (optionally with an end frame) or up to 9 reference pictures. A draft can be finalized once at 1080p where available.",
+    useCases: ["narrative", "high-res", "reference"],
+    // Reference pictures (decided 2026-12-27): up to 9 on the model's reference
+    // request (docs.kie.ai/market/kling/v4-5-preview-reference-to-video), which
+    // runs from them alone and takes no frame field: a wired start or end frame
+    // joins the pictures after the caller's own and is named in the prompt.
+    features: ["audio", "end-frame", "reference-image", "reference-to-video"],
+    // A segment's start frame beside its cast pictures would ride as a reference picture.
+    gvpExcluded: "Beside reference pictures its start frame is not exact (it guides the clip as a reference picture), and Generate Video Pro chains its segments on exact frames.",
     aspectRatios: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "auto"],
     durations: Array.from({ length: 43 }, (_, i) => i + 3),
     defaultDuration: 5,
@@ -3755,15 +3857,15 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     gvpExcluded: "It is served only by a route, which takes no Generate Video Pro segment.",
     routeOnly: true,
     pricing: [
-      { identifier: "seedance-2-6-flash", credits: 346, note: "default 8s 720p — see :Ns:res variants for exact" },
-      { identifier: "seedance-2-6-flash:4s:720p", credits: 173, note: "4s 720p" },
-      { identifier: "seedance-2-6-flash:8s:720p", credits: 346, note: "8s 720p" },
-      { identifier: "seedance-2-6-flash:30s:720p", credits: 1295, note: "30s 720p (max)" },
-      { identifier: "seedance-2-6-flash:8s:720p-ref", credits: 206, note: "8s 720p with reference video" },
-      { identifier: "seedance-2-6-flash:4s:1080p", credits: 346, note: "4s 1080p" },
-      { identifier: "seedance-2-6-flash:8s:1080p", credits: 692, note: "8s 1080p" },
-      { identifier: "seedance-2-6-flash:30s:1080p", credits: 2595, note: "30s 1080p (max)" },
-      { identifier: "seedance-2-6-flash:8s:1080p-ref", credits: 412, note: "8s 1080p with reference video" },
+      { identifier: "seedance-2-6-flash", credits: 278, note: "default 8s 720p — see :Ns:res variants for exact" },
+      { identifier: "seedance-2-6-flash:4s:720p", credits: 139, note: "4s 720p" },
+      { identifier: "seedance-2-6-flash:8s:720p", credits: 278, note: "8s 720p" },
+      { identifier: "seedance-2-6-flash:30s:720p", credits: 1042, note: "30s 720p (max)" },
+      { identifier: "seedance-2-6-flash:8s:720p-ref", credits: 166, note: "8s 720p with reference video" },
+      { identifier: "seedance-2-6-flash:4s:1080p", credits: 280, note: "4s 1080p" },
+      { identifier: "seedance-2-6-flash:8s:1080p", credits: 559, note: "8s 1080p" },
+      { identifier: "seedance-2-6-flash:30s:1080p", credits: 2094, note: "30s 1080p (max)" },
+      { identifier: "seedance-2-6-flash:8s:1080p-ref", credits: 333, note: "8s 1080p with reference video" },
     ],
   },
 
@@ -4812,8 +4914,8 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
       // The default run (8 s added to a source of 10 s or more: 18 s sent and
       // added) at each resolution, priced per exact second (decided
       // 2026-12-21): 18 ÷ 2,000 of the row that prices 2,000 seconds.
-      { identifier: "seedance-2-6-flash-extend:720p:per-2000s:0.009u", credits: 463, note: "default run: 8s added at 720p to a source of 10s or more — priced per second sent and added" },
-      { identifier: "seedance-2-6-flash-extend:1080p:per-2000s:0.009u", credits: 927, note: "8s added at 1080p to a source of 10s or more" },
+      { identifier: "seedance-2-6-flash-extend:720p:per-2000s:0.009u", credits: 373, note: "default run: 8s added at 720p to a source of 10s or more — priced per second sent and added" },
+      { identifier: "seedance-2-6-flash-extend:1080p:per-2000s:0.009u", credits: 748, note: "8s added at 1080p to a source of 10s or more" },
     ],
   },
   // HappyWan (and Prime) extend ANY video the way Seedance 2.5 does (decided
@@ -6749,6 +6851,15 @@ export interface ModelInputContext {
   /** The request carries an inpainting mask (`maskUrl`). */
   masked?: boolean
   /**
+   * The caller prices a run (a route's credit check and reservation, the
+   * workflow run, an estimate). Read only on a model whose own "auto" renders
+   * the source image at its own size (`autoRendersSourceSize`): the priced
+   * size then follows `sourceImage`, and is the model's large size when that
+   * is not known. Absent (a workflow write, a menu snap, where nothing is
+   * priced) the size is kept as asked, so a stored node is never rewritten.
+   */
+  pricesRun?: boolean
+  /**
    * The request carries an inpainting mask, read ONLY for the set lever (a
    * masked edit returns one picture, so a set is dropped and said). For a
    * caller that does not pass `masked` because it moves other levers.
@@ -6792,9 +6903,61 @@ export function maskEditMatchesSource(modelId: string | undefined, masked: unkno
  * fetch the size asks this first.
  */
 export function sourceImageSizeNeeded(modelId: string | undefined, aspectRatio: unknown, masked: unknown, resolution?: unknown): boolean {
-  return autoAspectNeedsSourceImage(modelId, aspectRatio, resolution) || maskEditMatchesSource(modelId, masked)
+  return autoAspectNeedsSourceImage(modelId, aspectRatio, resolution) || maskEditMatchesSource(modelId, masked) || autoRendersSourceSize(modelId, aspectRatio)
 }
 
+/**
+ * True when a run of `modelId` at `aspectRatio` renders its source image at
+ * the image's own size and is priced by it: "auto" on a model that declares
+ * `autoRendersSourceSize` (Ideogram 4.6 Dev's edit).
+ */
+export function autoRendersSourceSize(modelId: string | undefined, aspectRatio: unknown): boolean {
+  return !!modelId && isAutoAspectToken(aspectRatio) && MODEL_CATALOG[modelId]?.autoRendersSourceSize !== undefined
+}
+
+/** True when a picture of `size` is above the rule's billing line, its sides rounded up to the rule's multiple. */
+function autoSourceAboveLine(rule: { readonly largeAbovePixels: number; readonly sideMultiple?: number }, size: SourceImageSize): boolean {
+  const m = rule.sideMultiple ?? 1
+  const up = (side: number) => Math.ceil(side / m) * m
+  return up(size.width) * up(size.height) > rule.largeAbovePixels
+}
+
+/**
+ * The size a run of `modelId` on "auto" is PRICED at once its source image is
+ * known or known to be unreadable (`autoRendersSourceSize`), what
+ * `normalizeModelInput` answers for it: for an estimate that prices a node
+ * without that function (the editor's badge, a workflow estimate).
+ * `undefined` for every other model and ratio: the caller keeps its own size.
+ */
+export function autoSourcePricedResolution(
+  modelId: string,
+  levers: { aspectRatio?: unknown; resolution?: unknown },
+  sourceImage: SourceImageSize | undefined,
+): string | undefined {
+  if (!autoRendersSourceSize(modelId, levers.aspectRatio)) return undefined
+  const str = (v: unknown): string | undefined => (typeof v === "string" && v.length > 0 ? v : undefined)
+  return normalizeModelInput(modelId, { aspectRatio: "auto", resolution: str(levers.resolution) }, { sourceImage, pricesRun: true }).resolution
+    ?? defaultResolutionFor(modelId)
+}
+
+/**
+ * The credit id a run settles on once its picture exists, when it was HELD at
+ * `heldId` on a model whose "auto" renders the source image at its own size
+ * (`autoRendersSourceSize`). A run held at the large size whose picture came
+ * out at or below the line settles at the standard size's row: the size the
+ * provider billed. `undefined` (the hold is the charge) for every other id, a
+ * hold already at a standard size, a picture above the line, or one whose
+ * size is not known. Never above the hold.
+ */
+export function autoSizeSettledCreditId(heldId: unknown, result: SourceImageSize | undefined): string | undefined {
+  if (typeof heldId !== "string" || !usableSize(result)) return undefined
+  const at = heldId.indexOf(":")
+  if (at < 0) return undefined
+  const modelId = heldId.slice(0, at)
+  const rule = Object.prototype.hasOwnProperty.call(MODEL_CATALOG, modelId) ? MODEL_CATALOG[modelId]?.autoRendersSourceSize : undefined
+  if (!rule || heldId.slice(at + 1) !== rule.large) return undefined
+  return autoSourceAboveLine(rule, result) ? undefined : `${modelId}:${rule.standard}`
+}
 /**
  * The size a MASKED request on `modelId` runs, and is priced, at once its
  * photo's size is known — what `normalizeModelInput` sends for it. For an
@@ -7484,7 +7647,49 @@ export function normalizeModelInput(
   // After the size is final; the size never moves for it.
   out.aspectRatio = nativeAutoAspectAtRun(modelId, m, out.aspectRatio, out.resolution, context.sourceImage, adjustments)
 
+  // "auto" on a model that renders its source image at the image's own size
+  // (`autoRendersSourceSize`: Ideogram 4.6 Dev's edit): the size it is priced
+  // at follows that image. Last, so it reads the ratio as it is sent.
+  if (context.pricesRun === true) {
+    out.resolution = autoSourceSizeAtRun(modelId, m, out.aspectRatio, out.resolution, context.sourceImage, adjustments)
+  }
+
   return out
+}
+
+/**
+ * The size a run on "auto" is priced at on a model whose own "auto" renders
+ * the source image at its own size (`autoRendersSourceSize`), the change said
+ * in `adjustments`: a source above the provider's billing line is priced at
+ * the model's large size whatever was asked; a smaller one at the size asked,
+ * or the standard one when the large size was asked; and one whose size is not
+ * known at the large size, the dearer case (the run is then settled on the
+ * picture it made). Every other ratio, size and model comes back as it is.
+ */
+function autoSourceSizeAtRun(
+  modelId: string,
+  m: ModelCatalogEntry,
+  aspectRatio: string | undefined,
+  resolution: string | undefined,
+  sourceImage: SourceImageSize | undefined,
+  adjustments: ModelInputAdjustment[],
+): string | undefined {
+  const rule = m.autoRendersSourceSize
+  if (!rule || aspectRatio === undefined || !isAutoAspectToken(aspectRatio)) return resolution
+  const asked = resolution ?? defaultResolutionFor(modelId) ?? rule.standard
+  const known = usableSize(sourceImage)
+  const large = !known || autoSourceAboveLine(rule, sourceImage)
+  const to = large ? rule.large : sameOptionValue(asked, rule.large) ? rule.standard : asked
+  if (to === asked) return resolution
+  adjustments.push({
+    field: "resolution",
+    from: asked,
+    to,
+    reason: known
+      ? `${m.label} on "auto" renders the source image at its own size (${sourceImage.width}x${sourceImage.height}), so the run is priced at ${to}, not ${asked}.`
+      : `${m.label} on "auto" renders the source image at its own size, which could not be read: the run is held at ${to} and charged for the size of the picture it makes.`,
+  })
+  return to
 }
 
 /**

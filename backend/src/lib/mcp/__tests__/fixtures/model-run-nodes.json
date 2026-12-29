@@ -76,6 +76,8 @@
  "happywan-prime": "character creature generate-video generate-video-pro image-to-video location object text-to-video video-to-video",
  "happywan-prime-extend": "extend-video",
  "heygen-lipsync-precision": "lip-sync",
+ "ideogram-4-6-dev": "character creature face generate-image location object reference-board",
+ "ideogram-4-6-dev-i2i": "character creature face generate-image location modify-image object reference-board",
  "ideogram-edit": "modify-image",
  "ideogram-remix": "modify-image",
  "ideogram-v3": "character creature face generate-image location object reference-board",

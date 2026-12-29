@@ -19,6 +19,7 @@ import { KIE_IMAGE_MODELS, kieSeedForWire, type KieModelConfig, KIE_CREDIT_USD, 
 import { expectedKieCreditsFor, kieImageCostUsd, kieTaskCreditsConsumed } from "./image-cost.js"
 import { GPT_IMAGE_T2I_TO_I2I } from "./image-edit-sibling.js"
 import { applyNativeAutoAspect } from "./native-auto-aspect.js"
+import { applyIdeogram46DevBody, ideogram46DevRendered } from "./ideogram-4-6-dev.js"
 import { IMAGE_GIF_FRAME_SIZE, flux3KleinResolution, getModel, isFlux3Klein, isGptImage26AutoRun, isKlingImage4, type ModelCatalogEntry } from "@nodaro/shared/model-catalog"
 import { buildKlingImage4Request, klingImageSubjectsOf } from "./kling-image-4.js"
 import { settledOrThrow } from "../../lib/settled-or-throw.js"
@@ -791,6 +792,9 @@ export class KieImageProvider
     // "auto" (or no ratio) at a size the model's own auto is not taken at
     // (Seedream 5.5's edit at 3K): the first input image's nearest ratio, else 1:1.
     await applyNativeAutoAspect(provider, input, wireResolution(modelConfig, input), firstInputImage(modelConfig, input))
+    // Ideogram 4.6 Dev: its whole body (a pixel size, the edit's image lists,
+    // prompt expansion), and the size the provider bills it at.
+    const ideogram46Billed = await applyIdeogram46DevBody(provider, input)
     keepDeclaredInputFields(modelConfig, input)
 
     console.log(
@@ -811,7 +815,7 @@ export class KieImageProvider
     if ("result" in route) return { ...route.result, ...(maskEditSourceUrl !== undefined && { maskEditSourceUrl }) }
     const sendInput = route.body
 
-    const resolution = wireResolution(modelConfig, input)
+    const resolution = ideogram46Billed?.resolution ?? wireResolution(modelConfig, input)
     const listedCost = kieImageCostUsd(provider, modelConfig, resolution, wireImageCount(modelConfig, input))
 
     // Egress money-metadata: OUR Nodaro key is `provider` (NOT modelConfig.model,
@@ -850,7 +854,13 @@ export class KieImageProvider
     // A model KIE bills by what the run used: the task record's own figure, so
     // jobs.provider_cost is the real cost, not an estimate.
     const taskCredits = modelConfig.costFromTaskRecord ? kieTaskCreditsConsumed(rawInfo as Record<string, unknown> | undefined) : undefined
-    const cost = taskCredits !== undefined ? taskCredits * KIE_CREDIT_USD : listedCost
+    // Ideogram 4.6 Dev: the size the picture made is billed at (an "auto" sent
+    // for a source nobody could measure is judged on the picture returned).
+    const ideogram46Rendered = await ideogram46DevRendered(provider, ideogram46Billed, imageUrl)
+    const renderedCost = ideogram46Rendered !== undefined && ideogram46Rendered.resolution !== resolution
+      ? kieImageCostUsd(provider, modelConfig, ideogram46Rendered.resolution, wireImageCount(modelConfig, input))
+      : listedCost
+    const cost = taskCredits !== undefined ? taskCredits * KIE_CREDIT_USD : renderedCost
 
     // Quality Auto: KIE picked the level, so the charge settles on this figure.
     const autoRun = isGptImage26AutoRun(provider, input.quality)
@@ -872,7 +882,7 @@ export class KieImageProvider
     // price never varies keeps its entry's figure.
     logCreditAudit({
       modelKey: provider,
-      expectedKieCredits: expectedKieCreditsFor(modelConfig, listedCost),
+      expectedKieCredits: expectedKieCreditsFor(modelConfig, renderedCost),
       modelConfig: { ...(extraParams ?? {}), provider },
       rawResponseSample: rawInfo,
       actualKieCredits: taskCredits ?? (extractCreditFields(rawInfo)?.credits as number | undefined),
@@ -895,6 +905,7 @@ export class KieImageProvider
       ...(kieTaskId && { kieTaskId }),
       ...(providerMs !== undefined && { providerMs }),
       ...(autoQualityKieCredits !== undefined && { autoQualityKieCredits }),
+      ...(ideogram46Rendered?.known && { renderedSizeTier: ideogram46Rendered.resolution }),
       ...(maskEditSourceUrl !== undefined && { maskEditSourceUrl }),
     }
   }
@@ -1176,6 +1187,7 @@ export class KieImageProvider
       provider === "minimax-h3-image-i2i" ||
       provider === "seedream-5-5-i2i" ||
       provider === "flux-3-klein-i2i" ||
+      provider === "ideogram-4-6-dev-i2i" ||
       provider === "grok-2-edit"
     )) {
       input.prompt = clampPromptForProvider(prompt, provider)
@@ -1188,6 +1200,8 @@ export class KieImageProvider
     // model's own auto is not taken at goes as the source's nearest ratio.
     await applyNativeAutoAspect(provider, input, wireResolution(modelConfig, input), firstInputImage(modelConfig, input))
 
+    // Ideogram 4.6 Dev: its whole body, as in generateImage.
+    const ideogram46Billed = await applyIdeogram46DevBody(provider, input)
     keepDeclaredInputFields(modelConfig, input)
 
     console.log(
@@ -1206,8 +1220,8 @@ export class KieImageProvider
     })
     if ("result" in route) return route.result
 
-    const resolution = wireResolution(modelConfig, input)
-    const cost = kieImageCostUsd(provider, modelConfig, resolution, wireImageCount(modelConfig, input))
+    const resolution = ideogram46Billed?.resolution ?? wireResolution(modelConfig, input)
+    let cost = kieImageCostUsd(provider, modelConfig, resolution, wireImageCount(modelConfig, input))
     const { resultJson, providerMs, taskId } = await runKieTask(
       modelConfig.model,
       route.body,
@@ -1259,6 +1273,11 @@ export class KieImageProvider
       )
     }
     const extraUrls = allUrls.slice(1)
+    // Ideogram 4.6 Dev: the size the picture made is billed at, as in generateImage.
+    const ideogram46Rendered = await ideogram46DevRendered(provider, ideogram46Billed, outputUrl)
+    if (ideogram46Rendered !== undefined && ideogram46Rendered.resolution !== resolution) {
+      cost = kieImageCostUsd(provider, modelConfig, ideogram46Rendered.resolution, wireImageCount(modelConfig, input))
+    }
 
     console.log(
       `[KIE.ai] Edit image completed: ${outputUrl}${extraUrls.length ? ` (+${extraUrls.length} variants)` : ""} (cost: $${cost.toFixed(4)})`
@@ -1270,6 +1289,7 @@ export class KieImageProvider
       cost,
       ...(taskId ? { kieTaskId: taskId } : {}),
       ...(providerMs !== undefined && { providerMs }),
+      ...(ideogram46Rendered?.known && { renderedSizeTier: ideogram46Rendered.resolution }),
     }
   }
 }

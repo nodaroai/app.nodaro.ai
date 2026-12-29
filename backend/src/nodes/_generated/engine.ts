@@ -3,6 +3,7 @@
 // @registry-exports engine: UNIT_PAYLOADS
 import type { UnitPayload } from "../kit.js"
 import { payload as unit_gif_to_video } from "../gif-to-video/payload.js" // unit:gif-to-video
+import { payload as unit_image_to_3d } from "../image-to-3d/payload.js" // unit:image-to-3d
 import { payload as unit_long_image } from "../long-image/payload.js" // unit:long-image
 import { payload as unit_remove_audio } from "../remove-audio/payload.js" // unit:remove-audio
 import { payload as unit_segment_objects } from "../segment-objects/payload.js" // unit:segment-objects
@@ -15,6 +16,7 @@ import { payload as unit_suno_speech } from "../suno-speech/payload.js" // unit:
 
 export const UNIT_PAYLOADS: Readonly<Record<string, UnitPayload>> = Object.assign(Object.create(null), {
   "gif-to-video": unit_gif_to_video, // unit:gif-to-video
+  "image-to-3d": unit_image_to_3d, // unit:image-to-3d
   "long-image": unit_long_image, // unit:long-image
   "remove-audio": unit_remove_audio, // unit:remove-audio
   "segment-objects": unit_segment_objects, // unit:segment-objects

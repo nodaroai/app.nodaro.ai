@@ -228,6 +228,14 @@ export const AUDIO_PRODUCER_TYPES: ReadonlySet<string> = composeUnitSet("AUDIO_P
 ], unitProducers("audio"))
 
 /**
+ * Node types whose output is a 3D MODEL file (decided 2026-12-27). A 3D model
+ * goes only to an input that takes one: no image, video, audio or text input
+ * accepts these types, and a 3D model input accepts nothing else. Node units
+ * only (`contract.producer: "model3d"`).
+ */
+export const MODEL3D_PRODUCER_TYPES: ReadonlySet<string> = composeUnitSet("MODEL3D_PRODUCER_TYPES", [], unitProducers("model3d"))
+
+/**
  * Source node types whose output is an IMAGE URL — what feeds a References
  * input. ONE set for the canvas validators (`frontend/src/lib/
  * generate-image-handles.ts` re-exports it), the backend's Generate Image

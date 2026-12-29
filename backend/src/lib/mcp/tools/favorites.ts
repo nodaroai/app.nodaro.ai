@@ -76,7 +76,8 @@ export async function readFavoritesFeed(
 
 /** The gallery widget's tile for a favorite with media (a generation or an upload); null for the rest. */
 export function favoriteWidgetItem(item: FavoriteItem): GalleryItem | null {
-  if (item.job?.mediaType && item.job.url) {
+  // A 3D model has no picture: it is not a tile of the grid; its link is in the list the tool prints.
+  if (item.job?.mediaType && item.job.mediaType !== "model3d" && item.job.url) {
     return {
       jobId: item.job.id,
       kind: item.job.mediaType,

@@ -14,6 +14,8 @@ import { buildJobInputData } from "../lib/job-input-data.js"
 import { resolvedModelOfJob } from "../lib/job-resolved-model.js"
 import { applySnappedLevers } from "../lib/image-gen-normalize.js"
 import { sourceImageForAutoAspect } from "../lib/image-source-size.js"
+import { autoSizeHold } from "../lib/auto-size-hold.js"
+import { autoSourceStamp, runFollowsSourceSize, storeAutoSource, type AutoSourceStored } from "../lib/auto-source-input.js"
 import { aspectRatioForLoraModel, imageJobPhotoUrl, imageToImageAspectRatio } from "../lib/image-auto-aspect.js"
 import { baseImageReservedSeats, imageInputLimitProblem } from "../lib/image-input-limit.js"
 import { applyPromptPolicies } from "../lib/prompt-policy.js"
@@ -308,6 +310,10 @@ export async function planImageJob(args: {
   readonly identityText: string | null
   readonly userDirection: ResolvedUserDirection | undefined
   readonly log: FastifyBaseLogger
+  /** The pictures the route stored before its credit check, by the caller's link (`prepareGenerateImageAutoSources`). */
+  readonly autoSources?: ReadonlyMap<string, AutoSourceStored>
+  /** Whom a picture the check did not store is stored for. */
+  readonly userId?: string
 }): Promise<ImageJobPlan> {
   const data: GenerateImageData = { ...args.data }
   const { resolvedLora } = args
@@ -405,16 +411,29 @@ export async function planImageJob(args: {
     !resolvedLora && sentImages > 0 && nativeAutoAspectRefusedAt(sentModelId, rawResolution)
       ? imageToImageAspectRatio(sentModelId, rawAspectRatio)
       : rawAspectRatio
+  const photoUrl = imageJobPhotoUrl({ baseImageUrl, referenceImageUrls: queueReferenceImageUrls })
+  // A run that follows its first picture's size (an edit on "auto", or with
+  // no ratio, of a model that renders its source at the source's own size):
+  // the picture is a file of our own storage, read from its stored bytes. It
+  // is the one the credit check stored, looked up by the picture itself; when
+  // the check stored another (or none: a direct call), it is stored here,
+  // before anything is reserved, so the reservation is always priced on the
+  // very file the job sends. A refusal is thrown to the route.
+  const autoSource = !resolvedLora && photoUrl !== undefined && args.userId !== undefined && runFollowsSourceSize(sentModelId, aspectRatioAsked)
+    ? args.autoSources?.get(photoUrl) ?? await storeAutoSource(photoUrl, { userId: args.userId })
+    : undefined
   const sourceImage = resolvedLora
     ? undefined
-    : await sourceImageForAutoAspect(
-        sentModelId,
-        aspectRatioAsked,
-        imageJobPhotoUrl({ baseImageUrl, referenceImageUrls: queueReferenceImageUrls }),
-        false,
-        // The size asked: Seedream 5.5's edit takes no "auto" at 3K.
-        rawResolution,
-      )
+    : autoSource
+      ? autoSource.size
+      : await sourceImageForAutoAspect(
+          sentModelId,
+          aspectRatioAsked,
+          photoUrl,
+          false,
+          // The size asked: Seedream 5.5's edit takes no "auto" at 3K.
+          rawResolution,
+        )
   const normalized = resolveNormalizedImageGen({
     // Pass the RAW provider — the shared helper decides the T2I→I2I swap
     // (keyed on the assembled ref count) and its `modelId` is the model the
@@ -460,6 +479,7 @@ export async function planImageJob(args: {
     resolvedLora ? FLUX_LORA_CHARACTER_MODEL_ID : (provider ?? normalized.modelId),
   )
 
+  const autoSourceStampOfPlan = autoSource && photoUrl !== undefined ? autoSourceStamp(photoUrl, autoSource.url) : {}
   const queueData: Record<string, unknown> = {
     prompt,
     // LoRA path: trained model + trigger word carry identity — emit zero refs.
@@ -506,6 +526,8 @@ export async function planImageJob(args: {
       ? { lora_version: resolvedLora.version, lora_trigger: resolvedLora.trigger }
       : undefined,
     baseImageUrl,
+    // The stored copy of the picture the run follows, beside the caller's own link.
+    ...autoSourceStampOfPlan,
     maskUrl,
     strength,
     guidanceScale,
@@ -540,6 +562,10 @@ export async function planImageJob(args: {
       // A set is held for the images it asks and settles on the images it
       // stores (lib/image-set-settle.ts), from this recorded hold.
       ...(queueData.imageSetCount !== undefined ? { setHoldCreditId: creditIdentifier } : {}),
+      // An edit on "auto" held at the larger size settles on the picture it
+      // makes (lib/auto-size-settle.ts), from this recorded hold.
+      ...autoSizeHold(normalized.modelId, normalized.aspectRatio, creditIdentifier),
+      ...autoSourceStampOfPlan,
       ...(warnings.length > 0 ? { warnings } : {}),
     },
     queueData,

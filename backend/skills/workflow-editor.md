@@ -151,6 +151,7 @@ Call `get_node_skill(<type>)` for the full schema of any node type:
 - `image-collage` — Image Collage
 - `image-critic` — Image Critic
 - `image-overlay` — Image Overlay
+- `image-to-3d` — Image to 3D
 - `image-to-text` — Describe Image
 - `image-to-video` — Image to Video
 - `inspiration-read` — Read Inspiration

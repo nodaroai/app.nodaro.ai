@@ -76,6 +76,7 @@ const WRITERS = [
   "uploadFileToR2",
   "uploadLocalFileToR2Key",
   "uploadFileWithKeyToR2",
+  "uploadModelFileToR2",
   "copyRecastObject",
   "copyToTemplatePreview",
   "copyR2ObjectToPrefix",
@@ -88,7 +89,7 @@ const NEVER_IN_FAMILY: ReadonlySet<string> = new Set(["copyToTemplatePreview"])
 const RAW_SENDS = ["PutObjectCommand", "CopyObjectCommand", "CreateMultipartUploadCommand", "Upload"] as const
 /** Writers whose second argument is an object ID — the key is
  *  `mediaObjectKey(id, type)` = `<type>s/<id>.<ext>` — rather than a key. */
-const ID_ARG_WRITERS: ReadonlySet<string> = new Set(["uploadToR2", "uploadFileToR2"])
+const ID_ARG_WRITERS: ReadonlySet<string> = new Set(["uploadToR2", "uploadFileToR2", "uploadModelFileToR2"])
 
 /** Files the scan skips, with why. */
 const NOT_SCANNED: Readonly<Record<string, string>> = {

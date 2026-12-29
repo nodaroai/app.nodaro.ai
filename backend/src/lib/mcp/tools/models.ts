@@ -127,7 +127,7 @@ export function projectModel(entry: ModelCatalogEntry, prices: ChargedPrices, op
   if (m.aspectRatios?.length) out.aspectRatios = m.aspectRatios
   if (m.resolutions?.length) out.resolutions = m.resolutions
   // The size a request that names no resolution lands on, where the catalog
-  // declares one (FLUX 3 Klein 1K, Seedream 5.5 and MiniMax H3 Image 2K,
+  // declares one (FLUX 3 Klein 1K, Seedream 5.5, MiniMax H3 Image and Ideogram 4.6 Dev 2K,
   // PixVerse V6 Max 720p): served as declared, never derived, so a client
   // need not read it from the order of `resolutions`.
   if (m.defaultResolution !== undefined) out.defaultResolution = m.defaultResolution

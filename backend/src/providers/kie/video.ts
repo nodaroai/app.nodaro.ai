@@ -101,7 +101,7 @@ import { displayedSize, planImageSize } from "../../lib/image-min-size.js"
 import { isSendDefault, takeAlternateRoute, type AlternateRouteRun } from "../../lib/alternate-route.js"
 import { routeOnlyFailure } from "../../lib/route-only-models.js"
 import { assertDefaultRunAllowed } from "../../lib/default-run-gate.js"
-import { kling45Request } from "./kling45.js"
+import { kling45Request, kling45ReferencePictures, KLING_45_PREVIEW_MAX_PICTURES } from "./kling45.js"
 import { defaultSendCostUsd, kling45CostUsd, happywanSendCostUsd, measuredReferenceSec, sendOutputSec, wan3SendCostUsd, type DefaultSendFacts } from "./default-send-cost.js"
 import { isRoutableVideoModel } from "../../lib/video-route-policy.js"
 import { stopFinishesStartedRun } from "@nodaro/render-rules"
@@ -2015,27 +2015,50 @@ async function runViduQ4(
   return { url: videoUrl, ...kieRecordedCost(rawRecordInfo, tierCostUsd, "formula"), ...(taskId && { kieTaskId: taskId }), ...(providerMs !== undefined && { providerMs }) }
 }
 
+/**
+ * Kling 4.5 Preview (`kling45.ts`): text, a start frame (and an end frame), or,
+ * with any reference picture, the model's reference request (decided
+ * 2026-12-27), where a wired frame rides after the caller's pictures. Every
+ * frame and picture is sent as JPEG or PNG, each side at least 300 px, shape
+ * 0.4 to 2.5, within our 2048 px cap; of a list longer than the request takes,
+ * only the pictures it keeps are fetched. A run with pictures is the default
+ * provider's whatever the model's routing says (the route takes none for this
+ * model): its routed form names it a reference run, which the route's gates read.
+ */
 async function runKling45(
   model: string, prompt: string, durationSec: number | undefined, aspectRatio: string | undefined,
   start: string | undefined, end: string | undefined, options: ProviderOptions | undefined, reconcileOpts: ReconcileOpts | undefined,
 ): Promise<ProviderResult> {
   const modelKey = "kling-4-5-preview"
-  const frame = (url: string | undefined, inputLabel: string) => url && ensureImageForProvider(url, modelKey, {
+  const picture = (url: string | undefined, inputLabel: string) => url && ensureImageForProvider(url, modelKey, {
     context: "Video generation", maxDimension: 2048, minDimension: 300, minAspectRatio: 0.4, maxAspectRatio: 2.5, inputLabel,
   })
-  const [firstFrameUrl, lastFrameUrl] = await Promise.all([frame(start, "first frame"), frame(end, "last frame")])
-  const { body, routed, requiresRoute } = kling45Request({
-    prompt, durationSec, aspectRatio, firstFrameUrl, lastFrameUrl,
+  const frames = (start ? 1 : 0) + (end ? 1 : 0)
+  const listed = kling45ReferencePictures(options?.referenceImageUrls)
+  // The frames keep their seats (`placeFramesAfterReferences`): the pictures past the rest are never fetched.
+  const kept = listed.slice(0, Math.max(0, KLING_45_PREVIEW_MAX_PICTURES - frames))
+  const [firstFrameUrl, lastFrameUrl, ...referenceImageUrls] = await Promise.all([
+    picture(start || undefined, "first frame"), picture(end || undefined, "last frame"),
+    ...kept.map((u, i) => picture(u, `reference image #${i + 1}`)),
+  ])
+  const { body, routed, requiresRoute, taskModel = model, droppedReferenceImages } = kling45Request({
+    prompt, durationSec, aspectRatio, firstFrameUrl: firstFrameUrl || undefined, lastFrameUrl: lastFrameUrl || undefined,
+    referenceImageUrls: referenceImageUrls as string[],
     resolution: options?.resolution, draft: options?.draft, generateAudio: options?.generateAudio ?? options?.sound,
   })
+  // Left out here before any fetch, plus any the request builder itself had to leave out. The panel says the same before the run.
+  const leftOut = listed.length - kept.length + droppedReferenceImages
+  if (leftOut > 0) {
+    console.log(`[KIE.ai] ${modelKey}: ${leftOut} trailing reference image(s) left out to fit the ${KLING_45_PREVIEW_MAX_PICTURES}-picture cap`)
+  }
   warnIfRouteContextMissing(modelKey, reconcileOpts)
-  const route = await takeRoute({ provider: modelKey, taskModel: model, body, reconcileOpts, routedBody: async () => routed })
+  const route = await takeRoute({ provider: modelKey, taskModel, body, reconcileOpts, routedBody: async () => routed })
   if ("result" in route) return route.result
   if (requiresRoute) throw createSanitizedError("Draft or silent generation is unavailable for this request", "Video generation")
   const sendBody = { ...route.body }
-  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, defaultSendGateBody(modelKey, model, sendBody))
+  const upstreamOpts = await defaultRouteSendOpts(modelKey, reconcileOpts, defaultSendGateBody(modelKey, taskModel, sendBody))
   const { resultJson, taskId, providerMs, rawRecordInfo } = await runKieTask(
-    model, sendBody, afterRouteSend(route, KIE_VIDEO_SEND), kieVideoPollAttempts(modelKey, sendBody), options?.onProgress,
+    taskModel, sendBody, afterRouteSend(route, KIE_VIDEO_SEND), kieVideoPollAttempts(modelKey, sendBody), options?.onProgress,
     { ...upstreamOpts, modelKey, dimensions: { ...upstreamOpts.dimensions, ...deriveKieEgressDimensions(sendBody) } },
   )
   const url = resultJson.resultUrls?.[0] ?? resultJson.videoUrl

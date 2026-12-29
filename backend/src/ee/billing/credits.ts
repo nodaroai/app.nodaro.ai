@@ -84,6 +84,7 @@ import {
   VIDEO_OVERLAY_PRICING,
   videoOverlayVideoUnits,
   geminiOmniExtendQuoteCreditId,
+  estimatedAutoSourceResolution,
   speechToVideoRun,
 } from "@nodaro/shared/credits"
 import {
@@ -103,7 +104,7 @@ import { COVERED_METADATA_KEY, coveredMarkOf, type CoveredMark } from "../../lib
 import { aiAvatarCreditIdOf, switchXQuoteCreditId } from "../../lib/probed-credit-ids.js"
 import { nodaroTransparentAvailable } from "../../lib/nodaro-transparent-available.js"
 import { estimatedCaptionEngine } from "../../lib/add-captions-transcription.js"
-import { defaultEdgeOutputMode, withWiredSettings, renderNodeOf, isRenderNodeType, withRunOverrides, transcribeNodeReturnsWords } from "@nodaro/shared/nodes"
+import { defaultEdgeOutputMode, withWiredSettings, renderNodeOf, isRenderNodeType, withRunOverrides, transcribeNodeReturnsWords, nodeAspectRatio, autoSourcePricingOfNode } from "@nodaro/shared/nodes"
 import {
   MUSIC_CREDIT_ID,
   dialogueProviderOf,
@@ -207,7 +208,7 @@ import { getLlmModel, getLlmTier, defaultReasoningEffort, llmDefaultsFeature, LL
 import { FLUX2_RES_MP, MODEL_CATALOG, SEEDANCE_DRAFT_FINALIZE_PROVIDER, seedanceDraftFinalizeCreditId, seedanceDraftFinalizeResolutionOf, type Flux2Model, type SeedanceDraftFinalizeSize } from "@nodaro/shared/model-catalog"
 import { renderVideoCreditId, scene3DRenderTierCredits } from "@nodaro/shared/scene3d"
 import { META_ADS_SCRAPE_CREDIT_COSTS, metaAdsScrapeCreditIdFromNode, INSTAGRAM_SCRAPE_CREDIT_COSTS, instagramScrapeCreditIdFromNode, SCRAPE_ANALYSIS_FEATURE, scrapeAnalysisPriceParts, SOCIAL_SEARCH_CREDIT_COSTS, socialSearchCreditIdFromNode, COMPETITOR_SCAN_CREDIT_COSTS, SCAN_PAGE_CREDIT_COSTS } from "@nodaro/shared/social"
-import { countRefModalityEdges, nodeIsMasked, referenceModalityForHandle, wiredImageSize } from "@nodaro/shared/workflow"
+import { countRefModalityEdges, firstSentImageSize, nodeIsMasked, referenceModalityForHandle, wiredImageSize } from "@nodaro/shared/workflow"
 // Provider-$ cost formulas — CORE lib (not @nodaro/shared, an irrevocably
 // published Apache package). See the 2026-07-06 public-flip IP audit, S5.
 import { flux2BaseCredits } from "../../lib/pricing/flux2-cost.js"
@@ -216,10 +217,11 @@ import { minimaxH3ImageStaticCosts } from "./minimax-h3-image-pricing.js"
 import { seedream55StaticCosts } from "./seedream-5-5-pricing.js"
 import { klingImage4StaticCosts } from "./kling-image-4-pricing.js"
 import { flux3KleinStaticCosts } from "./flux-3-klein-pricing.js"
+import { ideogram46DevStaticCosts } from "./ideogram-4-6-dev-pricing.js"
 import { kling45PreviewStaticCosts } from "./kling-45-preview-pricing.js"
 import { klingStaticCosts } from "./kling-pricing.js"
 import { lipSyncPerSecondStaticCosts } from "./lip-sync-per-second-pricing.js"
-import { defaultImageModelForNode, imageFormatLeversOf, isFlux3Klein, isPricedPerInputImage, isKlingImage4, imageResolutionFor8K, klingImage4SetCount, maskedEditResolution, resolutionAtAspectRatio, type SourceImageSize } from "@nodaro/shared/model-catalog"
+import { defaultImageModelForNode, imageFormatLeversOf, isFlux3Klein, isIdeogram46Dev, isPricedPerInputImage, isKlingImage4, imageResolutionFor8K, klingImage4SetCount, maskedEditResolution, resolutionAtAspectRatio, type ImageInputGraph, type SourceImageSize } from "@nodaro/shared/model-catalog"
 import { AI_AVATAR_RATE_USD_PER_SEC, aiAvatarHoldCredits } from "../../lib/pricing/ai-avatar-cost.js"
 import { applyServiceMarkup } from "./service-margin.js"
 import { MEASURED_VIDEO_UTILITY_JOBS, videoUtilityEstimateBody, videoUtilityEstimateUnits } from "../../lib/video-utility-credits.js"
@@ -882,20 +884,20 @@ const MUSE_EXTEND_RATE_ROWS: Readonly<Record<string, number>> = {
 }
 
 /**
- * Seedance 2.6 Flash Extend's rate rows (decided 2026-12-21; served only by a
+ * Seedance 2.6 Flash Extend's rate rows (decided 2026-12-21, lowered 2026-12-27; served only by a
  * route): Seedance 2.5 Flash Extend's rule — the run's seconds sent and added
- * — at Seedance 2.6 Flash's own reference-video rate per exact second (25.7045
- * credits a second at 720p, 51.485 at 1080p). The rates are not whole
+ * — at Seedance 2.6 Flash's own reference-video rate per exact second (20.68
+ * credits a second at 720p, 41.545 at 1080p). The rates are not whole
  * credits, so each row is the price of 2,000 seconds (`seedanceExtendRateSeconds`)
  * and a run is the row × its seconds ÷ 2,000, rounded up once: +8 s on a 10 s
- * tail at 720p is ceil(18 × 25.7045) = 463. A run never bills under
+ * tail at 720p is ceil(18 × 20.68) = 373. A run never bills under
  * ceil(5/3 × the seconds added) (`refVideoMinBilledSec`, in
  * `seedanceExtendUnits`). 720p and 1080p, the sizes Flash renders; the same
  * figures as Flash's reference-video rate rows below.
  */
 const SEEDANCE_26_FLASH_EXTEND_RATE_ROWS: Readonly<Record<string, number>> = {
-  "seedance-2-6-flash-extend:720p:per-2000s": 51409,
-  "seedance-2-6-flash-extend:1080p:per-2000s": 102970,
+  "seedance-2-6-flash-extend:720p:per-2000s": 41360,
+  "seedance-2-6-flash-extend:1080p:per-2000s": 83090,
 }
 
 /**
@@ -1099,6 +1101,8 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "flux-kontext-max": 25,
   // FLUX 3 Klein: per size alone, the same on both ids (flux-3-klein-pricing.ts).
   ...flux3KleinStaticCosts(),
+  // Ideogram 4.6 Dev: per size alone, the same on both ids (ideogram-4-6-dev-pricing.ts).
+  ...ideogram46DevStaticCosts(),
   // ── Replicate "Open" (uncensored) — run direct via Replicate, not KIE ──
   // Base rows (representative default-resolution 0-ref) — for admin display and
   // single-node runs where no :MP:ref composite is available yet.
@@ -1879,10 +1883,10 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   // ── Seedance 2.6 and 2.6 Flash — served only by a route (catalog `routeOnly`, decided 2026-12-21) ──
   // One row per second, 4-30s, at each size each model renders: seconds × the
   // model's credits a second, rounded UP to a whole credit. Seedance 2.6:
-  // 107.5 / 264.5 / 429.5 a second at 720p / 1080p / 4K; Flash: 43.15 / 86.5
+  // 107.5 / 264.5 / 429.5 a second at 720p / 1080p / 4K; Flash: 34.715 / 69.8
   // at 720p / 1080p. A run with a reference video is priced per exact BILLED
   // second (decided 2026-12-21: 2.6 64.3175 / 159.1235 / 264.3145; Flash
-  // 25.7045 / 51.485), input + output seconds, never under ceil(5/3 × output)
+  // 20.68 / 41.545), input + output seconds, never under ceil(5/3 × output)
   // (`refVideoMinBilledSec`): seedance2RefVideoBaseCredits reads the
   // `<model>:<res>-ref:per-2000s` row, the price of 2,000 billed seconds (the
   // rates are not whole credits), × the billed seconds ÷ 2,000, rounded up
@@ -1892,8 +1896,8 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "seedance-2-6:720p-ref:per-2000s": 128635,
   "seedance-2-6:1080p-ref:per-2000s": 318247,
   "seedance-2-6:4k-ref:per-2000s": 528629,
-  "seedance-2-6-flash:720p-ref:per-2000s": 51409,
-  "seedance-2-6-flash:1080p-ref:per-2000s": 102970,
+  "seedance-2-6-flash:720p-ref:per-2000s": 41360,
+  "seedance-2-6-flash:1080p-ref:per-2000s": 83090,
   "seedance-2-6": 860,
   // seedance-2-6 720p no video ref
   "seedance-2-6:4s:720p": 430, "seedance-2-6:5s:720p": 538, "seedance-2-6:6s:720p": 645, "seedance-2-6:7s:720p": 753, "seedance-2-6:8s:720p": 860,
@@ -1937,35 +1941,35 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "seedance-2-6:19s:4k-ref": 5022, "seedance-2-6:20s:4k-ref": 5287, "seedance-2-6:21s:4k-ref": 5551, "seedance-2-6:22s:4k-ref": 5815, "seedance-2-6:23s:4k-ref": 6080,
   "seedance-2-6:24s:4k-ref": 6344, "seedance-2-6:25s:4k-ref": 6608, "seedance-2-6:26s:4k-ref": 6873, "seedance-2-6:27s:4k-ref": 7137, "seedance-2-6:28s:4k-ref": 7401,
   "seedance-2-6:29s:4k-ref": 7666, "seedance-2-6:30s:4k-ref": 7930,
-  "seedance-2-6-flash": 346,
+  "seedance-2-6-flash": 278,
   // seedance-2-6-flash 720p no video ref
-  "seedance-2-6-flash:4s:720p": 173, "seedance-2-6-flash:5s:720p": 216, "seedance-2-6-flash:6s:720p": 259, "seedance-2-6-flash:7s:720p": 303, "seedance-2-6-flash:8s:720p": 346,
-  "seedance-2-6-flash:9s:720p": 389, "seedance-2-6-flash:10s:720p": 432, "seedance-2-6-flash:11s:720p": 475, "seedance-2-6-flash:12s:720p": 518, "seedance-2-6-flash:13s:720p": 561,
-  "seedance-2-6-flash:14s:720p": 605, "seedance-2-6-flash:15s:720p": 648, "seedance-2-6-flash:16s:720p": 691, "seedance-2-6-flash:17s:720p": 734, "seedance-2-6-flash:18s:720p": 777,
-  "seedance-2-6-flash:19s:720p": 820, "seedance-2-6-flash:20s:720p": 863, "seedance-2-6-flash:21s:720p": 907, "seedance-2-6-flash:22s:720p": 950, "seedance-2-6-flash:23s:720p": 993,
-  "seedance-2-6-flash:24s:720p": 1036, "seedance-2-6-flash:25s:720p": 1079, "seedance-2-6-flash:26s:720p": 1122, "seedance-2-6-flash:27s:720p": 1166, "seedance-2-6-flash:28s:720p": 1209,
-  "seedance-2-6-flash:29s:720p": 1252, "seedance-2-6-flash:30s:720p": 1295,
+  "seedance-2-6-flash:4s:720p": 139, "seedance-2-6-flash:5s:720p": 174, "seedance-2-6-flash:6s:720p": 209, "seedance-2-6-flash:7s:720p": 244, "seedance-2-6-flash:8s:720p": 278,
+  "seedance-2-6-flash:9s:720p": 313, "seedance-2-6-flash:10s:720p": 348, "seedance-2-6-flash:11s:720p": 382, "seedance-2-6-flash:12s:720p": 417, "seedance-2-6-flash:13s:720p": 452,
+  "seedance-2-6-flash:14s:720p": 487, "seedance-2-6-flash:15s:720p": 521, "seedance-2-6-flash:16s:720p": 556, "seedance-2-6-flash:17s:720p": 591, "seedance-2-6-flash:18s:720p": 625,
+  "seedance-2-6-flash:19s:720p": 660, "seedance-2-6-flash:20s:720p": 695, "seedance-2-6-flash:21s:720p": 730, "seedance-2-6-flash:22s:720p": 764, "seedance-2-6-flash:23s:720p": 799,
+  "seedance-2-6-flash:24s:720p": 834, "seedance-2-6-flash:25s:720p": 868, "seedance-2-6-flash:26s:720p": 903, "seedance-2-6-flash:27s:720p": 938, "seedance-2-6-flash:28s:720p": 973,
+  "seedance-2-6-flash:29s:720p": 1007, "seedance-2-6-flash:30s:720p": 1042,
   // seedance-2-6-flash 720p with video ref, per billed second
-  "seedance-2-6-flash:4s:720p-ref": 103, "seedance-2-6-flash:5s:720p-ref": 129, "seedance-2-6-flash:6s:720p-ref": 155, "seedance-2-6-flash:7s:720p-ref": 180, "seedance-2-6-flash:8s:720p-ref": 206,
-  "seedance-2-6-flash:9s:720p-ref": 232, "seedance-2-6-flash:10s:720p-ref": 258, "seedance-2-6-flash:11s:720p-ref": 283, "seedance-2-6-flash:12s:720p-ref": 309, "seedance-2-6-flash:13s:720p-ref": 335,
-  "seedance-2-6-flash:14s:720p-ref": 360, "seedance-2-6-flash:15s:720p-ref": 386, "seedance-2-6-flash:16s:720p-ref": 412, "seedance-2-6-flash:17s:720p-ref": 437, "seedance-2-6-flash:18s:720p-ref": 463,
-  "seedance-2-6-flash:19s:720p-ref": 489, "seedance-2-6-flash:20s:720p-ref": 515, "seedance-2-6-flash:21s:720p-ref": 540, "seedance-2-6-flash:22s:720p-ref": 566, "seedance-2-6-flash:23s:720p-ref": 592,
-  "seedance-2-6-flash:24s:720p-ref": 617, "seedance-2-6-flash:25s:720p-ref": 643, "seedance-2-6-flash:26s:720p-ref": 669, "seedance-2-6-flash:27s:720p-ref": 695, "seedance-2-6-flash:28s:720p-ref": 720,
-  "seedance-2-6-flash:29s:720p-ref": 746, "seedance-2-6-flash:30s:720p-ref": 772,
+  "seedance-2-6-flash:4s:720p-ref": 83, "seedance-2-6-flash:5s:720p-ref": 104, "seedance-2-6-flash:6s:720p-ref": 125, "seedance-2-6-flash:7s:720p-ref": 145, "seedance-2-6-flash:8s:720p-ref": 166,
+  "seedance-2-6-flash:9s:720p-ref": 187, "seedance-2-6-flash:10s:720p-ref": 207, "seedance-2-6-flash:11s:720p-ref": 228, "seedance-2-6-flash:12s:720p-ref": 249, "seedance-2-6-flash:13s:720p-ref": 269,
+  "seedance-2-6-flash:14s:720p-ref": 290, "seedance-2-6-flash:15s:720p-ref": 311, "seedance-2-6-flash:16s:720p-ref": 331, "seedance-2-6-flash:17s:720p-ref": 352, "seedance-2-6-flash:18s:720p-ref": 373,
+  "seedance-2-6-flash:19s:720p-ref": 393, "seedance-2-6-flash:20s:720p-ref": 414, "seedance-2-6-flash:21s:720p-ref": 435, "seedance-2-6-flash:22s:720p-ref": 455, "seedance-2-6-flash:23s:720p-ref": 476,
+  "seedance-2-6-flash:24s:720p-ref": 497, "seedance-2-6-flash:25s:720p-ref": 517, "seedance-2-6-flash:26s:720p-ref": 538, "seedance-2-6-flash:27s:720p-ref": 559, "seedance-2-6-flash:28s:720p-ref": 580,
+  "seedance-2-6-flash:29s:720p-ref": 600, "seedance-2-6-flash:30s:720p-ref": 621,
   // seedance-2-6-flash 1080p no video ref
-  "seedance-2-6-flash:4s:1080p": 346, "seedance-2-6-flash:5s:1080p": 433, "seedance-2-6-flash:6s:1080p": 519, "seedance-2-6-flash:7s:1080p": 606, "seedance-2-6-flash:8s:1080p": 692,
-  "seedance-2-6-flash:9s:1080p": 779, "seedance-2-6-flash:10s:1080p": 865, "seedance-2-6-flash:11s:1080p": 952, "seedance-2-6-flash:12s:1080p": 1038, "seedance-2-6-flash:13s:1080p": 1125,
-  "seedance-2-6-flash:14s:1080p": 1211, "seedance-2-6-flash:15s:1080p": 1298, "seedance-2-6-flash:16s:1080p": 1384, "seedance-2-6-flash:17s:1080p": 1471, "seedance-2-6-flash:18s:1080p": 1557,
-  "seedance-2-6-flash:19s:1080p": 1644, "seedance-2-6-flash:20s:1080p": 1730, "seedance-2-6-flash:21s:1080p": 1817, "seedance-2-6-flash:22s:1080p": 1903, "seedance-2-6-flash:23s:1080p": 1990,
-  "seedance-2-6-flash:24s:1080p": 2076, "seedance-2-6-flash:25s:1080p": 2163, "seedance-2-6-flash:26s:1080p": 2249, "seedance-2-6-flash:27s:1080p": 2336, "seedance-2-6-flash:28s:1080p": 2422,
-  "seedance-2-6-flash:29s:1080p": 2509, "seedance-2-6-flash:30s:1080p": 2595,
+  "seedance-2-6-flash:4s:1080p": 280, "seedance-2-6-flash:5s:1080p": 349, "seedance-2-6-flash:6s:1080p": 419, "seedance-2-6-flash:7s:1080p": 489, "seedance-2-6-flash:8s:1080p": 559,
+  "seedance-2-6-flash:9s:1080p": 629, "seedance-2-6-flash:10s:1080p": 698, "seedance-2-6-flash:11s:1080p": 768, "seedance-2-6-flash:12s:1080p": 838, "seedance-2-6-flash:13s:1080p": 908,
+  "seedance-2-6-flash:14s:1080p": 978, "seedance-2-6-flash:15s:1080p": 1047, "seedance-2-6-flash:16s:1080p": 1117, "seedance-2-6-flash:17s:1080p": 1187, "seedance-2-6-flash:18s:1080p": 1257,
+  "seedance-2-6-flash:19s:1080p": 1327, "seedance-2-6-flash:20s:1080p": 1396, "seedance-2-6-flash:21s:1080p": 1466, "seedance-2-6-flash:22s:1080p": 1536, "seedance-2-6-flash:23s:1080p": 1606,
+  "seedance-2-6-flash:24s:1080p": 1676, "seedance-2-6-flash:25s:1080p": 1745, "seedance-2-6-flash:26s:1080p": 1815, "seedance-2-6-flash:27s:1080p": 1885, "seedance-2-6-flash:28s:1080p": 1955,
+  "seedance-2-6-flash:29s:1080p": 2025, "seedance-2-6-flash:30s:1080p": 2094,
   // seedance-2-6-flash 1080p with video ref, per billed second
-  "seedance-2-6-flash:4s:1080p-ref": 206, "seedance-2-6-flash:5s:1080p-ref": 258, "seedance-2-6-flash:6s:1080p-ref": 309, "seedance-2-6-flash:7s:1080p-ref": 361, "seedance-2-6-flash:8s:1080p-ref": 412,
-  "seedance-2-6-flash:9s:1080p-ref": 464, "seedance-2-6-flash:10s:1080p-ref": 515, "seedance-2-6-flash:11s:1080p-ref": 567, "seedance-2-6-flash:12s:1080p-ref": 618, "seedance-2-6-flash:13s:1080p-ref": 670,
-  "seedance-2-6-flash:14s:1080p-ref": 721, "seedance-2-6-flash:15s:1080p-ref": 773, "seedance-2-6-flash:16s:1080p-ref": 824, "seedance-2-6-flash:17s:1080p-ref": 876, "seedance-2-6-flash:18s:1080p-ref": 927,
-  "seedance-2-6-flash:19s:1080p-ref": 979, "seedance-2-6-flash:20s:1080p-ref": 1030, "seedance-2-6-flash:21s:1080p-ref": 1082, "seedance-2-6-flash:22s:1080p-ref": 1133, "seedance-2-6-flash:23s:1080p-ref": 1185,
-  "seedance-2-6-flash:24s:1080p-ref": 1236, "seedance-2-6-flash:25s:1080p-ref": 1288, "seedance-2-6-flash:26s:1080p-ref": 1339, "seedance-2-6-flash:27s:1080p-ref": 1391, "seedance-2-6-flash:28s:1080p-ref": 1442,
-  "seedance-2-6-flash:29s:1080p-ref": 1494, "seedance-2-6-flash:30s:1080p-ref": 1545,
+  "seedance-2-6-flash:4s:1080p-ref": 167, "seedance-2-6-flash:5s:1080p-ref": 208, "seedance-2-6-flash:6s:1080p-ref": 250, "seedance-2-6-flash:7s:1080p-ref": 291, "seedance-2-6-flash:8s:1080p-ref": 333,
+  "seedance-2-6-flash:9s:1080p-ref": 374, "seedance-2-6-flash:10s:1080p-ref": 416, "seedance-2-6-flash:11s:1080p-ref": 457, "seedance-2-6-flash:12s:1080p-ref": 499, "seedance-2-6-flash:13s:1080p-ref": 541,
+  "seedance-2-6-flash:14s:1080p-ref": 582, "seedance-2-6-flash:15s:1080p-ref": 624, "seedance-2-6-flash:16s:1080p-ref": 665, "seedance-2-6-flash:17s:1080p-ref": 707, "seedance-2-6-flash:18s:1080p-ref": 748,
+  "seedance-2-6-flash:19s:1080p-ref": 790, "seedance-2-6-flash:20s:1080p-ref": 831, "seedance-2-6-flash:21s:1080p-ref": 873, "seedance-2-6-flash:22s:1080p-ref": 914, "seedance-2-6-flash:23s:1080p-ref": 956,
+  "seedance-2-6-flash:24s:1080p-ref": 998, "seedance-2-6-flash:25s:1080p-ref": 1039, "seedance-2-6-flash:26s:1080p-ref": 1081, "seedance-2-6-flash:27s:1080p-ref": 1122, "seedance-2-6-flash:28s:1080p-ref": 1164,
+  "seedance-2-6-flash:29s:1080p-ref": 1205, "seedance-2-6-flash:30s:1080p-ref": 1247,
   // ── Seedance 2.5 HD (from draft) — the 1080p finalize of a Seedance 2.5 draft
   // (its 4K finish follows these rows) ──
   // Per-second rows over the draft's OUTPUT length (4-30s), same conversion
@@ -7939,6 +7943,31 @@ function aiAvatarAudioSecOf(node: EstimateNode, nodes: ReadonlyArray<EstimateNod
   return source === undefined ? undefined : measuredSec(source, "ai-avatar")
 }
 
+
+/**
+ * What the graph says of an image node's pictures, as the estimate reads it:
+ * how many are wired, the wired photo's recorded size, the first picture the
+ * run sends when the graph makes it certain, and whether a mask is wired.
+ * One derivation, exported so a test can hold the estimate's id to the id the
+ * server run holds for the same graph.
+ */
+export function imageNodeGraphFacts(
+  node: EstimateNode,
+  nodes: ReadonlyArray<EstimateNode>,
+  edges: ReadonlyArray<EstimateEdge> | undefined,
+  /** The nodes the run executes: a wired picture one of them makes again has no size yet. */
+  rerunIds?: ReadonlySet<string>,
+): { imageRefsWired?: number; sourceImage?: SourceImageSize; firstSentImage?: SourceImageSize; masked?: boolean } {
+  return {
+    // Counted as the estimate counts them (`wiredImageCount`): the pictures of a wired character, place, group or bundle as the run sends them.
+    imageRefsWired: edges && node.id ? wiredImageCount({ id: node.id, type: node.type, data: node.data }, { nodes: listingGateNodes(nodes), edges: listingGateEdges(edges), rerunIds }) : undefined,
+    // A masked edit on a model that follows its photo is priced at the photo's size, when its source records it.
+    sourceImage: edges && node.id ? wiredImageSize(node.id, nodes, edges) : undefined,
+    firstSentImage: edges && node.id ? firstSentImageSize(node.id, node.data as Record<string, unknown> | undefined, nodes, edges, rerunIds) : undefined,
+    masked: node.id ? nodeIsMasked(node.id, node.data, edges) : undefined,
+  }
+}
+
 /** One node's estimate, priced as a run of it would be (`sumEstimatedNodes`' term). */
 function estimateNodeCredits(
   node: EstimateNode,
@@ -8201,6 +8230,8 @@ function estimateNodeCredits(
     wiredInputs: edges && node.id ? wiredInputIdsOf(edges, node.id) : undefined,
     // A masked edit on a model that follows its photo is priced at the photo's size, when its source records it.
     sourceImage: edges && node.id ? wiredImageSize(node.id, nodes, edges) : undefined,
+    // The first picture the run sends, when the graph makes it certain: an edit on "auto" that renders its source at its own size is priced by it.
+    firstSentImage: edges && node.id ? firstSentImageSize(node.id, priced.data as Record<string, unknown> | undefined, nodes, edges, rerunIds) : undefined,
     masked: node.id ? nodeIsMasked(node.id, node.data, edges) : undefined,
     // Grok Extend: the clip its source made, when the source does not make a new one in this run (else its setting).
     grokExtendSourceResolution: node.type === "extend-video" ? grokExtendWiredSourceResolution(node.id, nodes, edges, rerunIds) : undefined,
@@ -10551,6 +10582,10 @@ export function getNodeModelIdentifier(
     imageInputGraph?: ImageRunGraph
     /** The size of the photo wired into an image node, as its source node records it (a GRAPH fact). */
     sourceImage?: SourceImageSize
+    /** The size of the FIRST picture the run sends, when the graph makes that picture certain
+     *  (`firstSentImageSize`, a GRAPH fact): what an edit on "auto" that renders its source at
+     *  the source's own size is priced by. Undefined = not known → the larger size the run holds. */
+    firstSentImage?: SourceImageSize
     /** The node carries an inpainting mask, its own or wired (a GRAPH fact; undefined = its own `maskUrl` only). */
     masked?: boolean
     /** Grok Extend: the resolution of the source wired in, when the graph says for sure (a GRAPH fact,
@@ -10969,12 +11004,12 @@ export function getNodeModelIdentifier(
     ?? (nodeDefault && isPricedPerInputImage(nodeDefault) ? nodeDefault : undefined)
   if (!provider) return nodeType
 
-  // An entity node on FLUX 3 Klein: the job carries no size and only its own
-  // source image, so it is quoted on the id the run reserves (the payload
-  // builder's own: 1K, the edit id with a source), never on a stored size it
-  // does not send. Every other model keeps the generic quote below, which may
-  // quote above the run, never below it.
-  if (typeof data.provider === "string" && isFlux3Klein(provider)) {
+  // An entity node on FLUX 3 Klein or Ideogram 4.6 Dev: the job carries no
+  // size and only its own source image, so it is quoted on the id the run
+  // reserves (the payload builder's own: the model's default size, the edit id
+  // with a source), never on a stored size it does not send. Every other model
+  // keeps the generic quote below, which may quote above the run, never below it.
+  if (typeof data.provider === "string" && (isFlux3Klein(provider) || isIdeogram46Dev(provider))) {
     if (nodeType === "character" || nodeType === "location") return workflowEntityCreditIdentifier(data)
     if (nodeType === "face" || nodeType === "object" || nodeType === "creature") {
       return plainEntityCreditIdentifier(provider, typeof data.sourceImageUrl === "string" && data.sourceImageUrl.length > 0 ? 1 : 0)
@@ -11122,9 +11157,22 @@ export function getNodeModelIdentifier(
   // a masked edit on a model that follows its photo (GPT Image 2.6 Flare and
   // Sunburst) is priced at the size nearest the photo when its size is known.
   const masked = graph.masked ?? (typeof data.maskUrl === "string" && data.maskUrl.length > 0)
-  const followedSize = masked ? maskedEditResolution(provider, data, graph.sourceImage) : undefined
   // The model the run goes to with the images wired into the node, and how many of them its price counts.
   const { model, images } = estimatedImageRun(nodeType, provider, data, graph.imageRefsWired ?? 0, graph.imageInputGraph)
+  // An edit on "auto" of a model whose auto renders the source at its own size
+  // (Ideogram 4.6 Dev) is priced by that image: its size when the graph
+  // records it, else the larger size the run holds. Unset on a node whose
+  // dropdown shows Auto is "auto" (`nodeAspectRatio`, the payload builder's).
+  const autoSourcePricing = autoSourcePricingOfNode(nodeType)
+  const followedSize = (masked ? maskedEditResolution(provider, data, graph.sourceImage) : undefined)
+    // Only on a node whose run prices it so (`autoSourcePricingOfNode`); a node
+    // whose run reads no picture holds the larger size whatever the graph records.
+    ?? (autoSourcePricing === undefined ? undefined : estimatedAutoSourceResolution(
+      provider,
+      { aspectRatio: nodeAspectRatio(nodeType, data.aspectRatio), resolution: data.resolution },
+      images,
+      autoSourcePricing === "measured" ? graph.firstSentImage : undefined,
+    ))
   return buildCreditModelIdentifier(
     model,
     data.quality as string | undefined,

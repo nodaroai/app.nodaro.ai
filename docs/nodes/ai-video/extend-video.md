@@ -257,15 +257,15 @@ Charged by [Seedance 2.5 extend](#seedance-25-extend-credits)'s rule — per sec
 
 | Resolution | Per second sent or added |
 |---|---|
-| 720p | 28.27495<!-- credits-rate: seedance-2-6-flash-extend:720p:per-2000s@0.0005 --> |
-| 1080p | 56.6335<!-- credits-rate: seedance-2-6-flash-extend:1080p:per-2000s@0.0005 --> |
+| 720p | 22.748<!-- credits-rate: seedance-2-6-flash-extend:720p:per-2000s@0.0005 --> |
+| 1080p | 45.6995<!-- credits-rate: seedance-2-6-flash-extend:1080p:per-2000s@0.0005 --> |
 
 With no duration set the extend adds 8 seconds; with no resolution, the new footage is generated at 720p. Some runs:
 
 | Source | 4 s added at 720p | 8 s added at 720p (or none set) | 30 s added at 720p | 8 s added at 1080p |
 |---|---|---|---|---|
-| 2 seconds | 198<!-- credits: seedance-2-6-flash-extend:720p:per-2000s@0.0035 --> | 396<!-- credits: seedance-2-6-flash-extend:720p:per-2000s@0.007 --> | 1415<!-- credits: seedance-2-6-flash-extend:720p:per-2000s@0.025 --> | 794<!-- credits: seedance-2-6-flash-extend:1080p:per-2000s@0.007 --> |
-| 10 seconds or longer | 396<!-- credits: seedance-2-6-flash-extend:720p:per-2000s@0.007 --> | 510<!-- credits: seedance-2-6-flash-extend:720p:per-2000s@0.009 --> | 1415<!-- credits: seedance-2-6-flash-extend:720p:per-2000s@0.025 --> | 1020<!-- credits: seedance-2-6-flash-extend:1080p:per-2000s@0.009 --> |
+| 2 seconds | 160<!-- credits: seedance-2-6-flash-extend:720p:per-2000s@0.0035 --> | 319<!-- credits: seedance-2-6-flash-extend:720p:per-2000s@0.007 --> | 1138<!-- credits: seedance-2-6-flash-extend:720p:per-2000s@0.025 --> | 641<!-- credits: seedance-2-6-flash-extend:1080p:per-2000s@0.007 --> |
+| 10 seconds or longer | 319<!-- credits: seedance-2-6-flash-extend:720p:per-2000s@0.007 --> | 411<!-- credits: seedance-2-6-flash-extend:720p:per-2000s@0.009 --> | 1138<!-- credits: seedance-2-6-flash-extend:720p:per-2000s@0.025 --> | 823<!-- credits: seedance-2-6-flash-extend:1080p:per-2000s@0.009 --> |
 
 A 2-second source with 4 seconds added sends and adds 6 seconds, under the floor of 7 (5/3 of 4, rounded up), so it is billed 7 seconds; with 8 seconds added the floor is 14, above the 10 seconds sent and added; with 30 seconds added it is 50, above the 32 or 40 seconds sent and added. A source of 8.3 seconds with 8 seconds added is billed 16.3 seconds. The hold, the settlement on the measured source, and the quotes of the node's Run button and the workflow estimate work as for Seedance 2.5 and read the same floor. The price of a second is not a whole number of credits, so its row is the price of 2,000 seconds: `GET /v1/credits/model-cost` gives it (identifier `seedance-2-6-flash-extend:<resolution>:per-2000s`) and the price of a whole run as `seedance-2-6-flash-extend:<resolution>:per-2000s:<units>u`, units being the billed seconds ÷ 2,000 (`seedance-2-6-flash-extend:720p:per-2000s:0.009u` for 8 seconds added to a 10-second source), which is also the identifier `@nodaro/shared`'s `tailExtendCreditId` and `buildVideoCreditModelIdentifier` give for it; `seedanceExtendSourceCreditId(sourcePictureSec, duration, resolution, "seedance-2-6-flash-extend")` names a run on a known source (none for a source under 2 seconds), and `seedanceExtendRateSeconds` gives the seconds a provider's row prices (2,000 here, two on the other providers).
 

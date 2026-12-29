@@ -112,6 +112,7 @@ import {
 } from "./gpt-image-2-6.js"
 import { isMinimaxH3Image, minimaxH3ImageCreditId } from "./minimax-h3-image.js"
 import { flux3KleinCreditId, isFlux3Klein } from "./flux-3-klein.js"
+import { ideogram46DevCreditId, isIdeogram46Dev } from "./ideogram-4-6-dev.js"
 import { isKlingImage4, klingImage4CreditId } from "./kling-image-4.js"
 import {
   SEEDREAM_5_5_I2I,
@@ -125,7 +126,7 @@ import { VIDEO_DURATION_AUTO } from "./video-duration-auto.js"
 import { NANO_BANANA_3_UPSCALE_DEFAULT_RESOLUTION, NANO_BANANA_3_UPSCALE_MODEL_ID, nanoBanana3UpscaleResolution } from "./upscale-factors.js"
 import { explicitFourKOf } from "./explicit-4k.js"
 import { uiResolutionFill } from "./video-ui-defaults.js"
-import { MODEL_CATALOG, autoAspectNeedsSourceImage, normalizeModelInput, normalizeVideoRequestParams, defaultResolutionFor, type ModelInputAdjustment, type SourceImageSize } from "./model-catalog.js"
+import { MODEL_CATALOG, autoAspectNeedsSourceImage, autoRendersSourceSize, autoSourcePricedResolution, normalizeModelInput, normalizeVideoRequestParams, defaultResolutionFor, type ModelInputAdjustment, type SourceImageSize } from "./model-catalog.js"
 
 /**
  * The megapixel tier a Flux 2 credit identifier is keyed on, for ANY incoming
@@ -279,6 +280,11 @@ export function buildCreditModelIdentifier(
   if (isFlux3Klein(provider)) {
     return flux3KleinCreditId(provider, resolution, referenceImageCount)
   }
+  // Ideogram 4.6 Dev: by size alone, the same on both ids (`ideogram-4-6-dev:2K`,
+  // `ideogram-4-6-dev-i2i:4K`); images move a text-to-image id onto the edit id.
+  if (isIdeogram46Dev(provider)) {
+    return ideogram46DevCreditId(provider, resolution, referenceImageCount)
+  }
   if (HIGH_QUALITY_PROVIDERS.has(provider) && quality === "high") {
     return `${provider}:high`
   }
@@ -361,13 +367,32 @@ export function normalizedImageGenModelId(opts: {
 }
 
 /**
+ * The size an ESTIMATE prices a node at when its run is on "auto" of a model
+ * whose "auto" renders the source image at its own size (catalog
+ * `autoRendersSourceSize`: Ideogram 4.6 Dev's edit, which a Generate Image
+ * node on Ideogram 4.6 Dev moves onto once it sends `images` pictures): the
+ * size `resolveNormalizedImageGen` reserves for that run, given what the
+ * graph knows of the source (`sourceImage`; unknown is priced as the larger
+ * size, the hold). `undefined` for every other model and ratio: the caller
+ * keeps the size it had.
+ */
+export function estimatedAutoSourceResolution(
+  provider: string,
+  levers: { aspectRatio?: unknown; resolution?: unknown },
+  images: number,
+  sourceImage: SourceImageSize | undefined,
+): string | undefined {
+  return autoSourcePricedResolution(normalizedImageGenModelId({ provider, refCount: images, swapToI2i: true }), levers, sourceImage)
+}
+/**
  * Whether "auto" on a Generate Image request can need its photo's size: the
  * model the snap runs against (`normalizedImageGenModelId` with the swap on)
  * has no native auto, or none at the size asked (`resolution`: Seedream 5.5's
  * edit at 3K). Given the ASSEMBLED reference count, it asks about exactly that
  * model; without one — a write boundary, or a run before its references
  * assemble — about both the provider and its i2i sibling, since references may
- * yet attach.
+ * yet attach. Also true when that model's "auto" renders the photo at its own
+ * size and is priced by it (Ideogram 4.6 Dev's edit).
  */
 export function imageGenAutoAspectNeedsSourceImage(opts: {
   provider: unknown
@@ -376,8 +401,13 @@ export function imageGenAutoAspectNeedsSourceImage(opts: {
   /** The size the request asks, as it asks it (unset: the model's default). */
   resolution?: unknown
 }): boolean {
-  const asks = (refCount: number) =>
-    autoAspectNeedsSourceImage(normalizedImageGenModelId({ provider: opts.provider, refCount, swapToI2i: true }), opts.aspectRatio, opts.resolution)
+  // Also a model whose "auto" renders the photo at its own size and is priced
+  // by it (`autoRendersSourceSize`: Ideogram 4.6 Dev's edit): unread, the run
+  // would be held at the larger size whatever its photo.
+  const asks = (refCount: number) => {
+    const modelId = normalizedImageGenModelId({ provider: opts.provider, refCount, swapToI2i: true })
+    return autoAspectNeedsSourceImage(modelId, opts.aspectRatio, opts.resolution) || autoRendersSourceSize(modelId, opts.aspectRatio)
+  }
   return opts.refCount === undefined ? asks(0) || asks(1) : asks(opts.refCount)
 }
 
@@ -470,7 +500,9 @@ export function resolveNormalizedImageGen(opts: {
       ...imageFormatInputOf(opts),
       imageSetCount: imageSetCountInputOf(opts.imageSetCount),
     },
-    { sourceImage: opts.sourceImage, masked: opts.masked, imageSetMasked: opts.imageSetMasked },
+    // This function prices a run: an edit whose "auto" renders its source
+    // image's own size is priced by that image (`autoRendersSourceSize`).
+    { sourceImage: opts.sourceImage, masked: opts.masked, imageSetMasked: opts.imageSetMasked, pricesRun: true },
   )
 
   return {

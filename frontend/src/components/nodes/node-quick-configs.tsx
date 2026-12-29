@@ -161,7 +161,7 @@ import {
 } from "@nodaro/shared/media"
 import { MASK_COMPOSITE_AUDIO_LABEL_KEYS, MASK_COMPOSITE_FIT_LABEL_KEYS } from "@/components/editor/config-panels/mask-composite-config"
 import { EXTEND_VIDEO_ROW_LOCK, cachedFreeVideoLimits, lockedVideoDuration, lockedVideoModel, lockedVideoResolution, type FreeVideoLimits } from "@/lib/free-video-locks"
-import { HIDDEN_ROUTE_ROW, offeredRouteOptions, routeDraftLeverOffered, routeSettingOfField, seedanceDraftFinish4kLeftOutForLength, seedanceDraftFinishRowLock, seedanceFinishDraftOf, type SeedanceDraftFinishTexts, type SeedanceFinishDraft } from "@/lib/route-choice-options"
+import { HIDDEN_ROUTE_ROW, klingPreviewLeversOffered, klingPreviewPictureWires, offeredRouteOptions, routeDraftLeverOffered, routeSettingOfField, seedanceDraftFinish4kLeftOutForLength, seedanceDraftFinishRowLock, seedanceFinishDraftOf, type SeedanceDraftFinishTexts, type SeedanceFinishDraft } from "@/lib/route-choice-options"
 
 /**
  * Data-driven quick-config controls for {@link NodeQuickStrip}. Each AI node
@@ -1014,11 +1014,14 @@ export const seedanceDraftControl = (resolutionField: "resolution" | "v2vResolut
   defaultValue: "full",
   read: (data) => (data.draft === true ? "draft" : data.draft === false ? "full" : ""),
   write: (value) => (value === "draft" ? { draft: true, [resolutionField]: SEEDANCE_DRAFT_RESOLUTION } : { draft: undefined }),
+  // Kling 4.5 Preview's draft takes no reference pictures (decided 2026-12-27): its strip reads the node's wires.
+  readsWires: (data) => data.provider === "kling-4-5-preview",
   // Not offered where the draft's size or its finalize's 1080p is hidden right now, unless the node is set to draft (it may turn it off).
-  options: (data) =>
+  options: (data, ctx) =>
     isSeedanceDraftCapable(typeof data.provider === "string" ? data.provider : fallbackProvider) &&
     (data.provider !== "kling-4-5-preview" || data.draft === true ||
-      (Number(data.duration) !== 3 && !/^(auto|adaptive)$/i.test(String(data.aspectRatio)))) &&
+      (Number(data.duration) !== 3 && !/^(auto|adaptive)$/i.test(String(data.aspectRatio)) &&
+        klingPreviewLeversOffered(ctx ? klingPreviewPictureWires(ctx.edges.filter((e) => e.target === ctx.nodeId), ctx.nodes) : 0))) &&
     (data.draft === true || routeDraftLeverOffered(typeof data.provider === "string" ? data.provider : fallbackProvider))
       ? [
           { value: "full", label: tx("vidcfg.seedanceDraftOff") },

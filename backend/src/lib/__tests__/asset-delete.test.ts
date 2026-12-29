@@ -800,6 +800,9 @@ describe("permanentlyDeleteAsset — the save-to-storage referrer", () => {
       "output_data->>imageUrl",
       "output_data->>videoUrl",
       "output_data->>audioUrl",
+      // A 3D model result's file or package (decided 2026-12-27).
+      "output_data->>modelUrl",
+      "output_data->>modelArchiveUrl",
       "output_data->>originalVideoUrl",
     ])
   })

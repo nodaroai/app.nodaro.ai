@@ -161,7 +161,7 @@ export function registerImageVerbs({ server, session, fastify }: RegisterOpts): 
             .union([z.array(z.string()), z.string()])
             .optional()
             .describe(
-              "Reference images (URLs or Nodaro asset ids; up to 14, 16 on GPT Image 2.6 or MiniMax H3, 10 on Seedream 5.5 or FLUX 3 Klein " +
+              "Reference images (URLs or Nodaro asset ids; up to 14, 16 on GPT Image 2.6 or MiniMax H3, 10 on Seedream 5.5 or FLUX 3 Klein, 5 on Ideogram 4.6 Dev, " +
               "with base_image_url) for identity / style / composition — use when the output must match a " +
               "person, character or product. An array; a lone URL or JSON array is coerced.",
             ),
@@ -378,7 +378,7 @@ export function registerImageVerbs({ server, session, fastify }: RegisterOpts): 
         // A model that refuses a request over its limit
         // (`refusesImagesOverLimitOn`: every model with a request image limit
         // of its own — Seedream 5.5, GPT Image 2.6 Flare and Sunburst, MiniMax
-        // H3 Image, FLUX 3 Klein) gets every reference, so the route's refusal
+        // H3 Image, FLUX 3 Klein, Ideogram 4.6 Dev) gets every reference, so the route's refusal
         // says how many to remove instead of the extra ones being left out here
         // (up to `MCP_IMAGE_LIST_CEILING`, which `checkImageLists` held it to).
         const refUrls = await resolveRefArray(
@@ -739,7 +739,7 @@ export function registerImageVerbs({ server, session, fastify }: RegisterOpts): 
           .union([z.array(z.string()), z.string()])
           .optional()
           .describe(
-            "Extra reference images (URLs or Nodaro asset ids, up to 13; 15 on GPT Image 2.6 or MiniMax H3, 9 on Seedream 5.5, FLUX 3 Klein or Kling Image 4.0 — on those models more is refused, saying how many to remove) for multi-ref " +
+            "Extra reference images (URLs or Nodaro asset ids, up to 13; 15 on GPT Image 2.6 or MiniMax H3, 9 on Seedream 5.5, FLUX 3 Klein or Kling Image 4.0, 4 on Ideogram 4.6 Dev — on those models more is refused, saying how many to remove) for multi-ref " +
             "models — asset ids are resolved server-side. Accepts an array; a lone URL " +
             "or a JSON-stringified array is coerced.",
           ),

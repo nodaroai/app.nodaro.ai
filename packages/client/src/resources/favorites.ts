@@ -18,7 +18,8 @@ export interface FavoriteItem {
     readonly id: string
     readonly type: string | null
     readonly status: string | null
-    readonly mediaType: "image" | "video" | "audio" | null
+    /** `model3d`: a 3D model file; `url` is its download (the model file, or the ZIP package of a format that is several files) and `thumbnailUrl` is null. */
+    readonly mediaType: "image" | "video" | "audio" | "model3d" | null
     readonly url: string | null
     readonly thumbnailUrl: string | null
     readonly createdAt: string | null

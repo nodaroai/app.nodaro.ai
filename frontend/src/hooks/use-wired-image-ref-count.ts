@@ -2,7 +2,7 @@
  * How many images the wires of an image node bring its run (references, a
  * character's views, a place's photos), for the cost pill of a model whose price
  * reads them (GPT Image 2.6, MiniMax H3 Image, Seedream 5.5, FLUX.2, and FLUX 3
- * Klein, priced on its edit id when any goes).
+ * Klein and Ideogram 4.6 Dev, priced on their edit id when any goes).
  * Read on the wires as they carry, a Teleport pair being the wire behind it: the
  * run and the toolbar's estimate count the same ones.
  */

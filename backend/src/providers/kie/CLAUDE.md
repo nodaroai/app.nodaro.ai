@@ -152,6 +152,8 @@ Base URL: `https://api.kie.ai`, Auth: `Bearer KIE_API_KEY`
 | ~~`ideogram`~~ | ~~`ideogram/character`~~ | **REMOVED** — v2 model, unreliable, requires reference_image_urls |
 | `ideogram-edit` | `ideogram/character-edit` | [ideogram edit](https://docs.kie.ai/market/ideogram/character-edit.md) |
 | `ideogram-remix` | `ideogram/character-remix` | [ideogram remix](https://docs.kie.ai/market/ideogram/character-remix.md) |
+| `ideogram-4-6-dev` | `ideogram/v4-6-dev-text-to-image` (a NEW model beside Ideogram V3 and the character models; replaces none) | [ideogram 4.6 dev t2i](https://docs.kie.ai/market/ideogram/v4-6-dev-text-to-image.md) |
+| `ideogram-4-6-dev-i2i` | `ideogram/v4-6-dev-edit` | [ideogram 4.6 dev edit](https://docs.kie.ai/market/ideogram/v4-6-dev-edit.md) |
 | `qwen` | `qwen/text-to-image` | [qwen t2i](https://docs.kie.ai/market/qwen/text-to-image.md) |
 | `qwen-i2i` | `qwen/image-to-image` | [qwen i2i](https://docs.kie.ai/market/qwen/image-to-image.md) |
 | `qwen-edit` | `qwen/image-edit` | [qwen edit](https://docs.kie.ai/market/qwen/image-edit.md) |
@@ -199,7 +201,7 @@ Base URL: `https://api.kie.ai`, Auth: `Bearer KIE_API_KEY`
 | `muse-video-2` | `muse/video-2-0` (bespoke `runMuseVideo2`, body from `muse-video-2.ts`; ONE KIE id for every run — a start frame rides as a reference image) | [muse video 2.0](https://docs.kie.ai/market/muse/video-2-0) |
 | `kling-4` | `kling-4.0/reference-to-video` (bespoke `runKling4`, body from `kling4.ts`) | [kling 4.0 reference](https://docs.kie.ai/market/kling/v4-reference-to-video.md) |
 | `kling-4-keyframes` | `kling-4.0/keyframe-to-video` (bespoke `runKling4`) | [kling 4.0 keyframe](https://docs.kie.ai/market/kling/v4-keyframe-to-video.md) |
-| `kling-4-5-preview` | `kling-4.5-preview/image-to-video` (bespoke `runKling45`) |
+| `kling-4-5-preview` | `kling-4.5-preview/image-to-video` (bespoke `runKling45`; swaps to `kling-4.5-preview/reference-to-video` — `KLING_45_PREVIEW_REFERENCE_MODEL` — whenever a reference picture is sent) | [reference](https://docs.kie.ai/market/kling/v4-5-preview-reference-to-video.md) |
 | `kling-4-flash` | `kling-4.0/flash-reference-to-video` (bespoke `runKling4`; swaps to `kling-4.0/flash-keyframe-to-video` — `KLING_4_FLASH_KEYFRAME_MODEL` — for a start frame alone, see `kling4FlashEndpoint`) | [flash reference](https://docs.kie.ai/market/kling/v4-flash-reference-to-video.md) / [flash keyframe](https://docs.kie.ai/market/kling/v4-flash-keyframe-to-video.md) |
 | `pixverse-v7` | `pixverse-v7/image-to-video` or `pixverse-v7/reference-to-video` when references are present. `runPixverseV7` uses named Fusion seats and integer seconds. | [V7](https://docs.kie.ai/market/pixverse/v7-image-to-video.md), [Fusion](https://docs.kie.ai/market/pixverse/v7-reference-to-video.md) |
 | `pixverse-v6-max` | `pixverse-v6-max/image-to-video` (bespoke `runPixverseV6Max`, body from `pixverse-v6-max.ts`; a run with no start frame takes the t2v config's `pixverse-v6-max/text-to-video`) | [pixverse v6 max i2v](https://docs.kie.ai/market/pixverse/v6-max-image-to-video.md) |
@@ -240,7 +242,7 @@ Base URL: `https://api.kie.ai`, Auth: `Bearer KIE_API_KEY`
 | `muse-video-2` | `muse/video-2-0` (ONE KIE id serves every mode; the i2v config is the same task model) | [muse video 2.0](https://docs.kie.ai/market/muse/video-2-0) |
 | `kling-4` | `kling-4.0/reference-to-video` (ONE KIE id serves both modes) | [kling 4.0 reference](https://docs.kie.ai/market/kling/v4-reference-to-video.md) |
 | `kling-4-keyframes` | `kling-4.0/keyframe-to-video` (ONE KIE id serves both modes) | [kling 4.0 keyframe](https://docs.kie.ai/market/kling/v4-keyframe-to-video.md) |
-| `kling-4-5-preview` | `kling-4.5-preview/text-to-video` (bespoke `runKling45`) |
+| `kling-4-5-preview` | `kling-4.5-preview/text-to-video` (bespoke `runKling45`; the reference endpoint whenever a reference picture is sent) | [reference](https://docs.kie.ai/market/kling/v4-5-preview-reference-to-video.md) |
 | `kling-4-flash` | `kling-4.0/flash-reference-to-video` (text-only runs; the keyframe endpoint needs a start frame) | [flash reference](https://docs.kie.ai/market/kling/v4-flash-reference-to-video.md) |
 | `pixverse-v7` | `pixverse-v7/text-to-video` or `pixverse-v7/reference-to-video` when references are present. `runPixverseV7` uses named Fusion seats and integer seconds. | [V7](https://docs.kie.ai/market/pixverse/v7-text-to-video.md), [Fusion](https://docs.kie.ai/market/pixverse/v7-reference-to-video.md) |
 | `pixverse-v6-max` | `pixverse-v6-max/text-to-video` (bespoke `runPixverseV6Max`; the i2v config carries the image endpoint) | [pixverse v6 max t2v](https://docs.kie.ai/market/pixverse/v6-max-text-to-video.md) |
@@ -1079,6 +1081,21 @@ afterwards (300-65536 px per side, aspect 0.4-2.5, our 2048 px cap).
 
 `runKling45` uses an explicit integer duration (3–45) and 480p or 1080p. Only text takes `aspect_ratio`. Frames use `first_frame_url` and optional `last_frame_url`. Sound is included. The optional draft and sound-off settings require the alternate route and must never reach this wire.
 
+**Reference pictures (decided 2026-12-27).** Any reference picture makes the run `kling-4.5-preview/reference-to-video` (`kling45.ts`), from either lane. Its input is `additionalProperties: false`: `prompt` (1–20000, required; pictures addressed `@image_1`…`@image_9` in list order, and a prompt that names a picture it was not sent is refused), `image_urls` (1–9, PNG or JPEG, ≤30 MB, each side ≥300 px, shape 0.40–2.50), `aspect_ratio` (`16:9`, `9:16`, `1:1`, `21:9`, `4:3`, `3:4`; no `auto`), `resolution`, `duration` (3–45), `draft`. It refuses `first_frame_url` / `last_frame_url`, so:
+
+- A wired start or end frame joins `image_urls` AFTER the caller's pictures and is named in the prompt as the opening or closing frame (`placeFramesAfterReferences`, the platform's one rule). At 9 the frames keep their seats and trailing pictures are left out, never fetched. A longer list keeps its first 9 (no `requestRefusesOverLimit`, as on Kling 4.0).
+- `auto` / `adaptive` / no ratio is sent as `16:9` (the request's own default). The prompt is 20000 characters at most, the frame sentence included (`KLING_45_PREVIEW_REFERENCE_PROMPT_MAX`; the model's cap stays 30000 for its other requests): the composers size to it (`effectiveVideoPromptCeiling(provider, negative, { referenceImages })` reserves the widest frame sentence, so the hint clauses are shed in their own order), and the builder's cut, which keeps the frame sentence, is only the backstop for a prompt nobody composed. The `@` of an `@image_N` past the list is dropped.
+- Pictures are normalised exactly as the frames are (`ensureImageForProvider`: JPEG/PNG, 2048 px cap, 300 px floor, shape 0.4–2.5).
+- A picture is counted wherever it comes from: the reference-image handles and a Character or Location wired into Assets (both engines fold its picture into `referenceImageUrls`). `countVideoReferencePictureWires` (`@nodaro/shared/models`) is that count off the wiring, read by the routed workflow estimate (`routedEstimateRun`), the panel's levers and prompt counter, the quick strip and the editor's prompt sizing. Every one of those callers passes the graph's nodes, so an asset counts only when it carries a picture (`wiredAssetCarriesPicture`): one with none yet attaches nothing. The workflow estimate also passes the nodes the run executes: an asset among them is made before the video and its picture is attached, so it counts. The plain wire count stands only for a caller with no nodes (none today). The editor's Run sizes its prompt on the pictures it resolved, or the wiring's count, whichever is more.
+- Pictures with no prompt are refused before any hold. `kling45Problem` is asked twice on a direct request: in the prechecks with the request's own prompt (skipped when a field the handler writes prompt text from is present), and again in each handler once the final prompt and picture list are settled, before the reservation. A workflow run asks it with its composed prompt. The builder's throw is the backstop.
+- The panel says how many pictures the run leaves out (`klingPreviewPicturesNotUsed`); the server logs the same.
+- We never send `draft`. A draft or a silent run exists only on the alternate route, which takes no reference picture for this model: `kling45Problem` refuses either beside pictures before any hold, and the builder throws as the backstop.
+- Routing: the routable entry says pictures make the request a `reference` run and lists no type its route takes (`referencePicturesDeclare`, `routeTakesReferenceTaskTypes: []`, `@nodaro/render-rules`), so a run with pictures is the default provider's at the model's own price whatever the routing says. `kling45RoutedBody` names the default body a reference run for the default send's gate.
+- Billed per second at the size's rate, as the other two requests (`kling45CostUsd` reads `duration` and `resolution` alone): no new price rows.
+- The provider warns that the clip may open by showing the reference pictures and delivers it untrimmed; we deliver it as is and the docs say so.
+- Not offered in Generate Video Pro (catalog `gvpExcluded`) and no reference delivery of a lone frame (`videoProviderTakesReferenceDelivery`): a frame alone stays the exact-frame request.
+- No real run has been made of this request yet: the body shapes are held to the provider's published schema by `__tests__/video.kling45.test.ts` and `__tests__/kling45-references-paths.test.ts`.
+
 ### Kling 4.0 Flash wire notes (`kling-4-flash`, bespoke `runKling4`)
 
 ONE Nodaro id over two KIE endpoints, picked by `kling4FlashEndpoint`
@@ -1611,6 +1628,7 @@ Not all models use `aspect_ratio` — getting this wrong causes silent failures 
 | MiniMax H3 Image (T2I + edit) | `resolution` | `"1K"`, `"2K"` (default), `"4K"` at every ratio; 1K and 2K cost the same |
 | Seedream 5.5 (T2I + I2I) | **`size`**, as Flash | `"1K"`, `"1.5K"`, `"2K"` (default, and KIE's), `"3K"`: priced per size, 1K and 1.5K the same; the edit takes no `auto` at 3K (see the wire notes below) |
 | FLUX 3 Klein (T2I + edit) | `resolution` | `"1K"` (default, and KIE's), `"2K"`, `"4K"` at every ratio; priced per size, the same on both endpoints |
+| Ideogram 4.6 Dev (T2I + edit) | **`image_size`**, a pixel size `{ width, height }` (or `"auto"` on the edit) | our `1K` / `2K` (default) / `4K` × ratio go as one fixed pixel size each (`IDEOGRAM_4_6_DEV_OUTPUT_SIZES`); never `resolution` or `aspect_ratio` on the wire (see the wire notes below) |
 | Kling Image 4.0 (both ids) | `resolution`, **lowercase** on the wire | `"2k"` (default), `"4k"`, `"8k"`; ours are uppercase (`2K`/`4K`/`8K`). No 1K. Only this model lists 8K (see the wire notes below) |
 | Other image models | Not supported | — |
 
@@ -2078,6 +2096,105 @@ the text-to-image schema has no image field at all.
   Location node) send no size, so they are priced at 1K
   (`plainEntityCreditIdentifier`, `workflowEntityCreditIdentifier`).
 
+### Ideogram 4.6 Dev wire notes (`ideogram-4-6-dev` / `ideogram-4-6-dev-i2i`)
+
+A new Ideogram model beside Ideogram V3 (Replicate) and the character models
+(`ideogram-edit`, `ideogram-remix`): it replaces none and takes no default or
+role (decided 2026-12-27). Two Nodaro ids on the standard `createTask` lane:
+the person picks Ideogram 4.6 Dev, and images move a run onto the edit id, in
+the route (`T2I_TO_I2I_VARIANT`) and, for callers that do not swap (the entity
+routes, a pipeline pin), in `generateImage` (`GPT_IMAGE_T2I_TO_I2I`,
+`image-edit-sibling.ts`). Docs read 2026-12-27; **no real request has been
+sent yet**, so KIE's acceptance of each body is unproven until a staging run.
+
+- **The body is built whole** by `applyIdeogram46DevBody` (`ideogram-4-6-dev.ts`)
+  and cut to the model's `inputFields`. Text to image: `prompt` (1 to 5000),
+  `image_size`, `enable_prompt_expansion`, `seed`. Edit: `prompt`, `image_url`,
+  `reference_image_urls` (0 to 4), `image_size`, `seed`. KIE answers 422 for
+  `num_images`, `quality`, `mask_url`, `background`, `transparent`,
+  `edit_precision`, `context_window`, `context_window_box`, `sync_mode` and its
+  content-filter switch on both, and for `enable_prompt_expansion` on the
+  edit: none is ever sent, and no `safetyLevers` is declared.
+- **`image_size` is a pixel size**, each side 256 to 4096, a multiple of 32,
+  at most 6:1. Our ratio × size (`1K`, `2K` the default, `4K`) goes as the one
+  size `IDEOGRAM_4_6_DEV_OUTPUT_SIZES` lists (`@nodaro/shared`): 1K and 2K are
+  at most 2048 x 2048 pixels and 4K is above, at every ratio (pinned). A ratio
+  the model does not list goes as its nearest listed one.
+- **Billing:** per picture by the pixels rendered: 5 KIE credits up to
+  2048 x 2048 pixels, 10 above, the same on both endpoints, nothing per input
+  image (`IDEOGRAM_4_6_DEV_KIE_HUNDREDTHS`, `models.ts`). The two figures are
+  from KIE's price list (`POST https://api.kie.ai/client/v1/model-pricing/page`,
+  body `{"pageNum":1,"pageSize":100,"interfaceType":""}`, paged: four rows for
+  the model, read 2026-12-27); the two docs pages state only the line. Rows in
+  `ee/billing/ideogram-4-6-dev-pricing.ts` (`ideogram-4-6-dev:<size>`,
+  `ideogram-4-6-dev-i2i:<size>`); `kieImageCostUsd` records the size billed.
+- **The edit's `auto`** renders the source image at its own size (above
+  4096 x 4096 total pixels scaled down, a short side under 256 scaled up) and
+  is the one setting that keeps what the prompt did not ask to change. Its
+  price therefore follows the source (catalog `autoRendersSourceSize`,
+  `normalizeModelInput` with `pricesRun`): above the line the 4K row, else the
+  size asked (2K if 4K was asked); a source that cannot be measured is HELD at
+  the 4K row. The job records that hold (`input_data.autoSizeHoldCreditId`)
+  and settles on the picture it stored (`lib/auto-size-settle.ts`, in
+  `finalizeJobWithMedia`: the stored picture read twice, else the size the
+  run is known to have rendered, `renderedSizeTier` on the provider result).
+  At the send the source's size is read again, whoever priced the run: `auto` is
+  never sent for a source that would render above the size priced (it goes as
+  its nearest ratio at that size). A run naming NO ratio keeps the price of
+  the size it asked: `auto` goes only when the source renders at that size's
+  rate, else the nearest ratio at the size asked.
+- **The source is stored first** (decided 2026-12-27,
+  `lib/auto-source-input.ts`). `auto` is the size of whatever the provider
+  fetches, and another host can serve a different picture after our read. So
+  a run that follows its source (ratio `auto` or unset on the edit) sends only
+  a file of this install's own storage (`isOwnStoredFileUrl`: the stored file
+  itself, not a `/cdn-cgi/` transform address). A source anywhere else goes
+  through `copyOutsideInput` (30 MB cap, image type check, the link-import
+  switch, the upload policy) where the price is decided, and the copy is what
+  is measured, priced and sent; the caller's own link stays on the job, the
+  copy rides beside it (`autoSourceUrl`, `autoSourceStoredUrl`):
+  - `/v1/generate-image` and `/v1/image-to-image`: the credit guard's
+    `beforePricing` step. A flat scratch copy (`tmp/provider-input/`), deleted
+    by the 7-day sweep. A quote stores nothing. The generate-image plan looks
+    the copy up by the picture itself and stores its own when its first
+    picture is another, before the reservation.
+  - a workflow's Generate Image and source-image nodes
+    (`buildPayloadWithSourceSize`): the job's scratch folder, emptied when
+    the job ends.
+  - any other lane (entity nodes, a Reference Board, a Scene, Surround, a
+    pipeline): at the worker,
+    before the provider call (`autoSourceForSend`), the job's scratch folder.
+    It asks about the model the request reaches (`kieImageModelSent`: these
+    lanes name the text-to-image id). Those lanes price the size they ask (a
+    Reference Board holds 4K and settles), and a refused source there fails
+    the job AFTER its hold, refunded.
+  A busy, slow or failed copy is tried again within about 20 seconds
+  (`storeAutoSourceWaiting`) in the workflow step and at the worker; the
+  routes answer 429 / 503 at once.
+  A refused source (too large, not an image, links off, a size nothing reads)
+  is refused before any hold on the routes and the workflow step, and fails
+  the job for good at the worker. A run that still reaches the send with a
+  source that is not a stored file fails there: nothing is sent.
+- **The size is read from the stored bytes**: the header reader, else the
+  picture decoded with sharp (a WebP with EXIF ahead of its frame), in the
+  shape it is displayed. A picture is placed against the billing line with
+  each side rounded UP to 32 (`IDEOGRAM_4_6_DEV_SIDE_MULTIPLE`): whether the
+  provider rounds a source's sides is not measured.
+- **After `auto` is sent the returned picture is always read**: one above the
+  size priced is recorded at its real cost and logged as `[ALERT]`.
+- **A source that cannot be measured at the send** (read twice) goes only as
+  the `auto` of a run that named `auto` and was priced at 4K (no picture costs
+  more; the recorded cost and `renderedSizeTier` then follow the picture the
+  provider returned). Every other such run fails before anything is sent,
+  with its reason, and is refunded: no square is made up and no unpriced
+  `auto` goes out (decided 2026-12-27; the owner may change it).
+- **Images:** the first is `image_url` (the one edited), the next up to 4 are
+  `reference_image_urls`: 5 in all (`REQUEST_IMAGE_LIMITS`). JPEG, PNG or WebP,
+  up to 30 MB each (`acceptedImageFormats`, `maxInputImageBytes`).
+- **Prompt expansion** (`enable_prompt_expansion`, KIE's default on): text to
+  image only, sent only when the run chose (`expand_prompt` from the worker).
+- `seed`: an integer 0 to 2147483647 on both (`seedRange`); one that arrives
+  as text is sent as its number (`applyIdeogram46DevBody`).
 ### Seed Audio 1.5 wire notes (`seed-audio-1-5`, `-v2a`, `-dubbing`, `-separation`)
 
 Four market models (`bytedance/seed-audio-1-5-text-to-audio`, `-video-to-audio`, `-video-dubbing`, `-audio-separation`), each a provider on an existing node; ids, limits and prices in `@nodaro/shared` `seed-audio.ts`, the request bodies in `seed-audio.ts` here, the checks before the hold in `lib/seed-audio-checks.ts` (routes) and `lib/seed-audio-input.ts` (the workflow run), the jobs in `workers/handlers/seed-audio.ts`.
@@ -2094,7 +2211,7 @@ KIE checks `seed` against the TYPE in each SKU's schema. Our API/MCP carry a num
 | Seed type | Image SKUs (docs fetched 2026-10-04) |
 |-----------|--------------------------------------|
 | string (`seedType: "string"`) | `imagen4`, `imagen4-ultra` |
-| integer (default — declare nothing) | `imagen4-fast`, ideogram, qwen, wan-2.7, `minimax-h3-image` and its edit (0 to 2147483647; fetched 2026-11-11), `flux-3-klein` and its edit (0 to 2147483647; fetched 2026-11-12) |
+| integer (default — declare nothing) | `imagen4-fast`, ideogram, qwen, wan-2.7, `minimax-h3-image` and its edit (0 to 2147483647; fetched 2026-11-11), `flux-3-klein` and its edit (0 to 2147483647; fetched 2026-11-12), `ideogram-4-6-dev` and its edit (0 to 2147483647; fetched 2026-12-27) |
 | no `seed` in the schema | every other image SKU |
 
 Do not declare it per family — the Imagen 4 tiers disagree. A SKU whose schema bounds the seed declares `seedRange: { min, max }` (MiniMax H3 Image: 0 to 2147483647), and a seed outside it is dropped before the request goes out. Only the image lanes read `seedType` and `seedRange`; `__tests__/models.test.ts` fails if a video/audio SKU declares either.

@@ -171,6 +171,9 @@ function isEntryPoint(file: string): boolean {
 }
 const FIXED_MEDIA_PRICE =
   "D3: an LLM step inside a FIXED media price (a prompt rewrite / translation / facet extraction before a media generation) — the media price covers it; it is never metered on its own"
+/** The same posture on the other side of the generation: the step works on a finished run's result, and the run's fixed price is settled on what it stored. */
+const FIXED_MEDIA_PRICE_RESULT =
+  "D3, after the generation: an LLM step on a FINISHED media run's result (its labels put in English before the result is stored), inside that run's fixed media price — the run settles on the media it stored whether the step ran, failed or was skipped; it is never metered on its own"
 const ROUTE_REGISTRATION = ["app.ts"]
 
 interface Exemption {
@@ -194,6 +197,7 @@ const EXEMPT: ReadonlyMap<string, Exemption> = new Map<string, Exemption>([
   ["routes/generate-character.ts", { why: `${FIXED_MEDIA_PRICE} (resolveFacetInjections)`, via: "lib/character-facet-extract.ts", sites: 1, callers: ROUTE_REGISTRATION }],
   ["providers/replicate/image.ts", { why: `${FIXED_MEDIA_PRICE} (translateToEnglish, :205)`, via: "lib/translate.ts", sites: 1, callers: ["providers/replicate/index.ts"] }],
   ["workers/handlers/video-ai.ts", { why: `${FIXED_MEDIA_PRICE} (rewriteForContentPolicy, :683)`, via: "lib/content-policy-rewrite.ts", sites: 1, callers: ["workers/video-worker.ts"] }],
+  ["nodes/split-into-layers/recover.ts", { why: `${FIXED_MEDIA_PRICE_RESULT} (layersInEnglish: a finished split's layer names, then its descriptions, a few small calls inside one time limit)`, via: "lib/english-labels.ts", sites: 1, callers: ["nodes/split-into-layers/worker.ts", "nodes/_generated/recovers.ts"] }],
   // A fixed-price product (controller ruling, Task 16 fix round 1).
   ["ee/video-director/author.ts", { why: "its LLM step is inside the fixed video-director product price (routes/video-director.ts) — same posture as D3 fixed media prices / D9 pipelines", via: DIRECT, sites: 1, callers: ["ee/video-director/orchestrate.ts"] }],
   // Admin-only, platform-paid.
@@ -238,6 +242,19 @@ const CHAIN_PINS: ReadonlyMap<string, readonly string[]> = new Map<string, reado
   ["providers/replicate/index.ts", ["providers/index.ts"]],
   ["providers/index.ts", ["server.ts", "workers/video-worker.ts"]],
   ["workers/video-worker.ts", ["worker.ts"]],
+  // D3 after the generation, a unit's delivery (Split into Layers' English layer names): run by its worker (the generated
+  // worker registry, from the video worker's handler) and by the reconcile (the generated recovery
+  // registry, the unit recovery door and the KIE reconcile, from the cron and the worker's stall re-pick)
+  ["nodes/split-into-layers/worker.ts", ["nodes/_generated/workers.ts"]],
+  ["nodes/_generated/workers.ts", ["workers/handlers/ffmpeg.ts"]],
+  ["workers/handlers/ffmpeg.ts", ["workers/video-worker.ts"]],
+  ["nodes/_generated/recovers.ts", ["lib/reconcile/unit-recovery.ts"]],
+  ["lib/reconcile/unit-recovery.ts", ["lib/reconcile/kie.ts"]],
+  ["lib/reconcile/kie.ts", ["lib/reconcile/alternate-route.ts", "lib/reconcile/cron.ts", "workers/inline-reconcile.ts"]],
+  ["lib/reconcile/alternate-route.ts", ["lib/reconcile/cron.ts", "workers/inline-reconcile.ts"]],
+  ["lib/reconcile/cron.ts", ["lib/reconcile/start.ts"]],
+  ["lib/reconcile/start.ts", ["server.ts"]],
+  ["workers/inline-reconcile.ts", ["workers/video-worker.ts"]],
   // D9 pipelines: the product's own surfaces
   ["ee/pipelines/", ["ee/workers/pipeline-worker.ts", "routes/pipelines.ts", "routes/scene-helpers.ts", "lib/mcp/tools/pipelines.ts", "scripts/probe-script-critic.ts"]],
   ["ee/workers/pipeline-worker.ts", ["pipeline-worker.ts", "server.ts"]],

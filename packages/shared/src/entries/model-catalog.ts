@@ -88,6 +88,29 @@ export {
   isFlux3KleinI2i,
 } from "../flux-3-klein.js"
 export type { Flux3KleinModel, Flux3KleinResolution } from "../flux-3-klein.js"
+export {
+  IDEOGRAM_4_6_DEV_DEFAULT_RESOLUTION,
+  IDEOGRAM_4_6_DEV_I2I,
+  IDEOGRAM_4_6_DEV_I2I_RATIOS,
+  IDEOGRAM_4_6_DEV_LARGE_RESOLUTION,
+  IDEOGRAM_4_6_DEV_MAX_INPUT_IMAGES,
+  IDEOGRAM_4_6_DEV_MAX_REFERENCE_IMAGES,
+  IDEOGRAM_4_6_DEV_OUTPUT_SIZES,
+  IDEOGRAM_4_6_DEV_RATIOS,
+  IDEOGRAM_4_6_DEV_RESOLUTIONS,
+  IDEOGRAM_4_6_DEV_STANDARD_MAX_PIXELS,
+  IDEOGRAM_4_6_DEV_SIDE_MULTIPLE,
+  IDEOGRAM_4_6_DEV_T2I,
+  ideogram46DevCreditId,
+  ideogram46DevIsLarge,
+  ideogram46DevOutputSize,
+  ideogram46DevPricedLarge,
+  ideogram46DevRatio,
+  ideogram46DevResolution,
+  isIdeogram46Dev,
+  isIdeogram46DevI2i,
+} from "../ideogram-4-6-dev.js"
+export type { Ideogram46DevModel, Ideogram46DevRatio, Ideogram46DevResolution } from "../ideogram-4-6-dev.js"
 // The models priced by the input images a run sends, and how a run's images are counted.
 export {
   isPricedPerInputImage,
@@ -164,6 +187,9 @@ export {
   ratioForRefusedNativeAuto,
   maskEditMatchesSource,
   sourceImageSizeNeeded,
+  autoRendersSourceSize,
+  autoSourcePricedResolution,
+  autoSizeSettledCreditId,
   resolutionNearestSource,
   maskedEditResolution,
   isAutoAspectToken,

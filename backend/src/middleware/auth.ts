@@ -103,6 +103,12 @@ declare module "fastify" {
      *  credit check and the handler's reservation price the same size. `null`
      *  when it was read and could not be known; absent when it was not read. */
     imageSourceSize?: import("@nodaro/shared/model-catalog").SourceImageSize | null
+    /** The picture a run follows the size of (an edit on "auto", or with no
+     *  ratio, of a model that renders its source at the source's own size),
+     *  stored on this install and read by the credit guard's `beforePricing`
+     *  step, by the caller's own link (lib/auto-source-input.ts). The check,
+     *  the reservation and the send read it, so they see one file. */
+    imageAutoSources?: Map<string, import("../lib/auto-source-input.js").AutoSourceStored>
     storageSnapshot?: import("./credit-guard.js").StorageSnapshot
     /** SHA-256 fingerprint of (req.url + stable-stringified body), set by
      *  creditGuard for anti-double-click dedup. Route handlers should write

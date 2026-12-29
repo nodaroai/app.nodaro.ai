@@ -35,11 +35,11 @@ export function composeUnitRecord<V>(what: string, legacy: Readonly<Record<strin
 }
 
 /** The node units of one producer kind (`contract.producer`), in generated order. */
-export const unitProducers = (kind: "audio" | "video" | "image" | "dynamic"): string[] =>
+export const unitProducers = (kind: "audio" | "video" | "image" | "dynamic" | "model3d"): string[] =>
   UNIT_CONTRACTS.filter(([, producer]) => producer === kind).map(([type]) => type)
 
 /** The node units a published app shows as `kind` (`contract.presents`). */
-export const unitsPresenting = (kind: "image" | "video" | "audio" | "text"): string[] =>
+export const unitsPresenting = (kind: "image" | "video" | "audio" | "text" | "model3d"): string[] =>
   UNIT_PRESENTS.filter(([, presents]) => presents === kind).map(([type]) => type)
 
 /** What each node unit's JSON (look) output pips carry (`contract.jsonPips`). */

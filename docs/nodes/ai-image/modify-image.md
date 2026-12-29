@@ -85,6 +85,7 @@ Modify Image exposes the full image-to-image provider catalog plus Nano Banana E
 | MiniMax H3 Image | Change or combine up to 16 images in one edit, with readable text inside the picture, up to about 16 MP at 4K; priced by size and by each image |
 | Muse Image 2 | Meta's picture model: edits from up to 10 images, the source included, at 1K or 2K for one price; no mask. Served only through the alternate route, so offered only where it serves it |
 | Kling Image 4.0 | Edits and pictures from up to 10 images, the source included, natively at 2K, 4K or 8K, with text in quotation marks drawn into the picture; priced by size and by each image (more than 10 is refused before anything is charged) |
+| Ideogram 4.6 Dev | Edits of a picture built around words (posters, logos, labels, signs): one source and up to 4 references, which cost nothing extra; priced by size, and on Auto by the source image's own size (see [Image to Image](./image-to-image.md)) |
 | FLUX 3 Klein | Fast, low-cost edits from the light model of FLUX 3, with up to 10 images, the source included (more is refused before anything is charged); priced by size alone, the images cost nothing extra; PNG or JPEG |
 | Kontext Multi (Open) | Multi-image Flux Kontext via Replicate (up to 2 reference images) |
 | Flux 2 Pro / Flux 2 Max (Safety Tolerance) | BFL Flux 2 via Replicate; Max supports up to 8 refs |
@@ -113,6 +114,7 @@ Credits depend on the selected provider, and several providers cost more at high
 | MiniMax H3 Image | 7<!-- credits: minimax-h3-image-i2i:2K:1ref --> (1K or 2K, one image) → 17<!-- credits: minimax-h3-image-i2i:4K:1ref --> (4K, one image); 28<!-- credits: minimax-h3-image-i2i:2K:16ref --> at 2K with sixteen images |
 | Muse Image 2 | 3<!-- credits: muse-image-2-i2i --> (1K or 2K, whatever the number of images) |
 | Kling Image 4.0 | 33<!-- credits: kling-image-4-i2i:2K:1ref --> (2K, the source only) → 49<!-- credits: kling-image-4-i2i:4K:1ref --> (4K) → 80<!-- credits: kling-image-4-i2i:8K:1ref --> (8K); each further input image adds to it, up to 46<!-- credits: kling-image-4-i2i:2K:10ref --> (2K, ten images) |
+| Ideogram 4.6 Dev | 15<!-- credits: ideogram-4-6-dev-i2i:1K --> (1K) → 15<!-- credits: ideogram-4-6-dev-i2i:2K --> (2K) → 28<!-- credits: ideogram-4-6-dev-i2i:4K --> (4K, or Auto on a source above 2048 × 2048 pixels), whatever the number of images |
 | FLUX 3 Klein | 5<!-- credits: flux-3-klein-i2i:1K --> (1K) → 8<!-- credits: flux-3-klein-i2i:2K --> (2K) → 19<!-- credits: flux-3-klein-i2i:4K --> (4K), whatever the number of images |
 | Seedream 5.5 | 15<!-- credits: seedream-5-5-i2i:1K:1ref --> (1K or 1.5K, the source only) → 22<!-- credits: seedream-5-5-i2i:2K:1ref --> (2K); each further input image adds to it, up to 58<!-- credits: seedream-5-5-i2i:2K:10ref --> (2K, ten images); at 3K 44<!-- credits: seedream-5-5-i2i:3K:1ref --> with the source only, up to 80<!-- credits: seedream-5-5-i2i:3K:10ref --> with ten |
 | Ideogram Edit / Remix | 50<!-- credits: ideogram-edit --> (Balanced) → 33<!-- credits: ideogram-edit:TURBO --> (Turbo) / 66<!-- credits: ideogram-edit:QUALITY --> (Quality) |

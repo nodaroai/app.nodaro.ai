@@ -16,6 +16,7 @@ import { isMinimaxH3Image, isMinimaxH3ImageI2i } from "./minimax-h3-image.js"
 import { isSeedream55, isSeedream55I2i } from "./seedream-5-5.js"
 import { isKlingImage4, isKlingImage4I2i } from "./kling-image-4.js"
 import { isFlux3Klein } from "./flux-3-klein.js"
+import { isIdeogram46Dev } from "./ideogram-4-6-dev.js"
 import { klingImage4EstimatedItems, type ImageInputGraphEdge, type ImageInputGraphNode } from "./kling-image-4-items.js"
 
 /** The node an estimate prices and the graph around it. */
@@ -37,15 +38,16 @@ export function isPricedPerInputImageEdit(model: unknown): boolean {
 
 /**
  * True for a model whose price id reads the input images a run sends: one
- * priced per input image ({@link isPricedPerInputImage}), or FLUX 3 Klein, which
- * runs on its edit id whenever an image goes (its text-to-image endpoint takes
- * none) and is priced on that id, at the same price. Every place that prices a
+ * priced per input image ({@link isPricedPerInputImage}), or FLUX 3 Klein or
+ * Ideogram 4.6 Dev, which run on their edit id whenever an image goes (their
+ * text-to-image endpoints take none) and are priced on that id, at the same
+ * price. Every place that prices a
  * run counts the images through {@link pricedSentImages} and
  * {@link pricedEstimatedImages} for such a model, so the id priced is the id
  * the provider runs.
  */
 export function priceReadsInputImages(model: unknown): boolean {
-  return isPricedPerInputImage(model) || isFlux3Klein(model)
+  return isPricedPerInputImage(model) || isFlux3Klein(model) || isIdeogram46Dev(model)
 }
 
 /**

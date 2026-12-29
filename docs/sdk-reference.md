@@ -1858,7 +1858,7 @@ const { data: items } = await client.sessions.items(session.id)
 | Method | Signature | Notes |
 |--------|-----------|-------|
 | `create` | `create(input: CreateSessionInput): Promise<{ data: GenerationSession }>` | `tool` required (`create-image`, …); `projectId?`, `title?`. |
-| `list` | `list(params?: ListSessionsParams): Promise<SessionPage<GenerationSession>>` | Newest first. `projectId` (`"none"`: the sessions with no project), `tool`, `includeArchived`, `limit`, `cursor`. Each session carries `itemCount` (live items), `removedCount` (items in the Trash), `coverJobId` and up to four `previewUrls` (the cover's image first when one is set).  Listed `create-video` sessions include `videoModes.video` and `videoModes.remake`, each with its own counts and preview URLs. |
+| `list` | `list(params?: ListSessionsParams): Promise<SessionPage<GenerationSession>>` | Newest first. `projectId` (`"none"`: the sessions with no project), `tool`, `q` (only the sessions whose title contains it, in any letter case), `includeArchived`, `limit`, `cursor`. Each session carries `itemCount` (live items), `removedCount` (items in the Trash), `coverJobId` and up to four `previewUrls` (the cover's image first when one is set).  Listed `create-video` sessions include `videoModes.video` and `videoModes.remake`, each with its own counts and preview URLs. |
 | `get` | `get(id: string): Promise<{ data: GenerationSession }>` | |
 | `update` | `update(id: string, input: UpdateSessionInput): Promise<{ data: GenerationSession }>` | `title` (`null` = untitled), `archived`, `coverJobId` (one of the session's items, 404 otherwise; `null` = automatic). The project cannot change. |
 | `delete` | `delete(id: string): Promise<{ success: true }>` | Its jobs are kept, and stay in every other session holding them. |
@@ -2065,6 +2065,25 @@ import type { VideoJobOutput } from "@nodaro/sdk/jobs"
 const { data: job } = await client.jobs.get(jobId)
 const out = job.output_data as VideoJobOutput
 const downloadUrl = out.originalVideoUrl ?? out.videoUrl
+```
+
+A completed job that made a **3D model** (a node whose `outputType` is
+`model3d`, such as Image to 3D) is typed `Model3dJobOutput`. Exactly one of
+`modelUrl` and `modelArchiveUrl` is present: a format that is one file (`glb`,
+`usdz`, `3mf`, `stl`) answers the model file as `modelUrl`; a format that is
+several files (`obj`, `fbx`, `usd`) answers the ZIP package of the model with
+its material and texture files as `modelArchiveUrl`. `modelFormat` is the
+format, `modelFileName` the download's name and `modelBytes` its size. In the
+library such a file is a `LibraryAsset` with `type: "model3d"`
+(`client.library.list({ type: "model3d" })`): `url` is the download, and it has
+no thumbnail.
+
+```ts
+import type { Model3dJobOutput } from "@nodaro/sdk/jobs"
+
+const { data: job } = await client.jobs.get(jobId)
+const out = job.output_data as Model3dJobOutput
+const downloadUrl = out.modelUrl ?? out.modelArchiveUrl
 ```
 
 #### `get(id)`
@@ -4605,7 +4624,7 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 > `resolution`) it is a `400` before anything is reserved. The downloaded clip
 > keeps HDR; editing nodes produce SDR. See
 > [Kling 4.0](nodes/ai-video/generate-video.md#kling-40-references-characters-and-keyframes).
-> **Kling 4.5 Preview** (`kling-4-5-preview`) accepts 3–45 whole seconds, 480p or 1080p and an optional end frame with a start frame. Where offered, set `draft: true` and finalize the result with `provider: "kling-4-5-preview-hd"` and `sourceJobId`. See [draft requirements](nodes/ai-video/generate-video.md#kling-45-preview).
+> **Kling 4.5 Preview** (`kling-4-5-preview`) accepts 3–45 whole seconds, 480p or 1080p, an optional end frame with a start frame, and up to 9 `referenceImageUrls` (a frame beside them is sent after them as a guide, not an exact frame; `draft` and silent output are refused beside them). Where offered, set `draft: true` and finalize the result with `provider: "kling-4-5-preview-hd"` and `sourceJobId`. See [draft requirements](nodes/ai-video/generate-video.md#kling-45-preview).
 >
 > Use `text-to-video` for a prompt alone. For a first and last frame, supply your own image URLs. A standard frame run follows the first frame’s shape.
 >
@@ -5396,7 +5415,8 @@ priced from the draft), `edit-image`, `switchx` (Relight & Switch) and
 `edit-video-pro` (on Nodaro Cloud); `ai-avatar`, `cinematic-avatar` and
 `lip-sync` take their run bodies as-is, `split-into-layers` is quotable too and
 takes the body `client.media.splitIntoLayers` takes, and `segment-objects` takes
-the body `client.media.segmentObjects` takes. Those are the types the
+the body `client.media.segmentObjects` takes, and `image-to-3d` takes the body
+of `POST /v1/image-to-3d`. Those are the types the
 platform can quote today (any other rejects with `400 quote_unsupported`). It
 rejects with the run's own `400` / `403` for a body, model or node the run would
 refuse. Cloud only.
@@ -5695,8 +5715,8 @@ size rules (each absent on every other model, and on an older server):
 - `defaultResolution?: string` — the size a request that names no
   `resolution` lands on, where the model declares one, spelled as in
   `resolutions`: `"1K"` on FLUX 3 Klein, Nano Banana 2 and 2.1, and GPT Image
-  2 and 2.5 (and their edit models), `"2K"` on Seedream 5.5 and MiniMax H3
-  Image, `"720p"` on PixVerse V6 Max. Read it instead of assuming the first
+  2 and 2.5 (and their edit models), `"2K"` on Seedream 5.5, MiniMax H3
+  Image and Ideogram 4.6 Dev, `"720p"` on PixVerse V6 Max. Read it instead of assuming the first
   entry of `resolutions` is the default.
 
 A model that writes more than one kind of file carries `outputFormats?:
@@ -9023,8 +9043,10 @@ interface SplitIntoLayersOutput {
   imageUrl: string        // the base picture: an opaque PNG
   layers: string[]        // each layer's transparent PNG, bottom to top
   layerData: Array<{      // one per layer, in the same order
-    name?: string
-    description?: string
+    name?: string         // what the element is: in English where it could be translated, the model's own words otherwise
+    description?: string  // the same
+    nameOriginal?: string        // the model's own words, only when the name was translated to English
+    descriptionOriginal?: string // the same for the description
     zIndex: number        // stacking order: 1 sits on the base, higher is drawn above
     width?: number        // the layer FILE's own pixels, not the base's
     height?: number

@@ -1,9 +1,58 @@
 import {
+  VIDEO_REF_LIMITS_BY_PROVIDER,
   getMaxVideoPromptChars,
+  getMaxVideoPromptCharsForRun,
   takesNativeVideoNegative,
   videoNegativeSuffix,
 } from "@nodaro/shared/models"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
+import { placeFramesAfterReferences } from "./frame-reference-slots.js"
+
+/**
+ * What a video run sends beside its prompt, where its length limit follows
+ * it: how many reference pictures (a wired Character's or Location's included).
+ */
+export interface VideoPromptRun {
+  readonly referenceImages: number
+  /**
+   * The run sends its frames together with reference images
+   * (`requestSendsFramesWithReferences`), which on a model that renders such a
+   * run apart (Kling 3 Omni) has a limit and a negative field of its own.
+   */
+  readonly framesWithReferences?: boolean
+}
+
+/** The join between a prompt and the sentence a provider's request builder appends to name a wired frame. */
+export const FRAME_SENTENCE_JOIN = "\n\n"
+
+/**
+ * The model's prompt limit for `run`: its own cap, or the one of the run it
+ * makes (`getMaxVideoPromptCharsForRun`: a Kling 4.5 Preview run with reference
+ * pictures takes a shorter prompt), less the sentence its request builder
+ * appends to name the frames wired beside the pictures. The sentence is
+ * reserved at its widest (a start and an end frame), whichever frames the run
+ * has: a picture can still fill an empty start slot after the prompt is
+ * composed, and a reserve that is too small would hand the end of the prompt
+ * back to the builder's cut. The composers size to this, so a prompt too long
+ * for the run loses its optional hints in their own order
+ * (decided 2026-12-27). A run rendered apart (`framesWithReferences`) has a cap
+ * of its own and no such sentence: its frames stay frames. With no `run` it is
+ * the model's own cap, as before.
+ */
+function runPromptMax(provider: string, run: VideoPromptRun | undefined): number {
+  const own = getMaxVideoPromptChars(provider, run?.framesWithReferences)
+  if (!run) return own
+  const max = getMaxVideoPromptCharsForRun(provider, run.referenceImages, run.framesWithReferences)
+  if (max === own) return max
+  const cap = VIDEO_REF_LIMITS_BY_PROVIDER[provider]?.images ?? run.referenceImages
+  const sentence = placeFramesAfterReferences({
+    firstFrameUrl: "frame",
+    lastFrameUrl: "frame",
+    refImageUrls: Array.from({ length: Math.min(run.referenceImages, cap) }, () => "picture"),
+    imageCap: cap,
+  }).promptSuffix
+  return Math.max(0, max - FRAME_SENTENCE_JOIN.length - sentence.length)
+}
 
 /**
  * The number of characters of BASE prompt a provider will actually keep.
@@ -43,11 +92,11 @@ import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 export function effectiveVideoPromptCeiling(
   provider: string,
   negativePrompt: string | undefined,
-  framesWithReferences = false,
+  run?: VideoPromptRun,
 ): number {
-  const promptMax = getMaxVideoPromptChars(provider, framesWithReferences)
+  const promptMax = runPromptMax(provider, run)
   const neg = negativePrompt?.trim()
-  if (!neg || takesNativeVideoNegative(provider, framesWithReferences)) return promptMax
+  if (!neg || takesNativeVideoNegative(provider, run?.framesWithReferences)) return promptMax
   // A model that takes no negative prompt has it dropped, not folded (catalog
   // `noNegativePrompt`): the base keeps the whole cap.
   if (MODEL_CATALOG[provider]?.noNegativePrompt === true) return promptMax
@@ -63,8 +112,8 @@ export function effectiveVideoPromptCeiling(
  * negative prompt that is not a string is no negative prompt. The orchestrator
  * and the editor both read the limit through here, so they budget the same.
  */
-export function videoPromptCeilingFor(provider: string | undefined, negativePrompt: unknown, framesWithReferences = false): number | undefined {
+export function videoPromptCeilingFor(provider: string | undefined, negativePrompt: unknown, run?: VideoPromptRun): number | undefined {
   return provider
-    ? effectiveVideoPromptCeiling(provider, typeof negativePrompt === "string" ? negativePrompt : undefined, framesWithReferences)
+    ? effectiveVideoPromptCeiling(provider, typeof negativePrompt === "string" ? negativePrompt : undefined, run)
     : undefined
 }

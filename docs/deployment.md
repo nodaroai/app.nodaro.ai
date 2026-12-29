@@ -3631,6 +3631,16 @@ a provider whose env var is unset. Add `KIE_API_KEY` /
 `REPLICATE_API_TOKEN` / `ANTHROPIC_API_KEY` / `ELEVENLABS_API_KEY` /
 `FAL_KEY` per your needs and restart.
 
+### Text calls inside Split into Layers
+
+A Split into Layers run whose layer names or descriptions are not in English
+translates them before it stores its result: one small text-model call for the
+names and, when there are descriptions, one more for every 10 of them. The
+calls use whichever text-model key the install has (`KIE_API_KEY`,
+`GEMINI_API_KEY` or `ANTHROPIC_API_KEY`) and are not charged to the run. An
+install with none of those keys makes no call, and a run whose names are
+already in English makes none either; the model's own words are kept.
+
 ### Gemini routing (`GEMINI_API_KEY`)
 
 Gemini models can be served two ways, and which lane each model uses is

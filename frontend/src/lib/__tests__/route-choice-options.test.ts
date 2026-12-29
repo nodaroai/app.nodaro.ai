@@ -3,6 +3,8 @@ import { __resetSurfaceAvailabilityForTests, routeHiddenChoicesOf } from "../sur
 import {
   HIDDEN_ROUTE_ROW,
   isRouteChoiceUnavailable,
+  klingPreviewLeversOffered,
+  klingPreviewPictureWires, klingPreviewPicturesNotUsed,
   nodeUnavailableRouteChoice,
   offeredRouteOptions,
   routeChoiceRowLock,
@@ -176,4 +178,76 @@ it("a sound switch is judged by the sound the run has, whichever name holds it",
   }
   expect(at({ generateAudio: false, sound: true })).toEqual({ title: "x" })
   expect(nodeUnavailableRouteChoice("generate-video", { provider: "seedance-2-5", generateAudio: false, sound: true })).toEqual({ setting: "sound", value: "on" })
+})
+
+// A Kling 4.5 Preview draft and a silent run take no reference pictures (decided 2026-12-27).
+describe("Kling 4.5 Preview's draft and silent levers beside reference pictures", () => {
+  const provider = "kling-4-5-preview"
+  const picture = { id: "pic", type: "upload-image", position: { x: 0, y: 0 }, data: { url: "https://media.example.test/r1.png" } }
+  const graph = (type: string, data: Record<string, unknown>, wired: boolean) => ({
+    nodeId: "vid",
+    nodes: [picture, { id: "vid", type, position: { x: 0, y: 0 }, data }] as never,
+    edges: (wired ? [{ id: "e1", source: "pic", target: "vid", sourceHandle: "image", targetHandle: "references" }] : []) as never,
+  })
+  const draftControl = (type: string) => getQuickConfigs(type).find((c) => c.field === "draft")!
+
+  it("are offered with no picture wired, and not with any", () => {
+    expect(klingPreviewLeversOffered(0)).toBe(true)
+    expect(klingPreviewLeversOffered(1)).toBe(false)
+    expect(klingPreviewLeversOffered(9)).toBe(false)
+  })
+
+  it("counts a wire on a reference handle and on the Assets handle, never a frame's", () => {
+    const maya = { id: "maya", targetHandle: "assets", nodeData: { defaultAssetUrl: "https://cdn.example/maya.png" } }
+    expect(klingPreviewPictureWires([{ id: "pic", targetHandle: "imageReferences" }, maya, { id: "s", targetHandle: "startFrame" }, { id: "e", targetHandle: "endFrame" }])).toBe(2)
+    expect(klingPreviewPictureWires([maya])).toBe(1)
+    expect(klingPreviewPictureWires([{ id: "s", targetHandle: "startFrame" }])).toBe(0)
+  })
+
+  it("does not count an asset that has no picture yet: the run attaches nothing for it", () => {
+    expect(klingPreviewPictureWires([{ id: "maya", targetHandle: "assets", nodeData: { characterName: "Maya" } }])).toBe(0)
+    expect(klingPreviewPictureWires([{ id: "maya", targetHandle: "assets" }])).toBe(0)
+    // A graph reader (the quick strip) passes its edges and the graph's nodes.
+    const edges = [{ source: "maya", targetHandle: "assets" }, { source: "lib", targetHandle: "assets" }]
+    expect(klingPreviewPictureWires(edges, [{ id: "maya", data: {} }, { id: "lib", data: { sourceImageUrl: "https://cdn.example/lib.png" } }])).toBe(1)
+  })
+
+  it("the quick strip's Draft lever reads the node's wires, on this model alone", () => {
+    const control = draftControl("generate-video")
+    const reads = control.readsWires as (data: Record<string, unknown>) => boolean
+    expect(reads({ provider })).toBe(true)
+    expect(reads({ provider: "seedance-2-5" })).toBe(false)
+  })
+
+  it("the quick strip offers Draft with no picture wired and leaves it out with one, unless the node is already a draft", () => {
+    __resetSurfaceAvailabilityForTests({ nodes: [], models: [], klingPreview: { draft: true, silent: true } } as never)
+    const control = draftControl("generate-video")
+    const data = { provider, duration: 5, aspectRatio: "16:9" }
+    expect(resolveQuickConfigOptions(control, data, graph("generate-video", data, false)).map((o) => o.value)).toEqual(["full", "draft"])
+    expect(resolveQuickConfigOptions(control, data, graph("generate-video", data, true))).toEqual([])
+    // A wired Character brings a picture too (its Assets handle).
+    const withCharacter = {
+      nodeId: "vid",
+      nodes: [{ id: "maya", type: "character", position: { x: 0, y: 0 }, data: { defaultAssetUrl: "https://cdn.example/maya.png" } }, { id: "vid", type: "generate-video", position: { x: 0, y: 0 }, data }] as never,
+      edges: [{ id: "e2", source: "maya", target: "vid", sourceHandle: "characterRef", targetHandle: "assets" }] as never,
+    }
+    expect(resolveQuickConfigOptions(control, data, withCharacter)).toEqual([])
+    // One with no picture yet brings none: the lever stays.
+    const noPicture = { ...withCharacter, nodes: [{ id: "maya", type: "character", position: { x: 0, y: 0 }, data: {} }, withCharacter.nodes[1]] as never }
+    expect(resolveQuickConfigOptions(control, data, noPicture).map((o) => o.value)).toEqual(["full", "draft"])
+    // A node already set to draft keeps the lever, so it can be turned off.
+    const draft = { ...data, draft: true }
+    expect(resolveQuickConfigOptions(control, draft, graph("generate-video", draft, true)).map((o) => o.value)).toEqual(["full", "draft"])
+  })
+})
+
+describe("klingPreviewPicturesNotUsed: the pictures a Kling 4.5 Preview run leaves out, as the panel says it", () => {
+  it("keeps the frames' seats: nine images in all, the trailing pictures past them are not used", () => {
+    expect(klingPreviewPicturesNotUsed(9, 0)).toBe(0)
+    expect(klingPreviewPicturesNotUsed(11, 0)).toBe(2)
+    expect(klingPreviewPicturesNotUsed(8, 1)).toBe(0)
+    expect(klingPreviewPicturesNotUsed(9, 1)).toBe(1)
+    expect(klingPreviewPicturesNotUsed(9, 2)).toBe(2)
+    expect(klingPreviewPicturesNotUsed(0, 2)).toBe(0)
+  })
 })

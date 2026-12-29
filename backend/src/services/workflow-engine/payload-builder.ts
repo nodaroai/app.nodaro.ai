@@ -110,6 +110,7 @@ import {
   readStringArray,
 } from "./wired-character-refs.js"
 import { aspectRatioForLoraModel } from "../../lib/image-auto-aspect.js"
+import { autoSizeHold } from "../../lib/auto-size-settle.js"
 import {
   effectiveContentModel,
   contentRecipeCreditId,
@@ -158,6 +159,8 @@ import {
   NANO_BANANA_3_UPSCALE_MODEL_ID,
   nanoBanana3UpscaleResolution,
   resolveNormalizedImageGen,
+  estimatedAutoSourceResolution,
+  normalizedImageGenModelId,
   imageFormatInputOf,
   sunoMashupCreditId,
   sunoMaxCreditId,
@@ -2896,6 +2899,9 @@ function buildPayloadOf(
           // A set (Kling Image 4.0), held at its id and settled on the images
           // it stores (lib/image-set-settle.ts reads `setHoldCreditId`).
           ...(imageParams.imageSetCount !== undefined ? { imageSetCount: imageParams.imageSetCount, setHoldCreditId: imageParams.identifier } : {}),
+          // An edit on "auto" held at the larger size settles on the picture it
+          // makes (lib/auto-size-settle.ts reads `autoSizeHoldCreditId`).
+          ...(lora ? {} : autoSizeHold(imageParams.modelId, imageParams.aspectRatio, imageParams.identifier)),
           // Kling Image 4.0's named subjects (some of the references, named).
           ...(generateSubjects.length > 0 ? { imageSubjects: generateSubjects } : {}),
           negativePrompt: result.nativeNegativePrompt,
@@ -2940,21 +2946,29 @@ function buildPayloadOf(
       // A quality left over from another model is dropped, as on the route.
       const boardRunQuality = boardQuality(provider, data.quality)
       // The size it renders at its ratio, priced and sent as the route does.
-      const boardRunResolution = boardResolution(provider, data.aspectRatio, data.resolution)
+      // A model whose "auto" renders the source picture at its own size and is
+      // priced by it (Ideogram 4.6 Dev's edit, which the board does not offer
+      // but a workflow can name): this run reads no picture, so "auto" with a
+      // picture is held at the larger size and settled on the picture it made.
+      const boardRunResolution = estimatedAutoSourceResolution(provider, { aspectRatio: data.aspectRatio, resolution: data.resolution }, refUrls.length, undefined)
+        ?? boardResolution(provider, data.aspectRatio, data.resolution)
+      const boardCreditId = buildCreditModelIdentifier(
+        provider,
+        boardRunQuality,
+        boardRunResolution,
+        undefined,
+        undefined,
+        refUrls?.length ?? 0,
+      )
 
       return {
         jobName: "reference-board",
         queueName: "video-generation",
-        modelIdentifier: buildCreditModelIdentifier(
-          provider,
-          boardRunQuality,
-          boardRunResolution,
-          undefined,
-          undefined,
-          refUrls?.length ?? 0,
-        ),
+        modelIdentifier: boardCreditId,
         payload: {
           jobId,
+          // What the run settles on once its picture exists (lib/auto-size-settle.ts).
+          ...autoSizeHold(normalizedImageGenModelId({ provider, refCount: refUrls.length, swapToI2i: true }), data.aspectRatio, boardCreditId),
           prompt: rawPrompt,
           referenceImageUrls: refUrls,
           provider,
@@ -2991,7 +3005,10 @@ function buildPayloadOf(
           background: data.background as string | undefined,
           ...imageFormatInputOf(data),
         },
-        { sourceImage: buildCtx?.sourceImage, masked: Boolean(resolvedInputs.maskUrl || data.maskUrl) },
+        // This snap prices the run (the id below is built from it): an edit
+        // whose "auto" renders its source image's own size is priced by that
+        // image, as on the route (`pricesRun`).
+        { sourceImage: buildCtx?.sourceImage, masked: Boolean(resolvedInputs.maskUrl || data.maskUrl), pricesRun: true },
       )
       const modMaskConflict = maskFormatConflict({ outputFormat: modParams.outputFormat, maskUrl: resolvedInputs.maskUrl || data.maskUrl })
       if (modMaskConflict) throw new Error(modMaskConflict)
@@ -3184,6 +3201,9 @@ function buildPayloadOf(
           maskUrl: resolvedInputs.maskUrl || (data.maskUrl as string | undefined),
           // The one video the model reads as a reference (its `video_url`).
           ...(modVideoRefs ? { referenceVideoUrls: modVideoRefs } : {}),
+          // An edit on "auto" held at the larger size settles on the picture it
+          // makes (lib/auto-size-settle.ts reads `autoSizeHoldCreditId`).
+          ...autoSizeHold(provider, modParams.aspectRatio, `${provider}:${modParams.resolution}`),
           usageLogId,
         },
       }
@@ -3320,7 +3340,7 @@ function buildPayloadOf(
         hasStartFrame: Boolean(i2vBaseImage),
         // The model's limit, measured on the prompt the mention step below
         // hands the worker.
-        cap: videoPromptCeilingFor(provider, data.negativePrompt, i2vFramesWithReferences),
+        cap: videoPromptCeilingFor(provider, data.negativePrompt, { referenceImages: i2vBaseRefs?.length ?? 0, framesWithReferences: i2vFramesWithReferences }),
         frame: (body) => appendScene3DStillScopingLines(resolveI2vMentions(body).prompt, i2vScene3D),
       })
       const i2vMention = resolveI2vMentions(i2vComposed)
@@ -3368,7 +3388,7 @@ function buildPayloadOf(
         imageUrl: i2vImageUrl,
         endFrameUrl: resolvedInputs.endFrameUrl,
         referenceImageUrls: i2vReferenceImageUrls,
-      }))
+      }), { referencePictures: i2vReferenceImageUrls?.length ?? 0, prompt: i2vPrompt })
       // A named 4K frame (`UHD`, `DCI`) on a model that does not list it is
       // refused before the reservation, never moved to another ratio (decided 2026-12-19).
       const i2vFrameProblem = videoNamedFrameProblem(provider, data.aspectRatio, { nothingCharged: true })
@@ -3521,7 +3541,7 @@ function buildPayloadOf(
         ...readNodeDirectionLevers(data),
         hasStartFrame: false,
         // The model's limit, measured on the prompt the mention step hands the worker.
-        cap: videoPromptCeilingFor(provider, data.negativePrompt),
+        cap: videoPromptCeilingFor(provider, data.negativePrompt, { referenceImages: t2vLeadingRefs?.length ?? 0 }),
         frame: (body) => appendScene3DStillScopingLines(resolveT2vMentions(body).prompt, t2vScene3D),
       })
       const t2vMention = resolveT2vMentions(t2vComposed)
@@ -3537,7 +3557,7 @@ function buildPayloadOf(
       // The pictures it sends (its reference images): a ratio its model renders only from one is judged on them.
       // Its clip's length and sound (a Kling 3.0 multi-shot run's shots): see the i2v note above.
       const t2vClip = kling3NodeSettingsAsRun(provider, data)
-      const t2vNorm = videoGenerationRunNorm(provider, data, videoRequestSendsPicture({ referenceImageUrls: t2vReferenceImageUrls }))
+      const t2vNorm = videoGenerationRunNorm(provider, data, videoRequestSendsPicture({ referenceImageUrls: t2vReferenceImageUrls }), { referencePictures: t2vReferenceImageUrls?.length ?? 0, prompt: t2vPrompt })
       // A named 4K frame (`UHD`, `DCI`) on a model that does not list it is
       // refused before the reservation, never moved to another ratio (decided 2026-12-19).
       const t2vFrameProblem = videoNamedFrameProblem(provider, data.aspectRatio, { nothingCharged: true })
@@ -3837,7 +3857,7 @@ function buildPayloadOf(
         ...gvDirectionLevers,
         hasStartFrame: hasStart,
         // The model's limit, measured on the prompt the mention step hands the worker.
-        cap: videoPromptCeilingFor(resolvedProvider, composeNegative(resolveRefs(data.negativePrompt as string | undefined, refMap), resolvedInputs.negativePrompt) || undefined, gvFramesWithReferences),
+        cap: videoPromptCeilingFor(resolvedProvider, composeNegative(resolveRefs(data.negativePrompt as string | undefined, refMap), resolvedInputs.negativePrompt) || undefined, { referenceImages: gvBaseRefs?.length ?? 0, framesWithReferences: gvFramesWithReferences }),
         frame: (body) => appendScene3DStillScopingLines(resolveGvMentions(body).prompt, gvScene3D),
       })
       const mentionResult = resolveGvMentions(gvComposed)
@@ -3941,7 +3961,7 @@ function buildPayloadOf(
       const gvData = { ...data, duration: gvSel.duration }
       // Its clip's length and sound (a Kling 3.0 multi-shot run's shots): see the i2v note above.
       const gvClip = kling3NodeSettingsAsRun(resolvedProvider, gvData)
-      const gvNorm = videoGenerationRunNorm(resolvedProvider, gvData, videoRequestSendsPicture({ imageUrl, endFrameUrl, referenceImageUrls }))
+      const gvNorm = videoGenerationRunNorm(resolvedProvider, gvData, videoRequestSendsPicture({ imageUrl, endFrameUrl, referenceImageUrls }), { referencePictures: referenceImageUrls?.length ?? 0, prompt: composedPrompt })
       if (gvNorm.adjustments.length > 0) {
         console.warn(
           `[payload-builder] ${node.id} (${resolvedProvider}): ` +

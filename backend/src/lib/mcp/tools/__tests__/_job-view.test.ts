@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest"
-import { completedJobGuidance, jobView, resolveOutputUrl, assetKindOf, outputSizeOf, partialDeliveryGuidance, unchangedResultGuidance } from "../_job-view.js"
+import { completedJobGuidance, jobView, model3dFileWords, resolveOutputUrl, assetKindOf, outputSizeOf, partialDeliveryGuidance, unchangedResultGuidance } from "../_job-view.js"
 
 // Audit 2026-09-06 fix #2 (A-5 / A-12): two job readers, two shapes — `get_job`
 // returned the raw row as text with per-type output keys, `get_asset` a
@@ -316,5 +316,41 @@ describe("jobView — where the deployment hides its provider details", () => {
   it("set: an input whose only allowlisted key was the provider has none to show", () => {
     process.env.HIDE_PROVIDER_DETAILS = "true"
     expect(jobView({ ...failed, input_data: { provider: "veo3.1", workflowId: "wf" } }).input).toBeNull()
+  })
+})
+
+// A 3D model result (decided 2026-12-27) is a file: the envelope gives its
+// download link as outputUrl, names its kind, and says in words what it is.
+describe("jobView — a 3D model result", () => {
+  const file = { modelUrl: "https://r2/models/j.glb", modelFormat: "glb", modelFileName: "model.glb", modelBytes: 13_002_342 }
+  const pack = { modelArchiveUrl: "https://r2/models/j.zip", modelFormat: "obj", modelFileName: "model-obj.zip", modelBytes: 52_428_800 }
+  const row = (output_data: Record<string, unknown>) => ({ id: "11111111-1111-4111-8111-111111111111", status: "completed", progress: 100, job_type: "image-to-3d", output_data, error_message: null, error_hint: null })
+
+  it("gives the model file's link as outputUrl and names the kind", () => {
+    expect(resolveOutputUrl(file)).toBe("https://r2/models/j.glb")
+    expect(assetKindOf(file)).toBe("model3d")
+    const v = jobView(row(file))
+    expect(v.assetKind).toBe("model3d")
+    expect(v.outputUrl).toBe("https://r2/models/j.glb")
+    expect(v.outputData).toMatchObject(file)
+  })
+
+  it("gives the ZIP package's link for a format that is several files", () => {
+    expect(resolveOutputUrl(pack)).toBe("https://r2/models/j.zip")
+    expect(assetKindOf(pack)).toBe("model3d")
+  })
+
+  it("says in words what the file is, its format and size, and that it is a download", () => {
+    expect(model3dFileWords(file)).toBe("3D model: model.glb (GLB, 12.4 MB). outputUrl is its download link: give it to the user as a file to download; it has no picture to show.")
+    expect(model3dFileWords(pack)).toBe("3D model: model-obj.zip (OBJ, 50.0 MB), a ZIP package holding the OBJ model with its material and texture files. outputUrl is its download link: give it to the user as a file to download; it has no picture to show.")
+    expect(completedJobGuidance(file)).toBe(model3dFileWords(file))
+    expect(jobView(row(file)).guidance).toBe(model3dFileWords(file))
+  })
+
+  it("says nothing of the kind for any other output, or a model output that names no file", () => {
+    expect(model3dFileWords({ imageUrl: "https://r2/x.png" })).toBeUndefined()
+    expect(model3dFileWords({ modelFormat: "glb" })).toBeUndefined()
+    expect(assetKindOf({ modelFormat: "glb" })).toBeNull()
+    expect(completedJobGuidance({ imageUrl: "https://r2/x.png" })).toBeUndefined()
   })
 })

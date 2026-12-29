@@ -170,6 +170,8 @@ const RUN_MODEL_EXEMPT: Readonly<Record<string, string>> = {
   "POST /v1/split-into-layers": OUTSIDE_CATALOG,
   // KIE's nano-banana-3-segment, which has no catalog entry.
   "POST /v1/segment-objects": OUTSIDE_CATALOG,
+  // KIE's Seed3D 3.0 image to 3D, which has no catalog entry.
+  "POST /v1/image-to-3d": OUTSIDE_CATALOG,
   "POST /v1/voice-remix": OUTSIDE_CATALOG,
   "POST /v1/speech-to-video": OUTSIDE_CATALOG,
   "POST /v1/ai-avatar": OUTSIDE_CATALOG,

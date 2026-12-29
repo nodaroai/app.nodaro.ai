@@ -52,8 +52,10 @@ describe("the route lane", () => {
     // from its jobs; only the trained-character hint drop runs before it. The
     // video reference check reads the body that runs, after the direction is
     // folded and before the guard: decided 2026-12-23.)
+    // The guard's own pre-pricing step stores the picture a run follows the
+    // size of, on that same body: decided 2026-12-27.
     expect(route).toMatch(
-      /preHandler:\s*\[\s*(?:ignoreWithheldTrainedCharacterHint\s*,\s*)?replayImageBatch\s*,\s*applyGenerateImagePreset\s*,\s*userDirectionPreHandler\s*,\s*(?:\/\/[^\n]*\n\s*)?refuseUnusableVideoReference\s*,\s*creditGuard\(resolveImageCreditIdentifier, \{ batchIdentifiers: resolveImageBatchCreditIdentifiers, runModel: resolveImageRunModel \}\)\s*,?\s*\]/,
+      /preHandler:\s*\[\s*(?:ignoreWithheldTrainedCharacterHint\s*,\s*)?replayImageBatch\s*,\s*applyGenerateImagePreset\s*,\s*userDirectionPreHandler\s*,\s*(?:\/\/[^\n]*\n\s*)?refuseUnusableVideoReference\s*,\s*creditGuard\(resolveImageCreditIdentifier, \{\s*batchIdentifiers: resolveImageBatchCreditIdentifiers,\s*runModel: resolveImageRunModel,[\s\S]*?beforePricing: prepareGenerateImageAutoSources,?\s*\}\)\s*,?\s*\]/,
     )
   })
 

@@ -3629,6 +3629,7 @@ const handleVoicedVideo: HandlerFn = async function handleVoicedVideo(job, ctx) 
           provider,
           negativePrompt: d.negativePrompt,
           framesWithReferences: requestSendsFramesWithReferences({ provider, imageUrl: d.imageUrl, endFrameUrl, referenceImageUrls: d.referenceImageUrls }),
+          referenceImages: d.referenceImageUrls?.length ?? 0,
         })
       : (d.prompt ?? "")
     // With its sound on, as the route priced the run (`voicedRequestAsRun`).

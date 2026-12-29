@@ -77,8 +77,8 @@ export async function pipelineGenerateImage(
 
   // The id the run is priced on: a model priced per input image (GPT Image 2.6,
   // MiniMax H3 Image, Seedream 5.5) pays for the references it is sent, and
-  // FLUX 3 Klein is priced on the edit id it runs on when any is sent; every
-  // other model is its own id.
+  // FLUX 3 Klein and Ideogram 4.6 Dev are priced on the edit id they run on
+  // when any is sent, at their default size; every other model is its own id.
   const creditIdentifier = priceReadsInputImages(modelIdentifier)
     ? buildCreditModelIdentifier(modelIdentifier, undefined, undefined, undefined, undefined, referenceImageUrls?.length ?? 0)
     : modelIdentifier

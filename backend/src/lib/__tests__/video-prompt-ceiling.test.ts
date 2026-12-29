@@ -6,6 +6,7 @@ import {
   videoNegativeSuffix,
 } from "@nodaro/shared/models"
 import { appendToVideoPrompt, effectiveVideoPromptCeiling } from "../video-prompt-ceiling.js"
+import { videoPromptCeilingFor } from "@nodaro/prompts/assembly"
 
 /**
  * The helper exists to keep the direction-fold truncation warning honest. Its
@@ -94,9 +95,42 @@ describe("appendToVideoPrompt — a text the run cannot do without is never what
     expect(out.length).toBeGreaterThan(max - 5)
   })
 
+  it("a run with a shorter limit beside its reference images keeps the text within that one", () => {
+    const provider = "kling-4-5-preview"
+    const out = appendToVideoPrompt("a".repeat(25_000), "\n\n", LINE, { provider, referenceImages: 2 })
+    expect(out.endsWith(`a\n\n${LINE}`)).toBe(true)
+    expect(out).toHaveLength(effectiveVideoPromptCeiling(provider, undefined, { referenceImages: 2 }))
+    expect(appendToVideoPrompt("a".repeat(25_000), "\n\n", LINE, { provider })).toHaveLength(25_002 + LINE.length)
+  })
+
   it("leaves a run made apart whole, and a text with no room of its own to the limit", () => {
     const long = "a".repeat(9000)
     expect(appendToVideoPrompt(long, "\n", LINE, { provider: "kling-3-omni", framesWithReferences: true })).toBe(`${long}\n${LINE}`)
     expect(appendToVideoPrompt("a cat", "\n", long, { provider: "minimax" })).toBe(`a cat\n${long}`)
+  })
+})
+
+describe("the ceiling of the run that will be sent", () => {
+  const MODEL = "kling-4-5-preview"
+  it("a run with reference pictures is sized to its own request, less the widest frame sentence", () => {
+    const own = effectiveVideoPromptCeiling(MODEL, undefined)
+    const run = effectiveVideoPromptCeiling(MODEL, undefined, { referenceImages: 2 })
+    expect(own).toBe(30000)
+    expect(run).toBeLessThan(20000)
+    // Room for the sentence naming a start and an end frame, and the join before it.
+    expect(20000 - run).toBeGreaterThan(40)
+    expect(20000 - run).toBeLessThan(400)
+    // No picture: the model's own cap; the run is the same as no run.
+    expect(effectiveVideoPromptCeiling(MODEL, undefined, { referenceImages: 0 })).toBe(own)
+    expect(videoPromptCeilingFor(MODEL, undefined, { referenceImages: 2 })).toBe(run)
+  })
+  it("a run made apart keeps the limit and the negative field of its own, however many pictures it sends", () => {
+    const apart = { referenceImages: 2, framesWithReferences: true }
+    expect(effectiveVideoPromptCeiling("kling-3-omni", "blurry", apart)).toBe(getMaxVideoPromptChars("kling-3-omni", true))
+    expect(effectiveVideoPromptCeiling("kling-3-omni", undefined, { referenceImages: 2 })).toBe(getMaxVideoPromptChars("kling-3-omni"))
+  })
+  it("a model whose limit does not follow its pictures answers as before", () => {
+    expect(effectiveVideoPromptCeiling("seedance-2", undefined, { referenceImages: 4 })).toBe(effectiveVideoPromptCeiling("seedance-2", undefined))
+    expect(effectiveVideoPromptCeiling("seedance-2", "blurry", { referenceImages: 4 })).toBe(effectiveVideoPromptCeiling("seedance-2", "blurry"))
   })
 })

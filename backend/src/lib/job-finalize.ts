@@ -1,5 +1,6 @@
 import { RENDER_NODE_TYPE_IDS } from "@nodaro/shared/nodes"
 import { imageSetSettledBase } from "./image-set-settle.js"
+import { autoSizeSettledBase } from "./auto-size-settle.js"
 import { supabase } from "./supabase.js"
 import { uploadToR2 } from "./storage.js"
 import { storedVideoFields, uploadChargedVideoUrls, type StoredVideo } from "./video-result-store.js"
@@ -27,7 +28,9 @@ import { grokSourceOutputFields, type JobTaskRow } from "./grok-source-record.js
 // @registry-enumerates NOT_GENERIC_RECOVERABLE carries every node unit with the "finalize:own-writer" capability
 import { UNIT_NODE_DESCRIPTORS } from "./unit-descriptors.js"
 import { composeSet, unitsWith } from "./unit-compose.js"
-import { AUDIO_TYPES, IMAGE_TYPES, VIDEO_TYPES, type FinalizeJobType, type ProviderFinalizeResult } from "./job-finalize-types.js"
+import { AUDIO_TYPES, IMAGE_TYPES, MODEL3D_TYPES, VIDEO_TYPES, type FinalizeJobType, type ProviderFinalizeResult } from "./job-finalize-types.js"
+import { storeModel3dPackage } from "./model3d-store.js"
+import type { Model3dFormat } from "@nodaro/shared/media"
 import { assertExtraImageSets, libraryImagesOf, storeExtraImageSets, storeWithAttempts, type DroppedExtraImages, type ExtraImageSet, type StoredExtraImages } from "./job-finalize-store.js"
 import { isRoutedJobRow } from "./video-route-ledger.js"
 import { ROUTED_RESULT_NOT_STORED_MESSAGE, ranOnAlternateRoute, withOwnLinksOnly } from "./routed-output-links.js"
@@ -35,7 +38,7 @@ import { DeterministicJobError } from "./deterministic-job-error.js"
 import { DISCARD_AFTER_MISSED_BLOCK, DISCARD_STATUSES, discardUnfinishedStores, storeLedger } from "./job-finalize-discard.js"
 
 // The job types, the provider result and the extra-image declarations live in their own modules; callers import them from here.
-export { AUDIO_JOB_TYPES, FINALIZE_JOB_TYPES, IMAGE_JOB_TYPES, VIDEO_JOB_TYPES, isFinalizeJobType, type FinalizeJobType, type ProviderFinalizeResult } from "./job-finalize-types.js"
+export { AUDIO_JOB_TYPES, FINALIZE_JOB_TYPES, IMAGE_JOB_TYPES, MODEL3D_JOB_TYPES, VIDEO_JOB_TYPES, isFinalizeJobType, type FinalizeJobType, type ProviderFinalizeResult } from "./job-finalize-types.js"
 export { EXTRA_IMAGE_UPLOAD_CONCURRENCY, type DroppedExtraImages, type ExtraImageSet, type StoredExtraImages } from "./job-finalize-store.js"
 
 /**
@@ -410,6 +413,15 @@ export interface FinalizeInput {
    *  `mediaUrl` (refused): a url alone would drop the original
    *  (decided 2026-11-22). Absent: finalize stores `result.url` itself. */
   video?: StoredVideo
+  /** A 3D model job (`jobType: "model-3d"`, decided 2026-12-27): the file
+   *  format the run asked for. `result.url` is the provider's temporary link
+   *  to its ZIP package; finalize streams it to disk, holds it to the format's
+   *  documented layout and its caps, and stores the model file — or, for a
+   *  format that is several files, the package — under `models/<job id>`
+   *  (lib/model3d-store.ts). Required for a model job, refused for any other.
+   *  A model that cannot be stored fails the run as a plain (refunded) error:
+   *  nothing was delivered. */
+  model?: { readonly format: Model3dFormat }
   /** Extra fields merged into `output_data` (e.g., `thumbnailUrl`,
    *  provider-meta extras). Useful for video handlers that need to record
    *  a thumbnail alongside the main URL. A function is handed the stored URLs
@@ -530,6 +542,13 @@ export async function finalizeJobWithMedia(
     throw new Error(`[job-finalize] ${jobType}: \`video\` is for a video job`)
   }
 
+  if (MODEL3D_TYPES.has(jobType) !== (input.model !== undefined)) {
+    throw new Error(`[job-finalize] ${jobType}: \`model\` (the file format) is for a 3D model job, and every 3D model job passes it`)
+  }
+  if (MODEL3D_TYPES.has(jobType) && input.mediaUrl !== undefined) {
+    throw new Error(`[job-finalize] ${jobType}: pass the provider's package as result.url, not mediaUrl`)
+  }
+
   assertExtraImageSets(jobType, input.extraImageSets)
 
   // 1. Load job row (the shape we need for upload / asset / reopen).
@@ -588,6 +607,8 @@ export async function finalizeJobWithMedia(
   let meteredBaseCredits: number | undefined
   // How many images an image job stored (its result and its variants): what a set settles on.
   let imagesStored = 0
+  // The image job's own result as stored: what an edit on "auto" held at the larger size settles on.
+  let firstImageStored: string | undefined
   // Every object THIS finalize stored, as each store lands — what it deletes
   // again if it does not complete the job (lib/job-finalize-discard.ts).
   const ledger = storeLedger()
@@ -602,7 +623,7 @@ export async function finalizeJobWithMedia(
   }
   const attempts = input.storeAttempts ?? 1
   // The output key the result itself is recorded in (`imageUrl`, `videoUrl` or `audioUrl`).
-  let mainMediaKey: "imageUrl" | "videoUrl" | "audioUrl" | undefined
+  let mainMediaKey: "imageUrl" | "videoUrl" | "audioUrl" | "modelUrl" | "modelArchiveUrl" | undefined
   // A finalize that will not complete the job. On a row that already went
   // terminal without a completion (cancelled or failed while we stored),
   // nothing will ever name what this finalize stored: delete it and give its
@@ -645,6 +666,7 @@ export async function finalizeJobWithMedia(
       ledger.add(...stored.urls, ...(stored.thumbnailUrl !== undefined ? [stored.thumbnailUrl] : []))
       undeliveredImages = stored.undelivered
       imagesStored = stored.urls.length
+      firstImageStored = stored.urls[0]
       outputData = {
         ...buildImageOutputData(result as Parameters<typeof buildImageOutputData>[0], stored.urls),
         imageMimeType: stored.mimeType,
@@ -663,6 +685,7 @@ export async function finalizeJobWithMedia(
       ))
       ledger.add(...r2Urls)
       imagesStored = r2Urls.length
+      firstImageStored = r2Urls[0]
       outputData = buildImageOutputData(
         result as Parameters<typeof buildImageOutputData>[0],
         r2Urls,
@@ -701,13 +724,23 @@ export async function finalizeJobWithMedia(
         : await runPostProcessing(() => uploadToR2(result.url, jobId, "audio", job.user_id ?? undefined))
       if (input.mediaUrl === undefined) ledger.add(r2Url)
       outputData = { audioUrl: r2Url }
+    } else if (MODEL3D_TYPES.has(jobType) && input.model !== undefined) {
+      // A 3D model: the provider's package streamed to disk, judged, and the
+      // model file (or the whole package) stored. Deliberately NOT tagged
+      // post-processing: a model that cannot be stored delivered nothing, so
+      // the run fails as a plain error and is refunded; a package that is not
+      // what it should be fails for good (DeterministicJobError).
+      const stored = await storeModel3dPackage({ sourceUrl: result.url, jobId, userId: job.user_id ?? undefined, format: input.model.format })
+      ledger.add(stored.url)
+      outputData = { ...stored.output }
     } else {
       throw new Error(`[job-finalize] unknown jobType: ${jobType}`)
     }
     // The result's stored URL, as written to output_data above — what a
     // caller's extra fields may name (each layer's data names its base).
-    const resultUrl = String(outputData.imageUrl ?? outputData.videoUrl ?? outputData.audioUrl)
-    mainMediaKey = outputData.imageUrl !== undefined ? "imageUrl" : outputData.videoUrl !== undefined ? "videoUrl" : "audioUrl"
+    const resultUrl = String(outputData.imageUrl ?? outputData.videoUrl ?? outputData.audioUrl ?? outputData.modelUrl ?? outputData.modelArchiveUrl)
+    mainMediaKey = outputData.imageUrl !== undefined ? "imageUrl" : outputData.videoUrl !== undefined ? "videoUrl"
+      : outputData.audioUrl !== undefined ? "audioUrl" : outputData.modelUrl !== undefined ? "modelUrl" : "modelArchiveUrl"
     // Extra images beside the result (an image job only — refused above
     // otherwise): stored inside the claim, so a failure releases it below.
     const sets = input.extraImageSets ?? []
@@ -800,10 +833,13 @@ export async function finalizeJobWithMedia(
     // Named only when there is one: a held row is approved by whichever release is live.
     ...((input.voicedAudioAddonRefundCredits ?? 0) > 0 && { voicedAudioAddonRefundCredits: input.voicedAudioAddonRefundCredits }),
     // A handler's own measure wins; a GPT Image 2.6 Auto run settles on KIE's
-    // bill; a set that returned fewer images than it asked, on those it stored.
+    // bill; a set that returned fewer images than it asked, on those it stored;
+    // an edit on "auto" billed by the pixels it rendered, on its picture.
     meteredBaseCredits: meteredBaseCredits
       ?? await gptImage26AutoSettledBase(result.autoQualityKieCredits)
-      ?? await imageSetSettledBase(job.input_data, imagesStored),
+      ?? await imageSetSettledBase(job.input_data, imagesStored)
+      // An edit on "auto" held at the larger size, on the picture it stored.
+      ?? await autoSizeSettledBase(job.input_data, firstImageStored, result.renderedSizeTier),
   }
   // A plugin's engine child that asked to stay HELD after it completes
   // (deferred-child-settlement.ts): the replay and the figure it will cost are

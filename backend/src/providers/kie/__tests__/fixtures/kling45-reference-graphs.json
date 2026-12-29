@@ -1,0 +1,445 @@
+{
+  "urls": {
+    "start": "https://media.example.test/start.png",
+    "end": "https://media.example.test/end.png",
+    "character": "https://media.example.test/maya.png",
+    "location": "https://media.example.test/old-library.png",
+    "references": [
+      "https://media.example.test/r1.png",
+      "https://media.example.test/r2.png",
+      "https://media.example.test/r3.png",
+      "https://media.example.test/r4.png",
+      "https://media.example.test/r5.png",
+      "https://media.example.test/r6.png",
+      "https://media.example.test/r7.png",
+      "https://media.example.test/r8.png",
+      "https://media.example.test/r9.png"
+    ]
+  },
+  "graphs": [
+    {
+      "name": "a start frame alone",
+      "node": "generate-video",
+      "start": true,
+      "end": false,
+      "references": 0,
+      "character": false,
+      "location": false,
+      "prompt": "a slow push-in",
+      "expect": {
+        "lane": "image",
+        "startFrame": "https://media.example.test/start.png",
+        "endFrame": null,
+        "referenceImages": []
+      }
+    },
+    {
+      "name": "a start frame beside 2 reference pictures",
+      "node": "generate-video",
+      "start": true,
+      "end": false,
+      "references": 2,
+      "character": false,
+      "location": false,
+      "prompt": "a slow push-in",
+      "expect": {
+        "lane": "image",
+        "startFrame": "https://media.example.test/start.png",
+        "endFrame": null,
+        "referenceImages": [
+          "https://media.example.test/r1.png",
+          "https://media.example.test/r2.png"
+        ]
+      }
+    },
+    {
+      "name": "a start and an end frame beside 1 reference picture",
+      "node": "generate-video",
+      "start": true,
+      "end": true,
+      "references": 1,
+      "character": false,
+      "location": false,
+      "prompt": "a slow push-in",
+      "expect": {
+        "lane": "image",
+        "startFrame": "https://media.example.test/start.png",
+        "endFrame": "https://media.example.test/end.png",
+        "referenceImages": [
+          "https://media.example.test/r1.png"
+        ]
+      }
+    },
+    {
+      "name": "a start frame beside a Character",
+      "node": "generate-video",
+      "start": true,
+      "end": false,
+      "references": 0,
+      "character": true,
+      "location": false,
+      "prompt": "a slow push-in",
+      "expect": {
+        "lane": "image",
+        "startFrame": "https://media.example.test/start.png",
+        "endFrame": null,
+        "referenceImages": [
+          "https://media.example.test/maya.png"
+        ]
+      }
+    },
+    {
+      "name": "a start frame alone",
+      "node": "image-to-video",
+      "start": true,
+      "end": false,
+      "references": 0,
+      "character": false,
+      "location": false,
+      "prompt": "a slow push-in",
+      "expect": {
+        "lane": "image",
+        "startFrame": "https://media.example.test/start.png",
+        "endFrame": null,
+        "referenceImages": []
+      }
+    },
+    {
+      "name": "a start frame beside 2 reference pictures",
+      "node": "image-to-video",
+      "start": true,
+      "end": false,
+      "references": 2,
+      "character": false,
+      "location": false,
+      "prompt": "a slow push-in",
+      "expect": {
+        "lane": "image",
+        "startFrame": "https://media.example.test/start.png",
+        "endFrame": null,
+        "referenceImages": [
+          "https://media.example.test/r1.png",
+          "https://media.example.test/r2.png"
+        ]
+      }
+    },
+    {
+      "name": "a start and an end frame beside 1 reference picture",
+      "node": "image-to-video",
+      "start": true,
+      "end": true,
+      "references": 1,
+      "character": false,
+      "location": false,
+      "prompt": "a slow push-in",
+      "expect": {
+        "lane": "image",
+        "startFrame": "https://media.example.test/start.png",
+        "endFrame": "https://media.example.test/end.png",
+        "referenceImages": [
+          "https://media.example.test/r1.png"
+        ]
+      }
+    },
+    {
+      "name": "a start frame beside a Character",
+      "node": "image-to-video",
+      "start": true,
+      "end": false,
+      "references": 0,
+      "character": true,
+      "location": false,
+      "prompt": "a slow push-in",
+      "expect": {
+        "lane": "image",
+        "startFrame": "https://media.example.test/start.png",
+        "endFrame": null,
+        "referenceImages": [
+          "https://media.example.test/maya.png"
+        ]
+      }
+    },
+    {
+      "name": "3 reference pictures alone",
+      "node": "generate-video",
+      "start": false,
+      "end": false,
+      "references": 3,
+      "character": false,
+      "location": false,
+      "prompt": "a slow push-in",
+      "expect": {
+        "lane": "text",
+        "startFrame": null,
+        "endFrame": null,
+        "referenceImages": [
+          "https://media.example.test/r1.png",
+          "https://media.example.test/r2.png",
+          "https://media.example.test/r3.png"
+        ]
+      }
+    },
+    {
+      "name": "a Character alone",
+      "node": "generate-video",
+      "start": false,
+      "end": false,
+      "references": 0,
+      "character": true,
+      "location": false,
+      "prompt": "a slow push-in",
+      "expect": {
+        "lane": "text",
+        "startFrame": null,
+        "endFrame": null,
+        "referenceImages": [
+          "https://media.example.test/maya.png"
+        ]
+      }
+    },
+    {
+      "name": "a Location alone",
+      "node": "generate-video",
+      "start": false,
+      "end": false,
+      "references": 0,
+      "character": false,
+      "location": true,
+      "prompt": "a slow push-in",
+      "expect": {
+        "lane": "text",
+        "startFrame": null,
+        "endFrame": null,
+        "referenceImages": [
+          "https://media.example.test/old-library.png"
+        ]
+      }
+    },
+    {
+      "name": "a Character and a Location",
+      "node": "generate-video",
+      "start": false,
+      "end": false,
+      "references": 0,
+      "character": true,
+      "location": true,
+      "prompt": "a slow push-in",
+      "expect": {
+        "lane": "text",
+        "startFrame": null,
+        "endFrame": null,
+        "referenceImages": [
+          "https://media.example.test/maya.png",
+          "https://media.example.test/old-library.png"
+        ]
+      }
+    },
+    {
+      "name": "a Character beside 1 reference picture",
+      "node": "generate-video",
+      "start": false,
+      "end": false,
+      "references": 1,
+      "character": true,
+      "location": false,
+      "prompt": "a slow push-in",
+      "expect": {
+        "lane": "text",
+        "startFrame": null,
+        "endFrame": null,
+        "referenceImages": [
+          "https://media.example.test/r1.png",
+          "https://media.example.test/maya.png"
+        ]
+      }
+    },
+    {
+      "name": "3 reference pictures alone",
+      "node": "image-to-video",
+      "start": false,
+      "end": false,
+      "references": 3,
+      "character": false,
+      "location": false,
+      "prompt": "a slow push-in",
+      "expect": {
+        "lane": "image",
+        "startFrame": null,
+        "endFrame": null,
+        "referenceImages": [
+          "https://media.example.test/r1.png",
+          "https://media.example.test/r2.png",
+          "https://media.example.test/r3.png"
+        ]
+      }
+    },
+    {
+      "name": "a Character alone",
+      "node": "image-to-video",
+      "start": false,
+      "end": false,
+      "references": 0,
+      "character": true,
+      "location": false,
+      "prompt": "a slow push-in",
+      "expect": {
+        "lane": "image",
+        "startFrame": "https://media.example.test/maya.png",
+        "endFrame": null,
+        "referenceImages": [
+          "https://media.example.test/maya.png"
+        ]
+      }
+    },
+    {
+      "name": "a Location alone",
+      "node": "image-to-video",
+      "start": false,
+      "end": false,
+      "references": 0,
+      "character": false,
+      "location": true,
+      "prompt": "a slow push-in",
+      "expect": {
+        "lane": "image",
+        "startFrame": "https://media.example.test/old-library.png",
+        "endFrame": null,
+        "referenceImages": [
+          "https://media.example.test/old-library.png"
+        ]
+      }
+    },
+    {
+      "name": "a Character and a Location",
+      "node": "image-to-video",
+      "start": false,
+      "end": false,
+      "references": 0,
+      "character": true,
+      "location": true,
+      "prompt": "a slow push-in",
+      "expect": {
+        "lane": "image",
+        "startFrame": "https://media.example.test/maya.png",
+        "endFrame": null,
+        "referenceImages": [
+          "https://media.example.test/maya.png",
+          "https://media.example.test/old-library.png"
+        ]
+      }
+    },
+    {
+      "name": "a Character beside 1 reference picture",
+      "node": "image-to-video",
+      "start": false,
+      "end": false,
+      "references": 1,
+      "character": true,
+      "location": false,
+      "prompt": "a slow push-in",
+      "expect": {
+        "lane": "image",
+        "startFrame": "https://media.example.test/maya.png",
+        "endFrame": null,
+        "referenceImages": [
+          "https://media.example.test/r1.png",
+          "https://media.example.test/maya.png"
+        ]
+      }
+    },
+    {
+      "name": "3 reference pictures alone",
+      "node": "text-to-video",
+      "start": false,
+      "end": false,
+      "references": 3,
+      "character": false,
+      "location": false,
+      "prompt": "a slow push-in",
+      "expect": {
+        "lane": "text",
+        "startFrame": null,
+        "endFrame": null,
+        "referenceImages": [
+          "https://media.example.test/r1.png",
+          "https://media.example.test/r2.png",
+          "https://media.example.test/r3.png"
+        ]
+      }
+    },
+    {
+      "name": "a Character alone",
+      "node": "text-to-video",
+      "start": false,
+      "end": false,
+      "references": 0,
+      "character": true,
+      "location": false,
+      "prompt": "a slow push-in",
+      "expect": {
+        "lane": "text",
+        "startFrame": null,
+        "endFrame": null,
+        "referenceImages": [
+          "https://media.example.test/maya.png"
+        ]
+      }
+    },
+    {
+      "name": "a Location alone",
+      "node": "text-to-video",
+      "start": false,
+      "end": false,
+      "references": 0,
+      "character": false,
+      "location": true,
+      "prompt": "a slow push-in",
+      "expect": {
+        "lane": "text",
+        "startFrame": null,
+        "endFrame": null,
+        "referenceImages": [
+          "https://media.example.test/old-library.png"
+        ]
+      }
+    },
+    {
+      "name": "a Character and a Location",
+      "node": "text-to-video",
+      "start": false,
+      "end": false,
+      "references": 0,
+      "character": true,
+      "location": true,
+      "prompt": "a slow push-in",
+      "expect": {
+        "lane": "text",
+        "startFrame": null,
+        "endFrame": null,
+        "referenceImages": [
+          "https://media.example.test/maya.png",
+          "https://media.example.test/old-library.png"
+        ]
+      }
+    },
+    {
+      "name": "a Character beside 1 reference picture",
+      "node": "text-to-video",
+      "start": false,
+      "end": false,
+      "references": 1,
+      "character": true,
+      "location": false,
+      "prompt": "a slow push-in",
+      "expect": {
+        "lane": "text",
+        "startFrame": null,
+        "endFrame": null,
+        "referenceImages": [
+          "https://media.example.test/r1.png",
+          "https://media.example.test/maya.png"
+        ]
+      }
+    }
+  ]
+}

@@ -15,16 +15,26 @@
  *     charge joins that row's.
  *
  * The delete reads these facts off the deleted rows in its own transaction
- * (migration 799 answers `LIBRARY_FILING_OUTPUT_FIELDS` of each output, held
- * equal to this list by a test), so the rule here is the only one.
+ * (migration 799's function, as migration 999020 last defined it, answers
+ * `LIBRARY_FILING_OUTPUT_FIELDS` of each output, held equal to this list by a
+ * test), so the rule here is the only one.
  */
 import { COMPANION_LIST_FIELDS, COMPANION_OUTPUT_FIELDS, companionOutputUrls } from "./asset-companions.js"
 
+/** The kind of Library row a filed output field makes (`assets.type`). */
+export type LibraryMediaType = "image" | "video" | "audio" | "model3d"
+
 /** The output fields filed as Library items, with the row each makes. */
-export const LIBRARY_MEDIA_FIELDS: ReadonlyArray<{ readonly key: string; readonly type: "image" | "video" | "audio"; readonly mime: string }> = [
+export const LIBRARY_MEDIA_FIELDS: ReadonlyArray<{ readonly key: string; readonly type: LibraryMediaType; readonly mime: string }> = [
   { key: "imageUrl", type: "image", mime: "image/png" },
   { key: "videoUrl", type: "video", mime: "video/mp4" },
   { key: "audioUrl", type: "audio", mime: "audio/mpeg" },
+  // A 3D model result (decided 2026-12-27): the model file, or the ZIP package
+  // of a format that is several files — a job's output names exactly one. The
+  // row's content type is the format's own (`model3dContentType`), read off
+  // `output_data.modelFormat`; these are the fallbacks.
+  { key: "modelUrl", type: "model3d", mime: "model/gltf-binary" },
+  { key: "modelArchiveUrl", type: "model3d", mime: "application/zip" },
 ]
 
 /** Every top-level output field the filing reads: what the delete answers of a deleted job's output. */
@@ -43,10 +53,10 @@ export const LIBRARY_FILING_OUTPUT_FIELDS: readonly string[] = [
  * beside it are the job's files, not Library items). Undefined when the job
  * says nothing the Library files: every media field is filed, as before.
  */
-export function libraryMediaOf(output: Record<string, unknown>): ReadonlySet<"image" | "video" | "audio"> | undefined {
+export function libraryMediaOf(output: Record<string, unknown>): ReadonlySet<LibraryMediaType> | undefined {
   const raw = output.libraryMedia
   if (!Array.isArray(raw)) return undefined
-  const kinds = raw.filter((k): k is "image" | "video" | "audio" => k === "image" || k === "video" || k === "audio")
+  const kinds = raw.filter((k): k is LibraryMediaType => k === "image" || k === "video" || k === "audio" || k === "model3d")
   return kinds.length > 0 ? new Set(kinds) : undefined
 }
 
@@ -79,8 +89,11 @@ export function libraryChargedUrls(output: unknown, job: { readonly completed: b
     const url = o[key]
     if (typeof url !== "string" || !url) continue
     out.add(url)
-    for (const companion of companionOutputUrls(o, type)) out.add(companion)
+    if (type !== "model3d") for (const companion of companionOutputUrls(o, type)) out.add(companion)
   }
   for (const image of libraryImagesOf(o)) out.add(image.url)
   return out
 }
+
+/** The longest Library filename stem made from an image's name, in characters (`libraryFileStem`, workers/shared.ts). */
+export const LIBRARY_FILE_STEM_MAX = 100

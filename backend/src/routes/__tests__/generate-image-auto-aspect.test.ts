@@ -369,6 +369,10 @@ describe("no provider receives 'auto' it cannot take (every Generate Image model
     })
 
     it(`${provider}: a photo that cannot be read → today's snapped ratio`, async () => {
+      // A model whose edit on "auto" returns its source at the source's own
+      // size stores the photo first and refuses one it cannot read, before
+      // anything is held (decided 2026-12-27; its own tests cover it).
+      if (MODEL_CATALOG[normalizedImageGenModelId({ provider, refCount: 1, swapToI2i: true })]?.autoRendersSourceSize) return
       const { queued } = await post({ provider, referenceImageUrls: [MISSING], aspectRatio: "auto" })
       // The reference moves the run onto the edit model: "auto" is sent only
       // where that model takes it natively (Seedream 5.5's edit, whose own

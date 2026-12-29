@@ -41,8 +41,10 @@ import {
   type RouteChoiceWiring,
   type RouteChoiceWiringEdge,
   type RouteHiddenChoices,
+  routeTakesReferencePictures,
 } from "@nodaro/render-rules"
 import { seedanceDraftFinalizeResolutionOf } from "@nodaro/shared/model-catalog"
+import { VIDEO_REF_LIMITS_BY_PROVIDER, countVideoReferencePictureWires } from "@nodaro/shared/models"
 import { klingPreviewOffered, routeHiddenChoicesOf, seedanceDraftFinish4kMaxSec, seedanceDraftFinish4kWithheld } from "./surface-availability"
 import { videoSoundOn } from "./video-sound"
 
@@ -155,6 +157,49 @@ export function routeChoiceRowLock(
   if (!isRouteChoiceHidden(hidden, setting, value)) return null
   const key = routeChoiceKey(setting, value)
   return key !== undefined && key === routeChoiceKey(setting, stored) ? unavailableText : HIDDEN_ROUTE_ROW
+}
+
+/**
+ * Whether Kling 4.5 Preview's Draft and silent levers are offered beside
+ * `referenceImages` wired reference pictures. Both exist only through the
+ * route, and a run with pictures is never the route's for this model
+ * (`routeTakesReferencePictures`, decided 2026-12-27), so with any picture
+ * wired neither is offered; the server refuses a request that asks anyway.
+ */
+/**
+ * How many wires bring a Kling 4.5 Preview node a reference picture, from the
+ * handles its sources are wired into: its reference handles, and each
+ * Character, Location, Object or Creature on its Assets handle that carries a
+ * picture (`countVideoReferencePictureWires`, the count the server's estimate
+ * takes too). What the Draft and silent levers and the prompt counter read.
+ */
+export function klingPreviewPictureWires(
+  wires: ReadonlyArray<{ readonly id?: string; readonly source?: string | null; readonly targetHandle?: string | null; readonly nodeData?: unknown }>,
+  nodes?: ReadonlyArray<{ readonly id?: string; readonly data?: unknown }>,
+): number {
+  // A panel's wires carry their source node's data (`id`, `nodeData`); a graph reader passes its edges and `nodes`.
+  // Either way an asset with no picture yet is not counted: the run attaches nothing for it.
+  // Per wire, not per id: two of a panel's wires can share the id they were drawn from.
+  const edges = wires.map((w, i) => ({ source: nodes ? w.source : `wire-${i}`, target: "node", targetHandle: w.targetHandle }))
+  const graph = nodes ?? wires.map((w, i) => ({ id: `wire-${i}`, data: w.nodeData }))
+  return countVideoReferencePictureWires("kling-4-5-preview", edges, "node", graph)
+}
+
+/** The most images a Kling 4.5 Preview run sends, its frames included. */
+export const KLING_PREVIEW_MAX_IMAGES = VIDEO_REF_LIMITS_BY_PROVIDER["kling-4-5-preview"]?.images ?? 9
+
+/**
+ * How many of a Kling 4.5 Preview node's reference pictures its run leaves
+ * out: the frames keep their seats, so the trailing pictures past the rest of
+ * the limit are not used (the request builder's own rule). What the panel says
+ * before the run.
+ */
+export function klingPreviewPicturesNotUsed(referenceImages: number, frames: number): number {
+  return Math.max(0, referenceImages - Math.max(0, KLING_PREVIEW_MAX_IMAGES - frames))
+}
+
+export function klingPreviewLeversOffered(referenceImages: number): boolean {
+  return referenceImages === 0 || routeTakesReferencePictures("kling-4-5-preview")
 }
 
 /**
