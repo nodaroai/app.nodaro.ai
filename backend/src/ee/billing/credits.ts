@@ -9851,8 +9851,9 @@ const tellInto = (told: ToldOfNodes): ListingTally => (nodeId, part, fixed, perM
 /**
  * What a further item of each List the app's user fills adds to the listing
  * (decided 2026-10-07): the saved items are in its parts; each further one is
- * priced as the difference it makes, at the counts `furtherItemsIn` reads it
- * at, of which the listing names the largest. Only the nodes that may read the
+ * priced at the runs it adds, each at the dearest that a further row can make, or
+ * at the difference it makes where that is more, at the counts `furtherItemsIn`
+ * reads it at, of which the listing names the largest. Only the nodes that may read the
  * List are priced (it costs nothing itself): every other costs the same at any
  * count of it. All the Lists are priced from the one graph as saved.
  */
@@ -9993,8 +9994,9 @@ interface FurtherItems {
  * longer list beside it hides that step, once it has outgrown that list. A node
  * two lists feed runs once per item of the longer one: until then an item of
  * the shorter one adds nothing, from then on each adds a run. One more is
- * priced after the last of them: the item that makes a List the one that runs a
- * video, with a picture of its own to start from, may lower the price of all.
+ * priced after the last of them: a run on a row of its own may cost less than
+ * the ones before it, or more. `everyRowAt` is where its rows have stood beside
+ * every row of the Lists it runs a node with, for the dearest run of them all.
  *
  * A wire may bring a node only some of the List's rows, so that no one count
  * runs all of them again: the first five beside a list of three, or those from
