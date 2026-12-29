@@ -5,7 +5,7 @@
  * found in an index made once per graph (`graph-index.ts`), and it is given
  * those alone: the only ones it reads.
  */
-import { SETTINGS_INPUT_CONSUMERS, withWiredSettings } from "@nodaro/shared/nodes"
+import { SETTINGS_INPUT_CONSUMERS, SETTINGS_INPUT_HANDLE, withWiredSettings } from "@nodaro/shared/nodes"
 import type { EstimateGraphNode } from "./apply-edl-estimate"
 import type { FanOutGraphEdge } from "./clip-fan-out"
 import { nodesOf, wiresInto } from "./graph-index"
@@ -52,7 +52,8 @@ export function withSettingsWired<T extends SettingsGraph[0]>(node: T, nodes: Se
   // A node with no id and a wire with no source, as an estimate may hold them, are found by none.
   const nodeOf = nodesOf(nodes as readonly EstimateGraphNode[])
   const wires = wiresInto(edges as readonly FanOutGraphEdge[])(node.id).map((wire) => {
-    if (!isTeleportNodeType(nodeOf(wire.source)?.type)) return wire
+    // The Settings input takes a node by its type, and a frozen pair is still a Teleport there: it brings nothing.
+    if (wire.targetHandle === SETTINGS_INPUT_HANDLE || !isTeleportNodeType(nodeOf(wire.source)?.type)) return wire
     const { id, pip } = behindTeleport(wire.source, wire.sourceHandle, nodes, edges)
     return { ...wire, source: id, sourceHandle: pip as string | null | undefined }
   })
