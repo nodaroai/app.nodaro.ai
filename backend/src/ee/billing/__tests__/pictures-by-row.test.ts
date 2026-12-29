@@ -99,3 +99,17 @@ it("many wires behind one long chain of Teleports, or behind a ring, walk it onc
   expect(countOf({ source: `t${LONG - 1}`, sourceHandle: "out" })).toBe(0)
   expect(performance.now() - start).toBeLessThan(LIMIT_MS)
 })
+
+it("each step of a long chain wired to the image as well: the chain is walked once for all of them, from either end", () => {
+  const LONG = 5_000
+  const steps = Array.from({ length: LONG }, (_, i) => ({ id: `s${i}`, type: "router", data: {} }))
+  const chain = steps.slice(1).map(({ id }, i) => ({ source: `s${i}`, target: id, sourceHandle: "out", targetHandle: "in" }))
+  const wires = steps.map(({ id }) => ({ source: id, target: "v", sourceHandle: "out", targetHandle: "prompt" }))
+  const picture = { id: "u", type: "upload-image", data: { url: "https://cdn.example/u.png" } }
+  const start = performance.now()
+  for (const drawn of [wires, [...wires].reverse()]) for (const source of ["u", "none"]) {
+    const nodes = [picture, ...steps, image]
+    expect(wiredImageCount(image, { nodes, edges: [{ source, target: "s0", sourceHandle: "image", targetHandle: "in" }, ...chain, ...drawn], itemsOnWire: () => 1 })).toBe(source === "u" ? LONG : 0)
+  }
+  expect(performance.now() - start).toBeLessThan(LIMIT_MS)
+})

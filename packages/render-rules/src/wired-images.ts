@@ -78,40 +78,68 @@ function listsPictureLink(data: NodeData): boolean {
 }
 
 const outputKey = (nodeId: string, pip: string | null | undefined): string => JSON.stringify([nodeId, pip ?? null])
-const picturesHandedOn = oncePerGraph((_nodes: readonly unknown[]) => new WeakMap<object, Map<string, boolean>>())
+const heldLines = new WeakMap<object, boolean>()
+/** Whether an older List, which holds its lines in one text, has the link of a picture among them. */
+function linesHoldPictureLink(data: NodeData): boolean {
+  const holds = heldLines.get(data) ?? (hasText(data.items) && data.items.split("\n").some((line) => isPictureLink(line.trim())))
+  heldLines.set(data, holds)
+  return holds
+}
+
+/** What is known of a graph's outputs, and how many were asked to know it. */
+interface OutputsRead {
+  readonly handOn: Map<string, boolean>
+  asked: number
+}
+/** The most outputs asked for one graph: past them one counts as a picture's, so that no price is too low. */
+const OUTPUTS_ASKED_AT_MOST = 200_000
+const picturesHandedOn = oncePerGraph((_nodes: readonly unknown[]) => new WeakMap<object, OutputsRead>())
 /** Whether this output hands on a picture, one the run is still to make included: read once for all wires that leave it. */
 function handsOnPicture(source: EstimateGraphNode, pip: string | null | undefined, graph: WiredImageGraph): boolean {
   const byEdges = picturesHandedOn(graph.nodes)
-  const read = byEdges.get(graph.edges) ?? new Map<string, boolean>()
+  const read = byEdges.get(graph.edges) ?? { handOn: new Map<string, boolean>(), asked: 0 }
   byEdges.set(graph.edges, read)
-  const output = outputKey(source.id, pip)
-  const hands = read.get(output) ?? isPictureOutput(source, pip, graph)
-  read.set(output, hands)
-  return hands
+  return read.handOn.get(outputKey(source.id, pip)) ?? isPictureOutput(source, pip, graph, read)
 }
 
 /** Whether an output is the pictures of a Group or a feed, which `brought` counts by themselves where they are wired straight in. */
 const isWholeSet = ({ type }: EstimateGraphNode, pip: string | null | undefined): boolean =>
   type === "group" || type === "collect" ? parseGroupHandle(pip) === "image" : SCRAPERS.has(type ?? "") && (pip === "image" || (type === "site-capture" && !pip))
 
-/** The outputs behind this one are asked in turn, each once: a chain may be as long as its graph, or a ring. */
-function isPictureOutput(source: EstimateGraphNode, pip: string | null | undefined, graph: WiredImageGraph): boolean {
+interface Asked {
+  readonly key: string
+  readonly source: EstimateGraphNode
+  readonly pip: string | null | undefined
+  /** The output that it was asked for. */
+  readonly ahead?: Asked
+}
+/** The outputs behind this one are asked in turn, each once: a chain may be as long as its graph, or a ring. What is learned of them is kept. */
+function isPictureOutput(source: EstimateGraphNode, pip: string | null | undefined, graph: WiredImageGraph, read: OutputsRead): boolean {
   const [nodeOf, into] = [nodesOf(graph.nodes), wiresInto(graph.edges)]
-  const met = new Set([outputKey(source.id, pip)])
-  const asked = [{ source, pip }]
+  const first: Asked = { key: outputKey(source.id, pip), source, pip }
+  const met = new Set([first.key])
+  const asked = [first]
+  /** All that this one was asked for hand its picture on. */
+  const found = (one: Asked | undefined): true => {
+    for (let at = one; at; at = at.ahead) read.handOn.set(at.key, true)
+    return true
+  }
   for (const one of asked) {
-    const found = pictureOn(one.source, one.pip)
-    if (found === true) return true
-    if (found === false) continue
+    if (++read.asked > OUTPUTS_ASKED_AT_MOST) return true
+    const picture = pictureOn(one.source, one.pip)
+    if (picture === true) return found(one)
+    if (picture === false) continue
     for (const wire of into(one.source.id)) {
       const key = outputKey(wire.source, wire.sourceHandle)
       const behind = nodeOf(wire.source)
-      if (!behind || met.has(key) || !found(wire)) continue
+      if (!behind || met.has(key) || !picture(wire)) continue
       met.add(key)
-      if (isWholeSet(behind, wire.sourceHandle)) return true
-      asked.push({ source: behind, pip: wire.sourceHandle })
+      if (isWholeSet(behind, wire.sourceHandle) || read.handOn.get(key)) return found(one)
+      if (read.handOn.get(key) === undefined) asked.push({ key, source: behind, pip: wire.sourceHandle, ahead: one })
     }
   }
+  // None behind any of them.
+  for (const key of met) read.handOn.set(key, false)
   return false
 }
 
@@ -137,8 +165,7 @@ function pictureOn(source: EstimateGraphNode, pip: string | null | undefined): b
     case "list": {
       const named = listOf(data.columns).findIndex((column) => (column as { readonly handleId?: unknown } | null)?.handleId === pip)
       if (listColumnMediaType("list", data, pip) === "image" || holdsPictureLink(data.rows, Math.max(named, 0))) return true
-      // An older List holds its lines in one text.
-      if (listOf(data.rows).length === 0 && hasText(data.items) && data.items.split("\n").some((line) => isPictureLink(line.trim()))) return true
+      if (listOf(data.rows).length === 0 && linesHoldPictureLink(data)) return true
       // What fills a column of words may be links; an older wire fills every column.
       return ({ targetHandle }) => targetHandle === `${pip}_in` || !targetHandle?.endsWith("_in")
     }
