@@ -9,6 +9,7 @@ import { listColumnMediaType } from "@nodaro/shared/video"
 import { FRAME_TARGET_HANDLES, REFERENCE_HANDLE_MAP, fanOutUrlItemIsText, isFanOutUrlItem, parseGroupHandle, referenceModalityForHandle } from "@nodaro/shared/workflow"
 import { drivingLinkMedium } from "./driving-item"
 import { IMAGE_MODEL3D_IMAGE_INPUTS } from "./image-model3d"
+import { UNIT_FILE_INPUTS } from "./unit-file-inputs.generated"
 import type { WirePick } from "./wire-reading"
 
 /** One place among a run's inputs that holds one value: a field, or a key (or an index) of a field that holds several. */
@@ -127,11 +128,12 @@ const FILE_INPUTS: ReadonlySet<string> = new Set([
 const NUMBERED_FILE_INPUT = /^(?:image|video|audio|overlay|screenshot|productImage)\d*$/
 /** Steps whose In is a file and nothing else, with what a link is there when its ending does not say. */
 const IN_IS_A_FILE: ReadonlyMap<string, Medium> = new Map([
-  ...["trim-video", "loop-video", "resize-video", "extract-frame", "extract-audio", "add-captions", "combine-videos", "merge-video-audio", "replace-audio", "transcode-video", "speed-ramp", "fade-video", "manual-edit", "remove-audio", "shot-cuts"]
+  ...["trim-video", "loop-video", "resize-video", "extract-frame", "extract-audio", "add-captions", "combine-videos", "merge-video-audio", "replace-audio", "transcode-video", "speed-ramp", "fade-video", "manual-edit"]
     .map((type): [string, Medium] => [type, "video"]),
   ...["trim-audio", "combine-audio", "mix-audio", "audio-fx", "adjust-volume", "pitch-tempo", "silence-detect"].map((type): [string, Medium] => [type, "audio"]),
   ["image-collage", "image"],
   ["save-to-storage", "image"],
+  ...UNIT_FILE_INPUTS,
 ])
 /** Inputs on which the address of a page is what the step reads. */
 const READS_A_PAGE: ReadonlyMap<string, readonly string[]> = new Map([["llm-chat", ["", "prompt"]], ["video-analysis", ["video"]]])

@@ -341,6 +341,23 @@ export function keptLengthsSource(units) {
   ].join("\n")
 }
 
+/** packages/render-rules/src/unit-file-inputs.generated.ts — the units whose `in` pip takes one kind of file and nothing else. */
+export function fileInputsSource(units) {
+  const rows = units.flatMap((u) => u.manifest.handles.inputs
+    .filter(({ id, accepts }) => id === "in" && accepts?.length === 1 && ["image", "video", "audio"].includes(accepts[0]))
+    .map(({ accepts }) => `  [${JSON.stringify(u.type)}, ${JSON.stringify(accepts[0])}], ${tag(u.type)}`))
+  return [
+    GENERATED_HEADER,
+    "// The node units whose In is a file and nothing else, with its kind (handles.inputs, accepts):",
+    "// a link among the words of a list is that file there. wire-landing.ts composes these rows.",
+    "",
+    "export const UNIT_FILE_INPUTS: ReadonlyArray<readonly [type: string, kind: \"image\" | \"video\" | \"audio\"]> = [",
+    ...rows,
+    "]",
+    "",
+  ].join("\n")
+}
+
 /**
  * `source` with the lines between the `start` and `end` marker lines replaced
  * by `lines`. Each marker must be one whole line, present exactly once, start

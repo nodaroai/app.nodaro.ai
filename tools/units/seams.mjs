@@ -123,6 +123,10 @@ export const DATA_FILES = [
   // render-rules is private (never published). Not under src/generated/,
   // which gen:skills owns.
   { id: "lengths", out: "packages/render-rules/src/unit-kept-lengths.generated.ts", live: true },
+  // The units whose `in` pip takes one kind of file and nothing else: where a
+  // link among the words of a list is that file (@nodaro/render-rules
+  // wire-landing.ts, linkLandsAs). Private package, never published.
+  { id: "file-inputs", out: "packages/render-rules/src/unit-file-inputs.generated.ts", live: true },
   // The use-case node units (execution.kind "use-case"): each one's graph
   // builder key, label and input pips, which @nodaro/render-rules'
   // use-case-rows.ts composes (composer: packages/render-rules/src/use-case-rows.ts,
