@@ -3,7 +3,10 @@
 /**
  * The price on a Lip Sync card is the figure its run is charged: the row of the
  * whole second of the audio wired to it (InfiniTalk's at the size it renders),
- * as the shared fixture states it for several lengths — the figure the Run
+ * as the shared fixture states it for several lengths. A recording a hair past a
+ * whole second is charged without that hair, which only the server's own
+ * measurement can tell: until then the card counts the started second, as the
+ * fixture's `estimated` says. It is the figure the Run
  * button, the server's estimate, the quote and the hold name too
  * (workflow-editor/__tests__/per-second-price-parity.test.ts and its backend half).
  */
@@ -57,6 +60,8 @@ interface Case {
   readonly source?: { readonly seconds: number }
   readonly creditId: string
   readonly credits: number
+  /** What the editor shows before the file is measured, where that is not the run's own figure. */
+  readonly estimated?: { readonly creditId: string; readonly credits: number }
 }
 const { cases } = JSON.parse(readFileSync(resolve(__dirname, "../../../../../tools/fixtures/per-second-price-cases.json"), "utf8")) as { readonly cases: readonly Case[] }
 const lipSync = cases.filter((c) => c.type === "lip-sync").map((c) => [c.name, c] as const)
@@ -82,9 +87,10 @@ describe("the price on a Lip Sync card", () => {
     expect(new Set(lipSync.map(([, c]) => c.data.provider))).toEqual(new Set(["volcengine-lipsync", "infinitalk"]))
   })
 
-  it.each(lipSync)("%s: what its run is charged, not marked as an estimate", (_name, c) => {
-    expect(card(c.data, c.source!.seconds, { [c.creditId]: c.credits })).toEqual({ credits: String(c.credits), estimate: "false" })
-    expect(new Set(asked.ids)).toEqual(new Set([c.creditId]))
+  it.each(lipSync)("%s: the fixture's figure for the editor, not marked as an estimate", (_name, c) => {
+    const { creditId, credits } = c.estimated ?? c
+    expect(card(c.data, c.source!.seconds, { [creditId]: credits })).toEqual({ credits: String(credits), estimate: "false" })
+    expect(new Set(asked.ids)).toEqual(new Set([creditId]))
   })
 
   it.each([

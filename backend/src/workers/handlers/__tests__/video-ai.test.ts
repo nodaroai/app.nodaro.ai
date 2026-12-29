@@ -800,14 +800,14 @@ describe("lip-sync handler", () => {
     expect(result).not.toHaveProperty("meteredCost")
 
     await handler(makeJob("lip-sync", { videoUrl: "https://clip.mp4", audioUrl: "https://speech.mp3", provider: "volcengine-lipsync", audioDurationSec: 41.2, lipSyncBilledSeconds: 42 }) as never, makeCtx())
-    expect(lipSyncPrep.prepare).toHaveBeenLastCalledWith("https://speech.mp3", expect.objectContaining({ kind: "bucket", provider: "volcengine-lipsync", maxSeconds: 300 }), expect.any(String), 42)
+    expect(lipSyncPrep.prepare).toHaveBeenLastCalledWith("https://speech.mp3", expect.objectContaining({ kind: "bucket", provider: "volcengine-lipsync", maxSeconds: 300 }), expect.any(String), 42, undefined)
     expect(mocks.mockLipSyncVideo).toHaveBeenCalledWith(
       "https://clip.mp4", PREPARED, "volcengine-lipsync", expect.objectContaining({ audioPrepared: true, billedSeconds: 42 }), 41.2,
       expect.objectContaining({ onTaskCreated: expect.any(Function) }),
     )
 
     await handler(makeJob("lip-sync", { imageUrl: "https://face.png", audioUrl: "https://speech.mp3", provider: "infinitalk", resolution: "480p", audioDurationSec: 9.2, lipSyncBilledSeconds: 10 }) as never, makeCtx())
-    expect(lipSyncPrep.prepare).toHaveBeenLastCalledWith("https://speech.mp3", expect.objectContaining({ kind: "bucket", provider: "infinitalk", resolution: "480p", maxSeconds: 15 }), expect.any(String), 10)
+    expect(lipSyncPrep.prepare).toHaveBeenLastCalledWith("https://speech.mp3", expect.objectContaining({ kind: "bucket", provider: "infinitalk", resolution: "480p", maxSeconds: 15 }), expect.any(String), 10, undefined)
     expect(mocks.mockLipSync).toHaveBeenLastCalledWith(
       "https://face.png", PREPARED, "infinitalk", undefined, "480p", 9.2,
       expect.objectContaining({ onTaskCreated: expect.any(Function) }),

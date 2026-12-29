@@ -129,6 +129,7 @@ const NEVER_A_ROUTABLE_RUN: Readonly<Record<string, string>> = {
   "providers/kie/grok-extend.ts::runGrokExtend": "a model no route may take (the extend lane is not on the routable list)",
   "providers/kie/pixverse-extend.ts::runPixverseExtend": "a model no route may take",
   "providers/kie/video.ts::runGeminiOmni": "the Gemini Omni models no route may take (the routable one runs in runGeminiOmni12)",
+  "providers/kie/video.ts::runKling3Omni": "a model no route may take",
   "providers/kie/video.ts::runViduQ4": "a model no route may take",
   "providers/kie/video.ts::runPixverseV6Max": "a model no route may take",
   "providers/kie/video.ts::runLtx25": "a model no route may take",

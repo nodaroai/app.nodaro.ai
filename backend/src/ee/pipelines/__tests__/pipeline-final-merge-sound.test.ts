@@ -128,7 +128,7 @@ describe.skipIf(!hasFfmpeg)("a finished film is heard as its scenes are", () => 
     }
     writeTone("music.m4a", MUSIC_HZ, 12)
     writeTone("narrator.m4a", NARRATOR_HZ, 12)
-    writeFlashClip(join(world.dir, "speaker.mp4"), CLIP_SEC)
+    await writeFlashClip(join(world.dir, "speaker.mp4"), CLIP_SEC)
   }, REAL_MEDIA_TIMEOUT_MS)
   afterAll(async () => { if (world.dir) await rm(world.dir, { recursive: true, force: true }) })
   beforeEach(async () => { await rm(world.film, { force: true }) })
@@ -157,7 +157,7 @@ describe.skipIf(!hasFfmpeg)("a finished film is heard as its scenes are", () => 
 
     it.each(["hard_cut", "dissolve"] as const)("the voice stays in step with its picture through a %s", async (transition) => {
       await film(["speaker", "speaker", "speaker"], { transition, spokenLine: true })
-      expectBeepsOnTheirFlashes(world.film, [0, 1, 2])
+      await expectBeepsOnTheirFlashes(world.film, [0, 1, 2])
     }, REAL_MEDIA_TIMEOUT_MS)
 
     it.each([

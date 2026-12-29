@@ -91,20 +91,20 @@ describe.skipIf(!hasFfmpeg)("a lip-synced line stays in step with its picture", 
   beforeAll(async () => {
     world.dir = await mkdtemp(join(tmpdir(), "scene-lines-"))
     for (const id of ["s1", "s2", "s3", "short"]) {
-      writeFlashClip(join(world.dir, `silent-${id}.mp4`))
+      await writeFlashClip(join(world.dir, `silent-${id}.mp4`))
       // The sound of the short one ends before its picture.
-      writeFlashClip(join(world.dir, `speaks-${id}.mp4`), id === "short" ? CLIP_SEC - 0.3 : CLIP_SEC)
+      await writeFlashClip(join(world.dir, `speaks-${id}.mp4`), id === "short" ? CLIP_SEC - 0.3 : CLIP_SEC)
     }
   }, REAL_MEDIA_TIMEOUT_MS)
   afterAll(async () => { if (world.dir) await rm(world.dir, { recursive: true, force: true }) })
 
   it("in each shot of a scene, the first ones included", async () => {
     await joinScene([shot("s1", "One."), shot("s2", "Two."), shot("s3", "Three.")])
-    expectBeepsOnTheirFlashes(join(world.dir, "scene.mp4"), [0, 1, 2])
+    await expectBeepsOnTheirFlashes(join(world.dir, "scene.mp4"), [0, 1, 2])
   }, REAL_MEDIA_TIMEOUT_MS)
 
   it("next to a shot without sound, and after one whose sound ends early", async () => {
     await joinScene([shot("short", "One."), shot("s2", null), shot("s3", "Three.")])
-    expectBeepsOnTheirFlashes(join(world.dir, "scene.mp4"), [0, 2])
+    await expectBeepsOnTheirFlashes(join(world.dir, "scene.mp4"), [0, 2])
   }, REAL_MEDIA_TIMEOUT_MS)
 })
