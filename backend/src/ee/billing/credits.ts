@@ -222,7 +222,7 @@ import { ideogram46DevStaticCosts } from "./ideogram-4-6-dev-pricing.js"
 import { kling45PreviewStaticCosts } from "./kling-45-preview-pricing.js"
 import { klingStaticCosts } from "./kling-pricing.js"
 import { lipSyncPerSecondStaticCosts } from "./lip-sync-per-second-pricing.js"
-import { defaultImageModelForNode, imageFormatLeversOf, isFlux3Klein, isIdeogram46Dev, isPricedPerInputImage, isKlingImage4, imageResolutionFor8K, klingImage4SetCount, maskedEditResolution, resolutionAtAspectRatio, type ImageInputGraph, type SourceImageSize } from "@nodaro/shared/model-catalog"
+import { defaultImageModelForNode, imageFormatLeversOf, isFlux3Klein, isIdeogram46Dev, isPricedPerInputImage, isKlingImage4, imageResolutionFor8K, klingImage4SetCount, maskedEditResolution, resolutionAtAspectRatio, type SourceImageSize } from "@nodaro/shared/model-catalog"
 import { AI_AVATAR_RATE_USD_PER_SEC, aiAvatarHoldCredits } from "../../lib/pricing/ai-avatar-cost.js"
 import { applyServiceMarkup } from "./service-margin.js"
 import { MEASURED_VIDEO_UTILITY_JOBS, videoUtilityEstimateBody, videoUtilityEstimateUnits } from "../../lib/video-utility-credits.js"
@@ -7942,8 +7942,9 @@ function aiAvatarAudioSecOf(node: EstimateNode, nodes: ReadonlyArray<EstimateNod
  * What the graph says of an image node's pictures, as the estimate reads it:
  * how many are wired, the wired photo's recorded size, the first picture the
  * run sends when the graph makes it certain, and whether a mask is wired.
- * One derivation, exported so a test can hold the estimate's id to the id the
- * server run holds for the same graph.
+ * The estimate's one derivation (`estimateNodeCredits` reads it), exported so
+ * a test can hold the estimate's id to the id the server run holds for the
+ * same graph.
  */
 export function imageNodeGraphFacts(
   node: EstimateNode,
@@ -7951,13 +7952,19 @@ export function imageNodeGraphFacts(
   edges: ReadonlyArray<EstimateEdge> | undefined,
   /** The nodes the run executes: a wired picture one of them makes again has no size yet. */
   rerunIds?: ReadonlySet<string>,
-): { imageRefsWired?: number; sourceImage?: SourceImageSize; firstSentImage?: SourceImageSize; masked?: boolean } {
+  /** The node with the settings wired into it, as its run reads them (unset: the node as stored). */
+  priced: EstimateNode = node,
+): { imageRefsWired?: number; imageInputGraph?: ImageRunGraph; sourceImage?: SourceImageSize; firstSentImage?: SourceImageSize; masked?: boolean } {
+  // An image node and its graph: its pictures (Kling Image 4.0: its input items) are counted as its run sends them.
+  const imageGraph = edges && node.id ? { nodeId: node.id, nodes: listingGateNodes(nodes), edges: listingGateEdges(edges), rerunIds } : undefined
   return {
     // Counted as the estimate counts them (`wiredImageCount`): the pictures of a wired character, place, group or bundle as the run sends them.
-    imageRefsWired: edges && node.id ? wiredImageCount({ id: node.id, type: node.type, data: node.data }, { nodes: listingGateNodes(nodes), edges: listingGateEdges(edges), rerunIds }) : undefined,
+    imageRefsWired: imageGraph && wiredImageCount({ id: imageGraph.nodeId, type: node.type, data: priced.data }, imageGraph),
+    imageInputGraph: imageGraph,
     // A masked edit on a model that follows its photo is priced at the photo's size, when its source records it.
     sourceImage: edges && node.id ? wiredImageSize(node.id, nodes, edges) : undefined,
-    firstSentImage: edges && node.id ? firstSentImageSize(node.id, node.data as Record<string, unknown> | undefined, nodes, edges, rerunIds) : undefined,
+    // The first picture the run sends, when the graph makes it certain: an edit on "auto" that renders its source at its own size is priced by it.
+    firstSentImage: edges && node.id ? firstSentImageSize(node.id, priced.data as Record<string, unknown> | undefined, nodes, edges, rerunIds) : undefined,
     masked: node.id ? nodeIsMasked(node.id, node.data, edges) : undefined,
   }
 }
@@ -8183,8 +8190,6 @@ function estimateNodeCredits(
   if (motionFloor !== undefined) return motionFloor
   const gateNodes = listingGateNodes(nodes)
   const gateEdges = edges && listingGateEdges(edges)
-  // An image node and its graph: its pictures (Kling Image 4.0: its input items) are counted as its run sends them.
-  const imageGraph = gateEdges && node.id ? { nodeId: node.id, nodes: gateNodes, edges: gateEdges, rerunIds } : undefined
   const videoRuns = node.type === "generate-video" ? wires.videoRuns(node.id) : undefined
   const modelId = getNodeModelIdentifier(priced, {
     renderCreditId: renderEstimateCreditId(priced, gateNodes, gateEdges, rerunIds),
@@ -8218,15 +8223,10 @@ function estimateNodeCredits(
     framesWithReferences: quotesFramesWithReferences(priced.data?.provider as string | undefined, priced, wires.picturesSent),
     // Audio-to-video (LTX 2.5 Fast): its first audio wire, read as Lip Sync's audio wire is read.
     ...drivingAudioWireOf(priced, edges, (sourceId) => wires.measuredSec(sourceId, "lip-sync", LIP_SYNC_AUDIO_WIRE_READ_OPTIONS)),
-    imageRefsWired: imageGraph && wiredImageCount({ id: imageGraph.nodeId, type: node.type, data: priced.data }, imageGraph),
-    imageInputGraph: imageGraph,
+    // An image node's pictures, as its run sends them: how many, their graph, the wired photo's size, the first one sent, a mask.
+    ...imageNodeGraphFacts(node, nodes, edges, rerunIds, priced),
     // A node unit priced by the inputs it is sent: which of its inputs carry a wire.
     wiredInputs: edges && node.id ? wiredInputIdsOf(edges, node.id) : undefined,
-    // A masked edit on a model that follows its photo is priced at the photo's size, when its source records it.
-    sourceImage: edges && node.id ? wiredImageSize(node.id, nodes, edges) : undefined,
-    // The first picture the run sends, when the graph makes it certain: an edit on "auto" that renders its source at its own size is priced by it.
-    firstSentImage: edges && node.id ? firstSentImageSize(node.id, priced.data as Record<string, unknown> | undefined, nodes, edges, rerunIds) : undefined,
-    masked: node.id ? nodeIsMasked(node.id, node.data, edges) : undefined,
     // Grok Extend: the clip its source made, when the source does not make a new one in this run (else its setting).
     grokExtendSourceResolution: node.type === "extend-video" ? grokExtendWiredSourceResolution(node.id, nodes, edges, rerunIds) : undefined,
     // Nodaro Video Upscale: the mode its run is priced and run in, from what the graph knows of its clip.

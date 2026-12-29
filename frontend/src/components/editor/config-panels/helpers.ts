@@ -1052,7 +1052,6 @@ export function getModelIdentifier(
       // The first picture the run sends, when the graph makes it certain: what an
       // edit on Auto that renders its source at the source's own size is priced by.
       firstSentImage: edges && nodes ? firstSentImageSize(node.id, data, nodes, edges, reruns) : undefined,
-      nodeType,
     },
     edges && nodes ? { nodeId: node.id, ...graph } : undefined,
     nodeType,
@@ -1068,8 +1067,12 @@ export function getModelIdentifier(
  * known: a masked edit on a model that follows its photo (GPT Image 2.6 Flare
  * and Sunburst) runs, and is priced, at the size nearest the photo; Nodaro
  * Upscale is priced by the photo's size × its factor, mask or no mask.
- * `nodeType`: the node that runs, for what its run makes of the images: a
- * Generate Image sends them to the model's edit, a Modify Image adds its source.
+ * `photo.firstSentImage`: the size of the first picture the run sends, when the
+ * graph makes it certain: an edit on Auto that renders its source at the
+ * source's own size is priced by it, and at the larger size while it is unknown.
+ * `nodeType`: the node that runs, for what its run makes of the images (a
+ * Generate Image sends them to the model's edit, a Modify Image adds its
+ * source) and for how it reads an unset ratio and prices an edit on Auto.
  * `workflowRun`: a workflow's run, which is priced with every reference; the
  * node's own Run only with those its model takes.
  */
@@ -1077,8 +1080,7 @@ export function buildCreditModelIdentifier(
   provider: string,
   data: Record<string, unknown>,
   wiredImageRefs = 0,
-  // `nodeType`: the node priced, when the caller prices a graph (unset is Auto only on some nodes).
-  photo?: { masked?: boolean; sourceImage?: SourceImageSize; firstSentImage?: SourceImageSize; nodeType?: string },
+  photo?: { masked?: boolean; sourceImage?: SourceImageSize; firstSentImage?: SourceImageSize },
   // The node and its graph: Kling Image 4.0 then counts input items as its
   // run does (a character's views grouped, each image once).
   graph?: ImageRunGraph,
@@ -1109,15 +1111,15 @@ export function buildCreditModelIdentifier(
   // (Ideogram 4.6 Dev) is priced by that image: its size when the node it
   // comes from records it, else the larger size the run holds (the server's
   // estimate). Unset is Auto on the nodes that run it, as their dropdown shows.
-  const autoSourcePricing = autoSourcePricingOfNode(photo?.nodeType)
+  const autoSourcePricing = autoSourcePricingOfNode(nodeType)
   const followed = (masked
     ? maskedEditResolution(provider, data, photo?.sourceImage)
     : undefined)
     // Only on a node whose run prices it so (`autoSourcePricingOfNode`); a node
     // whose run reads no picture holds the larger size whatever the graph records.
-    ?? (photo?.nodeType !== undefined && autoSourcePricing === undefined ? undefined : estimatedAutoSourceResolution(
+    ?? (nodeType !== undefined && autoSourcePricing === undefined ? undefined : estimatedAutoSourceResolution(
       provider,
-      { aspectRatio: photo?.nodeType !== undefined ? nodeAspectRatio(photo.nodeType, data.aspectRatio) : data.aspectRatio ?? "auto", resolution: data.resolution },
+      { aspectRatio: nodeType !== undefined ? nodeAspectRatio(nodeType, data.aspectRatio) : data.aspectRatio ?? "auto", resolution: data.resolution },
       images,
       autoSourcePricing === "held" ? undefined : photo?.firstSentImage,
     ))

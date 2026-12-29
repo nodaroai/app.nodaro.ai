@@ -1144,18 +1144,35 @@ describe("Ideogram 4.6 Dev's estimate", () => {
     expect(buildCreditModelIdentifier("ideogram-4-6-dev", { aspectRatio: "3:4", resolution: "2K" }, 1, { firstSentImage: LARGE })).toBe("ideogram-4-6-dev-i2i:2K")
   })
 
-  it("on the canvas, a Generate Image edit on Auto is quoted by the first picture wired into its references", () => {
-    const gen = (data: Record<string, unknown>) => makeNode({ id: "g", type: "generate-image", data: { label: "g", provider: "ideogram-4-6-dev", ...data } })
-    const upload = (id: string, size?: { width: number; height: number }) => makeNode({ id, type: "upload-image", data: { label: id, imageUrl: "https://a.png", ...size } })
-    const wire = (source: string) => makeEdge({ id: `e-${source}`, source, target: "g", targetHandle: "references" })
-    // The graph the server run was held to: one 1024x768 picture, ratio unset, 2K.
-    expect(getModelIdentifier(gen({ resolution: "2K" }), [wire("u")], [upload("u", { width: 1024, height: 768 }), gen({ resolution: "2K" })])).toBe("ideogram-4-6-dev-i2i:2K")
-    expect(getModelIdentifier(gen({ resolution: "1K" }), [wire("u")], [upload("u", LARGE), gen({ resolution: "1K" })])).toBe("ideogram-4-6-dev-i2i:4K")
-    // The first wired picture decides; one whose size is not recorded is never skipped for a later one.
-    expect(getModelIdentifier(gen({ resolution: "2K" }), [wire("u"), wire("v")], [upload("u", SMALL), upload("v", LARGE), gen({})])).toBe("ideogram-4-6-dev-i2i:2K")
-    expect(getModelIdentifier(gen({ resolution: "2K" }), [wire("u"), wire("v")], [upload("u"), upload("v", SMALL), gen({})])).toBe("ideogram-4-6-dev-i2i:4K")
-    // A base image goes first and records no size: the larger size is quoted.
-    expect(getModelIdentifier(gen({ resolution: "2K", baseImageUrl: "https://b.png" }), [wire("u")], [upload("u", SMALL), gen({})])).toBe("ideogram-4-6-dev-i2i:4K")
+  // No node states the size of the stored file it sends (a result's size is the on-screen copy's, an
+  // upload's measured size is not tied to the picture it sends), so the canvas quotes the larger size
+  // the run holds for every source: never a figure below the hold.
+  it("on the canvas, a Generate Image edit on Auto is quoted at the 4K hold whatever is wired into it", () => {
+    const FILE = "https://cdn.example.com/file.png"
+    const BIG = "https://cdn.example.com/big.png"
+    const gen = (data: Record<string, unknown> = {}) => makeNode({ id: "g", type: "generate-image", data: { label: "g", provider: "ideogram-4-6-dev", resolution: "2K", ...data } })
+    // An upload as the editor writes it: the file's url, the size its upload measured, and its result row.
+    const upload = (more: Record<string, unknown> = {}) => makeNode({ id: "u", type: "upload-image", data: { label: "u", url: FILE, r2Url: FILE, externalUrl: "", metadata: { ...SMALL, format: "png" }, generatedResults: [{ url: FILE, jobId: "upload-1", ...SMALL }], activeResultIndex: 0, ...more } })
+    const wire = (source: string, target = "g", targetHandle = "references") => makeEdge({ id: `e-${source}-${target}`, source, target, targetHandle })
+    const HOLD = "ideogram-4-6-dev-i2i:4K"
+    expect(getModelIdentifier(gen(), [wire("u")], [upload(), gen()])).toBe(HOLD)
+    // A result's size is the drawn copy's: a 3840x2160 file reads as 320x180, then 2048x1152.
+    for (const [width, height] of [[320, 180], [2048, 1152]] as const) {
+      const made = makeNode({ id: "m", type: "generate-image", data: { label: "m", generatedResults: [{ url: BIG, width, height }], activeResultIndex: 0 } })
+      expect(getModelIdentifier(gen(), [wire("m")], [made, gen()]), `${width}x${height}`).toBe(HOLD)
+      // The same picture wired into the upload replaces the url the upload sends.
+      expect(getModelIdentifier(gen(), [wire("m", "u", "in"), wire("u")], [made, upload({ url: BIG, externalUrl: BIG }), gen()]), `in ${width}x${height}`).toBe(HOLD)
+    }
+    // The url the upload sends is not the uploaded file's; a link pasted in as it is.
+    expect(getModelIdentifier(gen(), [wire("u")], [upload({ url: BIG }), gen()])).toBe(HOLD)
+    expect(getModelIdentifier(gen(), [wire("u")], [upload({ url: BIG, externalUrl: BIG, r2Url: "", metadata: {}, generatedResults: [{ url: BIG, jobId: "upload-url-1", width: 2048, height: 1152 }] }), gen()])).toBe(HOLD)
+    // A Character wired beside the upload, a mask with no base, a base image.
+    const maya = makeNode({ id: "c", type: "character", data: { label: "Maya" } })
+    expect(getModelIdentifier(gen(), [wire("u"), wire("c", "g", "assets")], [upload(), maya, gen()])).toBe(HOLD)
+    expect(getModelIdentifier(gen({ maskUrl: "https://mask.png" }), [wire("u")], [upload(), gen()])).toBe(HOLD)
+    expect(getModelIdentifier(gen({ baseImageUrl: "https://b.png" }), [wire("u")], [upload(), gen()])).toBe(HOLD)
+    // A ratio named: the size asked, whatever the source.
+    expect(getModelIdentifier(gen({ aspectRatio: "3:4" }), [wire("u")], [upload(), gen()])).toBe("ideogram-4-6-dev-i2i:2K")
   })
 
   it("an entity node is quoted at what its run sends: 2K, the edit id with a source image", () => {
