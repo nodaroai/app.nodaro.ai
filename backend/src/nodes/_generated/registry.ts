@@ -8,6 +8,7 @@ import { descriptor as unit_episode_trailer } from "../episode-trailer/descripto
 import { descriptor as unit_gif_to_video } from "../gif-to-video/descriptor.generated.js" // unit:gif-to-video
 import { descriptor as unit_image_to_3d } from "../image-to-3d/descriptor.generated.js" // unit:image-to-3d
 import { descriptor as unit_long_image } from "../long-image/descriptor.generated.js" // unit:long-image
+import { descriptor as unit_merge_layers } from "../merge-layers/descriptor.generated.js" // unit:merge-layers
 import { descriptor as unit_remove_audio } from "../remove-audio/descriptor.generated.js" // unit:remove-audio
 import { descriptor as unit_segment_objects } from "../segment-objects/descriptor.generated.js" // unit:segment-objects
 import { descriptor as unit_shot_cuts } from "../shot-cuts/descriptor.generated.js" // unit:shot-cuts
@@ -26,6 +27,7 @@ export const UNIT_REGISTRY: Readonly<Record<string, UnitDescriptor>> = Object.as
   "gif-to-video": unit_gif_to_video, // unit:gif-to-video
   "image-to-3d": unit_image_to_3d, // unit:image-to-3d
   "long-image": unit_long_image, // unit:long-image
+  "merge-layers": unit_merge_layers, // unit:merge-layers
   "remove-audio": unit_remove_audio, // unit:remove-audio
   "segment-objects": unit_segment_objects, // unit:segment-objects
   "shot-cuts": unit_shot_cuts, // unit:shot-cuts

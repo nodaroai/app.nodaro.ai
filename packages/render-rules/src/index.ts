@@ -1333,6 +1333,28 @@ export {
   type LongImageResolution,
   type LongImageRun,
 } from "./long-image"
+// Merge Layers' run rules: which layers a run draws, in what order, and where each goes on the base (the node, its route, its payload and its worker).
+export {
+  LAYER_MERGE_DEFAULT_FORMAT,
+  LAYER_MERGE_FORMATS,
+  LAYER_MERGE_MAX_BOX_COORDINATE,
+  LAYER_MERGE_MAX_ENTRIES,
+  LAYER_MERGE_MAX_LAYERS,
+  LAYER_MERGE_NORMALIZED_MAX,
+  LAYER_MERGE_NORMALIZED_MIN,
+  layerMergeFormat,
+  layerMergePlacement,
+  layerMergePlan,
+  layerMergeProblemText,
+  layerMergeRunSettings,
+  type LayerMergeBox,
+  type LayerMergeFormat,
+  type LayerMergeLayer,
+  type LayerMergeProblem,
+  type LayerMergeRect,
+  type LayerMergeRequest,
+  type LayerMergeRunSettings,
+} from "./layer-merge"
 // Suno Speech's modes, limits and the allow-listed provider input (route, payload, worker, panel, Run).
 export {
   DEFAULT_SUNO_SPEECH_MODE,
@@ -1440,3 +1462,6 @@ export { mostPicturesSent, willSendFramesWithReferences, withAddedPictures } fro
 export type { CharacterView, RunPictures } from "./video-run-pictures"
 // The pictures of a Location: which variant stands for it and which reference photos a run sends.
 export { LOCATION_VARIANT_BUCKETS, namedInPrompt, pictureOfPlace, placePhotos } from "./place-pictures"
+// Whether a GLB file is one a viewer may open: complete in itself, naming no file outside it (the server marks a stored model with it, the browser checks the bytes it downloaded).
+export { GLB_DECODER_EXTENSIONS, GLB_LIMITS, GLB_MAX_JSON_BYTES, GLB_MAX_JSON_DEPTH, glbDocumentProblem, inspectGlb, inspectGlbBytes, type GlbInspection, type GlbReader, type GlbRefusal } from "./glb-self-contained"
+export { imageHeaderSize, type ImageBytesReader, type ImageHeaderSize } from "./glb-image-size"

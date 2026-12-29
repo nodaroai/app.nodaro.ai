@@ -147,6 +147,7 @@ export interface JsonRunOutput {
   readonly modelFormat?: unknown
   readonly modelFileName?: unknown
   readonly modelBytes?: unknown
+  readonly modelPreviewable?: unknown
 }
 
 /** The run a Transcribe take records. */

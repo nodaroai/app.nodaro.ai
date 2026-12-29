@@ -1885,6 +1885,8 @@ export function generatedAssetMetadata(output: Record<string, unknown>, jobType:
     ...(quality ? { quality } : {}),
     // A 3D model row says its format, so every list shows it without reading the file's name (a package is a .zip).
     ...(type === "model3d" && model3dOutputOf(output) ? { modelFormat: model3dOutputOf(output)!.format } : {}),
+    // A GLB row also says whether a viewer may open the stored file (its job's check, lib/model3d-store.ts).
+    ...(type === "model3d" && typeof output.modelPreviewable === "boolean" ? { modelPreviewable: output.modelPreviewable } : {}),
   }
 }
 

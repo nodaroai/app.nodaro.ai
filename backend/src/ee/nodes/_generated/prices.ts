@@ -8,6 +8,7 @@ import { price as unit_episode_trailer } from "../../../nodes/episode-trailer/pr
 import { price as unit_gif_to_video } from "../../../nodes/gif-to-video/price.ee.js" // unit:gif-to-video
 import { price as unit_image_to_3d } from "../../../nodes/image-to-3d/price.ee.js" // unit:image-to-3d
 import { price as unit_long_image } from "../../../nodes/long-image/price.ee.js" // unit:long-image
+import { price as unit_merge_layers } from "../../../nodes/merge-layers/price.ee.js" // unit:merge-layers
 import { price as unit_remove_audio } from "../../../nodes/remove-audio/price.ee.js" // unit:remove-audio
 import { price as unit_segment_objects } from "../../../nodes/segment-objects/price.ee.js" // unit:segment-objects
 import { price as unit_shot_cuts } from "../../../nodes/shot-cuts/price.ee.js" // unit:shot-cuts
@@ -26,6 +27,7 @@ export const UNIT_PRICES: Readonly<Record<string, UnitPrice>> = Object.assign(Ob
   "gif-to-video": unit_gif_to_video, // unit:gif-to-video
   "image-to-3d": unit_image_to_3d, // unit:image-to-3d
   "long-image": unit_long_image, // unit:long-image
+  "merge-layers": unit_merge_layers, // unit:merge-layers
   "remove-audio": unit_remove_audio, // unit:remove-audio
   "segment-objects": unit_segment_objects, // unit:segment-objects
   "shot-cuts": unit_shot_cuts, // unit:shot-cuts

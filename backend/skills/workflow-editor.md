@@ -1,6 +1,6 @@
 ---
-generated_at: 2026-12-27T14:28:26.718Z
-generated_from: a33a6da866
+generated_at: 2026-12-28T21:35:14.219Z
+generated_from: 4e484b7309
 ---
 
 # Nodaro Workflow Editor — General Patterns
@@ -173,6 +173,7 @@ Call `get_node_skill(<type>)` for the full schema of any node type:
 - `manual-edit` — Manual Edit
 - `mask-composite` — Mask Composite
 - `material` — Material
+- `merge-layers` — Merge Layers
 - `merge-lists` — Merge Lists
 - `merge-video-audio` — Merge Video & Audio
 - `meta-ads-scrape` — Meta Ads

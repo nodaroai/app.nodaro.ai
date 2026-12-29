@@ -27,6 +27,8 @@ export interface NodeOutput {
   modelFormat?: string
   modelFileName?: string
   modelBytes?: number
+  /** A GLB only: the stored file is one a viewer may open (`Model3dJobOutput`). */
+  modelPreviewable?: boolean
   /** generate-mask second output — the generated mask PNG. Routed to the "mask"
    *  source handle by getPrimaryOutput (the "image" handle returns imageUrl). */
   maskUrl?: string

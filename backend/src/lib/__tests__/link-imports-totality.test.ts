@@ -345,6 +345,7 @@ const LANES: Readonly<Record<string, Lane>> = {
   "nodes/segment-objects/quote.ts": BODY_OF("POST /v1/segment-objects (nodes/segment-objects/route.ts)"),
   "nodes/image-to-3d/quote.ts": BODY_OF("POST /v1/image-to-3d (nodes/image-to-3d/route.ts)"),
   "nodes/long-image/quote.ts": BODY_OF("POST /v1/long-image (nodes/long-image/route.ts)"),
+  "nodes/merge-layers/quote.ts": BODY_OF("POST /v1/merge-layers (nodes/merge-layers/route.ts)"),
   "nodes/tighten-episode/use-case.ts": BODY_OF("POST /v1/tighten-episode (routes/use-case-run.ts)"),
   "nodes/clip-pack/use-case.ts": BODY_OF("POST /v1/clip-pack (routes/use-case-run.ts)"),
   "nodes/episode-chapters/use-case.ts": BODY_OF("POST /v1/episode-chapters (routes/use-case-run.ts)"),

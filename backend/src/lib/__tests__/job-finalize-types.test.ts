@@ -122,9 +122,11 @@ describe("NOT_GENERIC_RECOVERABLE", () => {
   // one) to 80, and Image to 3D (a worker unit declaring finalize:own-writer:
   // its result is a 3D model package the generic media finalize would store as
   // a picture; its own delivery names the format) to 81, and Calendar (a worker
-  // unit declaring finalize:own-writer: it makes no media, it saves posts) to 82.
+  // unit declaring finalize:own-writer: it makes no media, it saves posts) to 82, and Merge Layers (a worker unit
+  // declaring finalize:own-writer: local compositing that writes its own
+  // completion, like Image Overlay) to 83.
   it("has exactly 82 members", () => {
-    expect(NOT_GENERIC_RECOVERABLE.size).toBe(82)
+    expect(NOT_GENERIC_RECOVERABLE.size).toBe(83)
   })
 
   it("denies generate-script and no other entity handler key", () => {

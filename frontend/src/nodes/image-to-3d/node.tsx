@@ -8,7 +8,8 @@ import { HandleWithPopover, HANDLE_COLORS } from "@/components/nodes/handle-with
 import { NodeJobProgress } from "@/components/nodes/node-job-progress"
 import { RunNodeButton } from "@/components/nodes/run-node-button"
 import { useUnitNodeKit } from "@/components/nodes/use-unit-node-kit"
-import { Model3dFileCard } from "@/components/model3d/model3d-file-card"
+import { Model3dPreview } from "@/components/model3d/model3d-preview"
+import { videoNodeSizing } from "@/components/nodes/video-node-defaults"
 import { unitInputConnectionAccepted } from "@/lib/ffmpeg-handles"
 import { useT } from "@/lib/i18n"
 import type { UnitNodeComponent } from "../kit"
@@ -23,10 +24,14 @@ const ACCEPTS_IMAGE = (t: string) => unitInputConnectionAccepted(definition, "fr
 /** Where each photo's pip sits on the left edge, top to bottom in the views' order (the front one first). */
 const PIP_TOP = (i: number): string => `${24 + i * 30}px`
 
+/** A model's view has no shape of its own: the node is a square at the shared media-node size. */
+const MODEL_VIEW_ASPECT = 1
+
 // The pips render beside BaseNode (its handles are `external`), as every
 // media node's do: handle-color-guard resolves their colours, and unit.json
-// handles is the one declaration they must match. The result is a file, not a
-// picture: the body shows its name, its format and size, and Download.
+// handles is the one declaration they must match. The result is a file: the
+// body shows its name, its format and size, and Download, under a rotatable
+// preview when the model is a GLB a viewer may open (Model3dPreview).
 function ImageTo3dNode({ id, data, selected }: NodeProps) {
   const t = useT()
   const nodeData = data as ImageTo3dData
@@ -45,8 +50,7 @@ function ImageTo3dNode({ id, data, selected }: NodeProps) {
         category="processing"
         selected={selected}
         isRunning={isRunning}
-        minWidth={280}
-        minHeight={204}
+        {...videoNodeSizing(MODEL_VIEW_ASPECT)}
         topToolbarContent={<RunNodeButton nodeId={id} credits={credits} isRunning={isRunning} onRun={() => kit.run()} />}
         handles={[
           ...IMAGE_MODEL3D_IMAGE_INPUTS.map((view, i) => ({ id: view, type: "target" as const, position: Position.Left, customStyle: { top: PIP_TOP(i), left: "-29px" }, external: true })),
@@ -55,14 +59,14 @@ function ImageTo3dNode({ id, data, selected }: NodeProps) {
       >
         <div className="flex h-full flex-col justify-center gap-2 p-3">
           {isRunning && (
-            <div className="flex min-h-24 flex-col items-center justify-center gap-2 rounded-xl bg-muted/30">
+            <div className="flex min-h-24 flex-1 flex-col items-center justify-center gap-2 rounded-xl bg-muted/30">
               <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
               <NodeJobProgress progress={nodeData.currentJobProgress} />
             </div>
           )}
-          {!isRunning && model && <Model3dFileCard model={model} />}
+          {!isRunning && model && <Model3dPreview model={model} className="h-full" areaClassName="flex-1" surface="canvas" />}
           {!isRunning && !model && status === "failed" && (
-            <div className="flex min-h-24 flex-col items-center justify-center gap-1.5 rounded-xl bg-red-500/5 p-3 text-center">
+            <div className="flex min-h-24 flex-1 flex-col items-center justify-center gap-1.5 rounded-xl bg-red-500/5 p-3 text-center">
               <AlertCircle className="h-5 w-5 text-red-500" />
               <span className="text-[11px] font-medium text-red-400">{t("node.failed")}</span>
               {nodeData.errorMessage && <p className="line-clamp-3 text-[11px] text-muted-foreground" title={nodeData.errorMessage}>{nodeData.errorMessage}</p>}
@@ -73,7 +77,7 @@ function ImageTo3dNode({ id, data, selected }: NodeProps) {
             </div>
           )}
           {!isRunning && !model && status !== "failed" && (
-            <div className="flex min-h-24 flex-col items-center justify-center gap-2 rounded-xl bg-muted/30 p-3 text-center">
+            <div className="flex min-h-24 flex-1 flex-col items-center justify-center gap-2 rounded-xl bg-muted/30 p-3 text-center">
               <Box className="h-6 w-6 text-muted-foreground" aria-hidden="true" />
               <span className="text-[11px] text-muted-foreground">{t("imageTo3d.photosHint")}</span>
             </div>

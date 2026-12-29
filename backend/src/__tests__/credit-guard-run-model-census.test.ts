@@ -219,6 +219,7 @@ const RUN_MODEL_EXEMPT: Readonly<Record<string, string>> = {
   "POST /v1/silence-detect": NO_MODEL,
   "POST /v1/audio-sync": NO_MODEL,
   "POST /v1/gif-to-video": NO_MODEL,
+  "POST /v1/merge-layers": NO_MODEL,
   "POST /v1/remove-audio": NO_MODEL,
   "POST /v1/shot-cuts": NO_MODEL,
   "POST /v1/speaker-map": NO_MODEL,

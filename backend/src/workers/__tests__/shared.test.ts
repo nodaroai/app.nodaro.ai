@@ -1318,6 +1318,20 @@ describe("createAssetFromJob", () => {
     }))
   })
 
+  it("a GLB's Library row says whether a viewer may open the stored file, as its job recorded it; another format's row says nothing of it", async () => {
+    for (const [output, expected] of [
+      [{ modelUrl: "https://r2.example.com/models/job-1.glb", modelFormat: "glb", modelFileName: "model.glb", modelBytes: 10, modelPreviewable: true }, { modelFormat: "glb", modelPreviewable: true }],
+      [{ modelUrl: "https://r2.example.com/models/job-1.glb", modelFormat: "glb", modelFileName: "model.glb", modelBytes: 10, modelPreviewable: false }, { modelFormat: "glb", modelPreviewable: false }],
+      [{ modelUrl: "https://r2.example.com/models/job-1.stl", modelFormat: "stl", modelFileName: "model.stl", modelBytes: 10 }, { modelFormat: "stl" }],
+    ] as const) {
+      mocks.mockInsert.mockClear()
+      mocks.mockSingle.mockResolvedValueOnce({ data: { status: "completed", output_data: output }, error: null })
+      mocks.mockMaybeSingle.mockResolvedValueOnce({ data: null, error: null })
+      await createAssetFromJob("job-1", "user-1")
+      expect(mocks.mockInsert.mock.calls.at(-1)![0].metadata).toEqual(expected)
+    }
+  })
+
   it("a Library row the database refused is said in the log, with the job and the row's type (a database before the migration that allows a new type)", async () => {
     mocks.mockSingle.mockResolvedValueOnce({ data: { status: "completed", output_data: { modelUrl: "https://r2.example.com/models/job-1.glb", modelFormat: "glb", modelFileName: "model.glb" } }, error: null })
     mocks.mockMaybeSingle.mockResolvedValueOnce({ data: null, error: null })

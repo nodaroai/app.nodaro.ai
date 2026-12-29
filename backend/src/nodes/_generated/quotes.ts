@@ -4,6 +4,7 @@
 import type { UnitQuote } from "../kit.js"
 import { quote as unit_image_to_3d } from "../image-to-3d/quote.js" // unit:image-to-3d
 import { quote as unit_long_image } from "../long-image/quote.js" // unit:long-image
+import { quote as unit_merge_layers } from "../merge-layers/quote.js" // unit:merge-layers
 import { quote as unit_segment_objects } from "../segment-objects/quote.js" // unit:segment-objects
 import { quote as unit_split_into_layers } from "../split-into-layers/quote.js" // unit:split-into-layers
 import { quote as unit_suno_remove_fx } from "../suno-remove-fx/quote.js" // unit:suno-remove-fx
@@ -12,6 +13,7 @@ import { quote as unit_suno_speech } from "../suno-speech/quote.js" // unit:suno
 export const UNIT_QUOTES: Readonly<Record<string, UnitQuote>> = Object.assign(Object.create(null), {
   "image-to-3d": unit_image_to_3d, // unit:image-to-3d
   "long-image": unit_long_image, // unit:long-image
+  "merge-layers": unit_merge_layers, // unit:merge-layers
   "segment-objects": unit_segment_objects, // unit:segment-objects
   "split-into-layers": unit_split_into_layers, // unit:split-into-layers
   "suno-remove-fx": unit_suno_remove_fx, // unit:suno-remove-fx
