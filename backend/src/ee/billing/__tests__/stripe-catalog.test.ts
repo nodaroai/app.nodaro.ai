@@ -36,7 +36,7 @@ describe("resolveStripeCatalog", () => {
     }
     expect(LIVE_STRIPE_CATALOG.products.basic.monthly).toBe(LIVE_BASIC_MONTHLY)
     expect(LIVE_STRIPE_CATALOG.topUps[LIVE_PACK_10]).toBe(3300)
-    expect(LIVE_STRIPE_CATALOG.firstMonth).toEqual({ pro: "9Y2ajGIY", business: "abj62WYq" })
+    expect(LIVE_STRIPE_CATALOG.firstMonth).toBeUndefined()
   })
 
   it("a live key sells the deployment's own live catalogue when it names one", async () => {
