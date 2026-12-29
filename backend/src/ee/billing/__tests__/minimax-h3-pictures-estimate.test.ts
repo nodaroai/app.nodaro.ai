@@ -384,16 +384,17 @@ describe("MiniMax H3 with more pictures than it takes for free", () => {
   })
 
   it("a set of many pictures is gone through a fixed number of times, however many rows run beside it", () => {
-    // A picture past the five free ones costs 10: the set's fifty thousand in each of the runs, which hold as many.
+    // More than the model takes, which is what each of the runs is priced at.
     const many = 50_000
+    const priceOfMost = 160
     const sheet: SimpleNode = { id: "sheet", type: "reference-sheet", data: { panelUrls: count(many).map((i) => link(`panel-${i}`)) } }
     const onSheet = wire("sheet", "panels")
     const started = performance.now()
     for (const type of ["generate-video", "image-to-video"]) {
       const own = estimated([sheet, video({}, type)], [onSheet])
-      expect(own).toBeGreaterThanOrEqual(110 + (many - 5) * 10)
+      expect(own).toBe(priceOfMost)
       const runs = estimated([sheet, takes("l", ...count(1_000).map((i): readonly [string] => [`a fox, take ${i}`])), video({}, type)], [onSheet, wire("l", "p", "prompt")])
-      expect(runs).toBeGreaterThanOrEqual(1_000 * own)
+      expect(runs).toBe(1_000 * own)
     }
     expect(performance.now() - started).toBeLessThan(scaledTimeout(3_000))
   })
