@@ -25,6 +25,15 @@
  *     outside the picture is refused.
  *   - The layers are drawn in `zIndex` order, lowest first; a layer with none
  *     takes its place in the list, and equal ones keep the list's order.
+ *   - A layer whose data carries a fit that placed it (`fit`, written by a
+ *     split whose model returns whole-canvas layers; decided 2026-12-29) is
+ *     drawn by the fit instead of its box: the layer's file scaled and moved so
+ *     the element's bounds in the file (`fit.sourceNormalized`) land on its
+ *     bounds in the picture (`fit.boxNormalized`), only the part of the file
+ *     that lands on the picture being drawn (`layerFitDraw`). A fit that did
+ *     not place the layer, or one that cannot be read, changes nothing: the
+ *     layer is drawn by its box, as returned. A fit that leaves the layer
+ *     where it is draws it exactly as a layer without one.
  *   - A layer partly outside the base is cropped by the compositor; one wholly
  *     outside it is left out (`layerMergePlacement` answers null).
  *   - `layersToMerge` keeps only the layers at those places in the list
@@ -76,6 +85,122 @@ export interface LayerMergeLayer {
   readonly boxNormalized?: LayerMergeBox
   /** In the base's pixels. Read only when there is no `boxNormalized`. */
   readonly box?: LayerMergeBox
+  /**
+   * The part of the layer's file that is drawn into the box, on a 0 to 1000
+   * scale of the file's own width and height. Only on a layer a fit moved
+   * (`layerFitDraw`); absent = the whole file.
+   */
+  readonly sourceNormalized?: LayerMergeBox
+}
+
+// =============================================================================
+// A LAYER'S FIT (decided 2026-12-29) — where its element sits in the picture
+// it was cut from, found by the split for a model that returns every layer as
+// a whole transparent canvas (the element can come back enlarged and moved in
+// it). Written on each layer data entry as `fit`; read here by every merge:
+// the server's and, with the same arithmetic, one drawn in a browser.
+// =============================================================================
+
+/** A box as a fit writes it: the same corners as a layer's box. */
+export type LayerFitBox = LayerMergeBox
+
+/** Why a layer was not placed: it has no opaque pixels, it matches nowhere in the picture, it matches two places alike, its shape is not the picture's, the search ran out of time, or a file could not be read. */
+export const LAYER_FIT_REASONS = ["empty", "no-match", "ambiguous", "shape", "budget", "error"] as const
+export type LayerFitReason = (typeof LAYER_FIT_REASONS)[number]
+
+/** One layer's fit, as its layer data entry carries it under `fit`. */
+export interface LayerFit {
+  /** Whether the element was found in the picture. False: draw the layer as returned. */
+  readonly placed: boolean
+  /** 0 to 1: how closely the element's pixels match the picture at the place chosen (1 = the same pixels). */
+  readonly confidence: number
+  /** Only when not placed. */
+  readonly reason?: LayerFitReason
+  /** The element's bounds in the layer's own file, in that file's pixels. Only when placed. */
+  readonly source?: LayerFitBox
+  /** The same bounds on a 0 to 1000 scale of the file's width and height. */
+  readonly sourceNormalized?: LayerFitBox
+  /** Where those bounds belong in the picture that was split, in that picture's pixels. Only when placed. */
+  readonly box?: LayerFitBox
+  /** The same box on a 0 to 1000 scale of the picture's width and height. */
+  readonly boxNormalized?: LayerFitBox
+}
+
+/** How much a fit may scale a layer, either way: a fit outside it is not read. */
+export const LAYER_FIT_MAX_SCALE = 10
+
+/**
+ * How a fitted layer is drawn, or null when its fit is not one to draw by (not
+ * placed, not readable, or a scale no fit gives): the part of the layer's file
+ * to take (`sourceNormalized`, 0 to 1000 of the file) and where it goes on the
+ * base (`boxNormalized`, 0 to 1000 of the base).
+ *
+ * The whole file is scaled and moved by the one transform that carries the
+ * element's bounds in the file onto its bounds in the picture, so everything
+ * in the file keeps its place around the element; what would land outside the
+ * base is left off both rectangles. In a browser this is one
+ * `drawImage(file, sx, sy, sw, sh, dx, dy, dw, dh)`: the first four are
+ * `sourceNormalized` × the file's size ÷ 1000, the last four `boxNormalized` ×
+ * the canvas's size ÷ 1000. `moved` is false when the fit leaves the whole
+ * file where it is (draw it as a layer without a fit).
+ */
+export function layerFitDraw(fit: unknown): { readonly sourceNormalized: LayerMergeBox; readonly boxNormalized: LayerMergeBox; readonly moved: boolean } | null {
+  if (!isRecord(fit) || fit.placed !== true) return null
+  const s = boxOf(fit.sourceNormalized)
+  const b = boxOf(fit.boxNormalized)
+  if (!s || !b) return null
+  if (Math.min(s.x1, s.y1) < 0 || Math.max(s.x2, s.y2) > 1000) return null
+  if (!boxInRange(b, undefined)) return null
+  const kx = (b.x2 - b.x1) / (s.x2 - s.x1)
+  const ky = (b.y2 - b.y1) / (s.y2 - s.y1)
+  if (Math.min(kx, ky) < 1 / LAYER_FIT_MAX_SCALE || Math.max(kx, ky) > LAYER_FIT_MAX_SCALE) return null
+  // Where the whole file lands on the base, then the part of that on the base.
+  const fileX1 = b.x1 - s.x1 * kx
+  const fileY1 = b.y1 - s.y1 * ky
+  const x1 = Math.max(0, fileX1)
+  const y1 = Math.max(0, fileY1)
+  const x2 = Math.min(1000, fileX1 + 1000 * kx)
+  const y2 = Math.min(1000, fileY1 + 1000 * ky)
+  if (!(x2 > x1) || !(y2 > y1)) return null
+  const r = (v: number): number => Math.round(v * 1000) / 1000
+  const sourceNormalized = { x1: r((x1 - fileX1) / kx), y1: r((y1 - fileY1) / ky), x2: r((x2 - fileX1) / kx), y2: r((y2 - fileY1) / ky) }
+  const boxNormalized = { x1: r(x1), y1: r(y1), x2: r(x2), y2: r(y2) }
+  const whole = (v: LayerMergeBox): boolean => v.x1 === 0 && v.y1 === 0 && v.x2 === 1000 && v.y2 === 1000
+  return { sourceNormalized, boxNormalized, moved: !(whole(sourceNormalized) && whole(boxNormalized)) }
+}
+
+/**
+ * Where a layer's WHOLE file sits on the base, on the 0 to 1000 scale, when the
+ * layer draws only a part of it (`sourceNormalized`): the box that part's box
+ * is a piece of. It may reach far outside the base. For a surface that clips
+ * by itself (an element with hidden overflow): place the whole file at this
+ * box and the part drawn lands in the layer's own box. A layer that draws its
+ * whole file answers its own `boxNormalized`; undefined when it has none.
+ */
+export function layerMergeFileBox(layer: Pick<LayerMergeLayer, "boxNormalized" | "sourceNormalized">): LayerMergeBox | undefined {
+  const b = layer.boxNormalized
+  const s = layer.sourceNormalized
+  if (!b || !s) return b
+  const kx = (b.x2 - b.x1) / (s.x2 - s.x1)
+  const ky = (b.y2 - b.y1) / (s.y2 - s.y1)
+  const x1 = b.x1 - s.x1 * kx
+  const y1 = b.y1 - s.y1 * ky
+  return { x1, y1, x2: x1 + 1000 * kx, y2: y1 + 1000 * ky }
+}
+
+/**
+ * The part of a layer's file a fitted layer draws, in the file's whole pixels
+ * (never empty, never outside the file); the whole file for a layer with no
+ * `sourceNormalized`.
+ */
+export function layerMergeSourceRect(layer: Pick<LayerMergeLayer, "sourceNormalized">, file: { readonly w: number; readonly h: number }): LayerMergeRect {
+  const s = layer.sourceNormalized
+  if (!s) return { left: 0, top: 0, width: file.w, height: file.h }
+  const left = Math.min(Math.max(0, Math.round((s.x1 / 1000) * file.w)), Math.max(0, file.w - 1))
+  const top = Math.min(Math.max(0, Math.round((s.y1 / 1000) * file.h)), Math.max(0, file.h - 1))
+  const right = Math.min(file.w, Math.max(left + 1, Math.round((s.x2 / 1000) * file.w)))
+  const bottom = Math.min(file.h, Math.max(top + 1, Math.round((s.y2 / 1000) * file.h)))
+  return { left, top, width: right - left, height: bottom - top }
 }
 
 export type LayerMergeProblem =
@@ -120,6 +245,7 @@ interface Entry {
   readonly zIndex?: number
   readonly box?: unknown
   readonly boxNormalized?: unknown
+  readonly fit?: unknown
 }
 
 const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> => typeof v === "object" && v !== null && !Array.isArray(v)
@@ -162,6 +288,7 @@ function entriesOf(value: unknown): Entry[] | LayerMergeProblem {
         zIndex: finite(item.zIndex) ? item.zIndex : undefined,
         box: item.box ?? undefined,
         boxNormalized: item.boxNormalized ?? undefined,
+        ...(item.fit !== undefined && item.fit !== null ? { fit: item.fit } : {}),
       })
     } else return { code: "data-unreadable" }
   }
@@ -264,7 +391,14 @@ export function layerMergePlan(request: LayerMergeRequest): { readonly layers: r
     // A box that was given but is no rectangle is a mistake to say, never a layer to stretch over the whole picture.
     if (!boxNormalized && !box && (entry?.boxNormalized !== undefined || entry?.box !== undefined)) return { problem: { code: "box-invalid", position } }
     if (!boxInRange(boxNormalized, box)) return { problem: { code: "box-out-of-range", position } }
-    layers.push({ url, position, zIndex: entry?.zIndex ?? position, ...(boxNormalized ? { boxNormalized } : {}), ...(box ? { box } : {}) })
+    // A fit that moved the layer draws it in place of its box; any other fit changes nothing.
+    const fitted = entry?.fit !== undefined ? layerFitDraw(entry.fit) : null
+    if (fitted?.moved) {
+      const s = fitted.sourceNormalized
+      const wholeFile = s.x1 === 0 && s.y1 === 0 && s.x2 === 1000 && s.y2 === 1000
+      layers.push({ url, position, zIndex: entry?.zIndex ?? position, boxNormalized: fitted.boxNormalized, ...(wholeFile ? {} : { sourceNormalized: s }) })
+    }
+    else layers.push({ url, position, zIndex: entry?.zIndex ?? position, ...(boxNormalized ? { boxNormalized } : {}), ...(box ? { box } : {}) })
   }
   // Lowest first; Array.prototype.sort is stable, so equal ones keep the list's order.
   return { layers: [...layers].sort((a, b) => a.zIndex - b.zIndex) }

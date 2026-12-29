@@ -283,7 +283,7 @@ describe("every section set against the same days earlier", () => {
     vi.setSystemTime(new Date("2026-12-07T10:02:00Z"))
     wrap(<AdminJourneyFunnelPage />)
     fireEvent.click(await screen.findByRole("button", { name: "Last week" }))
-    expect(screen.getByTestId("compare-note")).toHaveTextContent("Every number is set against the same days 7, 14 and 21 days before")
+    expect(screen.getByTestId("compare-note")).toHaveTextContent("The comparisons below use the same days 7, 14 and 21 days before")
     expect(screen.getByTestId("compare-note")).not.toHaveTextContent("Today is not over yet")
     const visitors = await screen.findByRole("region", { name: "Visitors (every visitor, no cookies)" })
     const bars = within(visitors).getByRole("list", { name: "Visitor steps" })
@@ -304,8 +304,8 @@ describe("every section set against the same days earlier", () => {
     await waitFor(() => expect(step(0)).toHaveTextContent("7d +12%14d +100%21d —"))
     // 200 of 280 took the credits now; 200 of 250 and 100 of 140 before, and of nobody 21 days before.
     expect(step(1)).toHaveTextContent("rate7d −11%14d 0%21d —")
-    // 100 of 200 made something now; 80 of 200 and 50 of 100 before.
-    expect(step(2)).toHaveTextContent("rate7d +25%14d 0%21d —")
+    // 100 of 280 signups requested a run, against 80 of 250 and 50 of 140.
+    expect(step(2)).toHaveTextContent("rate7d +12%14d 0%21d —")
     // Comparing counts, every line is of its count again, and so are the columns of the whole path.
     fireEvent.click(screen.getByRole("button", { name: "Counts" }))
     expect(within(bars).getAllByTestId("deltas")[1]).toHaveTextContent("7d 0%14d +100%21d −50%")

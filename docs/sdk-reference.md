@@ -9023,6 +9023,7 @@ interface SplitIntoLayersOutput {
     height?: number
     box?: { x1: number; y1: number; x2: number; y2: number }           // where it sits on the base, in the base's pixels
     boxNormalized?: { x1: number; y1: number; x2: number; y2: number } // the same box on a 0–1000 scale of the base
+    fit?: SplitLayerFit   // Nano Banana 3 only: where the layer's element belongs in the picture that was split
     url: string
     baseUrl?: string      // the base picture this layer was cut from: the same as imageUrl
   }>
@@ -9032,7 +9033,21 @@ interface SplitIntoLayersOutput {
 }
 ```
 
-A layer is **not** in the base's pixels: it is cropped to its element, at about
+A Nano Banana 3 layer is the size of the whole picture, and the model can return
+its element enlarged and moved inside it, so each of its layers carries a `fit`
+(`SplitLayerFit`): `placed` (whether the element was found in the picture),
+`confidence` (0 to 1), and, when placed, `source` / `sourceNormalized` (the
+element's bounds in the layer's own file, in pixels and on a 0–1000 scale of the
+file) and `box` / `boxNormalized` (where those bounds belong in the picture that
+was split, in pixels and on a 0–1000 scale of the picture). A layer that was not
+placed carries `reason` (`"empty"`, `"no-match"`, `"ambiguous"`, `"shape"`,
+`"budget"` or `"error"`) and is used as returned. To draw a placed layer, scale
+the whole layer file by the box's width ÷ the source's width (both normalized)
+and move it so `sourceNormalized` lands on `boxNormalized`; the Split into
+Layers node page gives the rule with a worked example. `POST /v1/merge-layers` (the Merge Layers
+node) draws a placed layer by its fit when it is handed the `layerData`.
+
+A Seedream 5.5 layer is **not** in the base's pixels: it is cropped to its element, at about
 the size setting's pixel budget and the element's own shape. To put a layer back
 in place, scale it to its `box` (`x1`/`y1` the top-left corner, `x2`/`y2` the
 bottom-right).

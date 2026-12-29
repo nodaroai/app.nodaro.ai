@@ -4,38 +4,9 @@ export const STEP_LABELS: Readonly<Record<FunnelStepKey, string>> = {
   visitors: "Visited the site",
   signed_up: "Signed up",
   credits_claimed: "Took the free credits",
-  first_generation: "Made a first video or image",
+  first_generation: "First recorded job",
   checkout_started: "Opened checkout",
   paid: "Paid",
-}
-
-/** The verb of the sentence under a step: "8 of 100 signed up". */
-export const STEP_VERBS: Readonly<Record<FunnelStepKey, string>> = {
-  visitors: "visited",
-  signed_up: "signed up",
-  credits_claimed: "took the free credits",
-  first_generation: "made something",
-  checkout_started: "opened checkout",
-  paid: "paid",
-}
-
-/** What the biggest drop means, in words. */
-export const DROP_TEXT: Readonly<Record<FunnelStepKey, string>> = {
-  visitors: "",
-  signed_up: "Most visitors leave without signing up.",
-  credits_claimed: "Many people sign up and never take the free credits.",
-  first_generation: "Most people take the free credits and leave without making anything.",
-  checkout_started: "People make things but do not go on to checkout.",
-  paid: "People open checkout and do not finish paying.",
-}
-
-export const DROP_AFTER: Readonly<Record<FunnelStepKey, string>> = {
-  visitors: "after the first visit",
-  signed_up: "after signing up",
-  credits_claimed: "after the free credits",
-  first_generation: "after the first generation",
-  checkout_started: "at checkout",
-  paid: "after paying",
 }
 
 /**
@@ -107,26 +78,17 @@ export function weekBeforeMeasured(week: string, m: Measured): boolean {
 export const ACCOUNT_STEP_LABELS: Readonly<Record<AccountStepKey, string>> = {
   signed_up: "Signed up",
   credits_granted: "Got the free credits",
-  first_generation: "Made a first video or image",
+  first_generation: "Requested a run",
   pricing_opened: "Opened pricing",
   checkout_started: "Opened checkout",
   paid: "Paid",
-}
-
-export const ACCOUNT_DROP_AFTER: Readonly<Record<AccountStepKey, string>> = {
-  signed_up: "after signing up",
-  credits_granted: "after the free credits",
-  first_generation: "after the first video or image",
-  pricing_opened: "after opening pricing",
-  checkout_started: "at checkout",
-  paid: "after paying",
 }
 
 export interface AccountStepRow {
   readonly step: AccountStep
   /** As the server decided it: only a step counted over the whole range is compared with another. */
   readonly coverage: Coverage
-  /** 0–1: the share of the last step counted in full before it; null for the first step, one not counted in full, or after nobody. */
+  /** 0–1: the share of signups; null for the first step, one not counted in full, or without signups. */
   readonly rate: number | null
   /** The step `rate` is a share of; null with no rate. */
   readonly of: AccountStep["key"] | null
@@ -134,22 +96,13 @@ export interface AccountStepRow {
   readonly barCount: number
 }
 
-/**
- * The bars, by the server's coverage of each step, so they and the biggest drop
- * (accountDropOf in backend/src/ee/journey/account-funnel.ts) never disagree: a
- * step not counted over the whole range gets no rate, and the step after it is
- * rated on the last step counted in full.
- */
+/** Independent actions can be skipped or taken in any order. */
 export function accountStepRows(steps: readonly AccountStep[]): AccountStepRow[] {
-  return steps.reduce<{ rows: AccountStepRow[]; before: AccountStep | null }>(
-    ({ rows, before }, step) => {
-      const whole = step.coverage === "whole"
-      const rate = !whole || !before || before.count <= 0 ? null : Math.min(1, step.count / before.count)
-      const barCount = step.coverage === "none" ? 0 : step.count
-      return { rows: [...rows, { step, coverage: step.coverage, rate, of: rate === null || !before ? null : before.key, barCount }], before: whole ? step : before }
-    },
-    { rows: [], before: null },
-  ).rows
+  const base = steps.find(s => s.key === "signed_up" && s.coverage === "whole")?.count ?? 0
+  return steps.map(step => {
+    const rate = step.key !== "signed_up" && step.coverage === "whole" && base > 0 ? step.count / base : null
+    return { step, coverage: step.coverage, rate, of: rate === null ? null : "signed_up", barCount: step.coverage === "none" ? 0 : step.count }
+  })
 }
 
 const day = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" })
@@ -175,10 +128,10 @@ export function coverageText(m: Measured): string | null {
 }
 
 /** "79% of the step before"; under 1% keeps one decimal so a few never read as none. */
-export function rateText(rate: number): string {
+export function rateText(rate: number, base = "the step before"): string {
   const percent = rate * 100
   const shown = percent > 0 && percent < 1 ? percent.toFixed(1) : String(Math.round(percent))
-  return `${shown}% of the step before`
+  return `${shown}% of ${base}`
 }
 
 /** A sign-up week's Monday (YYYY-MM-DD) as "23 Nov 2026". */
