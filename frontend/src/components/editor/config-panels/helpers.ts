@@ -63,7 +63,7 @@ import { autoSourcePricingOfNode, isRenderNodeType, nodeAspectRatio, transcribeN
 import { videoAuditAnalysisWired, videoToVideoClipRowOf } from "@/components/editor/workflow-editor/types"
 import { aiAvatarQuoteCreditId, switchXQuoteCreditId, EXTEND_VIDEO_DEFAULT_PROVIDER, geminiOmniExtendEstimateSource, geminiOmniExtendResolution, isGeminiOmniExtendProvider, LIP_SYNC_DEFAULT_PROVIDER, isSeedanceExtendPricedBySecondsSent, isUseCaseNodeType, nodaroImageUpscaleCreditId, nodaroVideoUpscaleModeCreditId, nodaroVideoUpscaleModeTierOf, renderEstimateCreditId, seedanceExtendRateCreditId, seedanceFinalizeResolutionOfNode, TOPAZ_VIDEO_UNIT_CREDIT_ID, usecaseFeeCreditId } from "@nodaro/render-rules"
 import { sendsPricedReferenceVideo } from "@/lib/seedance-ref-quote"
-import { itemsOnWireOf } from "@/lib/run-counts"
+import { itemsOnWireOf, valueInRunOf } from "@/lib/run-counts"
 import { videoRunStart } from "@/components/editor/workflow-editor/video-run-start"
 import { seedanceTaskTypeRunDuration } from "@/lib/seedance-task-type"
 import { bypassTeleports, drawnSourceId, estimatedImageRun, generateVideoQuoteLane, REPLACE_AUDIO_NODE_TYPE, replaceAudioNodeCreditId, wiredImageCount, type ImageRunGraph } from "@nodaro/render-rules"
@@ -1036,7 +1036,7 @@ export function getModelIdentifier(
     }
   }
 
-  const graph = { nodes: nodes ?? [], edges: edges ?? [], rerunIds: reruns, itemsOnWire: itemsOnWireOf(nodes ?? [], edges, reruns ?? NO_RERUNS_FOR_ID) }
+  const graph = { nodes: nodes ?? [], edges: edges ?? [], rerunIds: reruns, itemsOnWire: itemsOnWireOf(nodes ?? [], edges, reruns ?? NO_RERUNS_FOR_ID), inRun: valueInRunOf(node, nodes ?? [], edges, reruns ?? NO_RERUNS_FOR_ID) }
   return buildCreditModelIdentifier(
     provider,
     data,

@@ -8,7 +8,8 @@
  * in here when it loads. This module imports none of the editor, so what sits in
  * the editor's import cycle, or below the editor, can ask.
  */
-import { nodeRepeats, type RunCounter } from "@nodaro/render-rules"
+import { nodeRepeats, type RunCounter, type ValueInRun } from "@nodaro/render-rules"
+import { runPricedOf } from "@/lib/run-engine"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
 
 type RunCounterReader = (nodes: readonly WorkflowNode[], edges: readonly WorkflowEdge[] | undefined, rerunIds: ReadonlySet<string>) => RunCounter
@@ -28,6 +29,12 @@ export const runCounter: RunCounterReader = (...asked) => {
 /** How many items a wire of this graph brings one run, the graph read when it is first asked. */
 export const itemsOnWireOf = (nodes: readonly WorkflowNode[], edges: readonly WorkflowEdge[] | undefined, rerunIds: ReadonlySet<string>): RunCounter["itemsOnWire"] =>
   (wire) => runCounter(nodes, edges, rerunIds).itemsOnWire(wire)
+
+/** What each wire gives the one run that is priced (`runPricedOf`); undefined where the price is for the canvas as it is. */
+export function valueInRunOf(node: WorkflowNode, nodes: readonly WorkflowNode[], edges: readonly WorkflowEdge[] | undefined, rerunIds: ReadonlySet<string>): ValueInRun | undefined {
+  const row = runPricedOf(node)?.row
+  return row === undefined ? undefined : (wire) => runCounter(nodes, edges, rerunIds).valueOnWire(wire, row)
+}
 
 /** How often the run executes this node: as often as its Repeat says when it is not in the graph. */
 export const runsOf = (node: WorkflowNode, nodes: readonly WorkflowNode[], edges: readonly WorkflowEdge[], rerunIds: ReadonlySet<string>): number =>

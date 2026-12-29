@@ -1,11 +1,12 @@
 /**
  * The runs of a node as its price reads them: in groups that get the same inputs
  * (`RunCounter.groups`, `@nodaro/render-rules`), told apart further by the clips
- * and sounds that the server prices a run by (`runsQuotedApart`). Each group is
+ * and sounds that the server prices a run by (`runsQuotedApart`) and by the
+ * pictures an image model is charged for (`picturesByRow`). Each group is
  * priced as a node of its own, on a view of the canvas that holds what one of its
  * runs gets, and `creditsOfRuns` adds them up.
  */
-import { withoutWires, type RunCounter, type RunGroup } from "@nodaro/render-rules"
+import { picturesByRow, withoutWires, type RunCounter, type RunGroup } from "@nodaro/render-rules"
 import { pricedGraph, type PricedGraph } from "@/lib/priced-graph"
 import { runCounter } from "@/lib/run-counts"
 import { NO_RERUNS, PRICED_AS_RUN } from "@/lib/run-engine"
@@ -22,10 +23,18 @@ export function groupsOfRuns(node: WorkflowNode, nodes: readonly WorkflowNode[],
   const was = ofNodes.get(node.id)
   if (was?.data === node.data) return was.groups
   const plain = counter.groups(node.id)
-  const apart = plain[0]?.row === undefined ? undefined : runsQuotedApart(node, nodes, edges, rerunIds, counter.runsOnWire)
-  const groups = apart ? counter.groups(node.id, apart) : plain
+  const groups = plain[0]?.row === undefined ? plain : toldApart(node, nodes, edges, rerunIds, counter) ?? plain
   ofNodes.set(node.id, { data: node.data, groups })
   return groups
+}
+
+/** The groups by what else tells the price of a run; undefined where nothing does. */
+function toldApart(node: WorkflowNode, nodes: readonly WorkflowNode[], edges: readonly WorkflowEdge[], rerunIds: ReadonlySet<string>, counter: RunCounter): readonly RunGroup[] | undefined {
+  const pictures = picturesByRow(node, { nodes, edges, rerunIds, itemsOnWire: counter.itemsOnWire }, counter.valueOnWire)
+  // Of a group that `rowOf` names no row for, the run with the most pictures is priced.
+  if (pictures) return counter.groups(node.id, pictures.alike).map((group) => ({ ...group, row: pictures.rowOf(group.row) }))
+  const quoted = runsQuotedApart(node, nodes, edges, rerunIds, counter.runsOnWire)
+  return quoted && counter.groups(node.id, quoted)
 }
 
 /** Whether all runs get what the canvas shows of the node: one price, on the canvas as it is, stands for each. */

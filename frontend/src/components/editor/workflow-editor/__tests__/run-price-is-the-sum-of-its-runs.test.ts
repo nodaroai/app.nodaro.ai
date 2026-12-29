@@ -24,7 +24,20 @@ function priceOf(id: string): number {
 }
 
 const PRICED = new Set(["generate-video", "image-to-video", "text-to-video", "generate-image", "modify-image"])
-const cases = LIST_RUN_CASES.filter(({ nodes, node }) => PRICED.has(nodes.find(({ id }) => id === node)!.type))
+const view = (name: string) => ({ name, url: `https://cdn.example/kira-${name}.png` })
+/** Rows that name other views of a character: on a model charged by its pictures each run costs another number of them. */
+const NAMED_PER_ROW = ["gpt-image-2-6-sunburst", "nano-banana"].map((provider) => ({
+  name: `rows that mention one, three and no views of a character on ${provider}`,
+  nodes: [
+    { id: "kira", type: "character", data: { characterName: "Kira", sourceImageUrl: "https://cdn.example/kira.png", expressions: [view("smile"), view("frown"), view("laugh")] } },
+    { id: "L", type: "list", data: { columns: [{ id: "W", handleId: "W", name: "Words", type: "text" }], rows: [["@kira:1:smile"], ["@kira:1:smile beside @kira:2:frown and @kira:3:laugh"], ["a street"]] } },
+    { id: "run", type: "generate-image", data: { provider } },
+  ],
+  edges: [{ id: "a", source: "kira", sourceHandle: "characterRef", target: "run", targetHandle: "references" }, { id: "b", source: "L", sourceHandle: "W", target: "run", targetHandle: "prompt" }],
+  node: "run",
+  refused: undefined,
+}))
+const cases = [...LIST_RUN_CASES.filter(({ nodes, node }) => PRICED.has(nodes.find(({ id }) => id === node)!.type)), ...NAMED_PER_ROW]
 
 /** The canvas of one request: its node alone, with everything the request names wired in from uploads. */
 function canvasOf(body: Record<string, unknown>, path: string, node: WorkflowNode): { node: WorkflowNode; nodes: WorkflowNode[]; edges: WorkflowEdge[] } {
