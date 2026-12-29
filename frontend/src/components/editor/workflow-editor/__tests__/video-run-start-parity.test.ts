@@ -291,11 +291,11 @@ describe("the credits a node's own Run shows are the price of the requests it se
 
   it.each(START_CASES.filter(({ nodes, browserSends }) => !browserSends && !nodes.some((n) => n.data.providers)))("$name", async (graph) => {
     if (quotedRuns(graph).open) return
-    const sent = (await requestsOf(graph, PROVIDER))!
+    await requestsOf(graph, PROVIDER)
     const { nodes, edges } = draw(graph, PROVIDER)
     const [line] = estimateRunCreditLines(nodes.filter((n) => n.id === VIDEO_ID), nodes, edges, priceOf, "browser")
-    // One price stands for all the runs of a node: the dearest of theirs.
-    expect(line!.credits).toBe(sent.count * PRICES[sent.lane])
+    // Each run at its own price. All of them stood at the dearest until a node's runs were priced in groups.
+    expect(line!.credits).toBe(sent.reduce((sum, lane) => sum + PRICES[lane], 0))
   })
 })
 

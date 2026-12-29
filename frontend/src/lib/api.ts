@@ -12231,8 +12231,6 @@ export interface VideoProEstimateInput {
   renderMethod?:"extend"|"keyframes"; anchorMode?:"upfront"|"progressive"|"none"; contextTailSec?:number; planOnly?:boolean
   /** The run's audio, priced where the model's price follows it (PixVerse V6 Max). */
   generateAudio?:boolean
-  /** The run is a workflow's: Execute, a published app, the API. Left out: the node's own Run. */
-  workflowRun?:boolean
 }
 export async function estimateVideoProCredits(input:VideoProEstimateInput):Promise<{credits:number;upperBound:boolean}> {
   const result=await apiJson<{data:{credits:number;upperBound:boolean}}>("/v1/credits/video-pro-estimate",{body:{...input},label:"apiErr.estimateVideoCredits"})

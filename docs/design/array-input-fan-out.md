@@ -192,6 +192,8 @@ These fields are on `NodeExecutionState` (the per-node status in `node_states` J
 
 Both engines read a graph alike, so there is one reading for both kinds of run. The counter also says which runs get the same inputs (`groups`, `run-groups.ts`): for each group how many runs it has, which wires bring them nothing, the settings a list fills in for them, and for a video what it starts from. Every row a person wrote is read; lists that the run still makes are counted and never written out. A node has 32 groups at most. The runs past them, and those that nothing tells apart before the run, are one last group that says which values their settings may have and starts from the dearest start among them, so it is never priced below a run in it. `dearestStart` is one start for the whole node, for its menus and default size, never for a price.
 
+A price asks the groups: each is priced as one run on the canvas as that run has it, without the wires that bring it nothing and with the settings its row fills in, times its runs, and the last group at the dearest run it may hold (`creditsOfRuns`, `group-prices.ts`). In the editor `frontend/src/lib/priced-groups.ts` makes that view of the canvas, and tells runs further apart by the clip or the sound the server prices one by one. A node whose runs all get the same is priced on the canvas as it is, with no price request more.
+
 ### 6. Output Display
 
 **Two display modes per output node:**

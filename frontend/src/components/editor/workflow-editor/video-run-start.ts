@@ -12,7 +12,7 @@ import { editPlanOutputOf } from "@/lib/edit-plan-saved-output"
 import { pricedGraph, type PricedGraph } from "@/lib/priced-graph"
 import { outputListOf } from "@/lib/output-list"
 import { registerRunCounter } from "@/lib/run-counts"
-import { RUN_WAITS_FOR_INPUT } from "@/lib/run-engine"
+import { RUN_WAITS_FOR_INPUT, runPricedOf } from "@/lib/run-engine"
 import { extractNodeOutput } from "./execution-graph"
 import { NO_RERUNS, RUN_READS_SAVED_CELLS, runsInBrowser } from "./priced-run"
 import { EXECUTABLE_TYPES } from "./types"
@@ -70,7 +70,11 @@ export function videoRuns(
   edges: readonly WorkflowEdge[] | undefined,
   rerunIds: ReadonlySet<string> = NO_RERUNS,
 ): VideoRuns | undefined {
-  return runsIn(nodes, edges, rerunIds).videoRuns(nodeId)
+  const runs = runsIn(nodes, edges, rerunIds).videoRuns(nodeId)
+  // A price of one of its runs: what that one starts from.
+  const priced = runs && nodes.find(({ id }) => id === nodeId)
+  const start = priced && runPricedOf(priced)?.start
+  return runs && start ? { ...runs, start } : runs
 }
 
 registerRunCounter(runsIn)

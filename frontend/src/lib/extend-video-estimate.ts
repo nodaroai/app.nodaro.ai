@@ -1,7 +1,6 @@
 import { ltxExtendDurationSec } from "@nodaro/shared/credits"
 import { canonicalVideoProvider } from "@nodaro/shared/models"
-import { withWiredSettings } from "@nodaro/shared/nodes"
-import { EXTEND_VIDEO_DEFAULT_PROVIDER, extendSourceEstimateSec, isSeedanceExtendPricedBySecondsSent, seedanceExtendPrice } from "@nodaro/render-rules"
+import { EXTEND_VIDEO_DEFAULT_PROVIDER, extendSourceEstimateSec, isSeedanceExtendPricedBySecondsSent, seedanceExtendPrice, withSettingsWired } from "@nodaro/render-rules"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
 
 /**
@@ -26,7 +25,7 @@ export function extendVideoPricingUnits(
   edges: ReadonlyArray<WorkflowEdge>,
   rerunIds: ReadonlySet<string> = new Set(),
 ): number {
-  const data = (withWiredSettings(node, allNodes, edges).data ?? {}) as Record<string, unknown>
+  const data = (withSettingsWired(node, allNodes, edges).data ?? {}) as Record<string, unknown>
   if (data.provider === "ltx-2.3-pro") return ltxExtendDurationSec(data.duration)
   const provider = canonicalVideoProvider(typeof data.provider === "string" ? data.provider : EXTEND_VIDEO_DEFAULT_PROVIDER)
   if (isSeedanceExtendPricedBySecondsSent(provider)) {

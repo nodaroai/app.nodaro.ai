@@ -95,11 +95,13 @@ If you don't see anything special on the edge, it's in **Selected** mode — the
 
 > **Tip:** The credit estimate on the downstream node multiplies by the fan-out count. If Each produces 5 items and the node costs 4 credits<!-- credits: n/a -->, expect ~20 credits.
 
+**Each run at its own price.** Where the rows of a list make runs that cost differently, the price is their exact sum: a clip from a start frame for each row with a picture and one from text for the row without, a longer clip for the row with a longer duration, another model for the row that names it. The Run button, the settings panel, the confirm window and a workflow's estimate show the same figure, and it changes as soon as you add a row, fill or empty a cell, or change a wire's mode. Runs that nothing can tell apart before the workflow starts are counted at the dearest they can be.
+
 **How the runs are counted.** Every price you see (the Run button, the settings panel, the confirm window, a published app's price) counts the runs the workflow will really make:
 
 - **Several lists on one node:** the longest one says how often it runs. A list of 2 and a list of 4 make 4 runs.
 - **Empty rows** make no run. A list of 4 with one empty row makes 3. A row counts as empty when every column wired into the node is empty there; with a value in one of them it runs, without the others.
-- **Combine Text, Split Text and Extract Field** run once, on all the items of a list, so the node after them is counted from what they hand on.
+- **Combine Text, Split Text and Extract Field** run once, on all the items of a list, so the node after them is counted from what they hand on. A wire into Combine Text or Extract Field that has no mode set is a Bundle, and its menu says so.
 - **Steps after steps:** a node that ran 4 times hands on 4 results, so an Each edge after it makes 4 runs of the next node too.
 - **Repeat** multiplies the runs of the list.
 - **Sort, Merge, Filter, Deduplicate and Selector** are counted from the lists wired into them, before they run: a Sort of 5 items hands on 5, a Selector set to items 1 to 3 hands on 3. Where the result depends on what the items say (a Filter with conditions, Deduplicate, a Selector that looks for a value), the price counts the most there can be, which is all of them. The run makes fewer when fewer are kept, and you pay for the runs it makes.
@@ -286,7 +288,7 @@ The pill label on the edge always tells you what's happening in shorthand. A qui
 
 ### Keep an eye on credit estimates
 
-**Each** mode multiplies the downstream cost by the number of items. If you fan out over 50 list items into a video generation node that costs 200 credits<!-- credits: n/a --> a clip, that's 10,000 credits<!-- credits: n/a -->. The downstream node's Generate button shows the total estimate — always check it before running.
+**Each** mode multiplies the downstream cost by the number of items. If you fan out over 50 list items into a video generation node that costs 200 credits<!-- credits: n/a --> a clip, that's 10,000 credits<!-- credits: n/a -->. The downstream node's Generate button shows the total estimate — the sum of what the runs cost, each at its own price. Always check it before running.
 
 ### Use Item mode for reproducibility
 

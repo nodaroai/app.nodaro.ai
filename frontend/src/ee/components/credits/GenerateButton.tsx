@@ -28,6 +28,8 @@ interface GenerateButtonProps {
    *  repeatCount and other "this many runs per press" semantics. 0 (nothing is
    *  left to run on) shows no price, as on the node's own Run button. */
   multiplier?: number
+  /** The override is a figure the server only estimates: shown `≈`. */
+  isEstimate?: boolean
 }
 
 export function GenerateButton({
@@ -41,6 +43,7 @@ export function GenerateButton({
   children,
   creditOverride,
   multiplier = 1,
+  isEstimate = false,
 }: GenerateButtonProps) {
   const t = useT()
   const { data: lookedUp } = useModelCreditCost(modelIdentifier)
@@ -88,7 +91,7 @@ export function GenerateButton({
   // A metered LLM node priced at the server's estimate for its model (the id
   // the server marked `estimates`): `≈N` (spec §8.5). An override is a figure
   // the caller computed, never this id's price.
-  const estimate = creditOverride === undefined && isModelEstimate(modelIdentifier)
+  const estimate = creditOverride === undefined ? isModelEstimate(modelIdentifier) : isEstimate
 
   const buttonContent = (
     <>

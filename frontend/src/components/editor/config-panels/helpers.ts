@@ -2,7 +2,7 @@
 import type { WorkflowNode, WorkflowEdge, FieldMappings, ProbedVideoInfo } from "@/types/nodes"
 import { savedNodeType } from "@/lib/workflow-node"
 import type { SourceNodeInfo } from "./types"
-import { STILL_VIDEO_RATE } from "@nodaro/render-rules"
+import { STILL_VIDEO_RATE, withSettingsWired } from "@nodaro/render-rules"
 import { unitCreditIdOf, wiredInputsOf } from "@/lib/unit-price-ids"
 import { DEFAULT_TRANSCRIBE_NODE_PROVIDER, isSeedanceVideoEditProvider, videoToVideoProviderOf, isCatalogExtendProvider, isGrokExtendProvider, canonicalVideoProvider, applyDefaultVideoSelection, MUSIC_CREDIT_ID, dialogueProviderOf, sunoSeparateCreditId, sunoMashupVocalsOf, NODARO_VIDEO_UPSCALE_PROVIDER, wanRun } from "@nodaro/shared/models"
 import { videoMaskCreditId, resolveVideoMaskProvider, videoDepthCreditId, resolveVideoDepthProvider } from "@nodaro/shared/media"
@@ -59,7 +59,7 @@ import { captionRoutesToRemotion, captionsNeedTranscription } from "@nodaro/shar
 import { addCaptionsEngineHere } from "@/lib/caption-engine"
 import { referenceSheetCreditId } from "@nodaro/shared/entities"
 import { editPlanReserveCreditId, asEditPlanMode, asEditPlanTier } from "@nodaro/shared/edl"
-import { autoSourcePricingOfNode, isRenderNodeType, nodeAspectRatio, transcribeNodeReturnsWords, withWiredSettings } from "@nodaro/shared/nodes"
+import { autoSourcePricingOfNode, isRenderNodeType, nodeAspectRatio, transcribeNodeReturnsWords } from "@nodaro/shared/nodes"
 import { videoAuditAnalysisWired, videoToVideoClipRowOf } from "@/components/editor/workflow-editor/types"
 import { aiAvatarQuoteCreditId, switchXQuoteCreditId, EXTEND_VIDEO_DEFAULT_PROVIDER, geminiOmniExtendEstimateSource, geminiOmniExtendResolution, isGeminiOmniExtendProvider, LIP_SYNC_DEFAULT_PROVIDER, isSeedanceExtendPricedBySecondsSent, isUseCaseNodeType, nodaroImageUpscaleCreditId, nodaroVideoUpscaleModeCreditId, nodaroVideoUpscaleModeTierOf, renderEstimateCreditId, seedanceExtendRateCreditId, seedanceFinalizeResolutionOfNode, TOPAZ_VIDEO_UNIT_CREDIT_ID, usecaseFeeCreditId } from "@nodaro/render-rules"
 import { sendsPricedReferenceVideo } from "@/lib/seedance-ref-quote"
@@ -464,7 +464,7 @@ export function getModelIdentifier(
   reruns?: ReadonlySet<string>,
 ): string {
   // Priced as it runs: a wired Settings input sets the model and length.
-  const node = withWiredSettings(storedNode, nodes, edges)
+  const node = withSettingsWired(storedNode, nodes, edges)
   const data = node.data as Record<string, unknown>
   // A node unit priced by its settings (its price-id.ts): the row its run
   // reserves, named by the same rule as its backend price.ee.ts creditId.

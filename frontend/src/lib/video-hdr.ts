@@ -3,10 +3,10 @@
  * 4.0: HDR at 1080p or 4K only): the refusal sentence in the interface
  * language, with the sizes the shared rule names.
  */
+import { withSettingsWired } from "@nodaro/render-rules"
 import { catalogModelLabel } from "@/lib/catalog-model-text"
 import { applyDefaultVideoSelection, type VideoHdrResolutionProblem } from "@nodaro/shared/models"
 import { videoHdrAddonCreditId } from "@nodaro/shared/credits"
-import { withWiredSettings } from "@nodaro/shared/nodes"
 import { uiResolutionFill } from "@nodaro/shared/video"
 import { tx, type TFunction } from "@/lib/i18n"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
@@ -33,7 +33,7 @@ export function hdrAddonCreditIdOf(
   edges?: ReadonlyArray<WorkflowEdge>,
 ): string | undefined {
   if (storedNode.type !== "generate-video") return undefined
-  const node = withWiredSettings(storedNode, nodes, edges)
+  const node = withSettingsWired(storedNode, nodes, edges)
   const data = (node.data ?? {}) as Record<string, unknown>
   const { provider, duration } = applyDefaultVideoSelection({ provider: data.provider as string | undefined, duration: data.duration as number | string | undefined })
   const resolution = (data.resolution as string | undefined) ?? uiResolutionFill(provider)

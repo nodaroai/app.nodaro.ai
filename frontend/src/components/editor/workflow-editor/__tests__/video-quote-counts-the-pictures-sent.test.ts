@@ -109,6 +109,7 @@ describe("a node's own price is asked with the pictures its Run sends", () => {
     ["pictures on the node itself", [...five, video({ extraRefs: count(2).map((i) => ({ id: `x${i}`, url: link(`x${i}`) })) })], onReferences(five), [7]],
     ["a picture wired twice", [...five, video()], [...onReferences(five), wire("up0", "image")], [6]],
     ["the same put in order by hand", [...five, video({ referenceImageOrder: ["up1"] })], [...onReferences(five), wire("up0", "image")], [5]],
+    ["a List beside pictures put in order by hand", [...five, shots(["a fox", "a"], ["a dog", "b"]), video({ referenceImageOrder: ["up1"] })], [...onReferences(five), wire("l", "q")], [6, 6]],
     ["the same beside a character", [...five, kira, video()], [...onReferences(five), wire("up0", "image"), kirasWire], [6]],
     ["an end frame alone beside five", [...five, frame, video()], [...onReferences(five), wire("frame0", "image", "endFrame")], [6]],
     // Seven until its picture stayed on the input it is wired to: it went out as the start frame as well.
@@ -156,6 +157,7 @@ describe("the price of a run of several nodes is asked with the pictures they ar
 
   it("a List beside pictures put in order by hand", () => {
     const nodes = [...five, shots(["a fox", "a"]), video({ referenceImageOrder: ["up1"] })]
-    expect(asked(nodes, [...onReferences(five), wire("l", "q")], runIdsOf([video()], "server"))).toBe(5)
+    // Five until an order set by hand kept a List's picture too: a run left it out.
+    expect(asked(nodes, [...onReferences(five), wire("l", "q")], runIdsOf([video()], "server"))).toBe(6)
   })
 })

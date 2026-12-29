@@ -16,6 +16,7 @@ import { Separator } from "@/components/ui/separator"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { carriedEdges } from "@/components/editor/workflow-editor/carried-edges"
 import { nodeRunCount } from "@/components/editor/workflow-editor/node-run-count"
+import { useUnlikeRunsOf } from "@/hooks/use-unlike-runs-credits"
 import { useNodeVideoPrice, runButtonCreditOverride } from "@/hooks/use-seedance-ref-price"
 import { useModelCredits } from "@/ee/hooks/use-model-credits"
 import { hdrAddonCreditIdOf } from "@/lib/video-hdr"
@@ -946,6 +947,8 @@ export function ConfigPanel() {
   // repeats: the node's own Run button multiplies by the same count.
   const _runMultiplier = (displayNode ? nodeRunCount(displayNode, nodes, edges) : 1)
     * (_unitRateId !== undefined && _unitQuote === undefined ? Math.ceil(_units) : 1)
+  // Runs that do not all cost the same: the sum of theirs, as on that button.
+  const _unlikeRuns = useUnlikeRunsOf(displayNode?.id ?? "")
 
   if (!displayNode) {
     // On mobile, render nothing when no node selected (bottom sheet simply gone)
@@ -1294,7 +1297,7 @@ export function ConfigPanel() {
                             ? t(tiktokProblem)
                             : undefined
                     }
-                    creditOverride={runButtonCreditOverride(_videoPrice,
+                    creditOverride={_unlikeRuns?.credits ?? runButtonCreditOverride(_videoPrice,
                       isUseCaseNodeType(nodeType)
                         ? _usecaseCredits
                         : nodeType === "component"
@@ -1305,7 +1308,8 @@ export function ConfigPanel() {
                             ? _hdrClipCredits + _hdrAddonCredits
                             : _unitQuote,
                     )}
-                    multiplier={_runMultiplier}
+                    multiplier={_unlikeRuns ? 1 : _runMultiplier}
+                    isEstimate={_unlikeRuns?.approx}
                   />
                 )}
 

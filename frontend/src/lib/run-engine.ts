@@ -7,6 +7,7 @@
  * run says which it is. The number of its nodes does not: a toolbar's run may
  * have one node to execute as well.
  */
+import type { VideoRunStart } from "@nodaro/render-rules"
 import type { WorkflowNode } from "@/types/nodes"
 
 export type RunEngine = "browser" | "server"
@@ -32,3 +33,18 @@ export const runsInBrowser = (rerunIds: ReadonlySet<string>): boolean => rerunId
  * the run start. The run will have it, so it is priced as filled.
  */
 export const RUN_WAITS_FOR_INPUT = "__runWaitsForInput"
+
+/** One of the runs of a node: the row it is on, where a list makes the runs, and what a video starts from in it. */
+export interface PricedRun {
+  readonly row: number | undefined
+  readonly start: VideoRunStart | undefined
+}
+
+/**
+ * Set on a node of a PRICED VIEW of a graph, never stored or sent: the price is
+ * for this one of its runs, which get other inputs than the rest (`priced-groups.ts`).
+ */
+export const PRICED_AS_RUN = "__pricedAsRun"
+
+export const runPricedOf = ({ data }: Pick<WorkflowNode, "data">): PricedRun | undefined =>
+  (data as Readonly<Record<string, unknown>> | undefined)?.[PRICED_AS_RUN] as PricedRun | undefined

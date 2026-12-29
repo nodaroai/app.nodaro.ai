@@ -15,7 +15,7 @@ import { PERSON_FIELD_BY_DIMENSION } from "@nodaro/prompts/person"
 import { SUBJECT_CUSTOM_AGE_KEY } from "@nodaro/prompts/prompt-builder"
 import { UGC_CREATOR_PICKER_TYPES, UGC_NODE_TYPES } from "@nodaro/shared/ugc"
 import { outputPipSourceType, wiredCharacterNamesOf, wiredCharacterKey, type EntityKind } from "@nodaro/shared/entities"
-import { bypassTeleports, countsAsWords, drawnSourceId, editPlanProducerKind, fileAddress, framesOfVideoRun, gatherWire, handedOnTaskOf, isOnlyForAFile, linkLandsAs, listFanOutOf, listWireDefault, outputMedium, pickOnWire, picturesInHandOrder, pictureWithNoPlace, placedAs, placeWire, promptWiresLeftOut, readWire, scenePicture, splitMediaParts, takesTheDigest, writePlaced, type PlacedSlot, type PlacedValue, type WiredPicture, type WirePick } from "@nodaro/render-rules"
+import { bypassTeleports, countsAsWords, drawnSourceId, editPlanProducerKind, fileAddress, framesOfVideoRun, gatherWire, handedOnTaskOf, isOnlyForAFile, linkLandsAs, listFanOutOf, listWireDefault, pickOnWire, picturesInHandOrder, pictureWithNoPlace, placedAs, placeWire, promptWiresLeftOut, readWire, scenePicture, splitMediaParts, takesTheDigest, writePlaced, type PlacedSlot, type PlacedValue, type WiredPicture, type WirePick } from "@nodaro/render-rules"
 import {
   AUDIO_PRODUCER_TYPES,
   DYNAMIC_PRODUCER_TYPES,
@@ -57,7 +57,6 @@ import { takePickedNodes } from "./picked-nodes";
 import { TEXT_PRODUCER_TYPES, IDENTITY_TYPES } from "@/lib/generate-image-handles";
 import { ANALYSIS_PRODUCER_TYPES } from "@/lib/data-handles";
 import { isVisualPickerType } from "@/lib/parameter-picker-types";
-import { applyMediaOrder } from "@/lib/media-order";
 import { appendVideoAsMixTrack } from "./mix-audio-video-track";
 import { routeUseCaseInput, usecaseHandsOnEpisode, usecaseHoldsVideo, type UseCaseResolvedInputs } from "./use-case-io";
 import { routeUnitInput, type UnitResolvedInputs } from "./unit-inputs";
@@ -2808,39 +2807,6 @@ function inPlacingOrder(edges: readonly WorkflowEdge[], consumerType: string, dr
 }
 
 /**
- * The start and the end frame, as the price shown before a run reads them (a run
- * itself takes `framesOfRun`):
- * `driving`, the picture of the list that runs the node, or what the wires bring;
- * else what the node on the frame's own input shows, or the node chosen for it in
- * the panel; and as the start frame, at last, a picture on another input.
- */
-export function framesOfOwnRun(
-  node: WorkflowNode,
-  nodes: readonly WorkflowNode[],
-  edges: readonly WorkflowEdge[],
-  inputs: FrontendResolvedInputs,
-  driving: string | undefined,
-): { readonly startFrameUrl: string | undefined; readonly endFrameUrl: string | undefined } {
-  const { selectedStartFrameNodeId, selectedEndFrameNodeId } = node.data as { readonly selectedStartFrameNodeId?: string; readonly selectedEndFrameNodeId?: string };
-  const shownBy = (id: string | undefined, pip?: string | null): string | undefined => {
-    const source = id ? nodes.find((n) => n.id === id) : undefined;
-    return source ? extractNodeOutput(source, pip ?? undefined) : undefined;
-  };
-  const wireInto = (handle: string) => edges.find((e) => e.target === node.id && e.targetHandle === handle);
-  const [start, end] = [wireInto("startFrame"), wireInto("endFrame")];
-  // A List's picture for the start frame is the one its wire brings, or none.
-  const isFromList = nodes.some((n) => n.id === start?.source && n.type === "list");
-  return {
-    startFrameUrl: driving
-      ?? (inputs.startFrameUrl
-        || (isFromList ? undefined : shownBy(start?.source, start?.sourceHandle))
-        || shownBy(selectedStartFrameNodeId)
-        || inputs.imageUrl),
-    endFrameUrl: inputs.endFrameUrl || shownBy(end?.source, end?.sourceHandle) || shownBy(selectedEndFrameNodeId),
-  };
-}
-
-/**
  * The pictures the wires of a video node bring its run as references. The
  * in-between frames of a `keyframes` model are what is wired into its Image
  * References (decided 2026-11-11): a wired asset's image is none of them.
@@ -2877,8 +2843,8 @@ export function framesOfRun(
 
 /**
  * The pictures a video node's Run sends as references, in the order its user set
- * by dragging (`picturesInHandOrder`, @nodaro/render-rules). With an order set, Text
- * to Video, which has no frame, sends a picture on any of its inputs.
+ * by dragging (`picturesInHandOrder`, @nodaro/render-rules). With an order set, each
+ * goes once, and Text to Video, which has no frame, sends a picture on any of its inputs.
  */
 export function referencePicturesOfRun(node: WorkflowNode, inputs: FrontendResolvedInputs, provider: string | undefined): string[] | undefined {
   const brought = wiredReferencePictures(inputs, provider);
@@ -2890,68 +2856,10 @@ export function referencePicturesOfRun(node: WorkflowNode, inputs: FrontendResol
   const wired = (inputs.wiredPictures ?? []).filter(({ targetHandle, url }) =>
     isKeyframes ? referenceModalityForHandle(targetHandle) === "image" : isAnyInput ? !FRAME_TARGET_HANDLES.has(targetHandle ?? "") : brought?.includes(url) && !FRAME_TARGET_HANDLES.has(targetHandle ?? ""));
   const pictures = picturesInHandOrder(wired, order);
-  return pictures.length > 0 ? [...(isAnyInput ? new Set(pictures) : pictures)] : brought;
-}
-
-/** The nodes whose picture Text to Video lists for its user to put in order. */
-const ORDERED_IN_TEXT_TO_VIDEO: ReadonlySet<string> = new Set([
-  "generate-image", "upload-image", "character", "object", "creature", "location",
-  "edit-image", "image-to-image", "scene",
-]);
-
-/**
- * The same pictures as a video node's own Run in the browser sends them once its
- * user has put them in order by dragging, one for each node they come from (the
- * picture it shows): those named in the order first, the others behind them.
- * Undefined with no order set, and where none of these nodes holds a picture: the
- * Run then sends what the wires bring. A Generate Video node keeps its order as
- * `referenceImageOrder`, the older nodes as `connectedRefImageOrder`.
- *
- * Image to Video orders its references, Text to Video, which has no frame, a
- * picture on any of its inputs.
- */
-export function referencePicturesInHandOrder(
-  node: WorkflowNode,
-  nodes: readonly WorkflowNode[],
-  edges: readonly WorkflowEdge[],
-  lane: "image-to-video" | "text-to-video",
-  provider: string | undefined,
-): string[] | undefined {
-  const { connectedRefImageOrder, referenceImageOrder } = node.data as HandOrders;
-  const isKeyframes = !!provider && hasFeature(provider, "keyframes");
-  const isOrdered = ({ targetHandle }: WorkflowEdge): boolean =>
-    isKeyframes ? referenceModalityForHandle(targetHandle) === "image" : lane === "text-to-video" || targetHandle === "references";
-  const wired = sourcesInto(node.id, nodes, edges, isOrdered);
-  return shownInOrder(lane === "text-to-video" ? [...new Set(wired.filter((n) => ORDERED_IN_TEXT_TO_VIDEO.has(n.type ?? "")))] : wired, connectedRefImageOrder ?? referenceImageOrder);
-}
-
-/** The same in a workflow run, for its price: the server's rule is `picturesInHandOrder` (video-reference-pictures.ts). */
-export function referencePicturesInServerOrder(
-  node: WorkflowNode,
-  nodes: readonly WorkflowNode[],
-  edges: readonly WorkflowEdge[],
-  provider: string | undefined,
-): string[] | undefined {
-  const { connectedRefImageOrder, referenceImageOrder } = node.data as HandOrders;
-  const isAnyInput = node.type === "text-to-video" && !(provider && hasFeature(provider, "keyframes"));
-  const wired = sourcesInto(node.id, nodes, edges, ({ targetHandle }) => isAnyInput || referenceModalityForHandle(targetHandle) === "image");
-  // A List shows no picture of its own there, a writer its words and a 3D render its clip.
-  const showsPicture = (source: WorkflowNode) => source.type !== "list" && ["image", "data"].includes(outputMedium(source, undefined));
-  const ordered = wired.filter((source) => (isAnyInput ? source.type === "extract-frame" || ORDERED_IN_TEXT_TO_VIDEO.has(source.type ?? "") : showsPicture(source)));
-  return shownInOrder([...new Set(ordered)], node.type === "generate-video" ? referenceImageOrder : connectedRefImageOrder);
+  return pictures.length > 0 ? [...new Set(pictures)] : brought;
 }
 
 interface HandOrders {
   readonly connectedRefImageOrder?: readonly string[];
   readonly referenceImageOrder?: readonly string[];
-}
-
-const sourcesInto = (nodeId: string, nodes: readonly WorkflowNode[], edges: readonly WorkflowEdge[], counts: (edge: WorkflowEdge) => boolean): WorkflowNode[] =>
-  edges.filter((e) => e.target === nodeId && counts(e)).flatMap((e) => nodes.find((n) => n.id === e.source) ?? []);
-
-/** The picture each of these nodes shows, in the order set by hand. */
-function shownInOrder(sources: readonly WorkflowNode[], order: readonly string[] | undefined): string[] | undefined {
-  if (!order?.length) return undefined;
-  const pictures = applyMediaOrder(sources, order).flatMap((source) => extractNodeOutput(source) || []);
-  return pictures.length > 0 ? pictures : undefined;
 }

@@ -13,12 +13,8 @@ import type { GenerateVideoProNodeData } from "@/types/nodes"
 
 export const VIDEO_PRO_QUOTE_PREFIX = "video-pro-quote:"
 
-/**
- * What a run of a node with these settings is priced on. A node's own Run and a
- * workflow's run of it differ in one case: with no segment mode saved, a
- * workflow's run is priced without its aspect ratio (`workflowRun`).
- */
-function videoProEstimateInput(data: GenerateVideoProNodeData, hasOpeningVideo: boolean, workflowRun: boolean): VideoProEstimateInput {
+/** What a run of a node with these settings is priced on. */
+function videoProEstimateInput(data: GenerateVideoProNodeData, hasOpeningVideo: boolean): VideoProEstimateInput {
   const provider = data.provider || GVP_DEFAULT_PROVIDER
   return {
     provider,
@@ -35,13 +31,12 @@ function videoProEstimateInput(data: GenerateVideoProNodeData, hasOpeningVideo: 
     contextTailSec: data.contextTailSec,
     planOnly: data.planOnly,
     generateAudio: data.generateAudio,
-    ...(workflowRun && !data.segmentMode ? { workflowRun: true } : {}),
   }
 }
 
-/** The price id of a run of a node with these settings: its own Run's, or a workflow run's. */
-export function videoProQuoteKey(data: GenerateVideoProNodeData, hasOpeningVideo = false, workflowRun = false): string {
-  return VIDEO_PRO_QUOTE_PREFIX + JSON.stringify(videoProEstimateInput(data, hasOpeningVideo, workflowRun))
+/** The price id of a run of a node with these settings. */
+export function videoProQuoteKey(data: GenerateVideoProNodeData, hasOpeningVideo = false): string {
+  return VIDEO_PRO_QUOTE_PREFIX + JSON.stringify(videoProEstimateInput(data, hasOpeningVideo))
 }
 
 export function isVideoProQuoteKey(key: string): boolean {

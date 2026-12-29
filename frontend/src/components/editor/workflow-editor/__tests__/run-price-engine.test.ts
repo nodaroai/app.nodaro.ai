@@ -45,30 +45,31 @@ const list = (id: string, rows: readonly string[], data: Record<string, unknown>
   node(id, "list", { columns: [{ id: "c1", handleId: "c1", name: "Picture", type: "image-url", ...data }], rows: rows.map((row) => [row]) })
 const EACH = { outputMode: "each" }
 
+// The server read these another way (one run of a Group or a Collect, four of the picked list) until both engines read a wire alike.
 const CASES = [
   {
     name: "a Group's three pictures on Each",
     nodes: [node("group", "group"), ...uploads("group"), video],
     edges: [wire("group", "out-image", "video", "startFrame", EACH)],
-    browser: 3, server: 1,
+    browser: 3, server: 3,
   },
   {
     name: "a Group's three pictures through a List's column",
     nodes: [node("group", "group"), ...uploads("group"), list("scenes", [""]), video],
     edges: [wire("group", "out-image", "scenes", "c1_in"), wire("scenes", "c1", "video", "startFrame")],
-    browser: 3, server: 1,
+    browser: 3, server: 3,
   },
   {
     name: "a Collect of three pictures on Each",
     nodes: [...uploads(), node("collect", "collect"), video],
     edges: [...[0, 1, 2].map((i) => wire(`photo${i}`, null, "collect", "in")), wire("collect", "out-image", "video", "startFrame", EACH)],
-    browser: 3, server: 1,
+    browser: 3, server: 3,
   },
   {
     name: "one of a List's four pictures picked into another List's column",
     nodes: [list("shots", urls(4)), list("scenes", [""]), video],
     edges: [wire("shots", "c1", "scenes", "c1_in", { outputMode: "item", itemIndex: "2" }), wire("scenes", "c1", "video", "startFrame")],
-    browser: 1, server: 4,
+    browser: 1, server: 1,
   },
 ] as const
 
