@@ -156,7 +156,7 @@ The finished job's `output_data.imageUrl` is the base picture, `output_data.laye
 
 ## Tips
 
-- To recompose a picture, place each layer on the base at its `box`, in `zIndex` order.
+- To recompose a picture, wire **Base** and **Layer data** into [Merge Layers](../processing-video/merge-layers.md): it draws each layer on the base at its `box`, in `zIndex` order.
 - Fewer Max layers groups elements together (a whole headline in one layer); more keeps them apart.
 - Describe the elements you need when the main ones are not the ones you want, e.g. "the logo and the price tag".
 - On Nano Banana 3, describe each layer when you need specific ones, e.g. "the bakery window and the street behind it, with the baker removed", "the baker in a white apron", "the tray of croissants".

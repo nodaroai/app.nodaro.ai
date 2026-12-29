@@ -435,6 +435,7 @@ const NODE_DATA_INPUTS = [
   "location defaultAssetUrl",
   "lottie-overlay inputVideoUrl",
   "manual-edit inputVideoUrl",
+  "merge-layers imageUrl",
   "modify-image maskUrl",
   "modify-image referenceImageUrl",
   "motion-graphics lottieUrl",

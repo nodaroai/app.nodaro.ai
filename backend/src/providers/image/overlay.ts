@@ -60,7 +60,7 @@ import { applyCircleMask, applyFeather, buildStroke, buildGlow } from "./overlay
 
 export { OVERLAY_MAX_LAYERS, OVERLAY_HANDLE_IDS }
 
-const DOWNLOAD_CONCURRENCY = 4
+export const DOWNLOAD_CONCURRENCY = 4
 /** Hard cap on the rasterised size of any single layer (px on the longest edge). */
 const MAX_LAYER_EDGE = OVERLAY_MAX_LAYER_EDGE
 /** Hard cap on the output canvas edge — matches the route's Zod bound. */
@@ -69,10 +69,10 @@ const MAX_CANVAS_EDGE = 8192
  *  default is ~268 MP; a 16k² layer would otherwise decode to ~1 GB). */
 const PIXEL_LIMIT = OVERLAY_PIXEL_LIMIT
 /** The longest the scale-down of the base, or of every layer, may take under the slot. */
-const FIT_TIMEOUT_MS = 120_000
+export const FIT_TIMEOUT_MS = 120_000
 
 /** The picture at `path` scaled down in place to fit `maxPixels` / `maxEdge` (`fitImageUnderPixels`); left as is when it fits. */
-async function fitFileUnderPixels(path: string, maxPixels: number, maxEdge: number): Promise<void> {
+export async function fitFileUnderPixels(path: string, maxPixels: number, maxEdge: number): Promise<void> {
   const bytes = await readFile(path)
   const fitted = await fitImageUnderPixels(bytes, maxPixels, maxEdge)
   if (fitted !== bytes) await writeFile(path, fitted)
@@ -84,7 +84,7 @@ const MAX_TOTAL_LAYER_PIXELS = OVERLAY_MAX_TOTAL_LAYER_PIXELS
 const MAX_DOWNLOAD_BYTES = OVERLAY_MAX_DOWNLOAD_BYTES
 /** The sharp phase runs inside the shared ffmpeg slot; a runaway render must
  *  not hold that slot forever. */
-const RENDER_TIMEOUT_MS = 180_000
+export const RENDER_TIMEOUT_MS = 180_000
 
 const img = (input: Buffer, opts: sharp.SharpOptions = {}): sharp.Sharp => sharp(input, { limitInputPixels: PIXEL_LIMIT, ...opts })
 
@@ -384,7 +384,7 @@ function toSharpColor(hex: string, alpha = 1): { r: number; g: number; b: number
  * at a density that makes the TARGET width crisp — rendering a 128px viewBox
  * and scaling it up is exactly the blurry-logo bug this node exists to avoid.
  */
-async function rasteriseLayer(buffer: Buffer, box: Box, fit: OverlayFit, hasExplicitHeight: boolean): Promise<Buffer> {
+export async function rasteriseLayer(buffer: Buffer, box: Box, fit: OverlayFit, hasExplicitHeight: boolean): Promise<Buffer> {
   const targetW = clamp(box.width, 1, MAX_LAYER_EDGE)
   const targetH = clamp(box.height, 1, MAX_LAYER_EDGE)
   let src: sharp.Sharp
@@ -781,7 +781,7 @@ async function writeOutput(bytes: Buffer, format: ImageOverlayParams["outputForm
   else await out.png().toFile(outputPath)
 }
 
-function withTimeout<T>(p: Promise<T>, ms: number, message: string): Promise<T> {
+export function withTimeout<T>(p: Promise<T>, ms: number, message: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined
   const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(message)), ms) })
   return Promise.race([p, timeout]).finally(() => { if (timer) clearTimeout(timer) })

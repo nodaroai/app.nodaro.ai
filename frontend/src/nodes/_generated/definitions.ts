@@ -8,6 +8,7 @@ import { definition as unit_episode_trailer } from "../episode-trailer/definitio
 import { definition as unit_gif_to_video } from "../gif-to-video/definition.generated" // unit:gif-to-video
 import { definition as unit_image_to_3d } from "../image-to-3d/definition.generated" // unit:image-to-3d
 import { definition as unit_long_image } from "../long-image/definition.generated" // unit:long-image
+import { definition as unit_merge_layers } from "../merge-layers/definition.generated" // unit:merge-layers
 import { definition as unit_remove_audio } from "../remove-audio/definition.generated" // unit:remove-audio
 import { definition as unit_segment_objects } from "../segment-objects/definition.generated" // unit:segment-objects
 import { definition as unit_shot_cuts } from "../shot-cuts/definition.generated" // unit:shot-cuts
@@ -24,6 +25,7 @@ import type { EpisodeTrailerData as unit_episode_trailer_data } from "../episode
 import type { GifToVideoData as unit_gif_to_video_data } from "../gif-to-video/types" // unit:gif-to-video
 import type { ImageTo3dData as unit_image_to_3d_data } from "../image-to-3d/types" // unit:image-to-3d
 import type { LongImageData as unit_long_image_data } from "../long-image/types" // unit:long-image
+import type { MergeLayersData as unit_merge_layers_data } from "../merge-layers/types" // unit:merge-layers
 import type { RemoveAudioData as unit_remove_audio_data } from "../remove-audio/types" // unit:remove-audio
 import type { SegmentObjectsData as unit_segment_objects_data } from "../segment-objects/types" // unit:segment-objects
 import type { ShotCutsData as unit_shot_cuts_data } from "../shot-cuts/types" // unit:shot-cuts
@@ -42,6 +44,7 @@ export const UNIT_DEFINITIONS: ReadonlyArray<UnitDefinition> = [
   unit_gif_to_video, // unit:gif-to-video
   unit_image_to_3d, // unit:image-to-3d
   unit_long_image, // unit:long-image
+  unit_merge_layers, // unit:merge-layers
   unit_remove_audio, // unit:remove-audio
   unit_segment_objects, // unit:segment-objects
   unit_shot_cuts, // unit:shot-cuts
@@ -62,6 +65,7 @@ export type UnitNodeType =
   | "gif-to-video" // unit:gif-to-video
   | "image-to-3d" // unit:image-to-3d
   | "long-image" // unit:long-image
+  | "merge-layers" // unit:merge-layers
   | "remove-audio" // unit:remove-audio
   | "segment-objects" // unit:segment-objects
   | "shot-cuts" // unit:shot-cuts
@@ -81,6 +85,7 @@ export type UnitNodeDataByType = {
   "gif-to-video": unit_gif_to_video_data // unit:gif-to-video
   "image-to-3d": unit_image_to_3d_data // unit:image-to-3d
   "long-image": unit_long_image_data // unit:long-image
+  "merge-layers": unit_merge_layers_data // unit:merge-layers
   "remove-audio": unit_remove_audio_data // unit:remove-audio
   "segment-objects": unit_segment_objects_data // unit:segment-objects
   "shot-cuts": unit_shot_cuts_data // unit:shot-cuts

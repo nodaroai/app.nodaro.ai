@@ -1318,6 +1318,28 @@ export {
   type LongImageResolution,
   type LongImageRun,
 } from "./long-image"
+// Merge Layers' run rules: which layers a run draws, in what order, and where each goes on the base (the node, its route, its payload and its worker).
+export {
+  LAYER_MERGE_DEFAULT_FORMAT,
+  LAYER_MERGE_FORMATS,
+  LAYER_MERGE_MAX_BOX_COORDINATE,
+  LAYER_MERGE_MAX_ENTRIES,
+  LAYER_MERGE_MAX_LAYERS,
+  LAYER_MERGE_NORMALIZED_MAX,
+  LAYER_MERGE_NORMALIZED_MIN,
+  layerMergeFormat,
+  layerMergePlacement,
+  layerMergePlan,
+  layerMergeProblemText,
+  layerMergeRunSettings,
+  type LayerMergeBox,
+  type LayerMergeFormat,
+  type LayerMergeLayer,
+  type LayerMergeProblem,
+  type LayerMergeRect,
+  type LayerMergeRequest,
+  type LayerMergeRunSettings,
+} from "./layer-merge"
 // Suno Speech's modes, limits and the allow-listed provider input (route, payload, worker, panel, Run).
 export {
   DEFAULT_SUNO_SPEECH_MODE,

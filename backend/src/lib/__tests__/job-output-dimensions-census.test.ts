@@ -35,6 +35,7 @@ import { referenceSheetHandlers } from "../../workers/handlers/reference-sheet.j
 import { createSurroundHandlers } from "../../workers/handlers/surround.js"
 import { assetKindOf } from "../mcp/tools/_job-view.js"
 import { JOBS_FROM_UPLOAD_LANES } from "../../routes/jobs-from-upload.js"
+import { UNIT_WORKERS } from "../../nodes/_generated/workers.js"
 
 const SRC = join(__dirname, "..", "..")
 
@@ -56,6 +57,8 @@ const LEDGER: ReadonlyMap<string, Entry> = new Map<string, Entry>([
   // Local sharp / ffmpeg lanes. image-overlay records its own width / height
   // (and each variant's), which the stamp keeps.
   ["workers/handlers/ffmpeg.ts", { publishes: ["extract-frame", "social-media-format", "image-collage", "image-overlay"], via: ffmpegHandlers }],
+  // A node unit's own worker (local sharp): the merged picture, with the width / height it measured, which the stamp keeps.
+  ["nodes/merge-layers/worker.ts", { publishes: ["merge-layers"], via: UNIT_WORKERS }],
   // `imageUrl` is the SOURCE image the mask was cut from (the mask is
   // `maskUrl`, the same size) — so its size is the mask's too.
   ["workers/handlers/video-ai.ts", { publishes: ["generate-mask"], via: videoAIHandlers }],
