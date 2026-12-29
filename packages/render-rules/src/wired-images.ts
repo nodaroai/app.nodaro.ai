@@ -132,6 +132,8 @@ function pictureOn(source: EstimateGraphNode, pip: string | null | undefined): b
     case "list": {
       const named = listOf(data.columns).findIndex((column) => (column as { readonly handleId?: unknown } | null)?.handleId === pip)
       if (listColumnMediaType("list", data, pip) === "image" || holdsPictureLink(data.rows, Math.max(named, 0))) return true
+      // An older List holds its lines in one text.
+      if (listOf(data.rows).length === 0 && hasText(data.items) && data.items.split("\n").some((line) => isPictureLink(line.trim()))) return true
       // What fills a column of words may be links; an older wire fills every column.
       return ({ targetHandle }) => targetHandle === `${pip}_in` || !targetHandle?.endsWith("_in")
     }
