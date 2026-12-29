@@ -23,12 +23,15 @@ const TASK_TYPES = [undefined, null, "", "auto", "reference", "extend", "edit", 
  * HappyWan's and Prime's `reference` and `extend` only; Muse Video 2.0's
  * `reference` only (decided 2026-12-20: its Extend Video send declares
  * `extend`, which the route request cannot carry, so it stays on the default
- * provider; no switch can add it).
+ * provider; no switch can add it); none of Kling 4.5 Preview's.
  */
 function before(model: string, taskType: unknown): boolean {
   if (taskType === undefined || taskType === null || taskType === "" || taskType === "auto") return true
   if (model === "happywan" || model === "happywan-prime") return taskType === "reference" || taskType === "extend"
   if (model === "muse-video-2") return taskType === "reference"
+  // Kling 4.5 Preview lists none (decided 2026-12-27): a run with reference pictures is its
+  // `reference`, and the route takes no picture for this model; no switch can add it.
+  if (model === "kling-4-5-preview") return false
   return true
 }
 

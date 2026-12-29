@@ -10,7 +10,7 @@ import type { UnitExecKit } from "@/nodes/exec-kit"
 import type { MessageKey } from "@/lib/i18n"
 import { unitDefinitionOf } from "@/lib/unit-definitions"
 import { unitHeldBatch } from "@nodaro/render-rules"
-import { UNIT_BATCH_FIELDS, unitBatchClearPatch, unitJsonJobLanding, unitJsonWorkers, unitSideFields, unitSideJobPatch, type UnitJsonLanding } from "@/lib/unit-compose"
+import { UNIT_BATCH_FIELDS, unitBatchClearPatch, unitJsonJobLanding, unitJsonWorkers, unitModelJobLanding, unitModelWorkers, unitSideFields, unitSideJobPatch, type UnitJsonLanding } from "@/lib/unit-compose"
 import type { WorkflowNode } from "@/types/nodes"
 import type { FrontendResolvedInputs } from "./node-input-resolver"
 import type { OutputKeySpec } from "./poll-job"
@@ -97,6 +97,11 @@ export function createUnitExecKit(deps: UnitExecKitDeps): UnitExecKit {
       const unit = unitDefinitionOf(node.type)
       if (!unit || unitJsonWorkers([unit]).length === 0) return Promise.reject(new Error(`${node.type}: runJsonNode needs a node unit whose outputs are JSON`))
       return deps.pollJson(node.id, start, unitJsonJobLanding(unit), jobLabel, ctx)
+    },
+    runModelNode: (start, jobLabel) => {
+      const unit = unitDefinitionOf(node.type)
+      if (!unit || unitModelWorkers([unit]).length === 0) return Promise.reject(new Error(`${node.type}: runModelNode needs a node unit whose output is a 3D model`))
+      return deps.pollJson(node.id, start, unitModelJobLanding(unit), jobLabel, ctx)
     },
     nodeRunError: (key: MessageKey, vars) => nodeRunError(label, key, vars),
     setUserPromptTemplate: deps.setUserPromptTemplate,

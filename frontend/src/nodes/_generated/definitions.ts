@@ -6,7 +6,9 @@ import { definition as unit_clip_pack } from "../clip-pack/definition.generated"
 import { definition as unit_episode_chapters } from "../episode-chapters/definition.generated" // unit:episode-chapters
 import { definition as unit_episode_trailer } from "../episode-trailer/definition.generated" // unit:episode-trailer
 import { definition as unit_gif_to_video } from "../gif-to-video/definition.generated" // unit:gif-to-video
+import { definition as unit_image_to_3d } from "../image-to-3d/definition.generated" // unit:image-to-3d
 import { definition as unit_long_image } from "../long-image/definition.generated" // unit:long-image
+import { definition as unit_merge_layers } from "../merge-layers/definition.generated" // unit:merge-layers
 import { definition as unit_remove_audio } from "../remove-audio/definition.generated" // unit:remove-audio
 import { definition as unit_segment_objects } from "../segment-objects/definition.generated" // unit:segment-objects
 import { definition as unit_shot_cuts } from "../shot-cuts/definition.generated" // unit:shot-cuts
@@ -16,12 +18,15 @@ import { definition as unit_speaker_map } from "../speaker-map/definition.genera
 import { definition as unit_split_into_layers } from "../split-into-layers/definition.generated" // unit:split-into-layers
 import { definition as unit_suno_remove_fx } from "../suno-remove-fx/definition.generated" // unit:suno-remove-fx
 import { definition as unit_suno_speech } from "../suno-speech/definition.generated" // unit:suno-speech
+import { definition as unit_texture_a_mesh } from "../texture-a-mesh/definition.generated" // unit:texture-a-mesh
 import { definition as unit_tighten_episode } from "../tighten-episode/definition.generated" // unit:tighten-episode
 import type { ClipPackData as unit_clip_pack_data } from "../clip-pack/types" // unit:clip-pack
 import type { EpisodeChaptersData as unit_episode_chapters_data } from "../episode-chapters/types" // unit:episode-chapters
 import type { EpisodeTrailerData as unit_episode_trailer_data } from "../episode-trailer/types" // unit:episode-trailer
 import type { GifToVideoData as unit_gif_to_video_data } from "../gif-to-video/types" // unit:gif-to-video
+import type { ImageTo3dData as unit_image_to_3d_data } from "../image-to-3d/types" // unit:image-to-3d
 import type { LongImageData as unit_long_image_data } from "../long-image/types" // unit:long-image
+import type { MergeLayersData as unit_merge_layers_data } from "../merge-layers/types" // unit:merge-layers
 import type { RemoveAudioData as unit_remove_audio_data } from "../remove-audio/types" // unit:remove-audio
 import type { SegmentObjectsData as unit_segment_objects_data } from "../segment-objects/types" // unit:segment-objects
 import type { ShotCutsData as unit_shot_cuts_data } from "../shot-cuts/types" // unit:shot-cuts
@@ -31,6 +36,7 @@ import type { SpeakerMapData as unit_speaker_map_data } from "../speaker-map/typ
 import type { SplitIntoLayersData as unit_split_into_layers_data } from "../split-into-layers/types" // unit:split-into-layers
 import type { SunoRemoveFxData as unit_suno_remove_fx_data } from "../suno-remove-fx/types" // unit:suno-remove-fx
 import type { SunoSpeechData as unit_suno_speech_data } from "../suno-speech/types" // unit:suno-speech
+import type { TextureAMeshData as unit_texture_a_mesh_data } from "../texture-a-mesh/types" // unit:texture-a-mesh
 import type { TightenEpisodeData as unit_tighten_episode_data } from "../tighten-episode/types" // unit:tighten-episode
 
 export const UNIT_DEFINITIONS: ReadonlyArray<UnitDefinition> = [
@@ -38,7 +44,9 @@ export const UNIT_DEFINITIONS: ReadonlyArray<UnitDefinition> = [
   unit_episode_chapters, // unit:episode-chapters
   unit_episode_trailer, // unit:episode-trailer
   unit_gif_to_video, // unit:gif-to-video
+  unit_image_to_3d, // unit:image-to-3d
   unit_long_image, // unit:long-image
+  unit_merge_layers, // unit:merge-layers
   unit_remove_audio, // unit:remove-audio
   unit_segment_objects, // unit:segment-objects
   unit_shot_cuts, // unit:shot-cuts
@@ -48,6 +56,7 @@ export const UNIT_DEFINITIONS: ReadonlyArray<UnitDefinition> = [
   unit_split_into_layers, // unit:split-into-layers
   unit_suno_remove_fx, // unit:suno-remove-fx
   unit_suno_speech, // unit:suno-speech
+  unit_texture_a_mesh, // unit:texture-a-mesh
   unit_tighten_episode, // unit:tighten-episode
 ]
 
@@ -57,7 +66,9 @@ export type UnitNodeType =
   | "episode-chapters" // unit:episode-chapters
   | "episode-trailer" // unit:episode-trailer
   | "gif-to-video" // unit:gif-to-video
+  | "image-to-3d" // unit:image-to-3d
   | "long-image" // unit:long-image
+  | "merge-layers" // unit:merge-layers
   | "remove-audio" // unit:remove-audio
   | "segment-objects" // unit:segment-objects
   | "shot-cuts" // unit:shot-cuts
@@ -67,6 +78,7 @@ export type UnitNodeType =
   | "split-into-layers" // unit:split-into-layers
   | "suno-remove-fx" // unit:suno-remove-fx
   | "suno-speech" // unit:suno-speech
+  | "texture-a-mesh" // unit:texture-a-mesh
   | "tighten-episode" // unit:tighten-episode
 
 // Each unit's data type (types.ts) by its type id: the units' half of NodeDataByType (types/nodes.ts).
@@ -75,7 +87,9 @@ export type UnitNodeDataByType = {
   "episode-chapters": unit_episode_chapters_data // unit:episode-chapters
   "episode-trailer": unit_episode_trailer_data // unit:episode-trailer
   "gif-to-video": unit_gif_to_video_data // unit:gif-to-video
+  "image-to-3d": unit_image_to_3d_data // unit:image-to-3d
   "long-image": unit_long_image_data // unit:long-image
+  "merge-layers": unit_merge_layers_data // unit:merge-layers
   "remove-audio": unit_remove_audio_data // unit:remove-audio
   "segment-objects": unit_segment_objects_data // unit:segment-objects
   "shot-cuts": unit_shot_cuts_data // unit:shot-cuts
@@ -85,12 +99,15 @@ export type UnitNodeDataByType = {
   "split-into-layers": unit_split_into_layers_data // unit:split-into-layers
   "suno-remove-fx": unit_suno_remove_fx_data // unit:suno-remove-fx
   "suno-speech": unit_suno_speech_data // unit:suno-speech
+  "texture-a-mesh": unit_texture_a_mesh_data // unit:texture-a-mesh
   "tighten-episode": unit_tighten_episode_data // unit:tighten-episode
 }
 
 // Each unit's app fields (unit.json appFields) against its data type (types.ts): a value it does not take fails typecheck at its line.
 export type UnitAppFieldsChecked = [
+  UnitAppFieldsFit<unit_image_to_3d_data, typeof unit_image_to_3d.appFields>, // unit:image-to-3d
   UnitAppFieldsFit<unit_long_image_data, typeof unit_long_image.appFields>, // unit:long-image
   UnitAppFieldsFit<unit_segment_objects_data, typeof unit_segment_objects.appFields>, // unit:segment-objects
   UnitAppFieldsFit<unit_split_into_layers_data, typeof unit_split_into_layers.appFields>, // unit:split-into-layers
+  UnitAppFieldsFit<unit_texture_a_mesh_data, typeof unit_texture_a_mesh.appFields>, // unit:texture-a-mesh
 ]

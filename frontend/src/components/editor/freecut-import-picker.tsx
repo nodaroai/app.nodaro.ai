@@ -6,6 +6,7 @@ import { X, Upload, FolderOpen, Film, Image as ImageIcon, Volume2, Search, Check
 import { Input } from "@/components/ui/input"
 import { CachedImage } from "@/components/ui/cached-image"
 import { getLibraryAssets, type LibraryAsset } from "@/lib/api"
+import { timelineImportable } from "./freecut-importable"
 import { useAuth } from "@/hooks/use-auth"
 import { useT } from "@/lib/i18n"
 
@@ -55,7 +56,9 @@ export function FreeCutImportPicker({ workflowAssets, accept, multiple, onImport
         limit: 20,
         cursor: reset ? undefined : (libraryCursor ?? undefined),
       })
-      setLibraryAssets(prev => reset ? result.data : [...prev, ...result.data])
+      // Only what a timeline can hold: a 3D model file in the Library is neither listed nor imported.
+      const page = timelineImportable(result.data)
+      setLibraryAssets(prev => reset ? page : [...prev, ...page])
       setLibraryCursor(result.nextCursor)
       setLibraryHasMore(!!result.nextCursor)
     } finally {

@@ -159,6 +159,15 @@ export function makeSnapshotNodeStates(outputNodes: WorkflowNode[]): Record<stri
   const states: Record<string, RunSlotNodeState> = {}
   for (const node of outputNodes) {
     const result = getNodeResult(node.data as Record<string, unknown>)
+    if (result.model) {
+      // A 3D model result: the model fields a run's output carries, so the card reads both alike (model3dOutputOf).
+      const { model } = result
+      states[node.id] = {
+        status: "completed",
+        output: { ...(model.modelUrl !== undefined ? { modelUrl: model.modelUrl } : { modelArchiveUrl: model.modelArchiveUrl }), modelFormat: model.format, modelFileName: model.fileName, ...(model.bytes !== undefined ? { modelBytes: model.bytes } : {}), ...(model.format === "glb" ? { modelPreviewable: model.previewable } : {}) },
+      }
+      continue
+    }
     if (result.url || result.text) {
       // getFullscreenResult expects typed keys (imageUrl/videoUrl/audioUrl), not generic "url"
       const output: Record<string, unknown> = {}

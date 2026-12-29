@@ -6,7 +6,9 @@ import { option as unit_clip_pack } from "../clip-pack/option" // unit:clip-pack
 import { option as unit_episode_chapters } from "../episode-chapters/option" // unit:episode-chapters
 import { option as unit_episode_trailer } from "../episode-trailer/option" // unit:episode-trailer
 import { option as unit_gif_to_video } from "../gif-to-video/option" // unit:gif-to-video
+import { option as unit_image_to_3d } from "../image-to-3d/option" // unit:image-to-3d
 import { option as unit_long_image } from "../long-image/option" // unit:long-image
+import { option as unit_merge_layers } from "../merge-layers/option" // unit:merge-layers
 import { option as unit_remove_audio } from "../remove-audio/option" // unit:remove-audio
 import { option as unit_segment_objects } from "../segment-objects/option" // unit:segment-objects
 import { option as unit_shot_cuts } from "../shot-cuts/option" // unit:shot-cuts
@@ -16,6 +18,7 @@ import { option as unit_speaker_map } from "../speaker-map/option" // unit:speak
 import { option as unit_split_into_layers } from "../split-into-layers/option" // unit:split-into-layers
 import { option as unit_suno_remove_fx } from "../suno-remove-fx/option" // unit:suno-remove-fx
 import { option as unit_suno_speech } from "../suno-speech/option" // unit:suno-speech
+import { option as unit_texture_a_mesh } from "../texture-a-mesh/option" // unit:texture-a-mesh
 import { option as unit_tighten_episode } from "../tighten-episode/option" // unit:tighten-episode
 
 export const UNIT_OPTIONS: Readonly<Record<string, UnitOption>> = Object.assign(Object.create(null), {
@@ -23,7 +26,9 @@ export const UNIT_OPTIONS: Readonly<Record<string, UnitOption>> = Object.assign(
   "episode-chapters": unit_episode_chapters, // unit:episode-chapters
   "episode-trailer": unit_episode_trailer, // unit:episode-trailer
   "gif-to-video": unit_gif_to_video, // unit:gif-to-video
+  "image-to-3d": unit_image_to_3d, // unit:image-to-3d
   "long-image": unit_long_image, // unit:long-image
+  "merge-layers": unit_merge_layers, // unit:merge-layers
   "remove-audio": unit_remove_audio, // unit:remove-audio
   "segment-objects": unit_segment_objects, // unit:segment-objects
   "shot-cuts": unit_shot_cuts, // unit:shot-cuts
@@ -33,5 +38,6 @@ export const UNIT_OPTIONS: Readonly<Record<string, UnitOption>> = Object.assign(
   "split-into-layers": unit_split_into_layers, // unit:split-into-layers
   "suno-remove-fx": unit_suno_remove_fx, // unit:suno-remove-fx
   "suno-speech": unit_suno_speech, // unit:suno-speech
+  "texture-a-mesh": unit_texture_a_mesh, // unit:texture-a-mesh
   "tighten-episode": unit_tighten_episode, // unit:tighten-episode
 } satisfies Readonly<Record<string, UnitOption>>)

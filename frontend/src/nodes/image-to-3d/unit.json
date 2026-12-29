@@ -1,0 +1,78 @@
+{
+  "$schema": "../../../../tools/units/unit.schema.json",
+  "schemaVersion": 1,
+  "type": "image-to-3d",
+  "label": "Image to 3D",
+  "category": "ai",
+  "position": {
+    "after": "pro-3d-render"
+  },
+  "picker": {
+    "family": "video-titles-graphics",
+    "after": "pro-3d-render",
+    "pickerCategory": "AI",
+    "keywords": ["3d", "3d model", "mesh", "glb", "obj", "fbx", "usdz", "stl", "3mf", "object", "photo to 3d", "image to 3d", "model"]
+  },
+  "handles": {
+    "inputs": [
+      { "id": "front", "label": "Front photo", "accepts": ["image"] },
+      { "id": "back", "label": "Back photo", "accepts": ["image"] },
+      { "id": "left", "label": "Left photo", "accepts": ["image"] },
+      { "id": "right", "label": "Right photo", "accepts": ["image"] },
+      { "id": "top", "label": "Top photo", "accepts": ["image"] },
+      { "id": "bottom", "label": "Bottom photo", "accepts": ["image"] }
+    ],
+    "outputs": [
+      { "id": "model", "label": "3D model", "kind": "model3d", "from": "generatedModelUrl" }
+    ]
+  },
+  "defaultData": {
+    "label": "Image to 3D",
+    "geometryQuality": "medium",
+    "texture": "4k",
+    "fileFormat": "glb",
+    "fieldMappings": {}
+  },
+  "execution": {
+    "kind": "worker",
+    "queue": "video"
+  },
+  "capabilities": ["panel:generate-button", "finalize:own-writer", "lane:provider", "provider:kie"],
+  "appFields": [
+    {
+      "field": "geometryQuality",
+      "kind": "select",
+      "labelKey": "imageTo3d.quality",
+      "options": [
+        { "value": "low", "labelKey": "imageTo3d.qualityLow" },
+        { "value": "medium", "labelKey": "imageTo3d.qualityMedium" },
+        { "value": "high", "labelKey": "imageTo3d.qualityHigh" },
+        { "value": "xhigh", "labelKey": "imageTo3d.qualityXhigh" },
+        { "value": "ultra", "labelKey": "imageTo3d.qualityUltra" }
+      ]
+    },
+    {
+      "field": "texture",
+      "kind": "select",
+      "labelKey": "imageTo3d.texture",
+      "options": [
+        { "value": "none", "labelKey": "imageTo3d.textureNone" },
+        { "value": "4k", "labelKey": "imageTo3d.texture4k" },
+        { "value": "8k", "labelKey": "imageTo3d.texture8k" }
+      ]
+    }
+  ],
+  "registry": {
+    "description": "Turn one to six photos of an object into a 3D model file (GLB, OBJ, USD, USDZ, FBX, 3MF or STL), with or without a texture (Seed3D 3.0).",
+    "outputType": "model3d",
+    "category": "composition"
+  },
+  "contract": {
+    "producer": "model3d",
+    "presents": "model3d"
+  },
+  "docs": {
+    "page": "docs/nodes/composition/image-to-3d.md",
+    "useCase": "Turn photos of a product or an object into a 3D model file you can download and open in a 3D tool"
+  }
+}

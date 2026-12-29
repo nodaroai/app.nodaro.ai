@@ -107,6 +107,7 @@ import {
   AUDIO_PRODUCER_TYPES,
   DYNAMIC_PRODUCER_TYPES,
   IMAGE_PRODUCER_TYPES,
+  MODEL3D_PRODUCER_TYPES,
   VIDEO_PRODUCER_TYPES,
   jsonKindMismatch,
   jsonKindMismatchMessage,
@@ -459,6 +460,15 @@ function connectionTypesAccepted(
   // input's own rule follows.
   if (ugcOutsideRulesRefuse(imageSourceType, connection.sourceHandle, targetType ?? "", connection.targetHandle ?? "")) {
     return false
+  }
+
+  // A 3D model goes only to an input declared to take one (decided
+  // 2026-12-27): a model file is not a picture, a video or a sound, so no
+  // other input, typed or generic, reads it. Asked of the source node's type
+  // (a 3D model is its node's only produced kind), ahead of every rule below,
+  // the ones ending in "anything connects" included.
+  if (MODEL3D_PRODUCER_TYPES.has(imageSourceType ?? "")) {
+    return unitConnectionVerdict(targetType, connection.targetHandle, imageSourceType) === true
   }
 
   // A node unit's inputs are judged by what its manifest declares they accept

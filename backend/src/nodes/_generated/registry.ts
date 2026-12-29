@@ -6,7 +6,9 @@ import { descriptor as unit_clip_pack } from "../clip-pack/descriptor.generated.
 import { descriptor as unit_episode_chapters } from "../episode-chapters/descriptor.generated.js" // unit:episode-chapters
 import { descriptor as unit_episode_trailer } from "../episode-trailer/descriptor.generated.js" // unit:episode-trailer
 import { descriptor as unit_gif_to_video } from "../gif-to-video/descriptor.generated.js" // unit:gif-to-video
+import { descriptor as unit_image_to_3d } from "../image-to-3d/descriptor.generated.js" // unit:image-to-3d
 import { descriptor as unit_long_image } from "../long-image/descriptor.generated.js" // unit:long-image
+import { descriptor as unit_merge_layers } from "../merge-layers/descriptor.generated.js" // unit:merge-layers
 import { descriptor as unit_remove_audio } from "../remove-audio/descriptor.generated.js" // unit:remove-audio
 import { descriptor as unit_segment_objects } from "../segment-objects/descriptor.generated.js" // unit:segment-objects
 import { descriptor as unit_shot_cuts } from "../shot-cuts/descriptor.generated.js" // unit:shot-cuts
@@ -16,6 +18,7 @@ import { descriptor as unit_speaker_map } from "../speaker-map/descriptor.genera
 import { descriptor as unit_split_into_layers } from "../split-into-layers/descriptor.generated.js" // unit:split-into-layers
 import { descriptor as unit_suno_remove_fx } from "../suno-remove-fx/descriptor.generated.js" // unit:suno-remove-fx
 import { descriptor as unit_suno_speech } from "../suno-speech/descriptor.generated.js" // unit:suno-speech
+import { descriptor as unit_texture_a_mesh } from "../texture-a-mesh/descriptor.generated.js" // unit:texture-a-mesh
 import { descriptor as unit_tighten_episode } from "../tighten-episode/descriptor.generated.js" // unit:tighten-episode
 
 export const UNIT_REGISTRY: Readonly<Record<string, UnitDescriptor>> = Object.assign(Object.create(null), {
@@ -23,7 +26,9 @@ export const UNIT_REGISTRY: Readonly<Record<string, UnitDescriptor>> = Object.as
   "episode-chapters": unit_episode_chapters, // unit:episode-chapters
   "episode-trailer": unit_episode_trailer, // unit:episode-trailer
   "gif-to-video": unit_gif_to_video, // unit:gif-to-video
+  "image-to-3d": unit_image_to_3d, // unit:image-to-3d
   "long-image": unit_long_image, // unit:long-image
+  "merge-layers": unit_merge_layers, // unit:merge-layers
   "remove-audio": unit_remove_audio, // unit:remove-audio
   "segment-objects": unit_segment_objects, // unit:segment-objects
   "shot-cuts": unit_shot_cuts, // unit:shot-cuts
@@ -33,5 +38,6 @@ export const UNIT_REGISTRY: Readonly<Record<string, UnitDescriptor>> = Object.as
   "split-into-layers": unit_split_into_layers, // unit:split-into-layers
   "suno-remove-fx": unit_suno_remove_fx, // unit:suno-remove-fx
   "suno-speech": unit_suno_speech, // unit:suno-speech
+  "texture-a-mesh": unit_texture_a_mesh, // unit:texture-a-mesh
   "tighten-episode": unit_tighten_episode, // unit:tighten-episode
 } satisfies Readonly<Record<string, UnitDescriptor>>)

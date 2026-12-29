@@ -103,6 +103,15 @@ asking. A policy never re-implements URL extraction, and a media job that
 arrives with zero outputs is visible as such, so a policy can fail closed on
 "media kind, nothing to inspect".
 
+`mediaKind` is `image`, `video`, `audio`, `model3d` or `other`. A 3D model
+result (its file is `outputData.modelUrl`, or `outputData.modelArchiveUrl` for
+a format that is several files) is always `model3d`, never `other`: a policy
+that inspects pictures, video or sound cannot open a model, so it decides on
+the kind — allow it, hold it for a person, or block it — and the platform
+applies that verdict as it does for any media. A held 3D model is withheld the
+same way: the owner's row names no link while it is held, and the file is
+listed for review by its storage key.
+
 Three policy ids are reserved and `registerJobPolicy` throws on them: `*` (an
 `allow` every registered policy agreed to), `platform` (a fail-closed
 resolution or a hold expiry) and `review` (a human decision on a held job — an
@@ -312,7 +321,8 @@ resolution records who made it.
 Each queue card previews a job's first 4 held outputs and offers "+N more"
 to reveal the rest of the held list; the hidden previews load only when
 revealed. Each output previews by its own media kind (an image, a video, an
-audio clip); an output whose kind is "other" or missing is a download link,
+audio clip); a 3D model is named as one and offered as a download, since the
+page has no viewer for it; an output whose kind is "other" or missing is a download link,
 never a player chosen from the job's kind (a node unit's job itself is
 classified by its manifest's producer). The held list is capped at 17
 objects, so a job that made more — a layered image, for one — also states

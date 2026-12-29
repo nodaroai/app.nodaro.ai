@@ -48,7 +48,8 @@ import { isMissingFunctionError } from "../lib/postgrest-errors.js"
 // relay delete rule that is decidable at asset-creation time.
 import { isOwnedObjectKey } from "../lib/job-policy-outputs.js"
 import { companionsForRow } from "../lib/asset-companions.js"
-import { LIBRARY_MEDIA_FIELDS, libraryImagesOf, libraryMediaOf } from "../lib/library-filing.js"
+import { LIBRARY_FILE_STEM_MAX, LIBRARY_MEDIA_FIELDS, libraryImagesOf, libraryMediaOf, type LibraryMediaType } from "../lib/library-filing.js"
+import { model3dContentType, model3dOutputOf } from "@nodaro/shared/media"
 
 export interface JobContext {
   jobId: string
@@ -1858,7 +1859,7 @@ export { ASSET_NAME_MAX } from "../lib/asset-names.js"
  * `title`). Trimmed and kept to `ASSET_NAME_MAX` (`cleanAssetName`); undefined
  * for a blank title and for every other file.
  */
-export function generatedAssetName(output: Record<string, unknown>, type: "image" | "video" | "audio"): string | undefined {
+export function generatedAssetName(output: Record<string, unknown>, type: LibraryMediaType): string | undefined {
   if (type !== "audio") return undefined
   const tracks = Array.isArray(output.sunoTracks) ? output.sunoTracks : []
   const first = tracks[0] && typeof tracks[0] === "object" ? (tracks[0] as Record<string, unknown>).title : undefined
@@ -1871,7 +1872,7 @@ export function generatedAssetName(output: Record<string, unknown>, type: "image
  * quality it was made at, so My Library and the asset lists label a Preview
  * (`quality: "proxy"`) from the asset itself (A1b, F1).
  */
-export function generatedAssetMetadata(output: Record<string, unknown>, jobType: unknown, type?: "image" | "video" | "audio"): Record<string, unknown> {
+export function generatedAssetMetadata(output: Record<string, unknown>, jobType: unknown, type?: LibraryMediaType): Record<string, unknown> {
   const thumbnailUrl = (output.thumbnail_url ?? output.thumbnailUrl ?? null) as string | null
   // Only a render's quality is a render quality (another job's output may use
   // the word for something else).
@@ -1882,6 +1883,10 @@ export function generatedAssetMetadata(output: Record<string, unknown>, jobType:
     ...(thumbnailUrl ? { thumbnail_url: thumbnailUrl } : {}),
     ...(name ? { name } : {}),
     ...(quality ? { quality } : {}),
+    // A 3D model row says its format, so every list shows it without reading the file's name (a package is a .zip).
+    ...(type === "model3d" && model3dOutputOf(output) ? { modelFormat: model3dOutputOf(output)!.format } : {}),
+    // A GLB row also says whether a viewer may open the stored file (its job's check, lib/model3d-store.ts).
+    ...(type === "model3d" && typeof output.modelPreviewable === "boolean" ? { modelPreviewable: output.modelPreviewable } : {}),
   }
 }
 
@@ -1944,7 +1949,9 @@ export async function createAssetFromJob(
         ? url.replace(config.R2_PUBLIC_URL + "/", "")
         : url
 
-      const filename = url.split("/").pop() ?? `${jobId}.${type === "image" ? "png" : type === "video" ? "mp4" : "mp3"}`
+      // A 3D model is filed under its download's name (`model.glb`, `model-obj.zip`), typed as its format.
+      const model = type === "model3d" ? model3dOutputOf(output) : undefined
+      const filename = model?.fileName ?? url.split("/").pop() ?? `${jobId}.${type === "image" ? "png" : type === "video" ? "mp4" : "mp3"}`
       // A job that knows which file it stored says so: `output_data.audioMimeType` (a speech job asked
       // for a WAV over the API), `output_data.imageMimeType` (an image written as JPEG, WebP, a GIF or an
       // SVG, lib/image-output-store.ts). An image that says nothing is typed by its stored name's
@@ -1952,7 +1959,8 @@ export async function createAssetFromJob(
       // keeps the type its rows always had.
       const declaredMime = type === "audio" ? output.audioMimeType : type === "image" ? output.imageMimeType : undefined
       const mimeType =
-        typeof declaredMime === "string" && declaredMime.startsWith(`${type}/`)
+        model ? model3dContentType(model.format)
+        : typeof declaredMime === "string" && declaredMime.startsWith(`${type}/`)
           ? declaredMime
           : type === "image" ? LIBRARY_IMAGE_MIME[filename.slice(filename.lastIndexOf(".") + 1).toLowerCase()] ?? mime : mime
 
@@ -1993,14 +2001,14 @@ export async function createAssetFromJob(
       // row is written (migration 866), where no browser role can read them; on a
       // database before that column they stay in `metadata`, as before. Naming the
       // column here would fail this insert (and lose the row) on such a database.
-      const companions = ownOutput ? await companionsForRow(jobId, output, type, r2Key, storageChargeOf) : []
+      const companions = ownOutput && type !== "model3d" ? await companionsForRow(jobId, output, type, r2Key, storageChargeOf) : []
 
       const relayJobId =
         typeof job.relay_job_id === "string" && job.relay_job_id && !ownOutput
           ? job.relay_job_id
           : null
 
-      await supabase.from("assets").insert({
+      const { error: filingError } = await supabase.from("assets").insert({
         user_id: userId,
         job_id: jobId,
         type,
@@ -2018,6 +2026,9 @@ export async function createAssetFromJob(
         source_detail: job.source_detail ?? null,
         metadata: { ...generatedAssetMetadata(output, job.job_type, type), ...(companions.length > 0 ? { companions } : {}) },
       })
+      // Said, never thrown: the job is complete either way. A database that
+      // does not allow this row yet (its type's migration not applied) shows here.
+      if (filingError) console.error(`[library] job ${jobId}: its ${type} result was not filed in the Library: ${filingError.message}`)
     }
 
     // The extra images the job filed beside its result, each under its name.
@@ -2058,7 +2069,7 @@ const LIBRARY_IMAGE_MIME: Readonly<Record<string, string>> = { png: "image/png",
 
 /** A Library filename from an image's name: its words kept, path and control characters dropped, 100 characters at most. */
 export function libraryFileStem(name: string): string {
-  const stem = name.replace(/[\u0000-\u001f\u007f/\\:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 100).trim()
+  const stem = name.replace(/[\u0000-\u001f\u007f/\\:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, LIBRARY_FILE_STEM_MAX).trim()
   return stem || "image"
 }
 

@@ -6,7 +6,9 @@ import { NodeComponent as unit_clip_pack } from "../clip-pack/node" // unit:clip
 import { NodeComponent as unit_episode_chapters } from "../episode-chapters/node" // unit:episode-chapters
 import { NodeComponent as unit_episode_trailer } from "../episode-trailer/node" // unit:episode-trailer
 import { NodeComponent as unit_gif_to_video } from "../gif-to-video/node" // unit:gif-to-video
+import { NodeComponent as unit_image_to_3d } from "../image-to-3d/node" // unit:image-to-3d
 import { NodeComponent as unit_long_image } from "../long-image/node" // unit:long-image
+import { NodeComponent as unit_merge_layers } from "../merge-layers/node" // unit:merge-layers
 import { NodeComponent as unit_remove_audio } from "../remove-audio/node" // unit:remove-audio
 import { NodeComponent as unit_segment_objects } from "../segment-objects/node" // unit:segment-objects
 import { NodeComponent as unit_shot_cuts } from "../shot-cuts/node" // unit:shot-cuts
@@ -16,6 +18,7 @@ import { NodeComponent as unit_speaker_map } from "../speaker-map/node" // unit:
 import { NodeComponent as unit_split_into_layers } from "../split-into-layers/node" // unit:split-into-layers
 import { NodeComponent as unit_suno_remove_fx } from "../suno-remove-fx/node" // unit:suno-remove-fx
 import { NodeComponent as unit_suno_speech } from "../suno-speech/node" // unit:suno-speech
+import { NodeComponent as unit_texture_a_mesh } from "../texture-a-mesh/node" // unit:texture-a-mesh
 import { NodeComponent as unit_tighten_episode } from "../tighten-episode/node" // unit:tighten-episode
 
 export const UNIT_COMPONENTS: Readonly<Record<string, UnitNodeComponent>> = Object.assign(Object.create(null), {
@@ -23,7 +26,9 @@ export const UNIT_COMPONENTS: Readonly<Record<string, UnitNodeComponent>> = Obje
   "episode-chapters": unit_episode_chapters, // unit:episode-chapters
   "episode-trailer": unit_episode_trailer, // unit:episode-trailer
   "gif-to-video": unit_gif_to_video, // unit:gif-to-video
+  "image-to-3d": unit_image_to_3d, // unit:image-to-3d
   "long-image": unit_long_image, // unit:long-image
+  "merge-layers": unit_merge_layers, // unit:merge-layers
   "remove-audio": unit_remove_audio, // unit:remove-audio
   "segment-objects": unit_segment_objects, // unit:segment-objects
   "shot-cuts": unit_shot_cuts, // unit:shot-cuts
@@ -33,5 +38,6 @@ export const UNIT_COMPONENTS: Readonly<Record<string, UnitNodeComponent>> = Obje
   "split-into-layers": unit_split_into_layers, // unit:split-into-layers
   "suno-remove-fx": unit_suno_remove_fx, // unit:suno-remove-fx
   "suno-speech": unit_suno_speech, // unit:suno-speech
+  "texture-a-mesh": unit_texture_a_mesh, // unit:texture-a-mesh
   "tighten-episode": unit_tighten_episode, // unit:tighten-episode
 } satisfies Readonly<Record<string, UnitNodeComponent>>)

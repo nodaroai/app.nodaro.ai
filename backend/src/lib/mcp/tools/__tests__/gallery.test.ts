@@ -203,6 +203,20 @@ describe("browse_uploads tool", () => {
     expect(sc?.loadMoreTool).toBe("browse_uploads")
   })
 
+  it("leaves a 3D model file out: the grid shows pictures, video and sound, and a model is never drawn as a picture", async () => {
+    const chain = makeChainable([
+      { id: "a-model", type: "model3d", filename: "model.glb", mime_type: "model/gltf-binary", size_bytes: 9, r2_url: "https://cdn/models/j.glb", metadata: { modelFormat: "glb" }, created_at: "2026-12-27T10:00:00Z" },
+      { id: "a-pic", type: "image", filename: "cat.jpg", mime_type: "image/jpeg", size_bytes: 1, r2_url: "https://cdn/cat.jpg", metadata: {}, created_at: "2026-12-27T09:00:00Z" },
+    ])
+    ;(supabase.from as unknown as ReturnType<typeof vi.fn>).mockReturnValue(chain)
+    const server = buildServer()
+    registerGallery({ server, session: readSession(), fastify: Fastify() })
+    const result = await callTool(server, "browse_uploads", { limit: 10 })
+    const items = (result as { structuredContent?: { items?: Array<Record<string, unknown>> } }).structuredContent?.items
+    expect(items?.map((i) => i.jobId)).toEqual(["a-pic"])
+    expect(JSON.stringify(result)).not.toContain("models/j.glb")
+  })
+
   it("labels a render made at proxy quality as a Preview (A1b), from the asset's own record", async () => {
     ;(supabase.from as unknown as ReturnType<typeof vi.fn>).mockReturnValue(
       makeChainable([

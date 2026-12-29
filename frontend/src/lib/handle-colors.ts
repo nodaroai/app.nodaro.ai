@@ -43,6 +43,8 @@ export const HANDLE_COLORS = {
   variables: "#F97316", // orange — variables
   // ── Generic / control ────────────────────────────────────────────────
   control: "#94A3B8", // slate — generic in/out, result, reduced, inputs, parent, composition
+  // ── 3D model ─────────────────────────────────────────────────────────
+  model3d: "#84CC16", // lime-500 — a 3D model file (GLB, OBJ, …): connects only to an input that takes a 3D model
 } as const
 
 export type HandleColorType = keyof typeof HANDLE_COLORS

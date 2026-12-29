@@ -17,7 +17,7 @@
 
 import type { WorkflowNode, WorkflowEdge, ExtraRef } from "@/types/nodes"
 import { aliasRetiredCharacterMentions, characterMentionSlug, characterMentionableAssetArrays, characterOwnName, entityImageUrl, resolveEffectiveSourceType, wiredCharacterBySlug, wiredCharacterNamesOf, type WiredCharacterName } from "@nodaro/shared/entities"
-import { isGeminiOmniProvider, isSeedanceVideoEditProvider, videoToVideoProviderOf, extractCharacterLoraFields, resolveVideoProviderForMode, canonicalVideoProvider, isCatalogExtendProvider, isGrokExtendProvider } from "@nodaro/shared/models"
+import { countVideoReferencePictureWires, isGeminiOmniProvider, isSeedanceVideoEditProvider, videoToVideoProviderOf, extractCharacterLoraFields, resolveVideoProviderForMode, canonicalVideoProvider, isCatalogExtendProvider, isGrokExtendProvider } from "@nodaro/shared/models"
 import { hasFeature } from "@nodaro/shared/model-catalog"
 import { countRefModalityEdges, type ReferenceModality } from "@nodaro/shared/workflow"
 import { EXTEND_VIDEO_DEFAULT_PROVIDER } from "@nodaro/render-rules"
@@ -620,7 +620,7 @@ export function assembleVideoPrompt(nodeType: string, args: AssembleVideoPromptA
       : effectiveType === "image-to-video" || effectiveType === "text-to-video" || effectiveType === "video-to-video"
         ? provider
         : undefined
-  const cap = videoPromptCeilingFor(capProvider, seedanceEdit ? undefined : args.negativePrompt)
+  const cap = videoPromptCeilingFor(capProvider, seedanceEdit ? undefined : args.negativePrompt, { referenceImages: countVideoReferencePictureWires(capProvider, edges, node.id, nodes) })
 
   const folded = foldVideoPrompt({
     prompt,

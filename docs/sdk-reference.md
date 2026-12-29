@@ -1858,7 +1858,7 @@ const { data: items } = await client.sessions.items(session.id)
 | Method | Signature | Notes |
 |--------|-----------|-------|
 | `create` | `create(input: CreateSessionInput): Promise<{ data: GenerationSession }>` | `tool` required (`create-image`, …); `projectId?`, `title?`. |
-| `list` | `list(params?: ListSessionsParams): Promise<SessionPage<GenerationSession>>` | Newest first. `projectId` (`"none"`: the sessions with no project), `tool`, `includeArchived`, `limit`, `cursor`. Each session carries `itemCount` (live items), `removedCount` (items in the Trash), `coverJobId` and up to four `previewUrls` (the cover's image first when one is set).  Listed `create-video` sessions include `videoModes.video` and `videoModes.remake`, each with its own counts and preview URLs. |
+| `list` | `list(params?: ListSessionsParams): Promise<SessionPage<GenerationSession>>` | Newest first. `projectId` (`"none"`: the sessions with no project), `tool`, `q` (only the sessions whose title contains it, in any letter case), `includeArchived`, `limit`, `cursor`. Each session carries `itemCount` (live items), `removedCount` (items in the Trash), `coverJobId` and up to four `previewUrls` (the cover's image first when one is set).  Listed `create-video` sessions include `videoModes.video` and `videoModes.remake`, each with its own counts and preview URLs. |
 | `get` | `get(id: string): Promise<{ data: GenerationSession }>` | |
 | `update` | `update(id: string, input: UpdateSessionInput): Promise<{ data: GenerationSession }>` | `title` (`null` = untitled), `archived`, `coverJobId` (one of the session's items, 404 otherwise; `null` = automatic). The project cannot change. |
 | `delete` | `delete(id: string): Promise<{ success: true }>` | Its jobs are kept, and stay in every other session holding them. |
@@ -2065,6 +2065,28 @@ import type { VideoJobOutput } from "@nodaro/sdk/jobs"
 const { data: job } = await client.jobs.get(jobId)
 const out = job.output_data as VideoJobOutput
 const downloadUrl = out.originalVideoUrl ?? out.videoUrl
+```
+
+A completed job that made a **3D model** (a node whose `outputType` is
+`model3d`, such as Image to 3D) is typed `Model3dJobOutput`. Exactly one of
+`modelUrl` and `modelArchiveUrl` is present: a format that is one file (`glb`,
+`usdz`, `3mf`, `stl`) answers the model file as `modelUrl`; a format that is
+several files (`obj`, `fbx`, `usd`) answers the ZIP package of the model with
+its material and texture files as `modelArchiveUrl`. `modelFormat` is the
+format, `modelFileName` the download's name and `modelBytes` its size. For a
+`glb`, `modelPreviewable` says whether the stored file is one a viewer may open
+(a self-contained glTF 2.0 binary that names no other file, needs no decoder
+and is within the preview's limits). In the
+library such a file is a `LibraryAsset` with `type: "model3d"`
+(`client.library.list({ type: "model3d" })`): `url` is the download, and it has
+no thumbnail.
+
+```ts
+import type { Model3dJobOutput } from "@nodaro/sdk/jobs"
+
+const { data: job } = await client.jobs.get(jobId)
+const out = job.output_data as Model3dJobOutput
+const downloadUrl = out.modelUrl ?? out.modelArchiveUrl
 ```
 
 #### `get(id)`
@@ -4599,7 +4621,7 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 > `resolution`) it is a `400` before anything is reserved. The downloaded clip
 > keeps HDR; editing nodes produce SDR. See
 > [Kling 4.0](nodes/ai-video/generate-video.md#kling-40-references-characters-and-keyframes).
-> **Kling 4.5 Preview** (`kling-4-5-preview`) accepts 3–45 whole seconds, 480p or 1080p and an optional end frame with a start frame. Where offered, set `draft: true` and finalize the result with `provider: "kling-4-5-preview-hd"` and `sourceJobId`. See [draft requirements](nodes/ai-video/generate-video.md#kling-45-preview).
+> **Kling 4.5 Preview** (`kling-4-5-preview`) accepts 3–45 whole seconds, 480p or 1080p, an optional end frame with a start frame, and up to 9 `referenceImageUrls` (a frame beside them is sent after them as a guide, not an exact frame; `draft` and silent output are refused beside them). Where offered, set `draft: true` and finalize the result with `provider: "kling-4-5-preview-hd"` and `sourceJobId`. See [draft requirements](nodes/ai-video/generate-video.md#kling-45-preview).
 >
 > Use `text-to-video` for a prompt alone. For a first and last frame, supply your own image URLs. A standard frame run follows the first frame’s shape.
 >
@@ -5389,7 +5411,8 @@ priced from the draft), `edit-image`, `switchx` (Relight & Switch) and
 `edit-video-pro` (on Nodaro Cloud); `ai-avatar`, `cinematic-avatar` and
 `lip-sync` take their run bodies as-is, `split-into-layers` is quotable too and
 takes the body `client.media.splitIntoLayers` takes, and `segment-objects` takes
-the body `client.media.segmentObjects` takes. Those are the types the
+the body `client.media.segmentObjects` takes, and `image-to-3d` takes the body
+of `POST /v1/image-to-3d`. Those are the types the
 platform can quote today (any other rejects with `400 quote_unsupported`). It
 rejects with the run's own `400` / `403` for a body, model or node the run would
 refuse. Cloud only.
@@ -5688,8 +5711,8 @@ size rules (each absent on every other model, and on an older server):
 - `defaultResolution?: string` — the size a request that names no
   `resolution` lands on, where the model declares one, spelled as in
   `resolutions`: `"1K"` on FLUX 3 Klein, Nano Banana 2 and 2.1, and GPT Image
-  2 and 2.5 (and their edit models), `"2K"` on Seedream 5.5 and MiniMax H3
-  Image, `"720p"` on PixVerse V6 Max. Read it instead of assuming the first
+  2 and 2.5 (and their edit models), `"2K"` on Seedream 5.5, MiniMax H3
+  Image and Ideogram 4.6 Dev, `"720p"` on PixVerse V6 Max. Read it instead of assuming the first
   entry of `resolutions` is the default.
 
 A model that writes more than one kind of file carries `outputFormats?:
@@ -8991,8 +9014,10 @@ interface SplitIntoLayersOutput {
   imageUrl: string        // the base picture: an opaque PNG
   layers: string[]        // each layer's transparent PNG, bottom to top
   layerData: Array<{      // one per layer, in the same order
-    name?: string
-    description?: string
+    name?: string         // what the element is: in English where it could be translated, the model's own words otherwise
+    description?: string  // the same
+    nameOriginal?: string        // the model's own words, only when the name was translated to English
+    descriptionOriginal?: string // the same for the description
     zIndex: number        // stacking order: 1 sits on the base, higher is drawn above
     width?: number        // the layer FILE's own pixels, not the base's
     height?: number
@@ -9844,6 +9869,10 @@ balance(): Promise<UserBalance>
 `GET /v1/user/credits` → the authenticated user's credit balance and tier info.
 Throws `UnauthorizedError` (401) when signed out.
 
+`total`, `subscription`, `topup`, `appCreditsAllowance` and, on a deployment with
+a single payer, `allowance` are current on every read, so a read right after a
+charge has the new number. The other fields can be up to 15 seconds old.
+
 **`UserBalance`:**
 
 | Field | Type | Description |
@@ -10323,9 +10352,9 @@ const current = plans.find((p) => p.id === effectiveTier) // undefined: pay-as-y
 
 | Method | Returns | Notes |
 |--------|---------|-------|
-| `plans()` | `Promise<BillingPlansResult>` | `GET /v1/billing/plans`. **Public** — no credential needed, the same answer for every caller where the deployment sells to its users; elsewhere only its billing account (signed in) gets the list. `{ data: BillingPlan[], offSale?: BillingPlan[], topUps: BillingTopUp[], topUpRange, tax?, stripePublishableKey }`; `tax` (`{ label, percent }`) is the sales tax added to every price at checkout, absent where there is none; `offSale` lists plans no longer sold that subscriptions still renew on, and a monthly price may carry `firstMonth` (`{ amount, couponId }`, for an account that never paid for a plan); `stripePublishableKey` (`string \| null`) is the Stripe publishable key to mount the embedded Checkout form with (`uiMode: "embedded"`), `null` when the deployment has none: use the Checkout page. Nodaro Cloud only (`NotFoundError` on a self-hosted instance). Throws `ForbiddenError` on a deployment that does not sell to its users (the server's code is `self_serve_disabled`), and a `NodaroError` with `status` 503 and `code` `stripe_not_configured`, or `plan_prices_unavailable` for a moment. |
+| `plans()` | `Promise<BillingPlansResult>` | `GET /v1/billing/plans`. **Public** — no credential needed, the same answer for every caller where the deployment sells to its users; elsewhere only its billing account (signed in) gets the list. `{ data: BillingPlan[], offSale?: BillingPlan[], topUps: BillingTopUp[], topUpRange, tax?, stripePublishableKey }`; `tax` (`{ label, percent }`) is the sales tax added to every price at checkout, absent where there is none; `offSale` lists plans no longer sold that subscriptions still renew on; `stripePublishableKey` (`string \| null`) is the Stripe publishable key to mount the embedded Checkout form with (`uiMode: "embedded"`), `null` when the deployment has none: use the Checkout page. Nodaro Cloud only (`NotFoundError` on a self-hosted instance). Throws `ForbiddenError` on a deployment that does not sell to its users (the server's code is `self_serve_disabled`), and a `NodaroError` with `status` 503 and `code` `stripe_not_configured`, or `plan_prices_unavailable` for a moment. |
 | `pricingPage()` | `Promise<PricingPage>` | `GET /v1/billing/pricing-page`. **Public**, the same rule as `plans()`; cached for a minute, sent gzipped, 60 requests a minute per address. Everything a pricing page draws in one call: the paid `plans` (prices, price ids, monthly `credits`, `struck` prices — only ever above the actual price — and `features`: watermark, private creations, every model, the video length limit, runs at once, storage), the `freePlan` to compare with, the `packs` and the `customAmount` (`pricingPageCustomCredits` from `@nodaro/shared/pricing-page` computes what an amount buys), the `cardModels` in the administrator's order (with `planPlace` and `packPlace`) and every active model in `tableModels`, each with its `maker`, `kind` (and, for a tool, `resultKind`: what one result of it is, `"image"`, `"video"`, `"audio"` or `null`), `name` and `note` (a wording for every page language plus only the languages worded otherwise: read one with `pricingPageTextIn`), its `setting` (`from`, `PricingPageStartsFrom`: on a request that names no setting charged differently from text and from an image, which one the row prices) and `unit` (a voice model priced by length per minute of voice, its `unit.estimate`, `PricingPageVoiceMinuteEstimate`, saying a minute is 1,000 characters), the `credits` a run is charged, and `perPlan` / `perPack` counts (credits over price, rounded down); the `startingValues` of "What do you make?" (`source` `"usage"` or `"admin"`) and the `facts` the page states. The types (`PricingPage` and its parts) are exported by the SDK. Nodaro Cloud only; `ForbiddenError` (`self_serve_disabled`) and a 503 `NodaroError` (`stripe_not_configured`, `plan_prices_unavailable`, `price_list_unavailable`) as for `plans()`. Field by field: [API integration § 12c](./api-integration.md#12c-plans-and-prices-cloud-edition). |
-| `subscription()` | `Promise<BillingSubscriptionResult>` | `GET /v1/billing/subscription`. `{ data: BillingSubscription \| null, effectiveTier, firstMonthEligible? }` — `firstMonthEligible` says whether the account may take a plan's `firstMonth` price; `data` is `null` when the account never subscribed. `effectiveTier` is the tier its entitlements follow: usually a `BillingPlan` `id`; `"payg"` (no subscription, credits bought); or a tier not on sale, such as `"enterprise"`. Needs a signed-in session, a personal API token without a workflow limit, or an app's OAuth token (a workflow-limited key gets `ForbiddenError`). Nodaro Cloud only. |
+| `subscription()` | `Promise<BillingSubscriptionResult>` | `GET /v1/billing/subscription`. `{ data: BillingSubscription \| null, effectiveTier }` — `data` is `null` when the account never subscribed. `effectiveTier` is the tier its entitlements follow: usually a `BillingPlan` `id`; `"payg"` (no subscription, credits bought); or a tier not on sale, such as `"enterprise"`. Needs a signed-in session, a personal API token without a workflow limit, or an app's OAuth token (a workflow-limited key gets `ForbiddenError`). Nodaro Cloud only. |
 | `surface()` | `Promise<BillingSurface>` | `GET /v1/billing/surface`. Public, every edition: whether the deployment meters usage at all (`providerId` is `"none"` when it does not) and the unit costs display in (`displayUnit`). |
 | `account()` | `Promise<BillingAccountSummary \| null>` | `GET /v1/billing/account`. The caller's `plan`, `balance` and `dailyAllowance` as the deployment's billing provider reports them, in its `unit`, plus optional fields a provider may add ([§ 12b](./api-integration.md#12b-billing-surface)). `null` when the provider could not answer — not a zero balance. Every edition. |
 | `purchases()` | `Promise<BillingPurchase[]>` | `GET /v1/billing/transactions`. **Session only.** The account's credit purchases, newest first (the latest 50) — `{ id, stripe_transaction_id, type, amount_usd, credits_granted, tier, created_at, receipt_url }`; `type` is `"subscription"`, `"topup"`, or `"refund"` (money given back: `credits_granted` negative); `receipt_url` is Stripe's hosted receipt when one was captured. |

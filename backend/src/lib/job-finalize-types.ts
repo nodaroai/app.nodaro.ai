@@ -22,6 +22,8 @@ export interface ProviderFinalizeResult {
   extraUrls?: readonly string[]
   /** See ProviderResult.autoQualityKieCredits — GPT Image 2.6 at quality Auto. */
   autoQualityKieCredits?: number
+  /** See ProviderResult.renderedSizeTier: Ideogram 4.6 Dev's billed size, when seen. */
+  renderedSizeTier?: string
   cost: number | null
   /** See ProviderResult.costBasis: where `cost` came from, written beside it as
    *  `jobs.provider_cost_basis`. Absent: not stated. */
@@ -118,6 +120,15 @@ export const AUDIO_JOB_TYPES = [
 ] as const
 
 /**
+ * A job whose result is a 3D MODEL file (decided 2026-12-27). One generic
+ * type: a node unit that makes a model passes it as its finalize `jobType`
+ * (its row's own `job_type` is the unit's id), with the format it asked for
+ * as `model`. Finalize brings the provider's package into storage itself
+ * (lib/model3d-store.ts), inside its claim.
+ */
+export const MODEL3D_JOB_TYPES = ["model-3d"] as const
+
+/**
  * The set of job types `finalizeJobWithMedia` knows how to finalize. Anything outside
  * this union throws — by design, since the dispatch table has to know whether
  * to upload as image / video / audio. Derived from the three `as const`
@@ -127,6 +138,7 @@ export type FinalizeJobType =
   | (typeof IMAGE_JOB_TYPES)[number]
   | (typeof VIDEO_JOB_TYPES)[number]
   | (typeof AUDIO_JOB_TYPES)[number]
+  | (typeof MODEL3D_JOB_TYPES)[number]
 
 /** Each medium's job types as a runtime set: what finalize's dispatch tests a job type against. */
 export const IMAGE_TYPES: ReadonlySet<FinalizeJobType> = new Set(IMAGE_JOB_TYPES)
@@ -135,11 +147,13 @@ export const VIDEO_TYPES: ReadonlySet<FinalizeJobType> = new Set(VIDEO_JOB_TYPES
 
 export const AUDIO_TYPES: ReadonlySet<FinalizeJobType> = new Set(AUDIO_JOB_TYPES)
 
+export const MODEL3D_TYPES: ReadonlySet<FinalizeJobType> = new Set(MODEL3D_JOB_TYPES)
+
 /** Every job type `finalizeJobWithMedia` can dispatch — the runtime twin of
  *  `FinalizeJobType`. Reconcile writers narrow through `isFinalizeJobType`
  *  instead of casting `row.job_type`. */
 export const FINALIZE_JOB_TYPES: ReadonlySet<string> = new Set<string>([
-  ...IMAGE_TYPES, ...VIDEO_TYPES, ...AUDIO_TYPES,
+  ...IMAGE_TYPES, ...VIDEO_TYPES, ...AUDIO_TYPES, ...MODEL3D_TYPES,
 ])
 
 export function isFinalizeJobType(v: string | null | undefined): v is FinalizeJobType {

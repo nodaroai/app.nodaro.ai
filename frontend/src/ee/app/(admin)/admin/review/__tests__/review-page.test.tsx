@@ -205,6 +205,22 @@ describe("Admin review — the held media preview", () => {
   })
 })
 
+describe("Admin review — a held 3D model", () => {
+  it("says it is a 3D model that cannot be shown, and offers the file: no player, no picture", async () => {
+    h.listHeldJobs.mockResolvedValue({
+      data: [{ ...HELD_JOB, jobType: "image-to-3d", mediaKind: "model3d" as const, outputCount: 1, outputTotal: 1, outputKinds: ["model3d"] }],
+      total: 1, page: 0, pageSize: 25,
+    })
+    renderPage()
+    const link = await screen.findByTestId("review-media")
+    expect(link.tagName).toBe("A")
+    expect(link).toHaveAttribute("href", "blob:held-preview")
+    expect(link).toHaveAttribute("download")
+    expect(screen.getByTestId("review-media-model3d")).toHaveTextContent("A 3D model file. It cannot be shown here")
+    expect(document.querySelector("video, img, audio")).toBeNull()
+  })
+})
+
 describe("Admin review — a job with several outputs", () => {
   /** Seventeen held files (the held list's cap), every one of them held. */
   const SEVENTEEN_JOB = {

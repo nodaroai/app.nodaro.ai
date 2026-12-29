@@ -73,6 +73,16 @@ interface RoutableVideoModel {
    */
   readonly routeTakesReferenceTaskTypes?: readonly string[]
   /**
+   * The reference task type a request of the model declares by sending
+   * reference pictures, whatever else it sends ({@link routeRequestTaskType};
+   * decided 2026-12-27 for Kling 4.5 Preview, whose run with pictures is a
+   * request of its own that the route has none of). With the type left out of
+   * {@link routeTakesReferenceTaskTypes}, a run with pictures is the default
+   * provider's at its own price, whatever the saved routing says. Absent:
+   * pictures declare nothing (every other model, as before).
+   */
+  readonly referencePicturesDeclare?: string
+  /**
    * The reference task types the route takes only in the environments whose
    * switch says so (HappyWan's and HappyWan Prime's `edit`): each is a type
    * {@link routeTakesReferenceTaskTypes} leaves out, and one the route can
@@ -174,7 +184,12 @@ const LISTED_ROUTABLE_VIDEO_MODELS: Readonly<Record<string, RoutableVideoModel>>
   // and 768P rows both under it.
   "minimax-h3": { priceHeads: { "minimax-h3": "generate" }, routedBillsReferenceVideoSeconds: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: MINIMAX_H3_ASKS },
   "kling-4": { priceHeads: { "kling-4": "generate" }, routedBillsReferenceVideoSeconds: true, ignoresSeed: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: NOTHING_ASKED },
-  "kling-4-5-preview": { priceHeads: { "kling-4-5-preview": "generate", "kling-4-5-preview-hd": "draft-finalize" }, routedBillsReferenceVideoSeconds: false, ignoresSeed: true, stopFinishesStartedRun: true, requestDefaults: { resolution: "1080p", durationSec: 5, aspectRatio: "16:9", sound: true } },
+  // Kling 4.5 Preview: the route takes its text and frame runs (and a draft or
+  // a silent run, which exist only there). A run with reference pictures (a
+  // start or end frame beside them included) is the default provider's alone
+  // (decided 2026-12-27): pictures make the request a `reference` run
+  // (`referencePicturesDeclare`), a type this entry does not list.
+  "kling-4-5-preview": { priceHeads: { "kling-4-5-preview": "generate", "kling-4-5-preview-hd": "draft-finalize" }, routedBillsReferenceVideoSeconds: false, ignoresSeed: true, routeTakesReferenceTaskTypes: [], referencePicturesDeclare: "reference", stopFinishesStartedRun: true, requestDefaults: { resolution: "1080p", durationSec: 5, aspectRatio: "16:9", sound: true } },
   "kling-4-flash": { priceHeads: { "kling-4-flash": "generate" }, routedBillsReferenceVideoSeconds: true, ignoresSeed: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: NOTHING_ASKED },
   "gemini-omni-flash-1-2": { priceHeads: { "gemini-omni-flash-1-2": "generate" }, routedBillsReferenceVideoSeconds: false, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: NOTHING_ASKED },
   "grok-imagine-video-1.5": { priceHeads: { "grok-imagine-video-1.5": "generate" }, routedBillsReferenceVideoSeconds: false, ignoresSeed: true, policyOnly: true, stopFinishesStartedRun: true, requestDefaults: NOTHING_ASKED },
@@ -317,6 +332,29 @@ export function routeTakesReferenceTaskType(model: unknown, taskType: unknown, s
   const listed = typeof model === "string" ? ROUTABLE_VIDEO_MODEL_TABLE[model]?.routeTakesReferenceTaskTypes : undefined
   if (listed === undefined || (typeof taskType === "string" && listed.includes(taskType))) return true
   return isRouteSwitchableTaskType(model, taskType) && switches(model as string, taskType as string) === true
+}
+
+/**
+ * The reference task type a request of `model` declares, as every gate of the
+ * route reads it: the type its reference pictures make it
+ * (`RoutableVideoModel.referencePicturesDeclare`) when it sends any
+ * (`referenceImages`, how many), else the one it declares itself (`declared`).
+ * The ONE reading admission, the quotes, the estimates and the editor share,
+ * so a run with pictures is decided the same way on each.
+ */
+export function routeRequestTaskType(model: unknown, declared: unknown, referenceImages: number): unknown {
+  const byPictures = typeof model === "string" ? ROUTABLE_VIDEO_MODEL_TABLE[model]?.referencePicturesDeclare : undefined
+  return byPictures !== undefined && referenceImages > 0 ? byPictures : declared
+}
+
+/**
+ * Whether the route takes the reference pictures of `model`: false where they
+ * make the request a type the route takes none of
+ * ({@link routeRequestTaskType}), so the route's answer can neither hide nor
+ * refuse them.
+ */
+export function routeTakesReferencePictures(model: unknown, switches: RouteTaskTypeSwitches = NO_SWITCH_ON): boolean {
+  return routeTakesReferenceTaskType(model, routeRequestTaskType(model, undefined, 1), switches)
 }
 
 /**

@@ -6,14 +6,17 @@
 // prompt or doctrine string. Each block feeds a published table that composes its rows with the
 // hand-written ones (unit-contract-compose.ts); every row is an irrevocable Apache grant.
 
-export const UNIT_CONTRACTS: ReadonlyArray<readonly [type: string, producer: "audio" | "video" | "image" | "dynamic"]> = [
+export const UNIT_CONTRACTS: ReadonlyArray<readonly [type: string, producer: "audio" | "video" | "image" | "dynamic" | "model3d"]> = [
   ["tighten-episode", "dynamic"], // unit:tighten-episode
   ["episode-trailer", "video"], // unit:episode-trailer
   ["clip-pack", "dynamic"], // unit:clip-pack
   ["speaker-layout", "video"], // unit:speaker-layout
   ["remove-audio", "video"], // unit:remove-audio
   ["long-image", "image"], // unit:long-image
+  ["merge-layers", "image"], // unit:merge-layers
   ["gif-to-video", "video"], // unit:gif-to-video
+  ["image-to-3d", "model3d"], // unit:image-to-3d
+  ["texture-a-mesh", "model3d"], // unit:texture-a-mesh
   ["split-into-layers", "image"], // unit:split-into-layers
   ["segment-objects", "image"], // unit:segment-objects
   ["suno-remove-fx", "audio"], // unit:suno-remove-fx
@@ -59,10 +62,12 @@ export const UNIT_REVIEW_HOLDS: ReadonlyArray<string> = [
 ]
 
 // How a published app shows each unit's result where the producer sets do not decide it (contract.presents) — presentation-utils.ts.
-export const UNIT_PRESENTS: ReadonlyArray<readonly [type: string, presents: "image" | "video" | "audio" | "text"]> = [
+export const UNIT_PRESENTS: ReadonlyArray<readonly [type: string, presents: "image" | "video" | "audio" | "text" | "model3d"]> = [
   ["tighten-episode", "video"], // unit:tighten-episode
   ["episode-chapters", "text"], // unit:episode-chapters
   ["clip-pack", "video"], // unit:clip-pack
+  ["image-to-3d", "model3d"], // unit:image-to-3d
+  ["texture-a-mesh", "model3d"], // unit:texture-a-mesh
 ]
 
 // The outputs an "each" edge reads item by item when the unit ran once per item, and the pip an edge naming none reads (contract.fanOutEach) — producer-types.ts.

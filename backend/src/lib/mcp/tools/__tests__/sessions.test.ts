@@ -55,3 +55,13 @@ describe("update_session cover", () => {
     expect(calls.map((c) => c.method)).toEqual(["POST", "PATCH"])
   })
 })
+
+describe("read_session: a 3D model item", () => {
+  it("prints its download link, the model file's or its package's", async () => {
+    const { itemLine } = await import("../sessions.js")
+    const item = (output_data: Record<string, unknown>) => ({ jobId: "j1", imported: false, job: { job_type: "image-to-3d", status: "completed", input_data: {}, output_data } })
+    expect(itemLine(item({ modelUrl: "https://cdn.test/models/j1.glb", modelFormat: "glb", modelFileName: "model.glb" }) as never)).toBe("- image-to-3d completed https://cdn.test/models/j1.glb (job j1)")
+    expect(itemLine(item({ modelArchiveUrl: "https://cdn.test/models/j1.zip", modelFormat: "obj", modelFileName: "model-obj.zip" }) as never)).toBe("- image-to-3d completed https://cdn.test/models/j1.zip (job j1)")
+    expect(itemLine(item({ imageUrl: "https://cdn.test/1.png" }) as never)).toBe("- image-to-3d completed https://cdn.test/1.png (job j1)")
+  })
+})

@@ -17,7 +17,7 @@
  *   - media → HANDLE_COLORS.control (slate), neutral fallback for handles that
  *             accept BOTH video AND audio (merge-video-audio / adjust-volume)
  */
-import { VIDEO_PRODUCER_TYPES, AUDIO_PRODUCER_TYPES, IMAGE_PRODUCER_TYPES, DYNAMIC_PRODUCER_TYPES } from "@nodaro/shared/nodes"
+import { VIDEO_PRODUCER_TYPES, AUDIO_PRODUCER_TYPES, IMAGE_PRODUCER_TYPES, DYNAMIC_PRODUCER_TYPES, MODEL3D_PRODUCER_TYPES } from "@nodaro/shared/nodes"
 import { HANDLE_COLORS } from "./handle-colors"
 import { ACCEPTS_JSON } from "./data-handles"
 import { TEXT_PRODUCER_TYPES } from "./generate-image-handles"
@@ -97,6 +97,10 @@ const UNIT_ACCEPT_RULES: Readonly<Record<string, (sourceType: string) => boolean
   // time (a List, a sub-workflow) — what every prompt pip takes. Its value
   // lands in the input's field, routed by the source's type on both engines.
   text: (sourceType: string): boolean => TEXT_PRODUCER_TYPES.has(sourceType) || DYNAMIC_PRODUCER_TYPES.has(sourceType),
+  // A 3D model input (decided 2026-12-27): a node that makes a 3D model file,
+  // and nothing else — a node whose output is decided at run time never hands
+  // on a model. The validator lets a model3d input accept no other kind.
+  model3d: (sourceType: string): boolean => MODEL3D_PRODUCER_TYPES.has(sourceType),
 }
 
 export function unitInputAccepts(kinds: ReadonlyArray<UnitHandleKind>): (sourceType: string) => boolean {

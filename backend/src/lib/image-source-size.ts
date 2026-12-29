@@ -22,7 +22,8 @@
  *      for a run to fail.
  */
 import { sourceImageSizeNeeded, type SourceImageSize } from "@nodaro/shared/model-catalog"
-import { fetchOwnMedia, isOwnMediaUrl } from "./fetch-own-media.js"
+import { fetchOwnMedia } from "./fetch-own-media.js"
+import { isOwnStoredFileUrl } from "./own-storage-url.js"
 import { IMAGE_HEADER_FIRST_READ_BYTES, IMAGE_HEADER_MAX_READ_BYTES, imageDimensionsOf } from "./image-dimensions.js"
 
 /** One deadline for the whole probe. */
@@ -39,15 +40,17 @@ export const SOURCE_SIZE_FIRST_READ_BYTES = IMAGE_HEADER_FIRST_READ_BYTES
 export const SOURCE_SIZE_MAX_READ_BYTES = IMAGE_HEADER_MAX_READ_BYTES
 
 /**
- * Sizes already read, by url — our own media only: we write those objects under
- * fresh keys, so a url's bytes never change. A third-party url can serve
+ * Sizes already read, by url — files of our own storage only
+ * (`isOwnStoredFileUrl`): we write those objects under fresh keys, so a url's
+ * bytes never change. A transform address on our host (`/cdn-cgi/…`) can name
+ * another host's picture, so it is not one of them. A third-party url can serve
  * different bytes tomorrow, so it is read every time.
  */
 const sizeByUrl = new Map<string, SourceImageSize>()
 const MAX_REMEMBERED = 500
 
 function remember(url: string, size: SourceImageSize): void {
-  if (!isOwnMediaUrl(url)) return
+  if (!isOwnStoredFileUrl(url)) return
   if (sizeByUrl.size >= MAX_REMEMBERED) {
     const oldest = sizeByUrl.keys().next().value
     if (oldest !== undefined) sizeByUrl.delete(oldest)

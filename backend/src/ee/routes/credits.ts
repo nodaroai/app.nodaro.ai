@@ -326,16 +326,19 @@ export async function creditsRoutes(app: FastifyInstance) {
     // The display unit (credit-display.ts) is applied on the way OUT, on both
     // paths: the cache holds the raw payload, so a cached read and a fresh one
     // cannot differ and a unit change reaches the next read.
-    const cached = externalWalletActive() ? null : getCachedBalance(userId)
-    if (cached) {
-      const previous = cached as UserBalance
-      if (!previous.freeGrantState && !previous.welcomeOffer || await signupGrantsEnabled()) {
-        return { data: withBalanceDisplay(previous, userId) }
-      }
-      invalidateBalanceCache(userId)
-    }
-
+    // A cached answer is served only while its credits match the account's row
+    // (balance-cache.ts), so a read right after a charge has the new number. The
+    // allowance under a single payer is not on that row: it is read again here.
     try {
+      const cached = externalWalletActive() ? null : await getCachedBalance(userId)
+      if (cached) {
+        const previous = cached as UserBalance
+        if (!previous.freeGrantState && !previous.welcomeOffer || await signupGrantsEnabled()) {
+          return { data: withBalanceDisplay(await withDeploymentBalance(userId, previous), userId) }
+        }
+        invalidateBalanceCache(userId)
+      }
+
       let balance = await CreditsService.getBalance(userId)
 
       // Track A: on a deployment-payer instance the requester's own profile

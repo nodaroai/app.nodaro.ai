@@ -9,6 +9,7 @@
  * envelopes stay what they were for existing clients.
  */
 import { z } from "zod"
+import { model3dOutputOf } from "@nodaro/shared/media"
 import { DIRECTION_KEYS, getRegisteredSubjectKeys } from "@nodaro/prompts/prompt-builder"
 import { jobOutputShown, redactPrivateJobData, redactPrivateJobOutput } from "../../public-job-data.js"
 import { withOwnerOnlyOutputFields, type JobReader } from "../../job-owner-output.js"
@@ -26,16 +27,40 @@ export function resolveOutputUrl(out: Record<string, unknown> | null | undefined
     (out.imageUrl as string | undefined) ??
     (out.videoUrl as string | undefined) ??
     (out.audioUrl as string | undefined) ??
+    // A 3D model result: its download (the model file, else the ZIP package of a format that is several files).
+    model3dOutputOf(out)?.downloadUrl ??
     (out.outputUrl as string | undefined) ??
     (out.url as string | undefined) ??
     null
   )
 }
 
-/** image / video / audio by the output key present; null for text, component and empty outputs. */
-export function assetKindOf(out: Record<string, unknown> | null | undefined): "image" | "video" | "audio" | null {
+/** image / video / audio / model3d (a 3D model file) by the output key present; null for text, component and empty outputs. */
+export function assetKindOf(out: Record<string, unknown> | null | undefined): "image" | "video" | "audio" | "model3d" | null {
   if (!out) return null
-  return out.imageUrl ? "image" : out.videoUrl ? "video" : out.audioUrl ? "audio" : null
+  return out.imageUrl ? "image" : out.videoUrl ? "video" : out.audioUrl ? "audio" : model3dOutputOf(out) ? "model3d" : null
+}
+
+/** A file size as people read it. */
+function fileSize(bytes: number): string {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
+}
+
+/**
+ * A 3D model result in words (decided 2026-12-27): the file's name, its
+ * format and size, and that it is a file to download — a chat shows no
+ * picture of it. A format that is several files (OBJ, FBX, USD) is one ZIP
+ * package. Undefined for every output that is not a 3D model.
+ */
+export function model3dFileWords(out: Record<string, unknown> | null | undefined): string | undefined {
+  const model = model3dOutputOf(out)
+  if (!model) return undefined
+  const facts = [model.format.toUpperCase(), ...(model.bytes !== undefined ? [fileSize(model.bytes)] : [])].join(", ")
+  return model.isArchive
+    ? `3D model: ${model.fileName} (${facts}), a ZIP package holding the ${model.format.toUpperCase()} model with its material and texture files. outputUrl is its download link: give it to the user as a file to download; it has no picture to show.`
+    : `3D model: ${model.fileName} (${facts}). outputUrl is its download link: give it to the user as a file to download; it has no picture to show.`
 }
 
 /**
@@ -89,9 +114,9 @@ export function unchangedResultGuidance(out: Record<string, unknown> | null | un
   )
 }
 
-/** Everything a completed job's output says that an agent must pass on in words (a partial clip, an unchanged result). */
+/** Everything a completed job's output says that an agent must pass on in words (a partial clip, an unchanged result, a 3D model file). */
 export function completedJobGuidance(out: Record<string, unknown> | null | undefined): string | undefined {
-  const words = [partialDeliveryGuidance(out), unchangedResultGuidance(out)].filter((w): w is string => w !== undefined)
+  const words = [partialDeliveryGuidance(out), unchangedResultGuidance(out), model3dFileWords(out)].filter((w): w is string => w !== undefined)
   return words.length > 0 ? words.join(" ") : undefined
 }
 

@@ -3,7 +3,9 @@
 // @registry-exports routes: UNIT_ROUTES
 import type { UnitRoute } from "../kit.js"
 import { route as unit_gif_to_video } from "../gif-to-video/route.js" // unit:gif-to-video
+import { route as unit_image_to_3d } from "../image-to-3d/route.js" // unit:image-to-3d
 import { route as unit_long_image } from "../long-image/route.js" // unit:long-image
+import { route as unit_merge_layers } from "../merge-layers/route.js" // unit:merge-layers
 import { route as unit_remove_audio } from "../remove-audio/route.js" // unit:remove-audio
 import { route as unit_segment_objects } from "../segment-objects/route.js" // unit:segment-objects
 import { route as unit_shot_cuts } from "../shot-cuts/route.js" // unit:shot-cuts
@@ -12,10 +14,13 @@ import { route as unit_speaker_map } from "../speaker-map/route.js" // unit:spea
 import { route as unit_split_into_layers } from "../split-into-layers/route.js" // unit:split-into-layers
 import { route as unit_suno_remove_fx } from "../suno-remove-fx/route.js" // unit:suno-remove-fx
 import { route as unit_suno_speech } from "../suno-speech/route.js" // unit:suno-speech
+import { route as unit_texture_a_mesh } from "../texture-a-mesh/route.js" // unit:texture-a-mesh
 
 export const UNIT_ROUTES: Readonly<Record<string, UnitRoute>> = Object.assign(Object.create(null), {
   "gif-to-video": unit_gif_to_video, // unit:gif-to-video
+  "image-to-3d": unit_image_to_3d, // unit:image-to-3d
   "long-image": unit_long_image, // unit:long-image
+  "merge-layers": unit_merge_layers, // unit:merge-layers
   "remove-audio": unit_remove_audio, // unit:remove-audio
   "segment-objects": unit_segment_objects, // unit:segment-objects
   "shot-cuts": unit_shot_cuts, // unit:shot-cuts
@@ -24,4 +29,5 @@ export const UNIT_ROUTES: Readonly<Record<string, UnitRoute>> = Object.assign(Ob
   "split-into-layers": unit_split_into_layers, // unit:split-into-layers
   "suno-remove-fx": unit_suno_remove_fx, // unit:suno-remove-fx
   "suno-speech": unit_suno_speech, // unit:suno-speech
+  "texture-a-mesh": unit_texture_a_mesh, // unit:texture-a-mesh
 } satisfies Readonly<Record<string, UnitRoute>>)

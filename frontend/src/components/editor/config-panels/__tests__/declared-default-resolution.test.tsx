@@ -25,7 +25,9 @@ const MINIMAX = ["minimax-h3-image", "minimax-h3-image-i2i"]
 const SEEDREAM_5_5 = ["seedream-5-5", "seedream-5-5-i2i"]
 // Kling Image 4.0 has no 1K at all: its first listed size is its default, 2K, declared all the same.
 const KLING_IMAGE_4 = ["kling-image-4", "kling-image-4-i2i"]
-const DECLARING = [...MINIMAX, ...SEEDREAM_5_5, ...KLING_IMAGE_4]
+// Ideogram 4.6 Dev: 2K over a 1K first size, the provider's own size when a request names none.
+const IDEOGRAM_4_6_DEV = ["ideogram-4-6-dev", "ideogram-4-6-dev-i2i"]
+const DECLARING = [...MINIMAX, ...SEEDREAM_5_5, ...KLING_IMAGE_4, ...IDEOGRAM_4_6_DEV]
 // FLUX 3 Klein declares its 1K, which is also its first listed size: declared
 // so a client reads it from the catalog, not from the order of the sizes.
 // Nothing an editor surface shows for it moves.
@@ -38,7 +40,7 @@ const GPT_IMAGE_2 = ["gpt-image-2", "gpt-image-2-i2i", "gpt-image-2-5-flare", "g
 const ONE_K_FIRST = [...FLUX_3_KLEIN, ...NANO_BANANA_2, ...GPT_IMAGE_2]
 
 describe("the declared default size", () => {
-  it("is declared by MiniMax H3 Image's, Seedream 5.5's and Kling Image 4.0's two ids each, at 1K by FLUX 3 Klein, Nano Banana 2, 2.1 and 3 and GPT Image 2 and 2.5, and by video models only", () => {
+  it("is declared by MiniMax H3 Image's, Seedream 5.5's, Kling Image 4.0's and Ideogram 4.6 Dev's two ids each, at 1K by FLUX 3 Klein, Nano Banana 2, 2.1 and 3 and GPT Image 2 and 2.5, and by video models only", () => {
     const declaring = Object.values(MODEL_CATALOG).filter((m) => m.defaultResolution).map((m) => m.id).sort()
     expect(declaring).toEqual([...ONE_K_FIRST, ...DECLARING, "gemini-omni-flash-1-2", "kling-4-5-preview", "longcat-avatar-1-6", "ltx-2.5-fast", "ltx-2.5-pro", "magi-2", "muse-video-2", "nodaro-video-upscale", "pixverse-v6-max", "pixverse-v7", "seedance-2-5-hd", "topaz-rhea", "wan-animate-move", "wan-animate-replace"].sort())
     for (const id of ONE_K_FIRST) {
@@ -81,7 +83,7 @@ describe("the declared default size", () => {
     expect(MODEL_CATALOG["seedance-2-5-hd"]!.defaultResolution).toBe("1080p")
   })
 
-  it("is 2K on MiniMax H3 Image, Seedream 5.5 and Kling Image 4.0, 1K on FLUX 3 Klein, Nano Banana 2 and 2.1 and GPT Image 2 and 2.5, and nothing on every other image model with a size menu", () => {
+  it("is 2K on MiniMax H3 Image, Seedream 5.5, Kling Image 4.0 and Ideogram 4.6 Dev, 1K on FLUX 3 Klein, Nano Banana 2 and 2.1 and GPT Image 2 and 2.5, and nothing on every other image model with a size menu", () => {
     for (const id of DECLARING) {
       expect(declaredDefaultResolution(id), id).toBe("2K")
       expect(defaultResolutionFor(id), id).toBe("2K")

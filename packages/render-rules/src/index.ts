@@ -1244,6 +1244,69 @@ export {
   type ObjectSegmentResolution,
   type ObjectSegmentRunSettings,
 } from "./object-segment"
+// A photos-to-3D-model node's settings, the rules they go together by, its photo inputs and credit ids.
+export {
+  IMAGE_MODEL3D_DEFAULT_FORMAT,
+  IMAGE_MODEL3D_DEFAULT_QUALITY,
+  IMAGE_MODEL3D_DEFAULT_TEXTURE,
+  IMAGE_MODEL3D_DETAILS,
+  IMAGE_MODEL3D_FACE_COUNTS,
+  IMAGE_MODEL3D_IMAGE_INPUTS,
+  IMAGE_MODEL3D_QUALITIES,
+  IMAGE_MODEL3D_TEXTURES,
+  IMAGE_MODEL3D_VIEW_FIELDS,
+  imageModel3dCreditId,
+  imageModel3dCreditIds,
+  imageModel3dDetailAllowed,
+  imageModel3dFormat,
+  imageModel3dFormats,
+  imageModel3dHoldCreditId,
+  imageModel3dImagesOfRequest,
+  imageModel3dProblem,
+  imageModel3dProblemPath,
+  imageModel3dProblemText,
+  imageModel3dQuality,
+  imageModel3dRequestImages,
+  imageModel3dRunSettings,
+  imageModel3dTexture,
+  imageModel3dWiredImages,
+  type ImageModel3dDetail,
+  type ImageModel3dImagesProblem,
+  type ImageModel3dProblem,
+  type ImageModel3dQuality,
+  type ImageModel3dRunSettings,
+  type ImageModel3dTexture,
+  type ImageModel3dView,
+} from "./image-model3d"
+// Texture a Mesh's model input, texture sizes, formats and credit ids (route, payload, stamp, worker, panel, Run, price.ee.ts).
+export {
+  MESH_TEXTURE_DEFAULT_FORMAT,
+  MESH_TEXTURE_DEFAULT_RESOLUTION,
+  MESH_TEXTURE_FORMATS,
+  MESH_TEXTURE_INPUT_FORMAT,
+  MESH_TEXTURE_LINK_MAX_BYTES,
+  MESH_TEXTURE_LINK_MAX_LENGTH,
+  MESH_TEXTURE_MODEL_FIELD,
+  MESH_TEXTURE_MODEL_INPUT,
+  MESH_TEXTURE_RESOLUTIONS,
+  meshTextureCreditId,
+  meshTextureCreditIds,
+  meshTextureFormat,
+  meshTextureHoldCreditId,
+  meshTextureLinkExtension,
+  meshTextureLinkProblem,
+  meshTextureModel,
+  meshTextureProblem,
+  meshTextureProblemPath,
+  meshTextureProblemText,
+  meshTextureResolution,
+  meshTextureRunSettings,
+  type MeshTextureFormat,
+  type MeshTextureModelProblem,
+  type MeshTextureProblem,
+  type MeshTextureResolution,
+  type MeshTextureRunSettings,
+} from "./mesh-texture"
 // Long Image's modes, sizes, picture inputs and credit ids (route, payload, worker, panel, Run, price.ee.ts).
 export {
   LONG_IMAGE_DEFAULT_LENGTH,
@@ -1284,6 +1347,28 @@ export {
   type LongImageResolution,
   type LongImageRun,
 } from "./long-image"
+// Merge Layers' run rules: which layers a run draws, in what order, and where each goes on the base (the node, its route, its payload and its worker).
+export {
+  LAYER_MERGE_DEFAULT_FORMAT,
+  LAYER_MERGE_FORMATS,
+  LAYER_MERGE_MAX_BOX_COORDINATE,
+  LAYER_MERGE_MAX_ENTRIES,
+  LAYER_MERGE_MAX_LAYERS,
+  LAYER_MERGE_NORMALIZED_MAX,
+  LAYER_MERGE_NORMALIZED_MIN,
+  layerMergeFormat,
+  layerMergePlacement,
+  layerMergePlan,
+  layerMergeProblemText,
+  layerMergeRunSettings,
+  type LayerMergeBox,
+  type LayerMergeFormat,
+  type LayerMergeLayer,
+  type LayerMergeProblem,
+  type LayerMergeRect,
+  type LayerMergeRequest,
+  type LayerMergeRunSettings,
+} from "./layer-merge"
 // Suno Speech's modes, limits and the allow-listed provider input (route, payload, worker, panel, Run).
 export {
   DEFAULT_SUNO_SPEECH_MODE,
@@ -1322,7 +1407,7 @@ export { SCENE3D_BRIEF_MAX_CHARS, SCENE3D_PARTS_DETACHED_CODE, SCENE3D_SHOT_WITH
 export { retiredEditImageNodeType } from "./retired-edit-image"
 export { ROUTE_ONLY_VIDEO_ENTRIES, isRouteOnlyModel, offersAutoLengthGeneration, routeOnlyCatalogIssues, routeOnlyKindOf, routeOnlyModelIds, routeOnlyOfferedOnNode, routeOnlyRunsOnJobType, type RouteOnlyKind } from "./route-only"
 export { ROUTE_ONLY_VIDEO_ROUTES, routeOnlyVideoModelOfExtend, routeOnlyVideoRouteOf, type RouteOnlyVideoRoute } from "./route-only-video-routes"
-export { LISTED_ROUTABLE_VIDEO_MODEL_IDS, ROUTABLE_VIDEO_MODELS, ROUTED_PRICE_HEADS, VIDEO_ROUTE_SWITCHABLE_TASK_TYPES, isRoutablePriceId, isRoutableVideoModel, isRouteSwitchableTaskType, routeIgnoresSeed, routeRequestDefaultsOf, routeTakesExtend, routeTakesReferenceTaskType, routeTakesResolution, routedOnlyByPolicy, routedPriceHeadOf, routedRunBillsReferenceVideoSeconds, stopFinishesStartedRun, type RoutedPriceKind, type RouteRequestDefaults, type RouteTaskTypeSwitches } from "./video-routes"
+export { LISTED_ROUTABLE_VIDEO_MODEL_IDS, ROUTABLE_VIDEO_MODELS, ROUTED_PRICE_HEADS, VIDEO_ROUTE_SWITCHABLE_TASK_TYPES, isRoutablePriceId, isRoutableVideoModel, isRouteSwitchableTaskType, routeIgnoresSeed, routeRequestDefaultsOf, routeTakesExtend, routeRequestTaskType, routeTakesReferencePictures, routeTakesReferenceTaskType, routeTakesResolution, routedOnlyByPolicy, routedPriceHeadOf, routedRunBillsReferenceVideoSeconds, stopFinishesStartedRun, type RoutedPriceKind, type RouteRequestDefaults, type RouteTaskTypeSwitches } from "./video-routes"
 // The choices a model's run is not offered because the route that runs it exclusively cannot serve them: one reading for the server and the editor.
 export {
   ROUTE_CHOICE_FIELD_SETTINGS,
@@ -1390,3 +1475,6 @@ export { mostPicturesSent, withAddedPictures } from "./video-run-pictures"
 export type { CharacterView, RunPictures } from "./video-run-pictures"
 // The pictures of a Location: which variant stands for it and which reference photos a run sends.
 export { LOCATION_VARIANT_BUCKETS, pickSmartVariant, placePhotos } from "./place-pictures"
+// Whether a GLB file is one a viewer may open: complete in itself, naming no file outside it (the server marks a stored model with it, the browser checks the bytes it downloaded).
+export { GLB_DECODER_EXTENSIONS, GLB_LIMITS, GLB_MAX_JSON_BYTES, GLB_MAX_JSON_DEPTH, glbDocumentProblem, inspectGlb, inspectGlbBytes, type GlbInspection, type GlbReader, type GlbRefusal } from "./glb-self-contained"
+export { imageHeaderSize, type ImageBytesReader, type ImageHeaderSize } from "./glb-image-size"

@@ -221,3 +221,13 @@ describe("favorite_asset by asset id", () => {
     expect((await callTool(s, "favorite_asset", { favorited: true })).isError).toBe(true)
   })
 })
+
+describe("a favorite 3D model in list_favorites", () => {
+  it("is not a tile of the picture grid (its link is in the list the tool prints)", async () => {
+    const { favoriteWidgetItem } = await import("../favorites.js")
+    const model = { kind: "job", id: "j1", favoritedAt: "2026-12-27T10:00:00Z", job: { id: "j1", type: "image-to-3d", status: "completed", mediaType: "model3d", url: "https://cdn.test/models/j1.glb", thumbnailUrl: null, createdAt: "2026-12-27T09:00:00Z" } }
+    expect(favoriteWidgetItem(model as never)).toBeNull()
+    const picture = { ...model, job: { ...model.job, type: "generate-image", mediaType: "image", url: "https://cdn.test/1.png" } }
+    expect(favoriteWidgetItem(picture as never)).toMatchObject({ kind: "image", assetUrl: "https://cdn.test/1.png" })
+  })
+})

@@ -40,7 +40,7 @@ vi.mock("@/lib/supabase.js", () => {
 })
 
 import { clearContentChecker, registerContentChecker } from "../content-check.js"
-import { checkJobResult, resultCheckItems } from "../content-check-result.js"
+import { checkJobResult, resultCheckItems, resultIsModel3d } from "../content-check-result.js"
 
 const JOB = "00000000-0000-4000-8000-0000000000d4"
 const USER = "00000000-0000-4000-8000-0000000000e5"
@@ -83,6 +83,48 @@ describe("inert unless a checker is registered and the result hook is on", () =>
   it("a result with no picture or video (a sound, a text): nothing read", async () => {
     expect(await checkJobResult(JOB, { output_data: { audioUrl: "https://example.test/a.mp3", text: "x" } })).toBe("continue")
     expect(db.reads).toBe(0)
+  })
+})
+
+describe("a 3D model result (the check opens pictures and video, never a model)", () => {
+  const model = { status: "completed", output_data: { modelUrl: "https://example.test/models/j.glb", modelFormat: "glb", modelFileName: "model.glb" } }
+  const packaged = { status: "completed", output_data: { modelArchiveUrl: "https://example.test/models/j.zip", modelFormat: "obj", modelFileName: "model-obj.zip" } }
+
+  it("is named as one, and is not an item the checker is handed", () => {
+    expect(resultIsModel3d(model.output_data)).toBe(true)
+    expect(resultIsModel3d(packaged.output_data)).toBe(true)
+    expect(resultIsModel3d(fields.output_data)).toBe(false)
+    expect(resultIsModel3d({ model: "model-x", modelFormat: "glb" })).toBe(false)
+    expect(resultCheckItems(model.output_data)).toEqual([])
+  })
+
+  it("of a job whose request was checked: the checker is not run on it, it is said in the log with the job, and the completion goes on to the result policy, which is told it is a 3D model", async () => {
+    db.rows = [requestRow]
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {})
+    for (const result of [model, packaged]) expect(await checkJobResult(JOB, result)).toBe("continue")
+    expect(run.check).not.toHaveBeenCalled()
+    expect(gate.block).not.toHaveBeenCalled()
+    expect(logged.mock.calls.map((c) => String(c[0]))).toEqual([
+      expect.stringMatching(new RegExp(`job ${JOB}: .*3D model.*not checked.*result policy`)),
+      expect.stringMatching(new RegExp(`job ${JOB}: .*3D model.*not checked.*result policy`)),
+    ])
+    logged.mockRestore()
+  })
+
+  it("of a job whose request no checked supplier saw (the default provider's included): nothing is said", async () => {
+    db.rows = [{ ...requestRow, supplier: "kie" }]
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {})
+    expect(await checkJobResult(JOB, model)).toBe("continue")
+    expect(logged).not.toHaveBeenCalled()
+    expect(run.check).not.toHaveBeenCalled()
+    logged.mockRestore()
+  })
+
+  it("a model result with a picture beside it: the picture is checked as any picture is", async () => {
+    db.rows = [requestRow]
+    await checkJobResult(JOB, { output_data: { ...model.output_data, imageUrl: "https://example.test/preview.png" } })
+    expect(run.check).toHaveBeenCalledTimes(1)
+    expect(run.check.mock.calls[0]![0].items).toEqual([{ kind: "image", role: "imageUrl", url: "https://example.test/preview.png" }])
   })
 })
 

@@ -3,7 +3,9 @@
 // @registry-exports executors: UNIT_EXECUTORS
 import type { UnitExecutor } from "../exec-kit"
 import { executor as unit_gif_to_video } from "../gif-to-video/exec" // unit:gif-to-video
+import { executor as unit_image_to_3d } from "../image-to-3d/exec" // unit:image-to-3d
 import { executor as unit_long_image } from "../long-image/exec" // unit:long-image
+import { executor as unit_merge_layers } from "../merge-layers/exec" // unit:merge-layers
 import { executor as unit_remove_audio } from "../remove-audio/exec" // unit:remove-audio
 import { executor as unit_segment_objects } from "../segment-objects/exec" // unit:segment-objects
 import { executor as unit_shot_cuts } from "../shot-cuts/exec" // unit:shot-cuts
@@ -12,10 +14,13 @@ import { executor as unit_speaker_map } from "../speaker-map/exec" // unit:speak
 import { executor as unit_split_into_layers } from "../split-into-layers/exec" // unit:split-into-layers
 import { executor as unit_suno_remove_fx } from "../suno-remove-fx/exec" // unit:suno-remove-fx
 import { executor as unit_suno_speech } from "../suno-speech/exec" // unit:suno-speech
+import { executor as unit_texture_a_mesh } from "../texture-a-mesh/exec" // unit:texture-a-mesh
 
 export const UNIT_EXECUTORS: Readonly<Record<string, UnitExecutor>> = Object.assign(Object.create(null), {
   "gif-to-video": unit_gif_to_video, // unit:gif-to-video
+  "image-to-3d": unit_image_to_3d, // unit:image-to-3d
   "long-image": unit_long_image, // unit:long-image
+  "merge-layers": unit_merge_layers, // unit:merge-layers
   "remove-audio": unit_remove_audio, // unit:remove-audio
   "segment-objects": unit_segment_objects, // unit:segment-objects
   "shot-cuts": unit_shot_cuts, // unit:shot-cuts
@@ -24,4 +29,5 @@ export const UNIT_EXECUTORS: Readonly<Record<string, UnitExecutor>> = Object.ass
   "split-into-layers": unit_split_into_layers, // unit:split-into-layers
   "suno-remove-fx": unit_suno_remove_fx, // unit:suno-remove-fx
   "suno-speech": unit_suno_speech, // unit:suno-speech
+  "texture-a-mesh": unit_texture_a_mesh, // unit:texture-a-mesh
 } satisfies Readonly<Record<string, UnitExecutor>>)

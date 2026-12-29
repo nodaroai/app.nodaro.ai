@@ -1370,6 +1370,33 @@ describe("mergeNodeInputOverrides — a null override clears the field", () => {
   })
 })
 
+// A 3D model result (decided 2026-12-27): a file to download, never a picture.
+describe("a node whose result is a 3D model", () => {
+  const MODEL = { modelUrl: "https://media.example.test/models/j1.glb", modelFormat: "glb", modelFileName: "model.glb", modelBytes: 1234 }
+
+  it("presents as model3d", () => {
+    expect(getOutputType("image-to-3d")).toBe("model3d")
+  })
+
+  it("getNodeResult names the model apart from url, so nothing shows it as a picture", () => {
+    const result = getNodeResult({ generatedModel: MODEL, generatedModelUrl: MODEL.modelUrl })
+    expect(result.url).toBeUndefined()
+    expect(result.text).toBeUndefined()
+    expect(result.model).toEqual({ modelUrl: MODEL.modelUrl, downloadUrl: MODEL.modelUrl, format: "glb", fileName: "model.glb", bytes: 1234, isArchive: false, previewable: false })
+  })
+
+  it("names a ZIP package for a format that is several files", () => {
+    const result = getNodeResult({ generatedModel: { modelArchiveUrl: "https://media.example.test/models/j1.zip", modelFormat: "obj", modelFileName: "model-obj.zip" } })
+    expect(result.model).toMatchObject({ downloadUrl: "https://media.example.test/models/j1.zip", isArchive: true, format: "obj" })
+    expect(result.url).toBeUndefined()
+  })
+
+  it("names no model for a node without one", () => {
+    expect(getNodeResult({ generatedImageUrl: "https://media.example.test/a.png" })).toEqual({ url: "https://media.example.test/a.png", text: undefined })
+    expect(getNodeResult({})).toEqual({ url: undefined, text: undefined })
+  })
+})
+
 describe("mergeNodeInputOverrides — a size asked of a Kling 3.0 node takes effect", () => {
   // Its run reads the saved quality before the size (`kling3RenderMode`), so an app's or an API run's size
   // alone would change nothing.

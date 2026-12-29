@@ -1,6 +1,7 @@
 import { referenceModalityForHandle } from "@nodaro/shared/workflow"
 import { withWiredSettings } from "@nodaro/shared/nodes"
 import { videoRunSendsPicture } from "@nodaro/shared/model-catalog"
+import { countVideoReferencePictureWires } from "@nodaro/shared/models"
 import { extendSourceEstimateSec, isRoutablePriceId } from "@nodaro/render-rules"
 import { tailExtendRunLevers, videoNodeAsRun, videoNodeRunOf, type VideoNodeRun } from "../../lib/video-run-levers.js"
 import type { ChargedPriceTable, EstimateEdge, EstimateNode } from "./credits.js"
@@ -61,14 +62,25 @@ export function routedEstimateRun(
   const priced = videoNodeAsRun(withWiredSettings(node, nodes, edges) as EstimateNode)
   const flags = routedEstimateData(priced, nodes, edges)
   const into = (modality: "image" | "audio") => (edges ?? []).filter((e) => e.target === node.id && referenceModalityForHandle(e.targetHandle) === modality).length
-  const imageRefCount = into("image")
-  const run = videoNodeRunOf(node.type, priced.data ?? {}, {
+  const runWith = (referenceImages: number) => videoNodeRunOf(node.type, priced.data ?? {}, {
     hasStartFrame: flags.hasStartFrame === true,
     hasEndFrame: flags.hasEndFrame === true,
-    hasImageRefs: imageRefCount > 0,
+    hasImageRefs: referenceImages > 0,
     // Whether it sends a picture (a ratio its model renders only from one, Seedance 2.6's "adaptive").
-    sendsPicture: videoRunSendsPicture({ frame: flags.hasStartFrame === true || flags.hasEndFrame === true, referenceImages: imageRefCount }),
+    sendsPicture: videoRunSendsPicture({ frame: flags.hasStartFrame === true || flags.hasEndFrame === true, referenceImages }),
   })
+  // The pictures the run attaches: its reference handles' and each wired
+  // Character, Location, Object or Creature's that carries a picture
+  // (`countVideoReferencePictureWires`, the count the editor reads too), on
+  // the model the run resolves to. An asset with no picture yet attaches none,
+  // unless this run makes it first (it is among the nodes the run executes). A count
+  // of the reference handles alone would estimate a run with a wired Character
+  // as one that sends no picture (decided 2026-12-27).
+  const onHandles = into("image")
+  const first = runWith(onHandles)
+  if (!first) return undefined
+  const imageRefCount = countVideoReferencePictureWires(first.provider, edges, node.id, nodes, rerunIds)
+  const run = imageRefCount === onHandles ? first : runWith(imageRefCount)
   if (!run) return undefined
   const counts = { imageRefCount, audioRefCount: into("audio") }
   if (run.jobType === "extend-video") {

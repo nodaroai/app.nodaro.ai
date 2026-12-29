@@ -196,6 +196,10 @@ vi.mock("@/lib/image-output-store.js", async (importOriginal) => ({
   storeFormattedImages: formatStoreMocks.storeFormattedImages,
   discardUndeliveredImages: formatStoreMocks.discardUndeliveredImages,
 }))
+// The 3D model store (lib/model3d-store.ts) is its own suite; here only that a
+// model job goes through it, with the format its caller names.
+const model3dStoreMocks = vi.hoisted(() => ({ storeModel3dPackage: vi.fn() }))
+vi.mock("@/lib/model3d-store.js", () => model3dStoreMocks)
 vi.mock("@/lib/gpt-image-2-6-settle.js", () => ({
   gptImage26AutoSettledBase: async (k: number | undefined) => (k === undefined ? undefined : Math.ceil(k * 2.5)),
 }))
@@ -2500,5 +2504,83 @@ describe("finalizeJobWithMedia — a deferred child settlement", () => {
     expect(fields).not.toHaveProperty("held_completion_fields")
     // The usual commit with no log: a graceful no-op, exactly as before.
     expect(sharedMocks.commitJobCredits).toHaveBeenCalledWith(null, "j1", 0.5, undefined, undefined)
+  })
+})
+
+// ===========================================================================
+// A 3D model job (decided 2026-12-27): the provider's package is stored by the
+// model store, in the format the caller names; its output names the model file
+// (or the package of a format that is several files), and it is filed in the
+// Library like every result. A model that cannot be stored fails as a plain
+// error (refunded), never the post-processing kind that keeps the charge.
+// ===========================================================================
+describe("finalizeJobWithMedia: a 3D model job", () => {
+  const modelJob = () =>
+    mocks.jobsSingleMock.mockResolvedValueOnce({
+      data: { id: "j-3d", user_id: "u1", should_watermark: false, is_public: true, job_type: "image-to-3d", workflow_execution_id: null, status: "processing" },
+      error: null,
+    })
+  const PACKAGE = "https://provider.example/out/model.zip"
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    resetMocksToHappyPath()
+    model3dStoreMocks.storeModel3dPackage.mockReset()
+  })
+
+  it("stores the package through the model store in the format named, and completes with the model file's fields", async () => {
+    modelJob()
+    const output = { modelUrl: "https://r2.example/models/j-3d.glb", modelFormat: "glb", modelFileName: "model.glb", modelBytes: 1234 }
+    model3dStoreMocks.storeModel3dPackage.mockResolvedValueOnce({ url: output.modelUrl, output })
+
+    const outcome = await finalizeJobWithMedia({ jobId: "j-3d", jobType: "model-3d", model: { format: "glb" }, result: { url: PACKAGE, cost: 0.45, providerUsed: "seed3d-3-image-to-3d", kieTaskId: "t-1" } })
+
+    expect(outcome).toEqual(expect.objectContaining({ ok: true }))
+    expect(model3dStoreMocks.storeModel3dPackage).toHaveBeenCalledWith({ sourceUrl: PACKAGE, jobId: "j-3d", userId: "u1", format: "glb" })
+    expect(sharedMocks.uploadImageVariantsMaybeWatermark).not.toHaveBeenCalled()
+    expect(sharedMocks.uploadVideoMaybeWatermark).not.toHaveBeenCalled()
+    expect(storageMocks.uploadToR2).not.toHaveBeenCalled()
+    const fields = sharedMocks.markJobCompletedDetailed.mock.calls[0]![1] as Record<string, unknown>
+    expect(fields.output_data).toEqual(output)
+    expect(fields.provider_task_id).toBe("t-1")
+    expect(JSON.stringify(fields.output_data)).not.toContain("provider.example")
+    expect(sharedMocks.commitJobCredits).toHaveBeenCalledTimes(1)
+    expect(sharedMocks.createAssetFromJob).toHaveBeenCalledTimes(1)
+  })
+
+  it("a format that is several files completes with its ZIP package and no bare model link", async () => {
+    modelJob()
+    const output = { modelArchiveUrl: "https://r2.example/models/j-3d.zip", modelFormat: "obj", modelFileName: "model-obj.zip", modelBytes: 9999 }
+    model3dStoreMocks.storeModel3dPackage.mockResolvedValueOnce({ url: output.modelArchiveUrl, output })
+
+    await finalizeJobWithMedia({ jobId: "j-3d", jobType: "model-3d", model: { format: "obj" }, result: { url: PACKAGE, cost: 0.45, providerUsed: "seed3d-3-image-to-3d" } })
+
+    expect(model3dStoreMocks.storeModel3dPackage).toHaveBeenCalledWith(expect.objectContaining({ format: "obj" }))
+    const fields = sharedMocks.markJobCompletedDetailed.mock.calls[0]![1] as Record<string, unknown>
+    expect(fields.output_data).toEqual(output)
+    expect(fields.output_data).not.toHaveProperty("modelUrl")
+  })
+
+  it("a model that cannot be stored fails with the store's own error (refundable), and nothing completes", async () => {
+    modelJob()
+    const refused = new Error("The 3D model could not be saved: it is larger than 500 MB.")
+    model3dStoreMocks.storeModel3dPackage.mockRejectedValueOnce(refused)
+    const { isPostProcessingError } = await import("@/lib/post-processing-error.js")
+
+    const err = await finalizeJobWithMedia({ jobId: "j-3d", jobType: "model-3d", model: { format: "glb" }, result: { url: PACKAGE, cost: 0.45, providerUsed: "seed3d-3-image-to-3d" } }).catch((e: unknown) => e)
+
+    expect(err).toBe(refused)
+    expect(isPostProcessingError(err)).toBe(false)
+    expect(sharedMocks.markJobCompletedDetailed).not.toHaveBeenCalled()
+    expect(sharedMocks.commitJobCredits).not.toHaveBeenCalled()
+    expect(sharedMocks.createAssetFromJob).not.toHaveBeenCalled()
+  })
+
+  it("refuses a model job with no format, a format on another job, and a pre-stored url, before any read", async () => {
+    await expect(finalizeJobWithMedia({ jobId: "j-3d", jobType: "model-3d", result: { url: PACKAGE, cost: 0, providerUsed: "x" } })).rejects.toThrow(/every 3D model job passes it/)
+    await expect(finalizeJobWithMedia({ jobId: "j1", jobType: "generate-image", model: { format: "glb" }, result: { url: PACKAGE, cost: 0, providerUsed: "x" } })).rejects.toThrow(/is for a 3D model job/)
+    await expect(finalizeJobWithMedia({ jobId: "j-3d", jobType: "model-3d", model: { format: "glb" }, mediaUrl: "https://r2.example/models/j-3d.glb", result: { url: PACKAGE, cost: 0, providerUsed: "x" } })).rejects.toThrow(/not mediaUrl/)
+    expect(mocks.jobsSelectMock).not.toHaveBeenCalled()
+    expect(model3dStoreMocks.storeModel3dPackage).not.toHaveBeenCalled()
   })
 })

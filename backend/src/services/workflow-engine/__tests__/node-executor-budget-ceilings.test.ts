@@ -484,6 +484,8 @@ describe("every registered budgeted job is dispatched under its node type's own 
       node: { id: "silence", type: "silence-detect", data: { label: "Silence Detect" } },
       inputs: { audioUrl: "https://media.test/episode.m4a" },
     }),
+    // Image to 3D (a worker unit): a front photo; its budget is an ultra model's two-hour run.
+    "image-to-3d": () => ({ node: { id: "model", type: "image-to-3d", data: { label: "Image to 3D", geometryQuality: "ultra" } }, inputs: { unitInputs: { front: "https://media.test/front.png" } } }),
     // Shot Cuts (a worker unit): one video; its budget is sized for the 30-minute cap.
     "shot-cuts": () => ({ node: { id: "shots", type: "shot-cuts", data: { label: "Shot Cuts" } }, inputs: { videoUrl: "https://media.test/v.mp4" } }),
     // Extend Video: a followed tail recipe's run (its budget is its recipe's render and stitch).

@@ -58,6 +58,23 @@ describe("stripExportContent — template export hygiene", () => {
     expect(outData.shots, "shots (Kling-3 config) must NOT be stripped").toBe("SENSITIVE_RUNTIME_VALUE")
   })
 
+  it("strips a node's generated 3D model: the result's fields and the model file's link", () => {
+    const node: GenericNode = {
+      id: "m1",
+      type: "image-to-3d",
+      data: {
+        geometryQuality: "medium",
+        texture: "4k",
+        fileFormat: "glb",
+        generatedModelUrl: "https://media.example.test/models/j1.glb",
+        generatedModel: { modelUrl: "https://media.example.test/models/j1.glb", modelFormat: "glb", modelFileName: "model.glb", modelBytes: 12 },
+      },
+    }
+    const [out] = stripExportContent([node])
+    expect(out.data).toEqual({ geometryQuality: "medium", texture: "4k", fileFormat: "glb" })
+    expect(JSON.stringify(out)).not.toContain("media.example.test")
+  })
+
   it("clears a Webhook Output's credentialId and a publisher's connectionId — pointers at rows the importer does not own", () => {
     const hook: GenericNode = {
       id: "h1",

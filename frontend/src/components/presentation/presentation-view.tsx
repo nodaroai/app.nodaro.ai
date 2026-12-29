@@ -5,6 +5,7 @@
  * Works in both "tab" mode (inside editor) and "fullscreen" mode (shared link).
  */
 
+import { model3dOutputOf } from "@nodaro/shared/media"
 import { pressable } from "@/lib/pressable"
 import { withListedReferenceTaskTypes } from "@nodaro/shared/nodes"
 import { useState, useMemo, useCallback, useRef, useEffect, lazy, Suspense } from "react"
@@ -82,7 +83,7 @@ import { useIsMobile } from "@/hooks/use-is-mobile"
 import { StatusBadge, cardEditOffered } from "./output-cards/shared"
 import type { OutputCardActions } from "./output-cards/shared"
 import { HiddenNodesPill } from "./hidden-nodes-pill"
-import { getCardTitle as getCardTitleHelper, orderNodesByIds, getNodeResultWithInputFallback, getLoopFirstMedia, areAllInputsFilled, resolveInputItems, resolveOutputItems, findExposableField, patchAsRunValues, choiceOnSavedNode, exposedFieldValue, exposedFieldDataKey } from "./helpers"
+import { getCardTitle as getCardTitleHelper, orderNodesByIds, getNodeResultWithInputFallback, type CardResult, getLoopFirstMedia, areAllInputsFilled, resolveInputItems, resolveOutputItems, findExposableField, patchAsRunValues, choiceOnSavedNode, exposedFieldValue, exposedFieldDataKey } from "./helpers"
 import { buildNodeRefMap } from "@/lib/node-refs"
 import { RunTargetSelector } from "./run-target-selector"
 import { ViewModeSelector } from "./view-mode-selector"
@@ -799,7 +800,7 @@ export function PresentationView({ mode, isOwner, onRun, onCancel, onNewRun, new
   const gatedNodeIds = useAppRunGatedIds()
 
   const getFullscreenResult = useCallback(
-    (nodeId: string) => {
+    (nodeId: string): CardResult => {
       if (gatedNodeIds?.has(nodeId)) return { url: undefined, text: undefined }
       // Check execution state first (from a recent run)
       const state = presNodeStates[nodeId]
@@ -813,6 +814,9 @@ export function PresentationView({ mode, isOwner, onRun, onCancel, onNewRun, new
         const url = (output.url ?? output.imageUrl ?? output.videoUrl ?? output.audioUrl ?? output.resultUrl) as string | undefined
         const text = output.text as string | undefined
         if (url || text) return { url, text }
+        // A 3D model result: a file, named apart from url (nothing shows it as a medium).
+        const model = model3dOutputOf(output)
+        if (model) return { url: undefined, text: undefined, model }
       }
       // Check input values (upload nodes in fullscreen store URLs here)
       if (inputNodeIdSet.has(nodeId)) {
@@ -837,7 +841,7 @@ export function PresentationView({ mode, isOwner, onRun, onCancel, onNewRun, new
   )
 
   const getResult = useCallback(
-    (nodeId: string) => {
+    (nodeId: string): CardResult => {
       if (isFullscreen) return getFullscreenResult(nodeId)
       const node = nodeMap.get(nodeId)
       if (!node) return { url: undefined, text: undefined }
@@ -1370,6 +1374,7 @@ export function PresentationView({ mode, isOwner, onRun, onCancel, onNewRun, new
         status={status}
         url={result.url}
         text={result.text}
+        model={result.model}
         onOpenMedia={handleOpenMedia}
         progress={progress}
         elementSize={elementSize}

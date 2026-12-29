@@ -17,8 +17,12 @@ export interface SplitLayerBox {
  * whole picture) and carries no name or description.
  */
 export interface SplitLayer {
+  /** What the element is: in English where it could be translated, the model's own words otherwise. */
   name?: string
   description?: string
+  /** The model's own words, only when the name or description was translated to English. */
+  nameOriginal?: string
+  descriptionOriginal?: string
   /** Stacking order: 1 sits on the base, higher is drawn above. */
   zIndex: number
   /** The layer file's own pixels. */

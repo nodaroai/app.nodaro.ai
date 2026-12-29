@@ -250,6 +250,33 @@ export interface VideoJobOutput {
   [key: string]: unknown
 }
 
+/** The file format of a 3D model result. */
+export type Model3dFormat = "glb" | "usdz" | "3mf" | "stl" | "obj" | "fbx" | "usd"
+
+/**
+ * The `output_data` of a completed job that made a 3D model (narrow
+ * `Job.output_data` to it for a node whose `outputType` is `model3d`).
+ *
+ * Exactly one of `modelUrl` and `modelArchiveUrl` is present: a format that
+ * is one file (`glb`, `usdz`, `3mf`, `stl`) answers the model file as
+ * `modelUrl`; a format that is several files (`obj`, `fbx`, `usd`: the model
+ * with its material and texture files) answers their ZIP package as
+ * `modelArchiveUrl`. `modelFileName` is the download's name and `modelBytes`
+ * its size in bytes. `modelPreviewable` is present for a `glb` only: `true`
+ * when the stored file is a self-contained glTF 2.0 binary a viewer may open
+ * (it names no file outside itself, needs no decoder and is within the
+ * preview's limits), `false` when it is delivered as a download only.
+ */
+export interface Model3dJobOutput {
+  modelUrl?: string
+  modelArchiveUrl?: string
+  modelFormat: Model3dFormat
+  modelFileName: string
+  modelBytes?: number
+  modelPreviewable?: boolean
+  [key: string]: unknown
+}
+
 /**
  * Job record returned to non-admin SDK consumers. Field names are snake_case
  * to match the wire format (per the OpenAPI fix in Phase 1).

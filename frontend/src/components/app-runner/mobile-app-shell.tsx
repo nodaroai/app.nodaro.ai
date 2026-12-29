@@ -4,6 +4,7 @@
  * Reads from existing stores and wires them to mobile-specific sub-components.
  */
 
+import { model3dOutputOf } from "@nodaro/shared/media"
 import { pressable } from "@/lib/pressable"
 import { withListedReferenceTaskTypes } from "@nodaro/shared/nodes"
 import { useState, useMemo, useCallback, useRef, useEffect } from "react"
@@ -57,7 +58,7 @@ import { anyOutputIsPreview, outputIsPreview } from "@/components/presentation/r
 import { ConfigFieldRenderer } from "@/components/presentation/config-field-renderer"
 import { RichtextBlock } from "@/components/presentation/richtext-block"
 import { GroupCard } from "@/components/presentation/group-card"
-import { getCardTitle as getCardTitleHelper, orderNodesByIds, getNodeResultWithInputFallback, areAllInputsFilled, resolveInputItems, resolveOutputItems, findExposableField, exposedFieldValue, exposedFieldDataKey } from "@/components/presentation/helpers"
+import { getCardTitle as getCardTitleHelper, orderNodesByIds, getNodeResultWithInputFallback, type CardResult, areAllInputsFilled, resolveInputItems, resolveOutputItems, findExposableField, exposedFieldValue, exposedFieldDataKey } from "@/components/presentation/helpers"
 import { mergeNodeInputOverrides } from "@nodaro/shared/apps"
 import { calculateMonetizedCost } from "@nodaro/shared/credits"
 import type { PresentationItem } from "@nodaro/shared/types"
@@ -413,7 +414,7 @@ export function MobileAppShell({
   const gatedNodeIds = useAppRunGatedIds()
 
   const getFullscreenResult = useCallback(
-    (nodeId: string) => {
+    (nodeId: string): CardResult => {
       if (gatedNodeIds?.has(nodeId)) return { url: undefined, text: undefined }
       const state = presNodeStates[nodeId]
       if (state?.output) {
@@ -421,6 +422,9 @@ export function MobileAppShell({
         const url = (output.url ?? output.imageUrl ?? output.videoUrl ?? output.audioUrl ?? output.resultUrl) as string | undefined
         const text = output.text as string | undefined
         if (url || text) return { url, text }
+        // A 3D model result: a file, named apart from url (nothing shows it as a medium).
+        const model = model3dOutputOf(output)
+        if (model) return { url: undefined, text: undefined, model }
       }
       // Check input values — only for input nodes
       if (inputNodeIdSet.has(nodeId)) {
@@ -881,6 +885,7 @@ export function MobileAppShell({
         status={status}
         url={result.url}
         text={result.text}
+        model={result.model}
         onOpenMedia={handleOpenMedia}
         progress={progress}
         elementSize={elementSize}

@@ -23,6 +23,11 @@ const mocks = vi.hoisted(() => ({
   makeOnTaskCreated: vi.fn(() => vi.fn()),
   providerKindForImageModel: vi.fn(() => "image"),
   getModelCreditBaseCost: vi.fn(),
+  copyOutsideInput: vi.fn(),
+}))
+vi.mock("@/lib/outside-input-copy.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../lib/outside-input-copy.js")>()),
+  copyOutsideInput: mocks.copyOutsideInput,
 }))
 
 // S8: the color-transfer/composite engine no longer lives in this repo
@@ -74,6 +79,8 @@ const ctx = { jobId: "job-1", jobUserId: "user-1", usageLogId: "log-1", shouldWa
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.buildSurroundComposite.mockResolvedValue("https://r/composite.png")
+  // The composite is a file of this install's storage.
+  vi.stubEnv("R2_PUBLIC_URL", "https://r")
   mocks.generateImage.mockResolvedValue({ url: "https://r/painted.png", providerUsed: "nano-banana", cost: 0.02, displayCost: 0.025 })
   mocks.harmonizeSurround.mockResolvedValue("https://r/final.png")
   mocks.shouldSaveJobResult.mockResolvedValue(true)
@@ -150,6 +157,17 @@ describe("generate-surround-continuation handler", () => {
         expect(sent(), `${m.id} ${ratio}`).toBe(ratio)
       }
     }
+  })
+
+  it("a composite stored elsewhere, on a model that follows its picture's size, is copied to our storage before it is sent", async () => {
+    mocks.buildSurroundComposite.mockResolvedValue("https://elsewhere.example.org/composite.png")
+    mocks.copyOutsideInput.mockResolvedValue({ url: "https://r/tmp/provider-input/job/outside-input-1.png", bytes: 10, copied: true, inspected: { width: 1024, height: 768 } })
+    // The text-to-image id: the composite moves the request onto its edit.
+    await handler(makeJob({ provider: "ideogram-4-6-dev", aspectRatio: "auto" }), ctx)
+    expect(mocks.generateImage.mock.calls.at(-1)?.[2]).toEqual(["https://r/tmp/provider-input/job/outside-input-1.png"])
+    await handler(makeJob({ provider: "ideogram-4-6-dev", aspectRatio: "16:9" }), ctx)
+    expect(mocks.generateImage.mock.calls.at(-1)?.[2]).toEqual(["https://elsewhere.example.org/composite.png"])
+    expect(mocks.copyOutsideInput).toHaveBeenCalledTimes(1)
   })
 
   it("resolves the per-direction carried fraction (tilt up → 0.12) when the payload omits it", async () => {

@@ -15,7 +15,7 @@
  */
 
 import { GROK_EXTEND_PROVIDER, MAX_VIDEO_PROMPT_CHARS_BY_PROVIDER, PIXVERSE_V6_EXTEND_PROVIDER, requestImageLimit, videoDefaultResolution } from "@nodaro/shared/models"
-import { FLUX_3_KLEIN_DEFAULT_RESOLUTION, KLING_IMAGE_4_DEFAULT_RESOLUTION, SEEDREAM_5_5_DEFAULT_RESOLUTION, type Flux3KleinResolution, type KlingImage4Resolution, type Seedream55Resolution } from "@nodaro/shared/model-catalog"
+import { FLUX_3_KLEIN_DEFAULT_RESOLUTION, KLING_IMAGE_4_DEFAULT_RESOLUTION, SEEDREAM_5_5_DEFAULT_RESOLUTION, type Flux3KleinResolution, type Ideogram46DevResolution, type KlingImage4Resolution, type Seedream55Resolution } from "@nodaro/shared/model-catalog"
 import { confirmedByRun, ENABLE_SAFETY_CHECKER_LEVER, NSFW_CHECKER_LEVER, NSFW_CHECKER_SENT_FALSE_LEVER, type SafetyLever, MODERATION_LEVER } from "../safety-levers.js"
 import { GEMINI_TTS_WIRE_MODELS } from "./gemini-tts-models.js"
 import type { ImageInputLimits } from "./image-input-limits.js"
@@ -82,6 +82,24 @@ export const SEEDREAM_5_5_KIE_HUNDREDTHS: Readonly<Record<Seedream55Resolution, 
 }
 export const SEEDREAM_5_5_INPUT_IMAGE_KIE_HUNDREDTHS = 144
 
+/**
+ * What KIE bills for one Ideogram 4.6 Dev picture, in hundredths of a KIE
+ * credit: 5 for a picture of at most 2048 x 2048 pixels (the 1K and 2K sizes
+ * here), 10 above that (4K), the same from a prompt and from an edit, with
+ * nothing per input image. The figures are KIE's price list rows for the
+ * model (the "model-pricing" list its pricing page reads: text to image and
+ * image edit, each "2K (≤2048×2048)" at 5 and "4K (>2048×2048)" at 10, per
+ * image; read 2026-12-27); the docs pages
+ * (docs.kie.ai/market/ideogram/v4-6-dev-text-to-image.md and v4-6-dev-edit.md)
+ * state only the 2048 x 2048 line. `kieImageCostUsd` (image-cost.ts)
+ * records it as the job's provider cost; the credit rows are built from it
+ * (ee/billing/ideogram-4-6-dev-pricing.ts).
+ */
+export const IDEOGRAM_4_6_DEV_KIE_HUNDREDTHS: Readonly<Record<Ideogram46DevResolution, number>> = {
+  "1K": 500,
+  "2K": 500,
+  "4K": 1000,
+}
 /** Seedream 5.5's sizes never offered to an image route: 3K (`routeExcludedResolutions`). */
 const SEEDREAM_5_5_ROUTE_EXCLUDED_RESOLUTIONS: readonly Seedream55Resolution[] = ["3K"]
 
@@ -139,6 +157,13 @@ export const VIDU_Q4_REFERENCE_MODEL = "vidu-q4/reference-to-video"
  *  reverse map of KIE ids (the admin credit audit). */
 export const KLING_4_REFERENCE_MODEL = "kling-4.0/reference-to-video"
 export const KLING_4_KEYFRAME_MODEL = "kling-4.0/keyframe-to-video"
+
+/** Kling 4.5 Preview's third KIE endpoint (`kling-4-5-preview`, decided
+ *  2026-12-27): the request builder (kling45.ts) swaps to it whenever a
+ *  reference picture is sent (the configs' own models are the frame and the
+ *  text endpoints). Exported so every reverse map of KIE ids (the admin credit
+ *  audit) resolves it back to `kling-4-5-preview`. */
+export const KLING_45_PREVIEW_REFERENCE_MODEL = "kling-4.5-preview/reference-to-video"
 
 /** Kling 4.0 Flash's two KIE endpoints under ONE Nodaro id (`kling-4-flash`):
  *  the config's own model is the reference endpoint, and the request builder
@@ -631,6 +656,16 @@ const FLUX_3_KLEIN_FORMAT_FIELDS_I2I = {
 } as const satisfies Record<string, readonly string[]>
 // `seed` is an integer from 0 to 2147483647 on both schemas (fetched 2026-11-12).
 const FLUX_3_KLEIN_SEED_RANGE = { min: 0, max: 2147483647 } as const
+// Ideogram 4.6 Dev: every field each endpoint takes (decided 2026-12-27). KIE
+// answers 422 for any other (a count of pictures, a quality, a mask, a
+// background, its content-filter switch among them), and a worker passes
+// along whatever a node carries, so the body is this explicit list. The size
+// is a pixel size or "auto" in `image_size`, built by ideogram-4-6-dev.ts.
+// Prompt expansion is text to image's alone: the edit refuses it.
+const IDEOGRAM_4_6_DEV_FIELDS = ["prompt", "image_size", "enable_prompt_expansion", "seed"] as const
+const IDEOGRAM_4_6_DEV_FIELDS_I2I = ["prompt", "image_url", "reference_image_urls", "image_size", "seed"] as const
+// `seed` is an integer from 0 to 2147483647 on both schemas (read 2026-12-27).
+const IDEOGRAM_4_6_DEV_SEED_RANGE = { min: 0, max: 2147483647 } as const
 const GPT_IMAGE_2_6_FIELDS = ["prompt", "aspect_ratio", "resolution", "quality", "background", "moderation"] as const
 /**
  * GPT Image 2.6 Flare and Sunburst fail an edit at 4K whose input picture is
@@ -1442,6 +1477,41 @@ export const KIE_IMAGE_MODELS: Record<string, KieModelConfig> = {
     extraParams: { aspect_ratio: "auto", resolution: FLUX_3_KLEIN_DEFAULT_RESOLUTION },
   },
 
+  // Ideogram 4.6 Dev (NOT Ideogram V3 or the character models above, which
+  // stay as they are). The text-to-image endpoint takes no image: with images
+  // the provider moves the run to the edit id (GPT_IMAGE_T2I_TO_I2I,
+  // image-edit-sibling.ts). `image_size` is a pixel size (each side 256 to
+  // 4096, a multiple of 32, at most 6:1) or, on the edit, `auto`: the source
+  // image's own size, the one setting that keeps what was not asked to change.
+  // The body is built by ideogram-4-6-dev.ts from the ratio and size the run
+  // was priced at, so `extraParams` names none. `seed` an integer 0 to
+  // 2147483647. The edit takes one `image_url` and 0 to 4
+  // `reference_image_urls` (JPEG, PNG, WebP, up to 30 MB each, at most 6:1).
+  // Text to image's `enable_prompt_expansion` (KIE's default: on) is sent only
+  // when the run chose. KIE refuses its content-filter switch on this model,
+  // so no `safetyLevers` is declared and none is sent. Priced per picture by
+  // its pixels (IDEOGRAM_4_6_DEV_KIE_HUNDREDTHS above); `credits` / `cost`
+  // state the 2K figure, and the job records the size sent (image-cost.ts).
+  // See: docs.kie.ai/market/ideogram/v4-6-dev-text-to-image.md (read 2026-12-27)
+  //      docs.kie.ai/market/ideogram/v4-6-dev-edit.md (read 2026-12-27)
+  "ideogram-4-6-dev": {
+    model: "ideogram/v4-6-dev-text-to-image",
+    seedRange: IDEOGRAM_4_6_DEV_SEED_RANGE,
+    inputFields: IDEOGRAM_4_6_DEV_FIELDS,
+    credits: IDEOGRAM_4_6_DEV_KIE_HUNDREDTHS["2K"] / 100,
+    cost: (IDEOGRAM_4_6_DEV_KIE_HUNDREDTHS["2K"] / 100) * KIE_CREDIT_USD,
+  },
+  "ideogram-4-6-dev-i2i": {
+    model: "ideogram/v4-6-dev-edit",
+    seedRange: IDEOGRAM_4_6_DEV_SEED_RANGE,
+    inputFields: IDEOGRAM_4_6_DEV_FIELDS_I2I,
+    credits: IDEOGRAM_4_6_DEV_KIE_HUNDREDTHS["2K"] / 100,
+    cost: (IDEOGRAM_4_6_DEV_KIE_HUNDREDTHS["2K"] / 100) * KIE_CREDIT_USD,
+    inputType: "image-to-image",
+    imageParam: "image_url",  // The image edited; references go in `reference_image_urls`
+    acceptedImageFormats: ["jpeg", "png", "webp"],
+    maxInputImageBytes: 30 * 1024 * 1024,
+  },
   // Flux-2 Flex text-to-image (we already have Flex I2I but were missing T2I)
   // See: docs.kie.ai/market/flux2/flex-text-to-image.md
   "flux-flex": {
@@ -3495,6 +3565,54 @@ export const NB3_LAYER_DECOMPOSITION_MODEL_KEY = "nano-banana-3-layer-decomposit
  */
 export const NB3_SEGMENT_WIRE_MODEL = "nano-banana-3-segment"
 export const NB3_SEGMENT_MODEL_KEY = "nano-banana-3-segment"
+
+/**
+ * Seed3D 3.0's image to 3D (the Image to 3D node): one to six photos of an
+ * object in, one 3D model file out, delivered as a temporary ZIP package. Sent
+ * directly by seed3d-image.ts: no routing config of its own, so it is no image
+ * model any menu offers and is never offered to an image route. It takes no
+ * content-filter parameter. Unknown fields are refused, so the body is
+ * allow-listed. A failed task is not billed.
+ * Doc: https://docs.kie.ai/market/bytedance/seed3d-3-0-image-to-3d (read 2026-12-27).
+ */
+export const SEED3D_IMAGE_WIRE_MODEL = "bytedance/seed3d-3-0-image-to-3d"
+export const SEED3D_IMAGE_MODEL_KEY = "seed3d-3-image-to-3d"
+
+/**
+ * The provider's listed figure for one model, in hundredths of a KIE credit
+ * (so sums are exact), by geometry quality and texture (read 2026-12-27). The
+ * file format, the face count, the geometry detail and the number of photos
+ * do not change it. A job's provider cost records the task's own figure when
+ * its record states one, else these (seed3d-image.ts `seed3dImageCostUsd`).
+ * Unmeasured on a real run.
+ */
+export const SEED3D_IMAGE_KIE_HUNDREDTHS = {
+  none: { low: 3024, medium: 3888, high: 7344, xhigh: 9072, ultra: 39312 },
+  "4k": { low: 8208, medium: 9072, high: 12528, xhigh: 14256, ultra: 44496 },
+  "8k": { low: 10800, medium: 11664, high: 15120, xhigh: 16848, ultra: 47088 },
+} as const
+
+/**
+ * Seed3D 3.0's mesh texturing (the Texture a Mesh node): one 3D model, a GLB
+ * file, and one to six photos of the same object in; the model textured, as a
+ * temporary ZIP package, out. Sent directly by seed3d-texture.ts: no routing
+ * config of its own, so no menu offers it. `mesh_url` must be a direct link to
+ * a GLB (no ZIP package, no other 3D format). It takes no content-filter
+ * parameter. Unknown fields are refused, so the body is allow-listed. A failed
+ * task is not billed.
+ * Doc: https://docs.kie.ai/market/bytedance/seed3d-3-0-mesh-to-texture (read 2026-12-27).
+ */
+export const SEED3D_TEXTURE_WIRE_MODEL = "bytedance/seed3d-3-0-mesh-to-texture"
+export const SEED3D_TEXTURE_MODEL_KEY = "seed3d-3-mesh-to-texture"
+
+/**
+ * The provider's listed figure for one textured model, in hundredths of a KIE
+ * credit, by texture size (read 2026-12-27). The file format, the UV setting
+ * and the number of photos do not change it. A job's provider cost records the
+ * task's own figure when its record states one, else these
+ * (seed3d-texture.ts `seed3dTextureCostUsd`). Unmeasured on a real run.
+ */
+export const SEED3D_TEXTURE_KIE_HUNDREDTHS = { "4k": 5184, "8k": 7776 } as const
 
 /**
  * Kling 4.0's long image (the Long Image node): one very tall picture, a

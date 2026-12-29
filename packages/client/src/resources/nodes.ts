@@ -46,7 +46,8 @@ export type NodeCategory =
   | "entity"
   | "utility"
 
-export type OutputType = "text" | "image" | "video" | "audio" | "data" | "none"
+/** `model3d`: the node's result is a 3D model file (see `Model3dJobOutput`). */
+export type OutputType = "text" | "image" | "video" | "audio" | "model3d" | "data" | "none"
 
 /**
  * Field shape inside a node's `inputSchema.fields[]`. Mirrors

@@ -70,6 +70,20 @@ vi.mock("@/lib/safe-fetch.js", async (importOriginal) => {
 })
 
 // The worker → provider-adapter boundary: what each engine's job asks for.
+// A model whose "auto" renders its source at the source's own size (Ideogram 4.6 Dev's
+// edit) stores that picture before it is priced and follows only a file of this
+// install's own storage (lib/auto-source-input.ts). This file's reference is a link
+// nothing serves, so here it is a file already ours whose size reads as larger than
+// the provider's billing line: the size both engines hold when the picture is unread.
+vi.mock("@/lib/own-storage-url.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../lib/own-storage-url.js")>()
+  return { ...actual, isOwnStoredFileUrl: (url: string) => url.startsWith("https://cdn.example.com/refs/") || actual.isOwnStoredFileUrl(url) }
+})
+vi.mock("@/lib/auto-source-input.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../lib/auto-source-input.js")>()),
+  storeAutoSource: vi.fn(async (url: string) => ({ url, size: { width: 4096, height: 4096 }, copied: false })),
+  ownImageSize: vi.fn(async () => ({ width: 4096, height: 4096 })),
+}))
 vi.mock("@/providers/index.js", () => ({
   generateImage: mocks.generateImage,
   editImage: vi.fn(),

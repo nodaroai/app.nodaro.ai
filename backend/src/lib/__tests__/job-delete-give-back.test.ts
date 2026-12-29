@@ -84,7 +84,7 @@ function recordedFilesByJob(ids: string[]): Record<string, { recorded: string[];
 }
 
 /** The output fields migration 799 answers of a deleted job (`LIBRARY_FILING_OUTPUT_FIELDS`). */
-const FILING_FIELDS = vi.hoisted(() => ["imageUrl", "videoUrl", "audioUrl", "libraryMedia", "libraryImages", "engineVideoUrl", "__castSwapEngineVideoUrl", "unassembledClips", "assemblyClips"])
+const FILING_FIELDS = vi.hoisted(() => ["imageUrl", "videoUrl", "audioUrl", "modelUrl", "modelArchiveUrl", "libraryMedia", "libraryImages", "engineVideoUrl", "__castSwapEngineVideoUrl", "unassembledClips", "assemblyClips"])
 
 /** `deliverablesByJob` (migration 799): each job's own urls its output names, without `originalVideoUrl`, and its filing facts. */
 function deliverablesByJob(ids: string[]): Record<string, { owner: string | null; files: string[]; filing: Record<string, unknown> }> {

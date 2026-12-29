@@ -745,6 +745,39 @@ export const IMAGE_TEST_CONFIGS: TestConfig[] = [
     skipByDefault: false,
   },
 
+  // --- Ideogram 4.6 Dev ---
+  // Billed by the pixels rendered: 5 KIE credits up to 2048 x 2048, 10 above,
+  // the same on both endpoints, nothing per input image.
+  {
+    modelKey: "ideogram-4-6-dev",
+    category: "image",
+    kieModel: "ideogram/v4-6-dev-text-to-image",
+    expectedKieCredits: 5,
+    expectedCostUsd: 0.025,
+    configDesc: "Ideogram 4.6 Dev T2I (2K, 1:1)",
+    apiType: "standard",
+    input: { prompt: "a poster that says OPEN", image_size: { width: 2048, height: 2048 } },
+    requiresImage: false,
+    requiresAudio: false,
+    requiresVideo: false,
+    estimatedTimeSec: 40,
+    skipByDefault: false,
+  },
+  {
+    modelKey: "ideogram-4-6-dev-i2i",
+    category: "image",
+    kieModel: "ideogram/v4-6-dev-edit",
+    expectedKieCredits: 5,
+    expectedCostUsd: 0.025,
+    configDesc: "Ideogram 4.6 Dev edit (the source's own size, no reference)",
+    apiType: "standard",
+    input: { prompt: "make the sign blue", image_url: "{{IMAGE}}", image_size: "auto" },
+    requiresImage: true,
+    requiresAudio: false,
+    requiresVideo: false,
+    estimatedTimeSec: 40,
+    skipByDefault: false,
+  },
   // --- Z-Image ---
   {
     modelKey: "z-image",

@@ -33,6 +33,10 @@ export const JOB_OUTPUT_URL_PATHS = [
   "output_data->>imageUrl",
   "output_data->>videoUrl",
   "output_data->>audioUrl",
+  // A 3D model result (decided 2026-12-27): the model file, or the ZIP package
+  // of a format that is several files. A job's output names exactly one.
+  "output_data->>modelUrl",
+  "output_data->>modelArchiveUrl",
   // save-to-storage. The node whose whole contract is "make me a durable copy"
   // — and under the shared-bucket passthrough it stores a REFERENCE to the
   // upstream object rather than a copy, so deleting the source destroys its
@@ -65,6 +69,9 @@ export const PRIMARY_JOB_OUTPUT_URL_PATHS = [
   "output_data->>imageUrl",
   "output_data->>videoUrl",
   "output_data->>audioUrl",
+  // A 3D model result's file or package: the Library row filed from it names the same file.
+  "output_data->>modelUrl",
+  "output_data->>modelArchiveUrl",
   // A video's kept original (decided 2026-11-24): its job names it here, not
   // in `videoUrl`, whenever it has a preview.
   "output_data->>originalVideoUrl",

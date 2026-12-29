@@ -31,6 +31,8 @@ export const listSessionsQuery = z.object({
     .optional()
     .describe("A project's id: its sessions. `none`: the sessions with no project. Absent: all of them."),
   tool: z.string().regex(TOOL_RE).optional(),
+  /** Trimmed; blank asks for every session. */
+  q: z.string().trim().max(200).optional().describe("Only the sessions whose title contains this, in any letter case. An untitled session never matches."),
   includeArchived: z.enum(["true", "false"]).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
   cursor: z.string().max(200).optional(),

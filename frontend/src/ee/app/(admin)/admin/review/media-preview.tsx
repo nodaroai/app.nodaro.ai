@@ -107,6 +107,24 @@ export function MediaPreview({
     // eslint-disable-next-line jsx-a11y/media-has-caption -- a held job's generated audio under review; no captions exist for it
     return <audio data-testid="review-media" src={src} controls className="w-full" />
   }
+  if (mediaKind === "model3d") {
+    // A 3D model: said in words, never a broken player and never an unnamed
+    // file. The reviewer downloads it and opens it in a 3D tool.
+    return (
+      <div data-testid="review-media-model3d" className="flex h-40 flex-col items-center justify-center gap-2 rounded-md border px-3 text-center text-sm">
+        <span className="text-muted-foreground">{t("adminReview.model3dNoPreview")}</span>
+        <a
+          data-testid="review-media"
+          href={src}
+          // download-site: an admin's copy of a held 3D model (a held job has no original yet)
+          download
+          className="flex min-h-11 items-center underline underline-offset-4"
+        >
+          {t("cfgshared.download")}
+        </a>
+      </div>
+    )
+  }
   return (
     <a
       data-testid="review-media"

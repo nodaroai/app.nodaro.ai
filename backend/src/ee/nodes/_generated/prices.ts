@@ -6,7 +6,9 @@ import { price as unit_clip_pack } from "../../../nodes/clip-pack/price.ee.js" /
 import { price as unit_episode_chapters } from "../../../nodes/episode-chapters/price.ee.js" // unit:episode-chapters
 import { price as unit_episode_trailer } from "../../../nodes/episode-trailer/price.ee.js" // unit:episode-trailer
 import { price as unit_gif_to_video } from "../../../nodes/gif-to-video/price.ee.js" // unit:gif-to-video
+import { price as unit_image_to_3d } from "../../../nodes/image-to-3d/price.ee.js" // unit:image-to-3d
 import { price as unit_long_image } from "../../../nodes/long-image/price.ee.js" // unit:long-image
+import { price as unit_merge_layers } from "../../../nodes/merge-layers/price.ee.js" // unit:merge-layers
 import { price as unit_remove_audio } from "../../../nodes/remove-audio/price.ee.js" // unit:remove-audio
 import { price as unit_segment_objects } from "../../../nodes/segment-objects/price.ee.js" // unit:segment-objects
 import { price as unit_shot_cuts } from "../../../nodes/shot-cuts/price.ee.js" // unit:shot-cuts
@@ -16,6 +18,7 @@ import { price as unit_speaker_map } from "../../../nodes/speaker-map/price.ee.j
 import { price as unit_split_into_layers } from "../../../nodes/split-into-layers/price.ee.js" // unit:split-into-layers
 import { price as unit_suno_remove_fx } from "../../../nodes/suno-remove-fx/price.ee.js" // unit:suno-remove-fx
 import { price as unit_suno_speech } from "../../../nodes/suno-speech/price.ee.js" // unit:suno-speech
+import { price as unit_texture_a_mesh } from "../../../nodes/texture-a-mesh/price.ee.js" // unit:texture-a-mesh
 import { price as unit_tighten_episode } from "../../../nodes/tighten-episode/price.ee.js" // unit:tighten-episode
 
 export const UNIT_PRICES: Readonly<Record<string, UnitPrice>> = Object.assign(Object.create(null), {
@@ -23,7 +26,9 @@ export const UNIT_PRICES: Readonly<Record<string, UnitPrice>> = Object.assign(Ob
   "episode-chapters": unit_episode_chapters, // unit:episode-chapters
   "episode-trailer": unit_episode_trailer, // unit:episode-trailer
   "gif-to-video": unit_gif_to_video, // unit:gif-to-video
+  "image-to-3d": unit_image_to_3d, // unit:image-to-3d
   "long-image": unit_long_image, // unit:long-image
+  "merge-layers": unit_merge_layers, // unit:merge-layers
   "remove-audio": unit_remove_audio, // unit:remove-audio
   "segment-objects": unit_segment_objects, // unit:segment-objects
   "shot-cuts": unit_shot_cuts, // unit:shot-cuts
@@ -33,5 +38,6 @@ export const UNIT_PRICES: Readonly<Record<string, UnitPrice>> = Object.assign(Ob
   "split-into-layers": unit_split_into_layers, // unit:split-into-layers
   "suno-remove-fx": unit_suno_remove_fx, // unit:suno-remove-fx
   "suno-speech": unit_suno_speech, // unit:suno-speech
+  "texture-a-mesh": unit_texture_a_mesh, // unit:texture-a-mesh
   "tighten-episode": unit_tighten_episode, // unit:tighten-episode
 } satisfies Readonly<Record<string, UnitPrice>>)

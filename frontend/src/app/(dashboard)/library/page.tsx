@@ -10,6 +10,8 @@ import {
   Loader2,
   ImageIcon,
   Film,
+  Box,
+  Download,
   Music,
   Play,
   ArrowUpRight,
@@ -33,6 +35,12 @@ import { useBackToClose } from "@/hooks/use-back-to-close"
 import { useVirtualGrid, rowItems, GRID_BREAKPOINTS } from "@/hooks/use-virtual-grid"
 import { useT } from "@/lib/i18n"
 import type { LibraryAsset } from "@/lib/api"
+import type { Model3dResult } from "@nodaro/shared/media"
+import { model3dFileFacts } from "@/components/model3d/model3d-file-card"
+import { isPreviewableAsset, libraryModel3d, nextPreviewableIndex } from "./library-model3d"
+import { model3dDownloadLinkProps } from "@/components/model3d/model3d-download"
+import { model3dPreviewOffer } from "@/components/model3d/model3d-preview"
+import { Model3dPreviewDialog } from "@/components/model3d/model3d-preview-dialog"
 import { uiLocale } from "@/lib/i18n/format"
 import { useLibraryDeepLink } from "./use-library-deep-link"
 import { walletOfferToastOptions } from "@/lib/wallet-refusal-copy"
@@ -49,12 +57,13 @@ function formatDate(iso: string): string {
   return d.toLocaleDateString(uiLocale(), { month: "short", day: "numeric", year: "numeric" })
 }
 
-const TYPE_FILTERS = ["all", "image", "video", "audio"] as const
+const TYPE_FILTERS = ["all", "image", "video", "audio", "model3d"] as const
 type TypeFilter = (typeof TYPE_FILTERS)[number]
 
 function TypeIcon({ type }: { type: string }) {
   if (type === "image") return <ImageIcon className="h-4 w-4 text-blue-400" />
   if (type === "video") return <Film className="h-4 w-4 text-purple-400" />
+  if (type === "model3d") return <Box className="h-4 w-4 text-lime-500" />
   return <Music className="h-4 w-4 text-green-400" />
 }
 
@@ -81,6 +90,10 @@ const LibraryAssetCard = memo(function LibraryAssetCard({
   onDelete,
 }: LibraryAssetCardProps) {
   const t = useT()
+  // A 3D model is a file to download: it has no picture. A GLB a viewer may open has a rotatable preview, opened from its tile.
+  const model = libraryModel3d(asset)
+  const modelPreview = model !== null && model3dPreviewOffer(model) !== "none"
+  const previewable = isPreviewableAsset(asset) || modelPreview
   return (
     <div
       data-asset-card
@@ -94,10 +107,15 @@ const LibraryAssetCard = memo(function LibraryAssetCard({
       {/* Thumbnail / Preview */}
       <div
         role="presentation"
-        className="h-32 bg-muted/30 flex items-center justify-center cursor-pointer relative"
-        onClick={() => asset.url && onOpenPreview(index)}
+        className={`h-32 bg-muted/30 flex items-center justify-center relative ${previewable ? "cursor-pointer" : ""}`}
+        onClick={() => previewable && asset.url && onOpenPreview(index)}
       >
-        {asset.type === "image" && asset.url ? (
+        {model ? (
+          <div className="flex flex-col items-center justify-center gap-1.5" data-testid="library-model3d">
+            <Box className="h-10 w-10 text-muted-foreground" aria-hidden="true" />
+            <span className="text-[11px] text-muted-foreground tabular-nums">{model3dFileFacts({ ...model, bytes: undefined })}</span>
+          </div>
+        ) : asset.type === "image" && asset.url ? (
           <CachedImage
             src={asset.thumbnailUrl ?? asset.url}
             alt={asset.filename}
@@ -153,7 +171,7 @@ const LibraryAssetCard = memo(function LibraryAssetCard({
             <Square className="h-5 w-5 text-muted-foreground" />
           )}
         </button>
-        {asset.url && <CoverButton label={t("common.preview")} onActivate={() => onOpenPreview(index)} />}
+        {previewable && asset.url && <CoverButton label={modelPreview ? t("model3d.openPreview") : t("common.preview")} onActivate={() => onOpenPreview(index)} />}
       </div>
 
       {/* Info */}
@@ -165,7 +183,7 @@ const LibraryAssetCard = memo(function LibraryAssetCard({
           <div className="flex items-center gap-1.5">
             <Badge variant="secondary" className="text-[11px] px-1.5 py-0 h-4 capitalize flex items-center gap-1">
               <TypeIcon type={asset.type} />
-              {asset.type}
+              {model ? t("lib.typeModel3d") : asset.type}
             </Badge>
             {/* A render made at proxy quality: a private 720p Preview (F1). */}
             {isPreviewQuality(asset.metadata) && <PreviewBadge />}
@@ -176,8 +194,22 @@ const LibraryAssetCard = memo(function LibraryAssetCard({
           <span className="text-[11px] text-muted-foreground">{formatDate(asset.createdAt)}</span>
         </div>
 
-        {/* Delete button */}
-        <div className="flex justify-end opacity-0 group-hover:opacity-100 transition-opacity">
+        {/* Download (a 3D model has no preview to open it from) and Delete */}
+        <div className={`flex items-center ${model ? "justify-between" : "justify-end opacity-0 group-hover:opacity-100 transition-opacity"}`}>
+          {model && (
+            // download-site: a 3D model file (or its ZIP package), through model3dDownloadLinkProps
+            <a
+              href={model3dDownloadLinkProps(model).href}
+              download={model3dDownloadLinkProps(model).download}
+              target={model3dDownloadLinkProps(model).target}
+              rel={model3dDownloadLinkProps(model).rel}
+              className="inline-flex h-6 items-center gap-1 rounded-md px-2 text-xs font-medium hover:bg-accent"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <Download className="h-3 w-3" aria-hidden="true" />
+              {t("common.download")}
+            </a>
+          )}
           <Button
             variant="ghost"
             size="sm"
@@ -206,6 +238,9 @@ export default function LibraryPage() {
   const [highlightedId, setHighlightedId] = useState<string | null>(null)
   const [pendingScrollIndex, setPendingScrollIndex] = useState<number | null>(null)
   const closePreview = useCallback(() => setPreviewIndex(null), [])
+  // The 3D model whose rotatable preview is open (a model never opens the media viewer).
+  const [modelPreview, setModelPreview] = useState<Model3dResult | null>(null)
+  const closeModelPreview = useCallback(() => setModelPreview(null), [])
   useBackToClose(previewIndex !== null, closePreview)
 
   // Storage profile (auto-refreshes after delete via query invalidation)
@@ -239,6 +274,9 @@ export default function LibraryPage() {
   )
   const totalCount = data?.pages[0]?.totalCount ?? assets.length
   const previewAsset = previewIndex !== null ? assets[previewIndex] ?? null : null
+  // The preview steps over what has no preview (a 3D model file).
+  const prevPreviewIndex = previewIndex !== null ? nextPreviewableIndex(assets, previewIndex, -1) : null
+  const nextPreviewIndex = previewIndex !== null ? nextPreviewableIndex(assets, previewIndex, 1) : null
   const videoJobId = previewAsset?.type === "video" && previewAsset.metadata?.separateClipCount ? previewAsset.jobId : undefined
   const videoOutput = useOwnedClipDelivery(videoJobId ?? undefined)
 
@@ -250,16 +288,13 @@ export default function LibraryPage() {
   }, [previewIndex, assets.length, hasNextPage, loadingMore, fetchNextPage])
 
   const handlePreviewPrev = useCallback(() => {
-    setPreviewIndex((i) => (i !== null && i > 0 ? i - 1 : i))
-  }, [])
+    setPreviewIndex((i) => (i === null ? i : nextPreviewableIndex(assets, i, -1) ?? i))
+  }, [assets])
 
   const handlePreviewNext = useCallback(() => {
-    setPreviewIndex((i) => {
-      if (i === null) return i
-      // Allow navigating up to the last loaded item; auto-fetch effect handles loading more
-      return i < assets.length - 1 ? i + 1 : i
-    })
-  }, [assets.length])
+    // Up to the last loaded item that has a preview; the auto-fetch effect loads more.
+    setPreviewIndex((i) => (i === null ? i : nextPreviewableIndex(assets, i, 1) ?? i))
+  }, [assets])
 
   // Reset selection (and a link's mark) when filter changes
   useEffect(() => {
@@ -324,8 +359,12 @@ export default function LibraryPage() {
 
   // Stable preview-open callback for memoized cards
   const handleOpenPreview = useCallback((index: number) => {
-    setPreviewIndex(index)
-  }, [])
+    const asset = assets[index]
+    if (!asset) return
+    if (isPreviewableAsset(asset)) setPreviewIndex(index)
+    // A 3D model opens its own rotatable preview, never the media viewer.
+    else setModelPreview(libraryModel3d(asset))
+  }, [assets])
 
   // Row-virtualize the (window-scrolled) "My Files" grid. The hook auto-fetches
   // the next page when the last rendered row nears the end, so the "Load More"
@@ -400,6 +439,7 @@ export default function LibraryPage() {
     image: t("lib.filterImage"),
     video: t("lib.filterVideo"),
     audio: t("lib.filterAudio"),
+    model3d: t("lib.filterModel3d"),
   }
 
   return (
@@ -578,17 +618,19 @@ export default function LibraryPage() {
         </div>
       )}
 
+      <Model3dPreviewDialog model={modelPreview} onClose={closeModelPreview} />
+
       <MediaPreviewModal
-        isOpen={previewAsset !== null}
+        isOpen={previewAsset !== null && isPreviewableAsset(previewAsset)}
         onClose={closePreview}
-        type={previewAsset?.type ?? "image"}
+        type={previewAsset && previewAsset.type !== "model3d" ? previewAsset.type : "image"}
         url={videoOutput?.videoUrl ?? previewAsset?.url ?? ""}
         clips={videoOutput?.unassembledClips}
         quality={qualityOf(previewAsset?.metadata)}
         currentIndex={previewIndex ?? 0}
         totalCount={totalCount}
-        onPrev={previewIndex !== null && previewIndex > 0 ? handlePreviewPrev : undefined}
-        onNext={previewIndex !== null && previewIndex < totalCount - 1 ? handlePreviewNext : undefined}
+        onPrev={prevPreviewIndex !== null ? handlePreviewPrev : undefined}
+        onNext={nextPreviewIndex !== null || (previewIndex !== null && assets.length < totalCount) ? handlePreviewNext : undefined}
       />
     </div>
   )

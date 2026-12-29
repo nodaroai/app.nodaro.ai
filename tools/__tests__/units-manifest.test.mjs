@@ -552,6 +552,33 @@ test("a lane capability is a worker's: any other kind is refused", () => {
   expectProblem(problemsAfter((root) => withManifest(root, (m) => { m.capabilities = [...m.capabilities, "lane:provider"] }, CASE)), /^fixture-case: capability "lane:provider" is a worker's concurrency lane; execution\.kind "use-case" runs no worker job$/)
 })
 
+// A 3D model (decided 2026-12-27): a kind of its own, not one of the three media.
+const asModelUnit = (m) => {
+  m.handles.outputs = [{ id: "model", label: "3D model", kind: "model3d", from: "generatedModelUrl" }]
+  m.contract = { ...m.contract, producer: "model3d", presents: "model3d" }
+  m.registry.outputType = "model3d"
+}
+const noModelProblem = (errs) => assert.deepEqual(errs.filter((e) => /model3d|3D model/.test(e)), [])
+
+test("model3d: one output naming its field, with producer and presents model3d, raises no model problem", () => {
+  noModelProblem(problemsAfter((root) => withManifest(root, asModelUnit)))
+})
+
+test("model3d: the output is its unit's only output, names its field, and its producer is model3d", () => {
+  expectProblem(problemsAfter((root) => withManifest(root, (m) => { asModelUnit(m); m.handles.outputs.push({ id: "video-out", label: "Video", kind: "video", from: "generatedVideoUrl" }) })), /a model3d output is its unit's only output/)
+  expectProblem(problemsAfter((root) => withManifest(root, (m) => { asModelUnit(m); delete m.handles.outputs[0].from })), /a model3d output is its unit's only output and names the node-data field/)
+  expectProblem(problemsAfter((root) => withManifest(root, (m) => { asModelUnit(m); m.contract.producer = "dynamic" })), /contract\.producer is "dynamic" but an output carries a 3D model/)
+  expectProblem(problemsAfter((root) => withManifest(root, (m) => { asModelUnit(m); m.contract.producer = "video" })), /^fixture-echo: .*producer/)
+})
+
+test("model3d: an input that takes a model takes nothing else, lands in unitInputs and takes one", () => {
+  const modelIn = (edit) => (m) => { const h = { id: "mesh", label: "Mesh", accepts: ["model3d"] }; edit(h); m.handles.inputs.push(h) }
+  noModelProblem(problemsAfter((root) => withManifest(root, modelIn(() => {}))))
+  expectProblem(problemsAfter((root) => withManifest(root, modelIn((h) => { h.accepts = ["model3d", "image"] }))), /a 3D model input \(accepts "model3d"\) accepts nothing else/)
+  expectProblem(problemsAfter((root) => withManifest(root, modelIn((h) => { h.field = "meshUrl" }))), /a 3D model input \(accepts "model3d"\) lands in unitInputs, never a data field/)
+  expectProblem(problemsAfter((root) => withManifest(root, modelIn((h) => { h.many = true }))), /a 3D model input takes one model/)
+})
+
 test("runtimeTyped: only on a media output, and only with contract.producer \"dynamic\"", () => {
   expectProblem(problemsAfter((root) => withManifest(root, (m) => { m.handles.outputs[1].runtimeTyped = true }, CASE)), /^fixture-case: handles\.outputs\[1\]\.runtimeTyped: only true, and only on an audio\/video\/image output/)
   expectProblem(problemsAfter((root) => withManifest(root, (m) => { m.handles.outputs[0].runtimeTyped = true })), /^fixture-echo: handles\.outputs\[0\]\.runtimeTyped needs contract\.producer "dynamic"/)

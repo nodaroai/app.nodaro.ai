@@ -1115,6 +1115,65 @@ describe("FLUX 3 Klein's estimate", () => {
   })
 })
 
+describe("Ideogram 4.6 Dev's estimate", () => {
+  const SMALL = { width: 1536, height: 2048 }
+  const LARGE = { width: 3000, height: 4000 }
+
+  it("is priced by its size alone, 2K when none is set, on the edit id whenever an image goes", () => {
+    expect(buildCreditModelIdentifier("ideogram-4-6-dev", {})).toBe("ideogram-4-6-dev:2K")
+    expect(buildCreditModelIdentifier("ideogram-4-6-dev", { resolution: "1K" })).toBe("ideogram-4-6-dev:1K")
+    expect(buildCreditModelIdentifier("ideogram-4-6-dev", { resolution: "4K" })).toBe("ideogram-4-6-dev:4K")
+    expect(buildCreditModelIdentifier("ideogram-4-6-dev", { resolution: "4K", aspectRatio: "3:4" }, 3)).toBe("ideogram-4-6-dev-i2i:4K")
+    expect(buildCreditModelIdentifier("ideogram-4-6-dev", { aspectRatio: "1:1", referenceImageUrls: ["https://b.png"] })).toBe("ideogram-4-6-dev-i2i:2K")
+    expect(buildCreditModelIdentifier("ideogram-4-6-dev-i2i", { resolution: "1K", aspectRatio: "16:9" }, 4)).toBe("ideogram-4-6-dev-i2i:1K")
+  })
+
+  it("an edit on Auto is quoted by its source image: its size when known, else the 4K hold", () => {
+    const auto = (resolution: string | undefined, sourceImage?: { width: number; height: number }) =>
+      buildCreditModelIdentifier("ideogram-4-6-dev", { aspectRatio: "auto", resolution }, 1, { firstSentImage: sourceImage })
+    expect(auto("2K", SMALL)).toBe("ideogram-4-6-dev-i2i:2K")
+    expect(auto("1K", SMALL)).toBe("ideogram-4-6-dev-i2i:1K")
+    expect(auto("4K", SMALL)).toBe("ideogram-4-6-dev-i2i:2K")
+    expect(auto("1K", LARGE)).toBe("ideogram-4-6-dev-i2i:4K")
+    expect(auto("1K")).toBe("ideogram-4-6-dev-i2i:4K")
+    // Unset is Auto on the nodes that run it, as their dropdown shows.
+    expect(buildCreditModelIdentifier("ideogram-4-6-dev", { resolution: "1K" }, 1, { firstSentImage: LARGE })).toBe("ideogram-4-6-dev-i2i:4K")
+    // No image: text to image has no auto, the size asked.
+    expect(buildCreditModelIdentifier("ideogram-4-6-dev", { aspectRatio: "auto", resolution: "1K" }, 0, { firstSentImage: LARGE })).toBe("ideogram-4-6-dev:1K")
+    // A ratio named: the size asked, whatever the source.
+    expect(buildCreditModelIdentifier("ideogram-4-6-dev", { aspectRatio: "3:4", resolution: "2K" }, 1, { firstSentImage: LARGE })).toBe("ideogram-4-6-dev-i2i:2K")
+  })
+
+  it("on the canvas, a Generate Image edit on Auto is quoted by the first picture wired into its references", () => {
+    const gen = (data: Record<string, unknown>) => makeNode({ id: "g", type: "generate-image", data: { label: "g", provider: "ideogram-4-6-dev", ...data } })
+    const upload = (id: string, size?: { width: number; height: number }) => makeNode({ id, type: "upload-image", data: { label: id, imageUrl: "https://a.png", ...size } })
+    const wire = (source: string) => makeEdge({ id: `e-${source}`, source, target: "g", targetHandle: "references" })
+    // The graph the server run was held to: one 1024x768 picture, ratio unset, 2K.
+    expect(getModelIdentifier(gen({ resolution: "2K" }), [wire("u")], [upload("u", { width: 1024, height: 768 }), gen({ resolution: "2K" })])).toBe("ideogram-4-6-dev-i2i:2K")
+    expect(getModelIdentifier(gen({ resolution: "1K" }), [wire("u")], [upload("u", LARGE), gen({ resolution: "1K" })])).toBe("ideogram-4-6-dev-i2i:4K")
+    // The first wired picture decides; one whose size is not recorded is never skipped for a later one.
+    expect(getModelIdentifier(gen({ resolution: "2K" }), [wire("u"), wire("v")], [upload("u", SMALL), upload("v", LARGE), gen({})])).toBe("ideogram-4-6-dev-i2i:2K")
+    expect(getModelIdentifier(gen({ resolution: "2K" }), [wire("u"), wire("v")], [upload("u"), upload("v", SMALL), gen({})])).toBe("ideogram-4-6-dev-i2i:4K")
+    // A base image goes first and records no size: the larger size is quoted.
+    expect(getModelIdentifier(gen({ resolution: "2K", baseImageUrl: "https://b.png" }), [wire("u")], [upload("u", SMALL), gen({})])).toBe("ideogram-4-6-dev-i2i:4K")
+  })
+
+  it("an entity node is quoted at what its run sends: 2K, the edit id with a source image", () => {
+    const entity = (type: SceneNodeType, data: Record<string, unknown>) =>
+      makeNode({ id: "e", type, data: { label: type, provider: "ideogram-4-6-dev", ...data } })
+    for (const type of ["character", "location", "face", "object"] as const) {
+      expect(getModelIdentifier(entity(type, { resolution: "4K" })), type).toBe("ideogram-4-6-dev:2K")
+      expect(getModelIdentifier(entity(type, { sourceImageUrl: "https://a.png" })), type).toBe("ideogram-4-6-dev-i2i:2K")
+    }
+  })
+
+  it("a stale ratio on its panel snaps to 1:1, never to the edit's auto", () => {
+    expect(getAspectRatiosForModel("ideogram-4-6-dev")[0]?.value).toBe("1:1")
+    expect(getAspectRatiosForModel("ideogram-4-6-dev-i2i")[0]?.value).toBe("1:1")
+    expect(getAspectRatiosForModel("ideogram-4-6-dev-i2i").map((o) => o.value)).toContain("auto")
+  })
+})
+
 describe("GPT Image 2.6's estimate", () => {
   it("counts every image the run will send", () => {
     expect(buildCreditModelIdentifier("gpt-image-2-6-flare", { baseImageUrl: "https://a.png" })).toBe("gpt-image-2-6-flare-i2i:medium:1K:1ref")

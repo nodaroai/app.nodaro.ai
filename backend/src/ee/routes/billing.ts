@@ -25,7 +25,7 @@ import { supabase } from "../../lib/supabase.js"
 import { getStripe } from "../billing/stripe-client.js"
 import { createCheckoutSession, createPortalSession } from "../billing/stripe-english.js"
 import { observe, offerFor, plansFor, pricesFor } from "../billing/pricing-experiment.js"
-import { getTierFromPriceId, TIER_CREDITS, TIER_STORAGE_LIMITS } from "../billing/stripe-config.js"
+import { FIRST_MONTH_COUPONS, getTierFromPriceId, TIER_CREDITS, TIER_STORAGE_LIMITS } from "../billing/stripe-config.js"
 import { SUBSCRIBER_PACK, subscriberLoad, creditsForLoadUsd, loadAmountRule, LOAD_CURRENCY, LOAD_RATE_METADATA, MIN_LOAD_USD, MAX_LOAD_USD } from "../billing/load-rate.js"
 import { MIN_PURCHASE_USD, packOnSale } from "../billing/packs-on-sale.js"
 import { loadsSellable, NOT_SOLD_HERE, planPriceSellable } from "../billing/sale-check.js"
@@ -299,7 +299,7 @@ export async function billingRoutes(app: FastifyInstance) {
     // Whether the first month's price is this account's to take (first-month.ts):
     // a page shows it only then. Left out when it cannot be read, or where a
     // deployment pays: a page then shows the plan's own price.
-    const firstMonth = covered
+    const firstMonth = covered || Object.keys(FIRST_MONTH_COUPONS).length === 0
       ? {}
       : await paidForPlanBefore(userId).then(
           (paid) => ({ firstMonthEligible: !paid }),

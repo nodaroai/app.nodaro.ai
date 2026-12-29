@@ -8,8 +8,15 @@ import type { NodaroClientCore } from "../core.js"
  */
 export interface LibraryAsset {
   readonly id: string
-  /** Media kind — filter the list with the same values via `type`. */
-  readonly type: "image" | "video" | "audio"
+  /**
+   * Media kind — filter the list with the same values via `type`. `model3d`
+   * is a 3D model file: `url` is its download (the model file, or the ZIP
+   * package of a format that is several files), `filename` its name and
+   * `metadata.modelFormat` its format. It has no picture or thumbnail; a
+   * `glb` also carries `metadata.modelPreviewable`, whether a viewer may
+   * open the stored file.
+   */
+  readonly type: "image" | "video" | "audio" | "model3d"
   /** Display filename (server override or the original); `null` if unknown. */
   readonly filename: string | null
   readonly mimeType: string | null
@@ -72,7 +79,7 @@ export interface LibraryAsset {
 
 export interface ListLibraryParams {
   /** Filter by media kind; `"all"` (default) returns every kind. */
-  readonly type?: "all" | "image" | "video" | "audio"
+  readonly type?: "all" | "image" | "video" | "audio" | "model3d"
   /**
    * Search words: only the assets whose filename, or the name they are shown
    * by (`metadata.name`: a song's title), contains every word (split on

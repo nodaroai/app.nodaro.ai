@@ -41,4 +41,6 @@ export type {
   UpdateJobResult,
   // A completed video job's output: its playable file and the original kept beside it.
   VideoJobOutput,
+  Model3dFormat,
+  Model3dJobOutput,
 } from "../resources/jobs.js"

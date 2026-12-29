@@ -22,6 +22,8 @@ export const TYPE_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
 const MESSAGE_KEY = /^[a-z][A-Za-z0-9]*(?:\.[A-Za-z0-9_]+)+$/
 const TOP_LEVEL_KEYS = ["$schema", "schemaVersion", "type", "label", "category", "position", "picker", "handles", "defaultData", "execution", "capabilities", "lengthUnknownReason", "registry", "contract", "docs", "mcp", "appFields"]
 const MEDIA_KINDS = ["audio", "video", "image"]
+// What a producer kind can be the kind of: the media, and a 3D model file (its own kind, never one of several).
+const PRODUCED_KINDS = [...MEDIA_KINDS, "model3d"]
 // No price, credit id, doctrine or prompt text in a manifest: prices live in
 // backend/src/nodes/<type>/price.ee.ts (Enterprise License), prompt content in
 // @nodaro/prompts. A key that names a price is refused anywhere in the manifest.
@@ -286,6 +288,12 @@ function checkHandles(h, errors) {
         const kinds = Array.isArray(handle.accepts) ? handle.accepts : []
         if (kinds.includes("look") && kinds.length > 1) errors.push(`${at}: a JSON input (accepts "look") accepts nothing else — a wire is either a JSON value or a medium`)
         if (kinds.includes("look") && handle.field !== undefined) errors.push(`${at}.field: a JSON input (accepts "look") lands in unitInputs, never a data field — remove field`)
+        // A 3D model input (decided 2026-12-27): a model file is no medium an
+        // image, video or audio input reads, so the input takes nothing else,
+        // and its wire lands by the input's id in unitInputs as the file's URL.
+        if (kinds.includes("model3d") && kinds.length > 1) errors.push(`${at}: a 3D model input (accepts "model3d") accepts nothing else — a wire is either a model file or a medium`)
+        if (kinds.includes("model3d") && handle.field !== undefined) errors.push(`${at}.field: a 3D model input (accepts "model3d") lands in unitInputs, never a data field — remove field`)
+        if (kinds.includes("model3d") && handle.many !== undefined) errors.push(`${at}.many: a 3D model input takes one model — remove many`)
         // An image input that names no data field is the image lane (decided
         // 2026-11-27): its wire lands, by the input's id, in unitInputs as the
         // picture's URL (@nodaro/render-rules unitInputLaneOf), so a unit with
@@ -365,11 +373,17 @@ function checkProducer(m, errors) {
   const producer = contract.producer
   if (producer !== undefined && !PRODUCER_KINDS.includes(producer)) errors.push(`contract.producer: "${producer}" is not a producer kind (${PRODUCER_KINDS.join(", ")})`)
   const outputs = Array.isArray(m.handles?.outputs) ? m.handles.outputs : []
-  const media = [...new Set(outputs.map((o) => o?.kind).filter((k) => MEDIA_KINDS.includes(k)))].sort(byCodeUnit)
+  const media = [...new Set(outputs.map((o) => o?.kind).filter((k) => PRODUCED_KINDS.includes(k)))].sort(byCodeUnit)
   if (producer === undefined && media.length > 0) {
     errors.push(`outputs a ${media.join("/")} handle but declares no contract.producer — without it no downstream node accepts its output`)
   } else if (producer === "dynamic" && media.length === 0) {
     errors.push("contract.producer is \"dynamic\" but no output carries audio, video or image")
+  } else if (producer === "dynamic" && media.includes("model3d")) {
+    errors.push("contract.producer is \"dynamic\" but an output carries a 3D model — a model3d output is its node's only produced kind (contract.producer \"model3d\")")
+  } else if (media.includes("model3d") && (outputs.length !== 1 || !isNonEmptyString(outputs[0]?.from))) {
+    // A 3D model has no player and no take: the run lands the model alone
+    // (runModelNode, unitModelRunPatch) on the output's field.
+    errors.push("a model3d output is its unit's only output and names the node-data field the model file lands on (from) — no lane lands a model beside a medium, a list or JSON yet; build that seam in this PR")
   } else if (producer && producer !== "dynamic" && (media.length !== 1 || media[0] !== producer)) {
     errors.push(`contract.producer is "${producer}" but the media outputs are ${media.length ? media.join("/") : "none"} — use "dynamic" for a node with more than one media kind`)
   }
