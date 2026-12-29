@@ -377,8 +377,8 @@ export function resolveNodeInputs(
     const own = placeWire(inputs, isJoined ? [told.join(", ")] : told, (into, value, index) => place(into, value, wordsAs, index))
     const files = lands.flatMap(({ value, file }) => (file ? [{ value, file }] : []))
     // Generate Text looks at a file its Prompt links to, as at one on its References.
-    const fileWire: PlacedWire = targetType === "llm-chat" ? { ...wire, edge: { ...edge, targetHandle: "references" } } : wire
-    const ownFiles = placeWire(inputs, files.map(({ value }) => value), (into, value, index) => place(into, value, { ...fileWire, as: UPLOAD_OF[files[index]!.file] }, index))
+    const lookedAt: PlacedWire = targetType === "llm-chat" ? { ...wire, edge: { ...edge, targetHandle: "references" } } : wire
+    const ownFiles = placeWire(inputs, files.map(({ value }) => value), (into, value, index) => place(into, value, { ...lookedAt, as: UPLOAD_OF[files[index]!.file] }, index))
     // The words of a link are an address: they never take the place of a prompt.
     const isAddress = files.length > 0 || (holdsWords && told.some(isFanOutUrlItem))
     placedByWire.set(edge.id, [...(isAddress ? [] : own), ...ownFiles])
