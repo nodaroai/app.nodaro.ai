@@ -9,7 +9,10 @@
  *   - `modelArchiveUrl`: a ZIP package, for a format that is several files
  *     (OBJ, FBX, USD: the model beside its materials and textures);
  *   - exactly one of the two, and beside it `modelFormat` (the format asked
- *     for), `modelFileName` (the download's name) and `modelBytes` (its size).
+ *     for), `modelFileName` (the download's name) and `modelBytes` (its size);
+ *   - for a GLB, `modelPreviewable`: whether the stored file is one a viewer
+ *     may open (a self-contained glTF 2.0 binary that names no other file,
+ *     needs no decoder and is within the preview's limits). Absent for every other format, which has no preview.
  */
 
 /** The wire name of the kind: a handle kind, a producer kind, an output type and a Library asset type. */
@@ -71,6 +74,13 @@ export interface Model3dJobOutput {
   modelFileName: string
   /** The download's size in bytes. */
   modelBytes: number
+  /**
+   * A GLB only: the stored file was checked when it was stored and is one a
+   * viewer may open — a glTF 2.0 binary whose stated length is the file's,
+   * that names no file outside itself and needs no decoder. `false`: the file
+   * is delivered as a download only. Absent for every other format.
+   */
+  modelPreviewable?: boolean
 }
 
 /** A 3D model result as every surface shows it: its download, and the bare model when there is one. */
@@ -87,6 +97,12 @@ export interface Model3dResult {
   readonly bytes?: number
   /** The download is a ZIP package. */
   readonly isArchive: boolean
+  /**
+   * A viewer may open the model: it is a GLB in one file and its output says
+   * the stored file passed the check (`modelPreviewable: true`). False for
+   * every other format and for a GLB whose output does not say so.
+   */
+  readonly previewable: boolean
 }
 
 function linkOf(value: unknown): string | undefined {
@@ -115,5 +131,6 @@ export function model3dOutputOf(output: unknown): Model3dResult | undefined {
     fileName,
     ...(bytes !== undefined ? { bytes } : {}),
     isArchive: modelUrl === undefined,
+    previewable: modelUrl !== undefined && o.modelFormat === "glb" && o.modelPreviewable === true,
   }
 }

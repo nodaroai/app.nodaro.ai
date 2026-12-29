@@ -48,6 +48,7 @@ describe("the 3D model result kind", () => {
         fileName: "model.glb",
         bytes: 1234,
         isArchive: false,
+        previewable: false,
       })
     })
 
@@ -59,6 +60,7 @@ describe("the 3D model result kind", () => {
         fileName: "model-obj.zip",
         bytes: 99,
         isArchive: true,
+        previewable: false,
       })
     })
 
@@ -69,7 +71,19 @@ describe("the 3D model result kind", () => {
         format: "stl",
         fileName: "model.stl",
         isArchive: false,
+        previewable: false,
       })
+    })
+
+    it("says a model may be previewed only for a GLB in one file whose output says the stored file passed the check", () => {
+      const glb = { modelUrl: "https://cdn.example/models/j.glb", modelFormat: "glb", modelFileName: "model.glb", modelBytes: 1234 }
+      expect(model3dOutputOf({ ...glb, modelPreviewable: true })?.previewable).toBe(true)
+      expect(model3dOutputOf({ ...glb, modelPreviewable: false })?.previewable).toBe(false)
+      expect(model3dOutputOf(glb)?.previewable).toBe(false)
+      expect(model3dOutputOf({ ...glb, modelPreviewable: "true" })?.previewable).toBe(false)
+      // Another format has no preview, whatever its output claims.
+      expect(model3dOutputOf({ modelUrl: "https://cdn.example/models/j.stl", modelFormat: "stl", modelPreviewable: true })?.previewable).toBe(false)
+      expect(model3dOutputOf({ modelArchiveUrl: "https://cdn.example/models/j.zip", modelFormat: "obj", modelPreviewable: true })?.previewable).toBe(false)
     })
 
     it("is nothing for an output with no 3D model, an unknown format, or a link that is not one", () => {

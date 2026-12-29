@@ -11,8 +11,8 @@ afterEach(() => {
   delete (window as { __NODARO_RUNTIME__?: unknown }).__NODARO_RUNTIME__
 })
 
-const FILE = { modelUrl: "https://media.test/models/j1.glb", downloadUrl: "https://media.test/models/j1.glb", format: "glb", fileName: "model.glb", bytes: 13_002_342, isArchive: false } as const
-const PACKAGE = { modelArchiveUrl: "https://media.test/models/j1.zip", downloadUrl: "https://media.test/models/j1.zip", format: "obj", fileName: "model-obj.zip", bytes: 52_428_800, isArchive: true } as const
+const FILE = { modelUrl: "https://media.test/models/j1.glb", downloadUrl: "https://media.test/models/j1.glb", format: "glb", fileName: "model.glb", bytes: 13_002_342, isArchive: false, previewable: false } as const
+const PACKAGE = { modelArchiveUrl: "https://media.test/models/j1.zip", downloadUrl: "https://media.test/models/j1.zip", format: "obj", fileName: "model-obj.zip", bytes: 52_428_800, isArchive: true, previewable: false } as const
 
 describe("the 3D model file card", () => {
   it("says the file's name, format and size, and downloads the stored file under its name", () => {
@@ -88,7 +88,7 @@ describe("a 3D model in the Library", () => {
   })
 
   it("reads the file card's facts off the row", () => {
-    expect(libraryModel3d(asset({}))).toEqual({ modelUrl: "https://media.test/models/j1.glb", downloadUrl: "https://media.test/models/j1.glb", format: "glb", fileName: "model.glb", bytes: 1234, isArchive: false })
+    expect(libraryModel3d(asset({}))).toEqual({ modelUrl: "https://media.test/models/j1.glb", downloadUrl: "https://media.test/models/j1.glb", format: "glb", fileName: "model.glb", bytes: 1234, isArchive: false, previewable: false })
   })
 
   it("a format that is several files is its ZIP package, by the recorded format or the package's name", () => {

@@ -1382,7 +1382,7 @@ describe("a node whose result is a 3D model", () => {
     const result = getNodeResult({ generatedModel: MODEL, generatedModelUrl: MODEL.modelUrl })
     expect(result.url).toBeUndefined()
     expect(result.text).toBeUndefined()
-    expect(result.model).toEqual({ modelUrl: MODEL.modelUrl, downloadUrl: MODEL.modelUrl, format: "glb", fileName: "model.glb", bytes: 1234, isArchive: false })
+    expect(result.model).toEqual({ modelUrl: MODEL.modelUrl, downloadUrl: MODEL.modelUrl, format: "glb", fileName: "model.glb", bytes: 1234, isArchive: false, previewable: false })
   })
 
   it("names a ZIP package for a format that is several files", () => {

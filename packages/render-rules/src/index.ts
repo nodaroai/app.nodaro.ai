@@ -1424,3 +1424,6 @@ export { mostPicturesSent, withAddedPictures } from "./video-run-pictures"
 export type { CharacterView, RunPictures } from "./video-run-pictures"
 // The pictures of a Location: which variant stands for it and which reference photos a run sends.
 export { LOCATION_VARIANT_BUCKETS, pickSmartVariant, placePhotos } from "./place-pictures"
+// Whether a GLB file is one a viewer may open: complete in itself, naming no file outside it (the server marks a stored model with it, the browser checks the bytes it downloaded).
+export { GLB_DECODER_EXTENSIONS, GLB_LIMITS, GLB_MAX_JSON_BYTES, GLB_MAX_JSON_DEPTH, glbDocumentProblem, inspectGlb, inspectGlbBytes, type GlbInspection, type GlbReader, type GlbRefusal } from "./glb-self-contained"
+export { imageHeaderSize, type ImageBytesReader, type ImageHeaderSize } from "./glb-image-size"

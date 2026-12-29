@@ -262,7 +262,10 @@ export type Model3dFormat = "glb" | "usdz" | "3mf" | "stl" | "obj" | "fbx" | "us
  * `modelUrl`; a format that is several files (`obj`, `fbx`, `usd`: the model
  * with its material and texture files) answers their ZIP package as
  * `modelArchiveUrl`. `modelFileName` is the download's name and `modelBytes`
- * its size in bytes.
+ * its size in bytes. `modelPreviewable` is present for a `glb` only: `true`
+ * when the stored file is a self-contained glTF 2.0 binary a viewer may open
+ * (it names no file outside itself, needs no decoder and is within the
+ * preview's limits), `false` when it is delivered as a download only.
  */
 export interface Model3dJobOutput {
   modelUrl?: string
@@ -270,6 +273,7 @@ export interface Model3dJobOutput {
   modelFormat: Model3dFormat
   modelFileName: string
   modelBytes?: number
+  modelPreviewable?: boolean
   [key: string]: unknown
 }
 

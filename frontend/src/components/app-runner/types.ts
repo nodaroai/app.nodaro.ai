@@ -164,7 +164,7 @@ export function makeSnapshotNodeStates(outputNodes: WorkflowNode[]): Record<stri
       const { model } = result
       states[node.id] = {
         status: "completed",
-        output: { ...(model.modelUrl !== undefined ? { modelUrl: model.modelUrl } : { modelArchiveUrl: model.modelArchiveUrl }), modelFormat: model.format, modelFileName: model.fileName, ...(model.bytes !== undefined ? { modelBytes: model.bytes } : {}) },
+        output: { ...(model.modelUrl !== undefined ? { modelUrl: model.modelUrl } : { modelArchiveUrl: model.modelArchiveUrl }), modelFormat: model.format, modelFileName: model.fileName, ...(model.bytes !== undefined ? { modelBytes: model.bytes } : {}), ...(model.format === "glb" ? { modelPreviewable: model.previewable } : {}) },
       }
       continue
     }

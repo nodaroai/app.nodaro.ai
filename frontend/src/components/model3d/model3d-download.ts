@@ -22,7 +22,8 @@ export function model3dDownloadLinkProps(model: Pick<Model3dResult, "downloadUrl
   return { href: model.downloadUrl, download: model.fileName, target: "_blank", rel: "noopener noreferrer" }
 }
 
-function isOnOwnStorage(url: string): boolean {
+/** Whether `url` is a file on the deployment's own storage (an origin its `/config.js` names). */
+export function isOnOwnStorage(url: string): boolean {
   try {
     return runtimeStorageOrigins().includes(new URL(url).origin)
   } catch {

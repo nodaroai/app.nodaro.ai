@@ -17,6 +17,13 @@
  *     owns, so what a person's tool unpacks could differ from what was judged.
  *     The new package holds only what was judged, within the package size cap.
  *
+ * A stored GLB is then read once more (its header and its JSON chunk, never
+ * its geometry) and the result says whether a viewer may open it
+ * (`modelPreviewable`, the rule in `@nodaro/render-rules` glb-self-contained):
+ * a glTF 2.0 binary whose length is the file's, that names no file outside
+ * itself and needs no decoder. A GLB that fails the check is NOT a failed run:
+ * the person paid for the model and gets it, as a download with no preview.
+ *
  * A package that is not what it should be fails the run for good (a
  * `DeterministicJobError`: the same bytes would be refused again). A download
  * or a storage failure is thrown as it is, for the next attempt.
@@ -27,6 +34,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Readable } from "node:stream"
 import { pipeline } from "node:stream/promises"
+import { inspectGlb, type GlbInspection } from "@nodaro/render-rules"
 import { model3dFileName, model3dIsSingleFile, type Model3dFormat, type Model3dJobOutput } from "@nodaro/shared/media"
 import { boundedPublicChunks, PublicDownloadTooLargeError } from "./safe-fetch-bytes.js"
 import { DEFAULT_DOWNLOAD_LIMITS } from "./transfer-watchdog.js"
@@ -54,6 +62,20 @@ export interface StoredModel3d {
 function brokenPackage(err: ZipArchiveError): Model3dArchiveError {
   const reason = err.code === "too_many_entries" ? "too_many_files" : err.code === "entry_too_large" ? "too_large" : "unexpected_file"
   return new Model3dArchiveError(reason, "The 3D model package could not be used: it is damaged or is not a model package.")
+}
+
+/** Judge the GLB at `path` from its header, its JSON chunk and the first bytes of each embedded picture (the file is never read whole). */
+async function inspectGlbFile(path: string, bytes: number): Promise<GlbInspection> {
+  const file = await open(path, "r")
+  try {
+    return await inspectGlb(async (offset, length) => {
+      const buffer = Buffer.alloc(length)
+      const { bytesRead } = await file.read(buffer, 0, length, offset)
+      return buffer.subarray(0, bytesRead)
+    }, bytes)
+  } finally {
+    await file.close()
+  }
 }
 
 export async function storeModel3dPackage(input: {
@@ -127,12 +149,16 @@ export async function storeModel3dPackage(input: {
     }
 
     const bytes = (await stat(storedPath)).size
+    // Judged on the very file that is stored, before it is.
+    const glb = format === "glb" ? await inspectGlbFile(storedPath, bytes) : undefined
+    if (glb && !glb.previewable) console.warn(`[model3d] ${jobId}: the GLB is delivered as a download only (${glb.reason})`)
     const url = await uploadModelFileToR2(storedPath, jobId, format, userId)
     const output: Model3dJobOutput = {
       ...(model3dIsSingleFile(format) ? { modelUrl: url } : { modelArchiveUrl: url }),
       modelFormat: format,
       modelFileName: model3dFileName(format),
       modelBytes: bytes,
+      ...(glb ? { modelPreviewable: glb.previewable } : {}),
     }
     return { url, output }
   } finally {

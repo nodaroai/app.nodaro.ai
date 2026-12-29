@@ -35,9 +35,12 @@ import { useBackToClose } from "@/hooks/use-back-to-close"
 import { useVirtualGrid, rowItems, GRID_BREAKPOINTS } from "@/hooks/use-virtual-grid"
 import { useT } from "@/lib/i18n"
 import type { LibraryAsset } from "@/lib/api"
+import type { Model3dResult } from "@nodaro/shared/media"
 import { model3dFileFacts } from "@/components/model3d/model3d-file-card"
 import { isPreviewableAsset, libraryModel3d, nextPreviewableIndex } from "./library-model3d"
 import { model3dDownloadLinkProps } from "@/components/model3d/model3d-download"
+import { model3dPreviewOffer } from "@/components/model3d/model3d-preview"
+import { Model3dPreviewDialog } from "@/components/model3d/model3d-preview-dialog"
 import { uiLocale } from "@/lib/i18n/format"
 import { useLibraryDeepLink } from "./use-library-deep-link"
 import { walletOfferToastOptions } from "@/lib/wallet-refusal-copy"
@@ -87,9 +90,10 @@ const LibraryAssetCard = memo(function LibraryAssetCard({
   onDelete,
 }: LibraryAssetCardProps) {
   const t = useT()
-  // A 3D model is a file to download: it has no picture and no preview.
+  // A 3D model is a file to download: it has no picture. A GLB a viewer may open has a rotatable preview, opened from its tile.
   const model = libraryModel3d(asset)
-  const previewable = isPreviewableAsset(asset)
+  const modelPreview = model !== null && model3dPreviewOffer(model) !== "none"
+  const previewable = isPreviewableAsset(asset) || modelPreview
   return (
     <div
       data-asset-card
@@ -167,7 +171,7 @@ const LibraryAssetCard = memo(function LibraryAssetCard({
             <Square className="h-5 w-5 text-muted-foreground" />
           )}
         </button>
-        {previewable && asset.url && <CoverButton label={t("common.preview")} onActivate={() => onOpenPreview(index)} />}
+        {previewable && asset.url && <CoverButton label={modelPreview ? t("model3d.openPreview") : t("common.preview")} onActivate={() => onOpenPreview(index)} />}
       </div>
 
       {/* Info */}
@@ -234,6 +238,9 @@ export default function LibraryPage() {
   const [highlightedId, setHighlightedId] = useState<string | null>(null)
   const [pendingScrollIndex, setPendingScrollIndex] = useState<number | null>(null)
   const closePreview = useCallback(() => setPreviewIndex(null), [])
+  // The 3D model whose rotatable preview is open (a model never opens the media viewer).
+  const [modelPreview, setModelPreview] = useState<Model3dResult | null>(null)
+  const closeModelPreview = useCallback(() => setModelPreview(null), [])
   useBackToClose(previewIndex !== null, closePreview)
 
   // Storage profile (auto-refreshes after delete via query invalidation)
@@ -353,7 +360,10 @@ export default function LibraryPage() {
   // Stable preview-open callback for memoized cards
   const handleOpenPreview = useCallback((index: number) => {
     const asset = assets[index]
-    if (asset && isPreviewableAsset(asset)) setPreviewIndex(index)
+    if (!asset) return
+    if (isPreviewableAsset(asset)) setPreviewIndex(index)
+    // A 3D model opens its own rotatable preview, never the media viewer.
+    else setModelPreview(libraryModel3d(asset))
   }, [assets])
 
   // Row-virtualize the (window-scrolled) "My Files" grid. The hook auto-fetches
@@ -607,6 +617,8 @@ export default function LibraryPage() {
           </Button>
         </div>
       )}
+
+      <Model3dPreviewDialog model={modelPreview} onClose={closeModelPreview} />
 
       <MediaPreviewModal
         isOpen={previewAsset !== null && isPreviewableAsset(previewAsset)}

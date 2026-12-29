@@ -552,6 +552,8 @@ export function unitModelRunPatch(u: UnitDefinition, output: unknown): Record<st
     modelFormat: model.format,
     modelFileName: model.fileName,
     modelBytes: model.bytes ?? 0,
+    // A GLB says whether a viewer may open the stored file (the server's check when it stored it).
+    ...(model.format === "glb" ? { modelPreviewable: model.previewable } : {}),
   }
   return { ...(from ? { [from]: model.modelUrl } : {}), [UNIT_MODEL_RESULT_FIELD]: result }
 }

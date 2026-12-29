@@ -6,7 +6,7 @@
 
 Image to 3D takes a photo of an object from the front, and up to five more views of it (back, left, right, top, bottom), and builds a **3D model** of the object: its shape, and optionally a texture painted on it. The result is a file, in the format you pick, that opens in 3D software, game engines, AR viewers and 3D-printing tools.
 
-The node shows the finished model as a file card with its name, format and size and a **Download** button. It has no 3D preview yet: open the file in a 3D viewer to look at it.
+The node shows the finished model as a file card with its name, format and size and a **Download** button. A **GLB** model also gets a **3D preview** above the card, which you can turn, zoom and move (see [3D preview](#3d-preview)). The other formats have no preview: open the file in a 3D viewer to look at it.
 
 The node runs on Seed3D 3.0.
 
@@ -98,9 +98,35 @@ For example, the default run (`medium`, `4k`) costs 250 credits<!-- credits: ima
 
 The credits are held when the run starts and charged when the model is saved. A run that fails is refunded in full, including one whose photos or model are refused by content moderation and one whose model file cannot be saved. Community and Business editions have no credits.
 
+## 3D preview
+
+A model in the **GLB** format is shown in a 3D preview: on the node, in the Library (open the model's tile) and on the result card of a published app.
+
+| To | Mouse or touch | Keyboard (with the preview focused) | Buttons in the preview's corner |
+|----|----------------|-------------------------------------|---------------------------------|
+| Turn the model | Drag | Arrow keys | — |
+| Zoom | Mouse wheel, or pinch | `+` and `-` | **+** and **−** |
+| Move the view | Right-drag, or drag with two fingers | `Shift` with the arrow keys | — |
+| Go back to the first view | — | `0` or `Home` | Reset |
+
+- **On a page that scrolls** (the result card of a published app), the preview does not hold the scroll. The mouse wheel scrolls the page; hold `Ctrl` (or `⌘`) and turn the wheel to zoom, and a short hint says so when you turn the wheel without it. On a touch screen one finger scrolls the page and two fingers turn and zoom the model. On the node and in the Library's dialog the wheel zooms and one finger turns, as in the table.
+- **Size.** A model up to 32 MB loads when its preview comes into view. A larger one, up to 128 MB, shows a **Load preview** button with the file's size and loads when you press it. A model above 128 MB has no preview. A download that started by itself stops at 32 MB whatever size the result stated, and one you pressed for stops at 128 MB. Sizes are counted as the file card shows them: 1 MB is 1,048,576 bytes. Download works for every size.
+- **Several previews.** At most four previews are live at once, and no more than four downloads run at once. When another comes into view, one that is out of view goes back to its **Load preview** button. When all four are in view, the new one shows **Load preview** and waits for you; pressing it takes the place of the one open the longest.
+- **What is previewed.** When the model is saved, the file is checked, and your browser checks the downloaded file the same way before it draws anything. A GLB that does not pass is still delivered and charged as usual, as a download with no preview. The file must:
+  - be a complete GLB (glTF 2.0) that holds its geometry and pictures inside itself, links to no other file and needs no extra decoder (Draco, Meshopt or Basis Universal compression);
+  - hold no more than 10,000 nodes, 10,000 meshes, 10,000 mesh parts, 50,000 accessors, 50,000 buffer views, 16 buffers, 64 pictures, 256 textures, 256 samplers, 1,024 materials, 16 scenes, 64 animations, 64 skins and 64 cameras;
+  - come to no more than 20,000,000 vertices, 30,000,000 indices and 10,000,000 triangles, with no more than 10,000 meshes placed in the scene, 100,000 mesh parts and 20,000,000 triangles once every placement is counted, and nodes nested at most 256 deep;
+  - be made of plain lists of triangles (a model drawn as points, lines, triangle strips or triangle fans is not previewed), with only the standard attributes on each mesh part (position, normal, tangent, and texture coordinates, colours, joints and weights numbered 0 to 7), at most 16 attributes and 64 morph targets a part, each with as many entries as the part has positions, and at most 1 GB of vertex and index data once every use is counted (data stored in rows with a stride counts by its whole rows, morph targets by what a viewer builds from them);
+  - back every number with data: each accessor has a buffer view (none is sparse), is aligned to its data type and fits inside it (whole rows, for data stored with a stride), each buffer view fits inside its buffer, each buffer is the file's binary part or inline data and no longer than it, and the nodes form a plain tree (no node with two parents, no loop);
+  - hold only PNG, JPEG or WebP pictures (judged by the picture's own first bytes, so an SVG, AVIF or KTX2 picture is not previewed), each at most 8,192 pixels a side and together at most 268,435,456 pixels (four 8K maps). A picture that materials use with several samplers, or both as colour and as data, is loaded once for each such use: those uses, with a third more for the smaller copies a viewer keeps, come to at most 402,653,184 pixels. A texture names at most 4 pictures, and the materials refer to textures at most 16,384 times.
+
+  The preview loads the model file from this deployment's storage and nothing else.
+- **No preview?** The file card is shown alone, with a line that says why: the format is not GLB, the file did not pass the check, the browser has no WebGL, or the model is too large. When the file could not be fetched, the preview says so and offers **Try again**. The preview draws only when something changes and turns nothing by itself. It shows the model as it stands: a file's animations are not played and its skeleton is not posed, and lights stored in the file are not used.
+- **Screen readers.** The preview is a named region you can focus; its description lists the keys above, and each key or button press announces the rotation, tilt and zoom.
+
 ## Library
 
-The model is filed in your Library as a **3D model**, under its file's name, with its format and size and a Download button. The Library's type filter has a **3D models** entry. A model counts toward your storage like any other result.
+The model is filed in your Library as a **3D model**, under its file's name, with its format and size and a Download button. A GLB model's tile opens its 3D preview. The Library's type filter has a **3D models** entry. A model counts toward your storage like any other result.
 
 ## API
 
@@ -117,5 +143,6 @@ The finished job's `output_data` names the file:
 | `modelFormat` | The format asked for: `glb`, `usdz`, `3mf`, `stl`, `obj`, `fbx` or `usd`. |
 | `modelFileName` | The download's file name (`model.glb`, `model-obj.zip`, …). |
 | `modelBytes` | The download's size in bytes. |
+| `modelPreviewable` | For `glb` only: `true` when the saved file passed the check for the [3D preview](#3d-preview) (a complete glTF 2.0 binary that links to no other file, needs no decoder and is within the preview's limits), `false` when it is a download only. Absent for the other formats. |
 
 Exactly one of `modelUrl` and `modelArchiveUrl` is present. Through MCP, `get_job`, `get_asset` and `display_asset` answer the download link as `outputUrl`, with the file's name, format and size in words; a 3D model has no picture to show.
