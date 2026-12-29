@@ -229,7 +229,9 @@
   "publish-social": "in/image:16wvif74grg,16wvif74grg in/video:25p4grroidh,25p4grroidh in/audio:zyow0tdjhx,zyow0tdjhx in/text:1fhci0ihx8v,1fhci0ihx8v",
   "collection-write": "in/image:v95s6wrcaf,v95s6wrcaf in/video:v95s6wrcaf,v95s6wrcaf in/audio:v95s6wrcaf,v95s6wrcaf in/text:v95s6wrcaf,v95s6wrcaf image/image:v95s6wrcaf,v95s6wrcaf video/video:v95s6wrcaf,v95s6wrcaf",
   "component": "in/image:sh2ifpauwj,sh2ifpauwj in/video:sh2ifpauwj,sh2ifpauwj in/audio:sh2ifpauwj,sh2ifpauwj in/text:sh2ifpauwj,sh2ifpauwj",
-  "generative-pipeline": "story_prompt/text:1u3o4uxcm25,1u3o4uxcm25"
+  "generative-pipeline": "story_prompt/text:1u3o4uxcm25,1u3o4uxcm25",
+  "image-to-3d": "front/image:1fjrf2nudud,1zroms1fall back/image:hj1v7i4ve0,15di1eemyql left/image:1s5j2gu8uy5,28vj5y42hud right/image:1n8b5dwrg7m,1sy98f9pcr0 top/image:3wz3im5pjh,19c4o0q7dob bottom/image:2az3mxs1t3m,crbeuw9heh",
+  "texture-a-mesh": "front/image:unpcjn0za4,unpcjn0za4 back/image:unpcjn0za4,unpcjn0za4 left/image:unpcjn0za4,unpcjn0za4 right/image:unpcjn0za4,unpcjn0za4 top/image:unpcjn0za4,unpcjn0za4 bottom/image:unpcjn0za4,unpcjn0za4"
  },
  "gathered": {
   "a List into filter-list": "unset:1x2gffgoccf0d each:1x2gffgoccf0d selected:1x2gffgoccf0d item-2:1x2gffgoccf0d bundle:1x2gffgoccf0d range-2-3:1x2gffgoccf0d rows-1,3:1x2gffgoccf0d",
