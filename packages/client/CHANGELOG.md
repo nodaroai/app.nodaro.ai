@@ -1,5 +1,70 @@
 # @nodaro/sdk
 
+## 2.100.0
+
+### Minor Changes
+
+- a01c8c8: `uploads.uploadLarge` asks a large upload's complete again when the server answers `503 large_upload_busy` with a `Retry-After` (another upload sent with the same `Idempotency-Key` still holds the file's place), within the same answer allowance as `409 upload_completing`, and never aborts the upload. The answer is the new `LargeUploadBusyError`, carrying `retryAfterSec`; it is still a `NodaroError` with the same status and code.
+- 62dd569: `client.library.list({ madeIn: "flow" | "studio" })` lists only the files made in a project of that app.
+- 0575985: Every `POST` goes out with an `Idempotency-Key` of its own, so a request that reaches the server twice on its way (a dropped connection, a proxy that sends it again) starts, and is charged as, one job: the second copy is answered with the first one's job (`deduped: true`). Two calls, however alike, are still two jobs, and a key you give always wins. A call that answers with its result (a text, an analysis, a published post) resolves to that result on a repeat too: the SDK reads it from the first copy's job. An error of any call sent with a key now carries it (`idempotencyKeyOf(err)`), so after a timeout or a dropped connection you can send the same call again without starting a second job. When the server answers that another copy of the same call is still being taken in (`409 batch_in_progress`, `503 dedup_race_winner_unresolvable`), the SDK waits and asks again within the call's time limit.
+
+  No key is added on a few routes, mainly those that do not read one yet: the SDK reference lists them under "Idempotency keys". From a page on another origin, and before the first call that makes several jobs at once, the client first reads `GET /v1/uploads/limits` once, to leave the key out where the server is too old for it.
+
+- 928889d: Records that show a video now name its kept original, as a job's output does with `originalVideoUrl`: `TrendRun.originalVideoUrl` (`trends.runs`, `trends.getRun`), `LibraryAsset.originalVideoUrl` (`library.list`) and `ClipPackClip.originalVideoUrl` (`@nodaro/shared/edl`: each row of a run's `output_data.clips` on `jobs.get`). A row of `output_data.formats` (`{ format, url }`, which has no exported type) carries the same optional field. The field is present only for the owner of the job that made the video, when that job keeps an untouched original (an HDR, 10-bit or HEVC result) that is not restricted: download it, keep playing the record's own address. Absent otherwise (a shared library item another person made, a share link's result), and from an older server.
+- 84378d7: `SegmentObjectsOutput.objectsReturned`: how many cutouts the model returned for a Segment Objects job, any past the cutouts the run was held for included. The cutouts are filed under their object names only when it equals the number of names. Absent on a job that finished before it was recorded.
+- 3e46b88: `client.social` and `nodaro social`: your connected social accounts, and saving, scheduling, changing and canceling posts.
+
+### Patch Changes
+
+- 4066422: Document that a Video Remake of a 3D previs clip with no pictures and no engine named runs on Nodaro Wave where offered.
+- 813cdd3: `ModelSummary` types two fields `GET /v1/models` now lists on a video model: `referenceRunDurationSec` (the one length a run that carries reference pictures renders at, whatever `duration` it names: `8` on `veo3_lite`) and `referenceRunIgnoresLoneEndFrame` (`true` when an end frame sent beside reference pictures with no start frame is not used). Both are absent on every other model and on an older server.
+- 85c069e: The run and quote types say how a retired video model is reported: `RunNodeAdjustment` (`field: "provider"`, `from` the id sent, `to` the id that runs and is priced), `RunNodeWarning` (`model_retired` on `generate-video`) and `QuoteAdjustment` (`model_retired`, listed first). No field changes.
+- 85c069e: A retired VEO Extend tier now says that it ran as VEO Extend's one tier. `retiredVeoExtendTierNotice(model)` returns, for a VEO Extend `model` naming a retired tier (`fast` or `quality`, in any letter case, trimmed, as `readVeoExtendTier` reads it), a `RetiredModelNotice` with `field: "model"`, the value as named (`from`), `lite` (`to`), the names `VEO Extend Fast` / `VEO Extend Quality` (`fromLabel`) and `VEO Extend` (`toLabel`), and the sentence, e.g. "VEO Extend Fast is retired. It runs as VEO Extend, at VEO Extend's price." Lite, no tier or any other value gives `undefined`. `retiredVeoExtendTierOf(model)` reads the retired tier (`"fast"`, `"quality"` or `undefined`); `RETIRED_VEO_EXTEND_TIER_LABELS` holds the two names. `MODEL_INPUT_ADJUSTMENT_FIELDS` (and so `ModelInputAdjustmentField`, `RetiredChoiceField` and the SDK's `RunNodeAdjustment`) gains `"model"`: an `extend-video` run on VEO Extend naming a retired tier is answered with `{ field: "model", from, to: "lite", reason }` in `adjustments`, and its quote with `model_retired`. Nothing changes which tier runs or what it costs.
+- e42bc24: `POST /v1/social/scheduled-posts/batch` is listed among the requests that do not read an idempotency key.
+- 8585051: `webStorageResume` names each stored item by its prefix and a SHA-256 hex of the file's id, so the browser storage holds only the upload's retry key: no file name, size or content digest. Where the runtime has no `crypto.subtle` it keeps nothing. Calls for the same file run in the order they are made. When the store is made it removes the items under its prefix (one of at least 4 characters) that are named by a raw file id.
+- Updated dependencies [9461ab0]
+- Updated dependencies [cc7ff93]
+- Updated dependencies [7d5568c]
+- Updated dependencies [3e7ff0b]
+- Updated dependencies [61cf58f]
+- Updated dependencies [cf7b08c]
+- Updated dependencies [e8cd0b6]
+- Updated dependencies [29889ea]
+- Updated dependencies [1ef7170]
+- Updated dependencies [631bd49]
+- Updated dependencies [e8cd0b6]
+- Updated dependencies [e8cd0b6]
+- Updated dependencies [29889ea]
+- Updated dependencies [e8cd0b6]
+- Updated dependencies [4e31150]
+- Updated dependencies [8ca2bbe]
+- Updated dependencies [4e31150]
+- Updated dependencies [9461ab0]
+- Updated dependencies [928889d]
+- Updated dependencies [813cdd3]
+- Updated dependencies [d47a952]
+- Updated dependencies [85c069e]
+- Updated dependencies [85c069e]
+- Updated dependencies [9461ab0]
+- Updated dependencies [631bd49]
+- Updated dependencies [e0fa2f5]
+- Updated dependencies [d47a952]
+- Updated dependencies [813e007]
+- Updated dependencies [7ac3b3b]
+- Updated dependencies [1651e4c]
+- Updated dependencies [84378d7]
+- Updated dependencies [e42bc24]
+- Updated dependencies [d947adb]
+- Updated dependencies [631bd49]
+- Updated dependencies [8b8a383]
+- Updated dependencies [383009b]
+- Updated dependencies [631bd49]
+- Updated dependencies [d7be962]
+- Updated dependencies [249ec95]
+- Updated dependencies [63d756b]
+  - @nodaro/shared@3.96.0
+  - @nodaro/prompts@1.67.1
+
 ## 2.99.0
 
 ### Minor Changes
