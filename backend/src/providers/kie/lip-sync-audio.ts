@@ -39,7 +39,10 @@
  *     KIE lane always made, now on every lane), priced at the maximum's bucket;
  *     held in the bucket below the one it falls in (it runs at most
  *     `LIP_SYNC_BUCKET_EDGE_TOLERANCE_SEC` past that bucket's length), it is
- *     cut to exactly that bucket's length.
+ *     cut to exactly that bucket's length. Whatever the shape, a length ffmpeg
+ *     would write an MP3 of a few samples too long for is sent up to 46 samples
+ *     (about a millisecond) shorter (`wholeMp3Samples`), so the copy never
+ *     plays past the length that was counted.
  *  4. Measure OUR encode the same way: one that plays longer than the run was
  *     held for (the padded minimum aside) is refused, deterministic, and never
  *     sent. And what is sent must be under a rate model's 15 MB (decided
@@ -63,7 +66,7 @@ import {
 import { uploadJobScratchFile } from "../../lib/job-scratch.js"
 import { cleanupWorkDir, createWorkDir, runFfmpeg } from "../video/ffmpeg-utils.js"
 import { audioPeakMemoryMiB } from "../video/ffmpeg-memory-model.js"
-import { mp3EncodeArgs } from "../video/mp3-encode.js"
+import { MP3_FRAME_SAMPLES, mp3EncodeArgs } from "../video/mp3-encode.js"
 import { causedByResourceShortage } from "../video/ffmpeg-shortage-retry.js"
 import {
   DECODED_AUDIO_RATE_HZ,
@@ -92,11 +95,34 @@ export const LIP_SYNC_TRIM_MARGIN_SEC = 0.5
 
 /**
  * How far our encode may measure past what it is held to — a margin, not
- * audio: the MP3 of the decoded PCM decodes back to exactly the PCM's sample
- * count (and a padded one to exactly its target) on every format tried,
- * including files that change format mid-stream.
+ * audio: the MP3 of the decoded PCM decodes back to exactly the samples it was
+ * made from (`wholeMp3Samples` keeps off the lengths where it would not) on
+ * every format tried, including files that change format mid-stream.
  */
 export const LIP_SYNC_ENCODE_TOLERANCE_SEC = 0.001
+
+/** What a decoder drops from the start of our MP3: LAME's delay (576 samples) and its own (529). */
+const MP3_DELAY_SAMPLES = 576 + 529
+/**
+ * The fewest samples past the audio that LAME closes a file's last frame with:
+ * its least padding (576) less the decoder's delay, which the padding covers.
+ */
+const MP3_LEAST_TAIL_SAMPLES = 576 - 529
+
+/**
+ * The length to encode so that our MP3 plays exactly as long as it was made.
+ * When the last frame would hold 1 to 46 samples past the audio, LAME adds a
+ * whole frame more, and ffmpeg 8.1 (the build production runs) then marks only
+ * that added frame as padding: the 1 to 46 samples are played, a hair past
+ * audio of exactly 25 seconds for one. Such a length is shortened by the few
+ * samples that leave LAME its room, at most 46 (about a millisecond); any other
+ * is returned as it is.
+ */
+export function wholeMp3Samples(samples: number): number {
+  const tail = (MP3_FRAME_SAMPLES - ((samples + MP3_DELAY_SAMPLES) % MP3_FRAME_SAMPLES)) % MP3_FRAME_SAMPLES
+  const cut = tail === 0 ? 0 : Math.max(0, MP3_LEAST_TAIL_SAMPLES - tail)
+  return samples > cut ? samples - cut : samples
+}
 
 /** The encode every prepared file gets: MP3 at 192 kb/s (300 s of it is ~7.2 MB, far under the cap). */
 const MP3_BITRATE = "192k"
@@ -125,7 +151,7 @@ export interface PreparedLipSyncAudio {
   readonly providerBilledSeconds: number
   /** Our encode's decoded length, in seconds — what the model is sent. */
   readonly sentSec: number
-  /** …in sample frames: `measuredSamples` exactly, the padded length, or the trimmed maximum. */
+  /** …in sample frames: `measuredSamples`, the padded length or the trimmed maximum, exactly or as `wholeMp3Samples` shortens it. */
   readonly sentSamples: number
   /** Whether it was padded: a rate model's to its minimum, a bucketed model's as its job asked. */
   readonly padded: boolean
@@ -234,7 +260,8 @@ export async function prepareLipSyncAudio(
     // as its job asks, or cut under its maximum when it plays past that.
     const shape = padded ? { padToSec: padded.seconds } : sendShape(pricing, source, billedSeconds)
     const sendPath = join(workDir, "prepared.mp3")
-    await runFfmpeg(lipSyncAudioEncodeArgs(pcmPath, sendPath, shape.padToSec, shape.trimToSec), ENCODE_TIMEOUT_MS, { peakMemoryMiB: audioPeakMemoryMiB() })
+    const encode = encodeShape(source, shape)
+    await runFfmpeg(lipSyncAudioEncodeArgs(pcmPath, sendPath, encode.padToSec, encode.trimToSec), ENCODE_TIMEOUT_MS, { peakMemoryMiB: audioPeakMemoryMiB() })
     // The source and its PCM are done with: only our MP3 is read from here on.
     await Promise.all([rm(pcmPath, { force: true }), rm(inputPath, { force: true })])
 
@@ -252,8 +279,8 @@ export async function prepareLipSyncAudio(
           `longer than the ${heldBilledSeconds} seconds this run was priced for, so it was not sent. Nothing is charged.`,
       )
     }
-    if (shape.padToSec !== undefined && sent.seconds < shape.padToSec - LIP_SYNC_PAD_MARGIN_SEC) {
-      throw new Error(`${label}: padding the audio to ${shape.padToSec - LIP_SYNC_PAD_MARGIN_SEC} seconds failed (it measures ${sent.seconds} seconds)`)
+    if (encode.padToSec !== undefined && sent.seconds < encode.padToSec - LIP_SYNC_PAD_MARGIN_SEC) {
+      throw new Error(`${label}: padding the audio to ${encode.padToSec - LIP_SYNC_PAD_MARGIN_SEC} seconds failed (it measures ${sent.seconds} seconds)`)
     }
     const sentMaxBytes = pricing.kind === "rate" ? pricing.rule.audio.maxBytes : undefined
     const { size } = await stat(sendPath)
@@ -299,6 +326,24 @@ function paddedLength(pricing: LipSyncAudioPricing, source: DecodedAudioLength, 
   return samples > source.samples ? { overCap: false, samples, seconds: samples / DECODED_AUDIO_RATE_HZ } : undefined
 }
 
+/** What the encode is told to make: `shape`, at a length our MP3 can play exactly (`wholeMp3Samples`). */
+function encodeShape(source: DecodedAudioLength, shape: SendShape): SendShape {
+  const targetSec = shape.padToSec ?? shape.trimToSec
+  const samples = targetSec !== undefined ? Math.round(targetSec * DECODED_AUDIO_RATE_HZ) : source.overCap ? undefined : source.samples
+  if (samples === undefined) return shape
+  const whole = wholeMp3Samples(samples)
+  if (whole === samples) return shape
+  const seconds = whole / DECODED_AUDIO_RATE_HZ
+  const longerThanSource = !source.overCap && whole > source.samples
+  return shape.padToSec !== undefined && longerThanSource ? { padToSec: seconds } : { trimToSec: seconds }
+}
+
+/** The length the copy sent is padded to, or cut at; neither when it plays as measured. */
+interface SendShape {
+  readonly padToSec?: number
+  readonly trimToSec?: number
+}
+
 /**
  * How the copy sent plays against what was measured: a rate model's audio
  * under its minimum padded to exactly it, and a hair past its maximum (the
@@ -308,7 +353,7 @@ function paddedLength(pricing: LipSyncAudioPricing, source: DecodedAudioLength, 
  * that bucket's length) cut to exactly that bucket's `billedSeconds`, so what
  * is sent is what was priced. Otherwise as measured.
  */
-function sendShape(pricing: LipSyncAudioPricing, source: DecodedAudioLength, billedSeconds: number): { readonly padToSec?: number; readonly trimToSec?: number } {
+function sendShape(pricing: LipSyncAudioPricing, source: DecodedAudioLength, billedSeconds: number): SendShape {
   if (pricing.kind === "rate") {
     if (source.overCap) return {}
     if (source.seconds < pricing.rate.minSeconds) return { padToSec: pricing.rate.minSeconds + LIP_SYNC_PAD_MARGIN_SEC }

@@ -116,6 +116,7 @@ import {
   lipSyncAudioEncodeArgs,
   prepareLipSyncAudio,
   prepareRateLipSyncAudio,
+  wholeMp3Samples,
 } from "../lip-sync-audio.js"
 import { KieVideoProvider, lipSyncKieCostUsd } from "../video.js"
 import { KIE_LIP_SYNC_MODELS } from "../models.js"
@@ -144,6 +145,32 @@ beforeEach(async () => {
   state.uploaded = []
   state.kieInputs = []
   state.convertedBytes = 50_000
+})
+
+describe("the length our MP3 is made at", () => {
+  /** The samples the last MP3 frame would hold past the audio (LAME's delay and the decoder's before it). */
+  const tailOf = (samples: number) => (1152 - ((samples + 1105) % 1152)) % 1152
+
+  it("leaves the last frame none, or the 47 samples LAME needs to close the file in it, and is at most 46 shorter", () => {
+    for (let samples = 44_100; samples < 44_100 + 1152; samples++) {
+      const whole = wholeMp3Samples(samples)
+      expect(tailOf(whole) === 0 || tailOf(whole) >= 47, `${samples} samples`).toBe(true)
+      expect(samples - whole).toBeLessThanOrEqual(46)
+      if (tailOf(samples) === 0 || tailOf(samples) >= 47) expect(whole).toBe(samples)
+    }
+  })
+
+  it.each([[5, 0], [15, 0], [25, 36], [57, 36], [300, 0]])("of %i whole seconds is %i samples short", (sec, short) => {
+    expect(sec * 44_100 - wholeMp3Samples(sec * 44_100)).toBe(short)
+  })
+
+  it("is never under a model's minimum", () => {
+    for (const { minSeconds } of Object.values(LIP_SYNC_AUDIO_RATES)) expect(wholeMp3Samples(minSeconds * 44_100)).toBe(minSeconds * 44_100)
+  })
+
+  it("audio of a few samples is left alone", () => {
+    expect(wholeMp3Samples(1)).toBe(1)
+  })
 })
 
 describe("an honest file runs, billed as reserved, and the model gets OUR encode", () => {
@@ -552,8 +579,8 @@ describe("a bucketed model's audio — the same path", () => {
     /** By default on a model with a price row for 15 s and none below: every length here is held at it. */
     const bucketFor = (padAudioToSec: number, held: number, provider = "lipsync-2-pro") =>
       prepareLipSyncAudio(URL_, lipSyncAudioPricingOf(provider)!, provider, held, padAudioToSec)
-    /** The clip's length in the audio's own samples. */
-    const samples = (sec: number) => Math.floor(sec * 44_100)
+    /** The clip's length in the audio's own samples, as our MP3 plays it. */
+    const samples = (sec: number) => wholeMp3Samples(Math.floor(sec * 44_100))
 
     it("a line shorter than its clip is followed by silence up to the clip's length, and billed for what is sent", async () => {
       const target = samples(5.041667) / 44_100
@@ -562,6 +589,17 @@ describe("a bucketed model's audio — the same path", () => {
       const prepared = await bucketFor(5.041667, 15)
       expect(prepared).toMatchObject({ measuredSec: 2.3, padded: true, trimmed: false, billedSeconds: 15, sentSamples: samples(5.041667) })
       expect(audioChain(state.ffmpegArgs[0]!)).toBe(`apad=whole_dur=${target},${mp3ChainTail()}`)
+    })
+
+    it("a line one sample short of such a clip is cut to the length our MP3 plays exactly, not padded past it", async () => {
+      const clip = Math.floor(5.041667 * 44_100)
+      const target = samples(5.041667)
+      expect(target).toBe(clip - 1)
+      serve({ bytes: 100_000 })
+      state.measures = [target / 44_100, target / 44_100]
+      expect(await bucketFor(5.041667, 15)).toMatchObject({ padded: true, sentSamples: target })
+      expect(audioChain(state.ffmpegArgs[0]!)).toMatch(/atrim=duration=/)
+      expect(audioChain(state.ffmpegArgs[0]!)).not.toContain("apad")
     })
 
     it("never past what the run was held for: a clip a hair past a held second is heard out to that second", async () => {
