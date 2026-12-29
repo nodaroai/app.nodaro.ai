@@ -6159,6 +6159,7 @@ function buildPayloadOf(
           resolvedInputs.prompt || resolveRefs(data.prompt as string | undefined, refMap),
           readPromptAffixes(data), refMap) || "",
         lyrics: resolveRefs(data.lyrics as string | undefined, refMap),
+        audioStyleWords: audioStyleWords(node.id, buildCtx),
         persona: resolvePersona(resolvedInputs, data),
         throwOnEmpty: false,
       })

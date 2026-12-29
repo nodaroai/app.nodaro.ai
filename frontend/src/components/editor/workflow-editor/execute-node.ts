@@ -3267,7 +3267,8 @@ function executeNodeCore(
     setUserPromptTemplate((typeof sxData.prompt === "string" ? sxData.prompt.trim() : "") || undefined);
     return runSwitchXGeneration(node.id, sourceVideoUrl, ctx, {
       alphaMode: sxData.alphaMode ?? "auto",
-      referenceImageUrl: upstreamRef ?? sxData.referenceImageUrl,
+      // A picture on an input that names no place for it is the reference where nothing is wired to Reference.
+      referenceImageUrl: upstreamRef ?? inputs.imageUrl ?? sxData.referenceImageUrl,
       prompt: prompt || undefined,
       maskUrl: inputs.maskUrl ?? sxData.maskUrl,
       alphaKeyframeIndex: sxData.alphaKeyframeIndex,
@@ -4861,7 +4862,8 @@ function executeNodeCore(
           ...(d.maxMode === true ? { maxMode: true } : {}),
           audioId,
           defaultParamFlag: d.defaultParamFlag ?? true,
-          prompt: applyPromptAffixes(d.prompt?.trim(), readPromptAffixes(d), refMap) || undefined,
+          // Wired words come before the typed ones, as in the server's payload builder.
+          prompt: applyPromptAffixes(inputs.prompt || d.prompt?.trim(), readPromptAffixes(d), refMap) || undefined,
           model: d.model || undefined,
           style: d.style || undefined,
           title: d.title || undefined,
