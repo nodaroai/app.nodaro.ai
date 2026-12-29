@@ -24,7 +24,7 @@ import type { EstimateGraphNode } from "./apply-edl-estimate"
 import type { FanOutGraphEdge } from "./clip-fan-out"
 import { drivingLinkMedium } from "./driving-item"
 import { nodesOf, oncePerGraph, wiresInto } from "./graph-index"
-import { mentionsIn } from "./known-prompt-mentions"
+import { mentionsRead } from "./known-prompt-mentions"
 import { outputMedium } from "./output-medium"
 import { promptWiresLeftOut } from "./prompt-wires"
 import { savedListRows } from "./saved-string-list"
@@ -274,13 +274,15 @@ export function wiredImageCount(node: EstimateGraphNode, graph: WiredImageGraph)
 const ENTITIES: ReadonlySet<string> = new Set(["character", "location", "object", "creature"])
 /** The most different prompts of one node's runs that are counted one by one. */
 const PROMPTS_COUNTED_AT_MOST = 200
+/** The most characters that are scanned for what the prompts of one node's runs mention. */
+const SCANNED_AT_MOST = 5_000_000
 
 /**
  * How the runs of an image node differ in the pictures they send, for
  * `RunCounter.groups`: each row's prompt may mention others of a character or a
  * place. Undefined where no such thing is wired to the node, whose runs all send
  * as many. `rowOf` gives the row to count a run by, none for one that is counted as
- * the run with the most.
+ * the run with the most: also each run past what is read of them.
  */
 export function picturesByRow(node: EstimateGraphNode, graph: WiredImageGraph, valueOnWire: (wire: FanOutGraphEdge, row: number) => string | undefined): { readonly alike: (row: number | undefined) => string; readonly rowOf: (row: number | undefined) => number | undefined } | undefined {
   if (!IMAGE_NODES.has(node.type ?? "")) return undefined
@@ -291,9 +293,28 @@ export function picturesByRow(node: EstimateGraphNode, graph: WiredImageGraph, v
   // The wires a prompt may be read from: those into the node, and into a Text wired to it.
   const wires = sources.flatMap(({ wire, source }) => (source?.type === "text-prompt" ? [wire, ...into(source.id)] : [wire]))
   const counted = new Map<string, string>()
+  let scanned = 0
+  /** A number for all texts that mention the same: a row is told by them, however long they are. */
+  const saying = new Map<string, number>()
+  const readOf = (value: string | undefined): string | undefined => {
+    if (!hasText(value)) return ""
+    // Nothing new is scanned once no further prompt is counted.
+    const read = mentionsRead(graph.nodes, value, counted.size >= PROMPTS_COUNTED_AT_MOST ? 0 : SCANNED_AT_MOST - scanned)
+    if (!read) return undefined
+    scanned += read.scanned
+    const place = saying.get(read.mentions) ?? saying.size
+    saying.set(read.mentions, place)
+    return String(place)
+  }
   const alike = (row: number | undefined): string => {
     if (row === undefined) return ""
-    const said = wires.map((wire) => valueOnWire(wire, row) ?? "").map((value) => `${hasText(value)} ${mentionsIn(value)}`).join("\0")
+    const parts: string[] = []
+    for (const wire of wires) {
+      const part = readOf(valueOnWire(wire, row))
+      if (part === undefined) return ""
+      parts.push(part)
+    }
+    const said = parts.join(" ")
     const known = counted.get(said)
     if (known !== undefined) return known
     if (counted.size >= PROMPTS_COUNTED_AT_MOST) return ""

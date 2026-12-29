@@ -67,22 +67,19 @@ describe.each([
 })
 
 describe("the creator's pictures on imageReferences, of a model that starts from a picture for less than from text", () => {
-  // While the pictures are more they run the video, each one what its run starts from. Once the prompts are as many
-  // those do, and a picture is a reference beside its prompt, which this model charges as it does one from text.
+  // A picture on Image References is one in every run, whichever list is the longer: the video renders from its words, which
+  // this model charges as one from text. (They were once quoted, and run, as start frames while they were the longer list.)
   const [fromPicture, fromText] = [STATIC_CREDIT_COSTS["bytedance-pro:5s:480p"]!, STATIC_CREDIT_COSTS["bytedance-pro:5s:720p"]!]
-  /** What each of `items` further prompts adds when they bring the prompts level with the pictures. */
-  const level = (count: number, items: number) => Math.ceil((count * (fromText - fromPicture)) / items)
 
   it.each<readonly [creators: number, saved: number, from: number, perItem: number, maxItems: number | undefined]>([
-    [2, 1, 2 * fromPicture, level(2, 1), undefined],
+    [2, 1, 2 * fromText, fromText, undefined],
     [2, 2, 2 * fromText, fromText, undefined],
-    [5, 1, 5 * fromPicture, fromText, undefined],
-    [5, 3, 5 * fromPicture, level(5, 2), undefined],
-    [5, 4, 5 * fromPicture, level(5, 1), undefined],
+    [5, 1, 5 * fromText, fromText, undefined],
+    [5, 3, 5 * fromText, fromText, undefined],
     [5, 5, 5 * fromText, fromText, undefined],
-    // The page takes as many prompts as there are pictures, and then none to get there.
-    [5, 2, 5 * fromPicture, level(5, 3), 5],
-    [5, 2, 5 * fromPicture, 0, 4],
+    // The page takes no more prompts than there are pictures: none of them runs the video again.
+    [5, 2, 5 * fromText, 0, 5],
+    [5, 2, 5 * fromText, 0, 4],
   ])("%i pictures and %i saved prompts", async (creators, saved, from, perItem, maxItems) => {
     for (const [, wiresOf] of ORDERS) {
       const wires = wiresOf("imageReferences")
@@ -101,31 +98,62 @@ describe("where a video's runs change before the user's prompts are the longest 
   it("a list with blank rows gives way to as many prompts as it has pictures and one more", async () => {
     // Three pictures in five rows, and two saved prompts: the fourth prompt runs beside a row with no picture in it.
     const graph = (count: number) => [pictures(5, [2, 4]), prompts(count), video("bytedance-pro")]
-    // A blank row makes no run, so three pictures are three; and the one from text prices them all. Of as many prompts
-    // the list that is wired first runs the video, so there the third prompt does it already, and shares it with none.
-    const steps = [Math.ceil((4 * fromText - 3 * fromPicture) / 2), 3 * fromText - 3 * fromPicture]
-    for (const [i, [, wiresOf]] of ORDERS.entries()) {
+    // A blank row makes no run while the pictures run the video, so three pictures are three. A further prompt may be on
+    // either kind of row, so it counts as one from text; only those that are pay for it, not every run of the node.
+    for (const [, wiresOf] of ORDERS) {
       const wires = wiresOf("startFrame")
       const { from, perItem, upTo, mostPerItem } = await listed(graph(2), wires)
-      expect({ from, perItem, upTo, mostPerItem }).toEqual({ from: 3 * fromPicture, perItem: steps[i], upTo: from, mostPerItem: perItem })
+      expect({ from, perItem, upTo, mostPerItem }).toEqual({ from: 3 * fromPicture, perItem: fromText, upTo: from, mostPerItem: perItem })
       expect([charged(graph(2), wires), charged(graph(4), wires)]).toEqual([from, 3 * fromPicture + fromText])
       for (let count = 2; count <= 10; count++) expect(from + (count - 2) * perItem, `${count} entered`).toBeGreaterThanOrEqual(charged(graph(count), wires))
     }
   })
 
-  it("a component's picture input matters once its caller wires in as many prompts as the creator has pictures", async () => {
-    // Until then each of the two pictures runs the video as its start frame, with the input or without it. From then on
-    // they are references beside the prompts, and only a picture given to the input is a start frame.
+  it("a component's picture input is the start frame of every run, beside pictures that are references", async () => {
+    // Without the input a run has references alone, which this model charges as one from text.
     const graph = (count: number, given = true) => [pictures(2), prompts(count), { id: "port", type: "upload-image", data: given ? { url: PIC } : {} }, video("bytedance-pro")]
     for (const [, wiresOf] of ORDERS) {
       const wires = [...wiresOf("imageReferences"), { source: "port", target: "v", sourceHandle: "image", targetHandle: "startFrame" }]
       const { from, perItem, upTo, mostPerItem } = await listed(graph(1, false), wires, "component", ["prompts"], ["port"])
-      expect({ from, perItem, upTo, mostPerItem }).toEqual({ from: 2 * fromPicture, perItem: fromPicture, upTo: from, mostPerItem: 2 * (fromText - fromPicture) })
+      expect({ from, perItem, upTo, mostPerItem }).toEqual({ from: 2 * fromPicture, perItem: fromPicture, upTo: 2 * fromText, mostPerItem: fromText })
       for (let count = 1; count <= 10; count++) {
         expect(from + (count - 1) * perItem, `${count} wired in, with the picture`).toBeGreaterThanOrEqual(charged(graph(count), wires))
         expect(upTo + (count - 1) * mostPerItem, `${count} wired in, without it`).toBeGreaterThanOrEqual(charged(graph(count, false), wires))
       }
     }
+  })
+})
+
+describe("a further item counts as the dearest run it may add, whichever row of the lists beside it is next", () => {
+  const [fromPicture, fromText] = [STATIC_CREDIT_COSTS["bytedance-pro:5s:480p"]!, STATIC_CREDIT_COSTS["bytedance-pro:5s:720p"]!]
+
+  it("four prompts beside three pictures and a blank row", async () => {
+    const graph = (count: number) => [pictures(4, [3]), prompts(count), video("bytedance-pro")]
+    for (const [, wiresOf] of ORDERS) {
+      const wires = wiresOf("startFrame")
+      const { from, perItem, upTo, mostPerItem } = await listed(graph(4), wires)
+      expect({ from, perItem, upTo, mostPerItem }).toEqual({ from: 3 * fromPicture + fromText, perItem: fromText, upTo: from, mostPerItem: perItem })
+      expect(charged(graph(4), wires)).toBe(from)
+      for (let count = 5; count <= 9; count++) expect(from + (count - 4) * perItem, `${count} entered`).toBeGreaterThanOrEqual(charged(graph(count), wires))
+    }
+  })
+
+  it("two lists of the creator's, whose blank rows only meet far down", async () => {
+    // A video from text and at its longest: the third row of one list beside the fourth of the other.
+    const lengths: SimpleNode = { id: "lengths", type: "list", data: { columns: [{ id: "d", handleId: "d", name: "Seconds" }], rows: [["5"], ["5"], ["5"], ["10"]] } }
+    const graph = (count: number) => [pictures(3, [2]), lengths, prompts(count), video("bytedance-pro")]
+    const wires: DrawnWire[] = [...ORDERS[0][1]("startFrame"), { source: "lengths", target: "v", sourceHandle: "d", targetHandle: "field-duration" }]
+    const { from, perItem } = await listed(graph(5), wires)
+    for (let count = 5; count <= 20; count++) expect(from + (count - 5) * perItem, `${count} entered`).toBeGreaterThanOrEqual(charged(graph(count), wires))
+  })
+
+  it("a cell that the creator left blank in a List their user fills is a picture in the listing's from", async () => {
+    // The user fills both columns; a listing from the creator's blank would name a price no filled List costs.
+    const theirs: SimpleNode = { id: "theirs", type: "list", data: { columns: [{ id: "q", handleId: "q", name: "Picture", type: "image-url" }, { id: "p", handleId: "p", name: "Prompt" }], rows: [[PIC, "one"], ["", "two"], [PIC, "three"]] } }
+    const wires: DrawnWire[] = [{ source: "theirs", target: "v", sourceHandle: "q", targetHandle: "startFrame" }, { source: "theirs", target: "v", sourceHandle: "p", targetHandle: "prompt" }]
+    const { from, upTo } = await listed([theirs, video("bytedance-pro")], wires, "app", ["theirs"])
+    expect(from).toBe(3 * fromPicture)
+    expect(upTo).toBeGreaterThanOrEqual(charged([theirs, video("bytedance-pro")], wires))
   })
 })
 

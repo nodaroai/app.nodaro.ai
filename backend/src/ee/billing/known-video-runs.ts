@@ -54,8 +54,8 @@ export function isPromptFilledIn({ data }: SimpleNode, edges: readonly SimpleEdg
 
 /** The most rows that are read one by one. */
 const RUNS_READ_AT_MOST = 1_000
-/** The most characters composed for a video, its runs together: past them its prompts are not known. */
-const COMPOSED_AT_MOST = 500_000
+/** The most characters put together for a video, its runs together: past them no further run is read. */
+const COMPOSED_AT_MOST = 2_000_000
 
 /**
  * What the run on a row sends, or the only run; undefined for one that is not read.
@@ -81,20 +81,22 @@ export function knownVideoRuns(video: SimpleNode, graph: RunGraph, addedBy: ((me
   let composed = 0
   const promptOf = (inputs: ResolvedInputs, row: number | undefined): string => {
     const refMap = buildNodeRefMap(video.id, { nodes, edges, nodeStates }, undefined, row)
+    for (const text of refMap.values()) composed += text.length
     const wired = inputs.prompt && resolveNodeRefs(inputs.prompt, refMap)
     return computeNodePrompt(video.type, video.data, { override: inputs.overridePrompt, wired, refMap, appendWired: true }) ?? ""
   }
   const sentBy = (inputs: ResolvedInputs, row: number | undefined): SentPictures | undefined => {
     const { startFrameUrl, endFrameUrl } = framesOfVideoRun({ start: inputs.startFrameUrl, end: inputs.endFrameUrl, main: inputs.imageUrl, provider: video.data.provider as string | undefined })
-    const prompt = addedBy && composed <= COMPOSED_AT_MOST ? promptOf(inputs, row) : ""
+    composed += (inputs.prompt?.length ?? 0) + (inputs.overridePrompt?.length ?? 0)
+    const prompt = addedBy ? promptOf(inputs, row) : ""
     composed += prompt.length
-    if (addedBy && composed > COMPOSED_AT_MOST) return undefined
     const wired = picturesInHandOrder(video, String(video.data.provider), { nodes, edges, nodeStates }, inputs.wiredPictures) ?? inputs.referenceImageUrls
     // An added picture counts the same where it takes the place of a start frame.
     const { references } = withAddedPictures({ startFrame: undefined, references: wired }, addedBy?.(mentionsIn(prompt)) ?? [], false)
     return { startFrame: startFrameUrl !== undefined, endFrame: endFrameUrl !== undefined, pictures: references?.length ?? 0 }
   }
   return (row) => {
+    if (composed > COMPOSED_AT_MOST) return undefined
     if (!plan) return sentBy(resolveNodeInputs(video, edges, nodeStates, nodes), undefined)
     const run = runOn.get(row)
     return run === undefined ? undefined : sentBy(resolveFanOutIterationInputs(video, plan, run, edges, nodeStates, nodes), row)

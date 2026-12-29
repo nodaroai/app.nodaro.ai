@@ -99,6 +99,13 @@ interface GraphTexts {
 }
 const textsOf = oncePerGraph((_: readonly EstimateGraphNode[]): GraphTexts => ({ texts: new Map(), columns: new Map() }))
 
+/** What a text of a graph mentions, each text scanned once for all who ask. Undefined, with nothing scanned, for a new one longer than `atMost`. */
+export function mentionsRead(nodes: readonly EstimateGraphNode[], text: string, atMost: number): { readonly mentions: string; readonly scanned: number } | undefined {
+  const known = textsOf(nodes).texts.get(text)
+  if (known) return { mentions: known.mentions, scanned: 0 }
+  return text.length > atMost ? undefined : { mentions: readerOf(nodes).said(text).mentions, scanned: text.length }
+}
+
 function readerOf(nodes: readonly EstimateGraphNode[]) {
   const known = textsOf(nodes)
   return {

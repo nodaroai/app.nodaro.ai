@@ -13,6 +13,7 @@ vi.mock("../../../lib/config.js", async (importOriginal) => ({
   hasCredits: () => false,
 }))
 
+import { scaledTimeout } from "../../../../../tools/vitest/ci-limits.mjs"
 import { exposedListNodeIds, exposedMediaNodeIds } from "../../../lib/exposed-text-caps.js"
 import type { SimpleNode } from "../../../services/workflow-engine/types.js"
 import { CreditsService, estimateWorkflowListingRange, STATIC_CREDIT_COSTS, type EstimateEdge, type EstimateNode } from "../credits.js"
@@ -156,7 +157,9 @@ const RUNS: readonly Case[] = [
   ["a List of three pictures beside four, each one reference of its run", [...uploads(4), shots("l", 3), video()], [...onReferences(uploads(4)), wire("l", "q")], [120, 120, 120]],
   ["the same on an older node", [...uploads(4), shots("l", 3), video({}, "image-to-video")], [...uploads(4).map(({ id }) => wire(id, "image", "references")), wire("l", "q", "references")], [120, 120, 120]],
   ["every still of a 3D render", [...uploads(2), render, video()], [...onReferences(uploads(2)), wire("render", "stills")], [130]],
-  ["the same on the start frame, which takes no set", [...uploads(2), render, video()], [...onReferences(uploads(2)), wire("render", "stills", "startFrame")], [130]],
+  ["the same beside five, in an order set by hand", [...five, render, video({ referenceImageOrder: ["render"] })], [...onReferences(five), wire("render", "stills")], [160]],
+  ["four panels of a Reference Sheet beside five, which are the sheet's one picture in an order set by hand", [...five, sheet, video({ referenceImageOrder: ["sheet"] })], [...onReferences(five), wire("sheet", "panels")], [130]],
+  ["every still of a 3D render on the start frame, which takes no set", [...uploads(2), render, video()], [...onReferences(uploads(2)), wire("render", "stills", "startFrame")], [130]],
   ["the last picture of a script's scenes, picked on its wire", [...uploads(4), kira, script(["@kira:1:smile waves", "scene0"], ["a fox"], ["a hare", "scene2"]), video()], [...onReferences(uploads(4)), wire("kira", "characterRef"), on(wire("script", "images", "prompt"), { outputMode: "last" })], [130]],
   ["all the prompts of a script that runs nothing itself", [kira, script(["@kira:1:smile waves", "scene0"], ["@kira:1:angry waves"]), shots("l", 3), video()], [wire("kira", "characterRef"), wire("script", "images", "prompt"), wire("l", "q")], [120, 120, 120]],
   ["the first scene of one, picked on its wire: its picture, and none of the words of the other", [...five, kira, script(["a fox", "scene0"], ["@kira:1:smile, then @kira:1:angry"]), video()], [...kirasWires, on(wire("script", "images", "prompt"), { rangeTo: "1" })], [140]],
@@ -227,8 +230,8 @@ describe("MiniMax H3 with more pictures than it takes for free", () => {
       const wires = [...onReferences(five), wire("made", "image", "q_in", "l"), wire("l", "q")]
       expect(inWholeRun([...five, made(), filled, adding], wires)).toBe(140)
       expect(estimated([...five, made(), filled, adding], wires)).toBe(130)
-      // Put in order by hand, one picture is sent for each node, and a List shows none.
-      expect(inWholeRun([...five, made(), filled, video({ referenceImageOrder: ["up1"] })], wires)).toBe(120)
+      // Put in order by hand, a run sends every picture that is wired, the row's of a List too.
+      expect(inWholeRun([...five, made(), filled, video({ referenceImageOrder: ["up1"] })], wires)).toBe(130)
     })
 
     it("of a place, one picture on both of its outputs beside the one it holds", () => {
@@ -272,11 +275,11 @@ describe("MiniMax H3 with more pictures than it takes for free", () => {
       expect(await listedVideo(nodes, wires, ["l"])).toBe(260)
     })
 
-    it("of each still a 3D render holds, and none of them in an order set by hand", () => {
+    it("of each still a 3D render holds, in an order set by hand too", () => {
       const wires = [...onReferences(uploads(2)), wire("render", "stills")]
       expect(inWholeRun([...uploads(2), render, video({ extraRefs: [{ id: "x", url: link("still0") }] })], wires)).toBe(140)
       expect(estimated([...uploads(2), render, video({ extraRefs: [{ id: "x", url: link("still0") }] })], wires)).toBe(130)
-      expect(inWholeRun([...five, render, video({ referenceImageOrder: ["render"] })], [...onReferences(five), wire("render", "stills")])).toBe(120)
+      expect(inWholeRun([...five, render, video({ referenceImageOrder: ["render"] })], [...onReferences(five), wire("render", "stills")])).toBe(160)
     })
 
     it("of a 3D render still to be made, whose stills nobody can count yet: one", () => {
@@ -350,6 +353,17 @@ describe("MiniMax H3 with more pictures than it takes for free", () => {
     const filled = video({ fieldMappings: { prompt: { sourceNodeId: "t" } } })
     expect(estimated([...withKira, text("t", { text: "@kira:1:smile waves" }), filled], kirasWires)).toBe(140)
     expect(estimated([...withKira, text("t", { text: "a hare" }), filled], kirasWires)).toBe(130)
+  })
+
+  it("rows past what is read of them count as many pictures as a run may send at most", () => {
+    // Every row has a long prompt of its own that mentions no one: a few hundred are read, and the rest cost no less than any.
+    const long = "a quiet street, ".repeat(1_250)
+    const graph = (rows: number) => [...withKira, takes("l", ...count(rows).map((i): readonly [string] => [`${long} ${i}`])), video()]
+    const intoPrompt = [...kirasWires, wire("l", "p", "prompt")]
+    expect(estimated(graph(20), intoPrompt)).toBe(20 * 130)
+    const started = performance.now()
+    expect(estimated(graph(3_000), intoPrompt)).toBeGreaterThanOrEqual(3_000 * 130)
+    expect(performance.now() - started).toBeLessThan(scaledTimeout(3_000))
   })
 
   it("texts of any length are read in time that grows with their length, and count what they mention", () => {

@@ -21,18 +21,18 @@
  */
 import { isFanOutUrlItem, referenceModalityForHandle } from "@nodaro/shared/workflow"
 import { ENTITY_IMAGE_HANDLE_TYPES } from "@nodaro/shared/entities"
-import { knownPromptMentions, mostPicturesSent, promptWiresLeftOut, type FanOutGraphEdge, type RunCounter, type VideoRuns } from "@nodaro/render-rules"
+import { drawnSourceId, knownPromptMentions, mostPicturesSent, promptWiresLeftOut, type FanOutGraphEdge, type RunCounter, type VideoRuns } from "@nodaro/render-rules"
 import { isSourceNode, runsInALevel } from "../../services/workflow-engine/execution-graph.js"
 import { heldOutputOf } from "../../services/workflow-engine/output-extractor.js"
 import { seededFromSavedData } from "../../services/workflow-engine/saved-data.js"
-import type { NodeExecutionState, SimpleEdge, SimpleNode } from "../../services/workflow-engine/types.js"
+import type { SimpleEdge, SimpleNode } from "../../services/workflow-engine/types.js"
 import { picturesInHandOrder, resolveVideoPromptMentions } from "../../services/workflow-engine/video-reference-pictures.js"
 import { valuesOnWire } from "../../services/workflow-engine/wire-in-run.js"
 import { wireGraph, type WireGraph } from "../../services/workflow-engine/wire-lists.js"
 import { expandWiredCharacterRefs, readExtraRefs, readStringArray } from "../../services/workflow-engine/wired-character-refs.js"
 import type { EstimateEdge, EstimateNode } from "./credits.js"
 import { knownVideoRuns, type SentPictures } from "./known-video-runs.js"
-import { handsOnWords, namesNoPlace, runGraph, simpleNode, wiresInto, type RunGraph, type StillToCome, type VideoWire } from "./known-video-wires.js"
+import { namesNoPlace, runGraph, simpleNode, wiresInto, type RunGraph, type StillToCome, type VideoWire } from "./known-video-wires.js"
 import { MINIMAX_H3_FREE_INPUT_IMAGES, MINIMAX_H3_ID } from "./minimax-h3-price.js"
 
 /** The run a price is asked for. */
@@ -76,16 +76,20 @@ function nameOf({ id, type }: SimpleNode, edge?: Pick<SimpleEdge, "sourceHandle"
 
 /** The most items of one wire that are told apart: the model takes fewer pictures by far. */
 const ITEMS_NAMED_AT_MOST = 100
+/** The most items that are read off the wires of a video, for its runs together: each past them counts as another picture. */
+const ITEMS_READ_AT_MOST = 200_000
 
 /**
  * The pictures a wire brings the run on `row` of the lists, or the only run: none of a list that is blank in that row, all
- * that a set, a Group or a Bundle hands on together, and by their names those that have no address yet.
+ * that a set, a Group or a Bundle hands on together, and by their names those that have no address yet. `read` counts the items looked at.
  */
-function picturesOn({ edge, drawn, source, toCome, pictureSet }: VideoWire, row: number | undefined, { valueOnWire, itemsOnWire }: PricedRun["wires"], held: WireGraph): readonly string[] {
+function picturesOn({ edge, drawn, source, toCome, pictureSet }: VideoWire, row: number | undefined, { valueOnWire, itemsOnWire }: PricedRun["wires"], held: WireGraph, read: { items: number }): readonly string[] {
   const inRow = row === undefined ? undefined : valueOnWire(drawn, row)
   if (inRow !== undefined) return inRow === "" ? [] : [inRow]
   if (!toCome && pictureSet.length > 0) return pictureSet
-  const known = toCome ? [] : valuesOnWire(edge, held, row).filter(isFanOutUrlItem)
+  const values = toCome || read.items >= ITEMS_READ_AT_MOST ? [] : valuesOnWire(edge, held, row)
+  read.items += 1 + values.length
+  const known = values.filter(isFanOutUrlItem)
   const count = Math.min(ITEMS_NAMED_AT_MOST, Math.max(1, pictureSet.length, itemsOnWire(drawn)))
   if (known.length >= count) return known
   const name = nameOf(source, edge)
@@ -111,6 +115,8 @@ function mostSent(video: SimpleNode, wires: readonly VideoWire[], { itemsOnWire 
 
 /** The most prompts that are counted one by one for a run whose prompt is not known: past them, all they may mention stands in one. */
 const PROMPTS_COUNTED_AT_MOST = 200
+/** The most characters of what its prompts may mention that are read for a video, its runs together. */
+const MENTIONS_READ_AT_MOST = 2_000_000
 
 /** The references by themselves: an added picture counts the same where it takes the place of a start frame. */
 const withoutFrames = (references: string[]) => ({ startFrame: undefined, references })
@@ -166,22 +172,28 @@ function wiredPictures(video: SimpleNode, wires: readonly VideoWire[], graph: Ru
     else starts.push(wire)
   }
 
-  // The one picture each node shows. A List shows none of its own, nor does a node that writes, and a 3D render its clip.
-  const showsNone = (source: SimpleNode) => source.type === "list" || source.type === "pro-3d-render" || handsOnWords(source, undefined)
-  const shownBy = ({ source, toCome }: VideoWire): NodeExecutionState =>
-    toCome ? { status: "completed", output: showsNone(source) ? {} : { imageUrl: nameOf(source) } } : seededFromSavedData(heldOutputOf(source))
-  const inHandOrder = picturesInHandOrder(video, MINIMAX_H3_ID, {
-    nodes: sourcesOf(wires), edges: wires.map(({ edge }) => edge), nodeStates: Object.fromEntries(wires.map((wire) => [wire.source.id, shownBy(wire)])),
-  })
-  const bring = (frames: readonly VideoWire[], row: number | undefined) => frames.some((wire) => picturesOn(wire, row, run.wires, held).length > 0)
+  const read = { items: 0 }
+  const bring = (frames: readonly VideoWire[], row: number | undefined) => frames.some((wire) => picturesOn(wire, row, run.wires, held, read).length > 0)
   // Text to Video sends no frame.
   const sendsFrames = video.type !== "text-to-video"
   const onNode = video.type === "image-to-video" && Boolean(video.data.imageUrl)
-  return (row: number | undefined) => ({
-    startFrame: sendsFrames && (onNode || bring(starts, row)),
-    endFrame: sendsFrames && bring(ends, row),
-    references: inHandOrder ?? references.flatMap((wire) => picturesOn(wire, row, run.wires, held)),
-  })
+  /** The one picture a Reference Sheet shows, which stands for its panels in an order set by hand. */
+  const shownBy = ({ edge, source, toCome }: VideoWire) =>
+    source.type !== "reference-sheet" || edge.sourceHandle !== "panels" ? undefined : toCome ? nameOf(source) : heldOutputOf(source)?.imageUrl
+  const broughtOn = (wire: VideoWire, row: number | undefined) => {
+    const { edge: { id, targetHandle = null }, edge } = wire
+    const shown = shownBy(wire)
+    return picturesOn(wire, row, run.wires, held, read).map((url) => ({ wireId: id, sourceId: drawnSourceId(edge), targetHandle, url, ...(shown && { shown }) }))
+  }
+  return (row: number | undefined) => {
+    const wired = references.flatMap((wire) => broughtOn(wire, row))
+    const onFrames = sendsFrames ? [] : [...starts, ...ends].flatMap((wire) => broughtOn(wire, row))
+    return {
+      startFrame: sendsFrames && (onNode || bring(starts, row)),
+      endFrame: sendsFrames && bring(ends, row),
+      references: picturesInHandOrder(video, MINIMAX_H3_ID, undefined, [...wired, ...onFrames]) ?? wired.map(({ url }) => url),
+    }
+  }
 }
 
 /** The pictures the runs of a video send, by the row each is on. */
@@ -202,13 +214,16 @@ function picturesSent(video: SimpleNode, graph: RunGraph, run: PricedRun): Pictu
   const addedBy = addedPictures(video, wires)
   const known = knownVideoRuns(video, graph, addedBy)
   let broughtTo: ReturnType<typeof wiredPictures> | undefined
+  let mentionsLength = 0
   const on = (row: number | undefined): SentPictures => {
     const whole = known?.(row)
     if (whole) return whole
+    if (mentionsLength > MENTIONS_READ_AT_MOST) return atMost
     broughtTo ??= wiredPictures(video, wires, graph, run)
     const { references, ...frames } = broughtTo(row)
     const { valueOnWire } = run.wires
     const said = views.length > 0 ? knownPromptMentions(video, graph.nodes, graph.drawn, row === undefined ? undefined : (wire) => valueOnWire(wire, row)) : [""]
+    mentionsLength += said.reduce((sum, { length }) => sum + length, 0)
     const { references: sent } = mostPicturesSent(said.length > PROMPTS_COUNTED_AT_MOST ? [said.join("\n")] : said, views, addedBy)(withoutFrames(references), false)
     return { ...frames, pictures: sent?.length ?? 0 }
   }

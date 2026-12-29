@@ -5,9 +5,8 @@
  */
 import { namesTooManyToWrite, oncePerGraph, savedScenes, type FanOutGraphEdge } from "@nodaro/render-rules"
 import { pro3DRenderShotStills } from "@nodaro/shared/scene3d"
-import { listColumnMediaType } from "@nodaro/shared/video"
 import { selectListItems, type SelectorFields } from "@nodaro/shared/workflow"
-import { runsInALevel, TEXT_SOURCE_TYPES } from "../../services/workflow-engine/execution-graph.js"
+import { runsInALevel } from "../../services/workflow-engine/execution-graph.js"
 import { heldOutputOf, unitListPipItemsFor } from "../../services/workflow-engine/output-extractor.js"
 import { seededFromSavedData } from "../../services/workflow-engine/saved-data.js"
 import type { SimpleEdge, SimpleNode } from "../../services/workflow-engine/types.js"
@@ -84,10 +83,6 @@ export function wiresInto(video: SimpleNode, graph: RunGraph): VideoWire[] {
 const NO_PLACE: ReadonlySet<string> = new Set(["", "prompt", "assets"])
 /** Whether a wire lands on an input that names no place for what it brings, which goes by its kind then: words to the prompt. */
 export const namesNoPlace = ({ targetHandle }: SimpleEdge): boolean => NO_PLACE.has(targetHandle ?? "")
-
-/** Whether an output hands on words, on an input for pictures too. Of a List, any column but one of files. */
-export const handsOnWords = ({ type, data }: SimpleNode, pip: string | null | undefined): boolean =>
-  type === "list" ? listColumnMediaType(type, data, pip) === undefined : TEXT_SOURCE_TYPES.has(type)
 
 /** The pictures an output hands on as one set: a Reference Sheet's panels, a 3D render's stills, those of a script's scenes, the files of a list on a Bundle wire. */
 function pictureSetOf(source: SimpleNode, edge: SimpleEdge, toCome: boolean): readonly string[] {
