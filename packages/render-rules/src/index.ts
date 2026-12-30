@@ -1488,6 +1488,7 @@ export { stillVideoCredits, STILL_VIDEO_RATE } from "./still-video-charge.js"
 // The model an image node's run goes to and the pictures its price counts, as the server's estimate and the editor's quote them.
 export { estimatedImageRun, type EstimatedImageRun, type ImageRunGraph } from "./estimated-image-run"
 export { picturesByRow, wiredImageCount } from "./wired-images"
+export { longestTakes, showingTakes, takesByRow } from "./takes-by-row"
 export type { WiredImageGraph } from "./wired-entity-pictures"
 // What one output of a node hands on: a picture, a clip, a sound, words or data.
 export { ENTITY_PICTURE_TYPES, outputMedium } from "./output-medium"

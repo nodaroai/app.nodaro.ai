@@ -49,6 +49,8 @@ export interface RunGroup {
   readonly nodeType?: string
   /** The most pictures that a run of the group sends, one entry for each it may be: of a video whose model may charge a run by them (`mayPriceFramesWithReferences`). */
   readonly sent?: readonly VideoRunPictureCounts[]
+  /** By node, the place of the saved take that these runs get of it, where its takes are not equally long (`takesByRow`). */
+  readonly takes?: ReadonlyMap<string, number>
   /**
    * Set on the runs that cannot be told apart. Each costs no more than the dearest
    * of the node's other groups, those of 0 runs too, and of this one with any of

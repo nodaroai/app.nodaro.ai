@@ -168,7 +168,7 @@ import { ugcGraphVideos, ugcRunSetVideos, ugcVideoEstimate } from "./ugc-run-set
 import { UgcListingUnpricedError, UgcPartUnpricedError } from "./ugc-listing-unpriced.js"
 import { refuseListingAboveCreditLimit } from "../../lib/listing-price-limit.js"
 import { replaceAudioNodeCreditId } from "@nodaro/render-rules"
-import { pricesOfRuns, triesOfOneEstimate, type SettingsTries, walksOfOneEstimate, type PromptWalks, picturesByRow, withoutWires, type ValueInRun, AI_AVATAR_PLANNED_CLIP_SLACK_SEC, aiAvatarAudioSourceId, aiAvatarPlaysAudio, aiAvatarQuoteCreditId, EXTEND_VIDEO_DEFAULT_PROVIDER, LIP_SYNC_DEFAULT_PROVIDER, NEMOTRON_WIRE_READ_OPTIONS, lipSyncAudioSourceId, LIP_SYNC_AUDIO_WIRE_READ_OPTIONS, lipSyncRateQuoteSeconds, MEASURED_INPUT_PLANNED_CLIP_SLACK_SEC, type MeasuredInputStepType, RECORDING_SOURCE_TYPES, measuredWireLengthSec, type MeasuredWireLengthOptions, recordingLengthSec, bypassTeleports, withNamedHandles, keptLengthWire, expandUseCaseNodes, usecaseFanOutRefused, USE_CASE_FEE_STATIC_CREDITS, withUseCaseMembers, inlineEdlMinutes, LENGTH_PRICED_UTILITY_TYPES, trimVideoCutsFixedWindow, nodeProviders, nodeRepeats, oncePerGraph, providersOfRun, renderFinalRunSet, resolveApplyEdlEstimateLength, runWireFps, runWireLengthSec, videoDepthClipSec, videoMaskClipSec, videoSfxClipSec, maskCompositeLeadSec, videoOverlayBaseSec, videoOverlayQuotesVideo, resolveApplyEdlEstimateMinutes, resolveEditPlanEpisodeSec, resolveEditPlanEstimateDurationSec, resolveGraphOrigin, mediaLengthSecOf, withoutMediaLength, withoutMediaShape, renderEstimateCreditId, speakerViewPriceTier, type SpeakerViewWireSettings, SPEAKER_FRAMES_CEILING_BLOCKS, SPEAKER_FRAMES_CREDIT_ID, SPEAKER_FRAMES_CREDITS_PER_BLOCK, speakerFramesEstimateBlocks, ugcChains, ugcFiguresPerNode, ugcSumPerNode, type UgcEstimateInput, dubbingQuotedMinutes, dubbingSourceHandle, DUBBING_MAX_SPAN_MINUTES, TOPAZ_VIDEO_UNIT_CREDIT_ID, topazVideoQuoteUnits, topazWiredSource, type UseCaseViewerFlags, forwardedVideoLengthSec, nodaroImageUpscaleCreditId, nodaroVideoUpscaleCreditId, nodaroVideoUpscaleEstimateUnits, nodaroVideoUpscaleRefusesLength, nodaroVideoUpscaleTierOf, nodaroVideoUpscaleModeCreditId, nodaroVideoUpscaleModeEstimateUnits, nodaroVideoUpscaleModeTierOf, nodaroVideoUpscaleDecidedMode, topazRheaCreditId, topazRheaEstimateUnits, topazRheaTargetOf, extendSourceEstimateSec, geminiOmniExtendEstimateSource, geminiOmniExtendResolution, isGeminiOmniExtendProvider, isSeedanceExtendPricedBySecondsSent, seedanceExtend4kSourceProblem, seedanceExtendPrice, seedanceExtendRateCreditId, SEEDANCE_EXTEND_SENT_PRICED_PROVIDER, measuringStepReadOptions, measuredInputStepId, type MeasuringStepId, type VideoUtilityStepType, appListItemLimit, generateVideoQuoteLane, withSettingsWired as withWiredSettings, type GraphRuns, type RunGroup, type UseCaseChain, type VideoRunStart, quotesFramesWithReferences } from "@nodaro/render-rules"
+import { pricesOfRuns, triesOfOneEstimate, type SettingsTries, walksOfOneEstimate, type PromptWalks, picturesByRow, longestTakes, showingTakes, takesByRow, withoutWires, type ValueInRun, AI_AVATAR_PLANNED_CLIP_SLACK_SEC, aiAvatarAudioSourceId, aiAvatarPlaysAudio, aiAvatarQuoteCreditId, EXTEND_VIDEO_DEFAULT_PROVIDER, LIP_SYNC_DEFAULT_PROVIDER, NEMOTRON_WIRE_READ_OPTIONS, lipSyncAudioSourceId, LIP_SYNC_AUDIO_WIRE_READ_OPTIONS, lipSyncRateQuoteSeconds, MEASURED_INPUT_PLANNED_CLIP_SLACK_SEC, type MeasuredInputStepType, RECORDING_SOURCE_TYPES, measuredWireLengthSec, type MeasuredWireLengthOptions, recordingLengthSec, bypassTeleports, withNamedHandles, keptLengthWire, expandUseCaseNodes, usecaseFanOutRefused, USE_CASE_FEE_STATIC_CREDITS, withUseCaseMembers, inlineEdlMinutes, LENGTH_PRICED_UTILITY_TYPES, trimVideoCutsFixedWindow, nodeProviders, nodeRepeats, oncePerGraph, providersOfRun, renderFinalRunSet, resolveApplyEdlEstimateLength, runWireFps, runWireLengthSec, videoDepthClipSec, videoMaskClipSec, videoSfxClipSec, maskCompositeLeadSec, videoOverlayBaseSec, videoOverlayQuotesVideo, resolveApplyEdlEstimateMinutes, resolveEditPlanEpisodeSec, resolveEditPlanEstimateDurationSec, resolveGraphOrigin, mediaLengthSecOf, withoutMediaLength, withoutMediaShape, renderEstimateCreditId, speakerViewPriceTier, type SpeakerViewWireSettings, SPEAKER_FRAMES_CEILING_BLOCKS, SPEAKER_FRAMES_CREDIT_ID, SPEAKER_FRAMES_CREDITS_PER_BLOCK, speakerFramesEstimateBlocks, ugcChains, ugcFiguresPerNode, ugcSumPerNode, type UgcEstimateInput, dubbingQuotedMinutes, dubbingSourceHandle, DUBBING_MAX_SPAN_MINUTES, TOPAZ_VIDEO_UNIT_CREDIT_ID, topazVideoQuoteUnits, topazWiredSource, type UseCaseViewerFlags, forwardedVideoLengthSec, nodaroImageUpscaleCreditId, nodaroVideoUpscaleCreditId, nodaroVideoUpscaleEstimateUnits, nodaroVideoUpscaleRefusesLength, nodaroVideoUpscaleTierOf, nodaroVideoUpscaleModeCreditId, nodaroVideoUpscaleModeEstimateUnits, nodaroVideoUpscaleModeTierOf, nodaroVideoUpscaleDecidedMode, topazRheaCreditId, topazRheaEstimateUnits, topazRheaTargetOf, extendSourceEstimateSec, geminiOmniExtendEstimateSource, geminiOmniExtendResolution, isGeminiOmniExtendProvider, isSeedanceExtendPricedBySecondsSent, seedanceExtend4kSourceProblem, seedanceExtendPrice, seedanceExtendRateCreditId, SEEDANCE_EXTEND_SENT_PRICED_PROVIDER, measuringStepReadOptions, measuredInputStepId, type MeasuringStepId, type VideoUtilityStepType, appListItemLimit, generateVideoQuoteLane, withSettingsWired as withWiredSettings, type GraphRuns, type RunGroup, type UseCaseChain, type VideoRunStart, quotesFramesWithReferences } from "@nodaro/render-rules"
 import { editPlanPerMinuteActive } from "../../lib/private-plugins/edit-plan-per-minute.js"
 import { supabase } from "../../lib/supabase.js"
 import { plainEntityCreditIdentifier, workflowEntityCreditIdentifier } from "../../lib/entity-credit-identifier.js"
@@ -7654,13 +7654,18 @@ function sumEstimatedNodes(
   /** What an earlier run left the nodes this one does not make (see `WorkflowEstimateOptions.handedOn`). */
   handedOn?: HandedOn,
 ): number {
-  const wires = runWireReadersOf(nodes, edges, rerunIds, runsGiven(nodes, edges, rerunIds, prices.givenPictureIds, handedOn))
+  const counted = runsGiven(nodes, edges, rerunIds, prices.givenPictureIds, handedOn)
+  const wires = runWireReadersOf(nodes, edges, rerunIds, counted)
   const unitsOf: UnitsOf = (n, wired) => graphPricingUnits(n, nodes, wired, rerunIds, wires.measuredSec)
+  const showing = lengthsShowing(nodes, (shown) => {
+    const read = runWireReadersOf(shown, edges, rerunIds, counted)
+    return { nodes: shown, read, unitsOf: (n, wired) => graphPricingUnits(n, shown, wired, rerunIds, read.measuredSec) }
+  })
   return nodes.reduce((sum, node) => {
     if (!include(node)) return sum
     const runs = runsOfNode(node, wires.nodeRuns)
     if (runs === 0) return sum
-    const credits = sumOfRuns(pricedRuns(node, runs, nodes, edges, prices, speechTextCaps, unitsOf, wires, rerunIds))
+    const credits = sumOfRuns(pricedRuns(node, runs, nodes, edges, prices, speechTextCaps, unitsOf, wires, rerunIds, showing))
     // Its line is an estimate when the node is priced at a metered call — as
     // it runs: a wired Settings input may set the model, never the type — or
     // is a Component whose published price holds one (`componentHoldsMeteredEstimate`).
@@ -7683,6 +7688,32 @@ function componentHoldsMeteredEstimate(node: EstimateNode): boolean {
 
 /** The units a node is priced by (`graphPricingUnits`), with these wires into it: a run whose list is blank has no wire there. */
 type UnitsOf = (node: EstimateNode, edges: ReadonlyArray<EstimateEdge> | undefined) => number
+
+/** How the lengths of a graph are read whose cards show other takes than they do. */
+interface ShownLengths {
+  readonly nodes: ReadonlyArray<EstimateNode>
+  readonly read: Pick<RunWireReaders, "sec" | "measuredSec" | "knownSec" | "fps" | "trimFps">
+  readonly unitsOf: UnitsOf
+}
+/** By the takes that a group of runs gets (`RunGroup.takes`). */
+type LengthsShowing = (takes: ReadonlyMap<string, number>) => ShownLengths
+
+/** The most such graphs of one estimate. Past them the runs are priced on the longest takes of all. */
+const GRAPHS_SHOWN_AT_MOST = 64
+
+function lengthsShowing(nodes: ReadonlyArray<EstimateNode>, readOf: (shown: ReadonlyArray<EstimateNode>) => ShownLengths): LengthsShowing {
+  const made = new Map<string, ShownLengths>()
+  let longest: ShownLengths | undefined
+  return (takes) => {
+    const key = [...takes].join(" ")
+    const known = made.get(key)
+    if (known) return known
+    if (made.size >= GRAPHS_SHOWN_AT_MOST) return (longest ??= readOf(showingTakes(nodes, longestTakes(nodes))))
+    const shown = readOf(showingTakes(nodes, takes))
+    made.set(key, shown)
+    return shown
+  }
+}
 
 /** So many runs of a node, each at the same price. */
 interface PricedRuns {
@@ -7708,6 +7739,8 @@ function pricedRuns(
   unitsOf: UnitsOf,
   wires: RunWireReaders,
   rerunIds: ReadonlySet<string>,
+  /** The graph for a run that gets another take than the one a card shows. */
+  showing: LengthsShowing,
   /** What every run of a video starts from, whatever its row brings. */
   start?: VideoRunStart,
 ): readonly PricedRuns[] {
@@ -7715,7 +7748,10 @@ function pricedRuns(
   const startingFrom = (from: VideoRunStart | undefined): RunWireReaders["videoRuns"] => (asked) => (asked === id && from ? { ...wires.videoRuns(id)!, start: from } : wires.videoRuns(asked))
   const pictures = id === undefined || !edges ? undefined : picturesByRow({ ...node, id }, { ...imageGraphOf(id, nodes, edges, rerunIds, wires.itemsOnWire), walks: wires.walks }, wires.valueOnWire)
   const sent = id === undefined || !edges || pictures ? undefined : h3PicturesOf(node, nodes, edges, prices, wires, rerunIds)
-  const groups = id === undefined || !edges ? [] : wires.groups(id, pictures?.alike ?? (sent && ((row) => JSON.stringify(sent.on(row)))))
+  const takes = id === undefined || !edges || pictures ? undefined : takesByRow(id, nodes, listingGateEdges(edges), runs, wires.valueOnWire)
+  const alike = pictures?.alike ?? ((sent || takes) && ((row: number | undefined) => JSON.stringify([sent?.on(row), takes?.alike(row)])))
+  const told = id === undefined || !edges ? [] : wires.groups(id, alike)
+  const groups = takes?.on(told) ?? told
   if (id === undefined || !edges || groups.length === 0) {
     return [{ runs, credits: oneRunCredits(node, runs, nodes, edges, prices, speechTextCaps, unitsOf, start ? { ...wires, videoRuns: startingFrom(start) } : wires, rerunIds) }]
   }
@@ -7727,15 +7763,17 @@ function pricedRuns(
   const credits = pricesOfRuns(groups, provider, (group) => {
     const run = asRunOf(group, node, edges, wiresOf)
     const row = pictures?.rowOf(group.row)
+    const shown = group.takes && showing(group.takes)
     const ofGroup: RunWireReaders = {
       ...wires,
+      ...(shown && { sec: shown.read.sec, measuredSec: shown.read.measuredSec, knownSec: shown.read.knownSec, fps: shown.read.fps, trimFps: shown.read.trimFps }),
       ...(row !== undefined && { inRun: (wire) => wires.valueOnWire(wire, row) }),
       ...(sent && { h3Pictures: group.rest ? sent.atMost : sent.on(group.row) }),
       ...(group.sent && { picturesSent: (asked: string | undefined, ofRow?: number) => (asked === id ? group.sent : wires.picturesSent(asked, ofRow)) }),
       videoRuns: startingFrom(start ?? group.start),
     }
     try {
-      const price = oneRunCredits(run.node, runs, nodes, run.edges, prices, speechTextCaps, unitsOf, ofGroup, rerunIds)
+      const price = oneRunCredits(run.node, runs, shown?.nodes ?? nodes, run.edges, prices, speechTextCaps, shown?.unitsOf ?? unitsOf, ofGroup, rerunIds)
       isPriced = true
       return price
     } catch (err) {
@@ -9448,7 +9486,15 @@ function sumListingParts(
     const unitsOf: UnitsOf = (n, wired) => graphPricingUnits(n, lengthNodes, wired, rerunIds, utilityWireSec, replacedMediaIds)
     // Several providers on one node: each its run reads, at its own price
     // (`providersOfRun`), as the run estimate and the editor's estimate sum them.
-    const priced = (node: EstimateNode, runs: number) => pricedRuns(node, runs, nodes, kept, prices, speechTextCaps, unitsOf, wires, rerunIds, start)
+    const showing = lengthsShowing(lengthNodes, (shown) => {
+      const wireSec = listingUtilityWireSecOf(shown, edges, rerunIds, openValueNodeIds, speechTextCaps)
+      return {
+        nodes: shown,
+        read: runWireReadersOf(shown, kept, rerunIds, counted, openValueNodeIds, replacedMediaIds),
+        unitsOf: (n, wired) => graphPricingUnits(n, shown, wired, rerunIds, wireSec, replacedMediaIds),
+      }
+    })
+    const priced = (node: EstimateNode, runs: number) => pricedRuns(node, runs, nodes, kept, prices, speechTextCaps, unitsOf, wires, rerunIds, showing, start)
     return { counted, priced }
   }
   const { counted, priced: pricedAsDrawn } = runsOn(edges)

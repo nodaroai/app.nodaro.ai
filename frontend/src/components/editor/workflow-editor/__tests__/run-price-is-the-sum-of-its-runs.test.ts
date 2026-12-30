@@ -93,3 +93,22 @@ describe("the price of a node is the sum of the prices of its runs", () => {
     else expect(shown).toEqual([sum, sum])
   })
 })
+
+describe("a batch whose takes are not equally long", () => {
+  const clip = (sec: number) => ({ url: `https://cdn.example/1280x720-${sec}s.mp4`, duration: sec, timestamp: "t", jobId: `j${sec}` })
+  const at = (one: object) => ({ position: { x: 0, y: 0 }, ...one }) as unknown as WorkflowNode
+  const edit = at({ id: "run", type: "video-to-video", data: { provider: "wan-videoedit", prompt: "x", resolution: "720p" } })
+  const batch = (shown: number, ...takes: ReturnType<typeof clip>[]) => {
+    const urls = takes.map(({ url }) => url)
+    return at({ id: "vid", type: "trim-video", data: { generatedVideoUrl: urls[shown], generatedResults: takes, activeResultIndex: shown, __listResults: urls, __alignedListResults: urls } })
+  }
+  const wire = [{ id: "a", source: "vid", sourceHandle: "video", target: "run", targetHandle: "video", data: { outputMode: "each" } }] as unknown as WorkflowEdge[]
+  const lineOf = (source: WorkflowNode, engine: "browser" | "server") => estimateRunCreditLines([edit], [source, edit], wire, priceOf, engine)[0]!.credits
+
+  it.each(["browser", "server"] as const)("costs what its takes cost one by one, whichever the card shows (%s)", (engine) => {
+    const [short, long] = [clip(5), clip(10)].map((one) => lineOf(batch(0, one), engine))
+    expect(short).not.toBe(long)
+    expect(lineOf(batch(0, clip(5), clip(10)), engine)).toBe(short! + long!)
+    expect(lineOf(batch(1, clip(5), clip(10)), engine)).toBe(short! + long!)
+  })
+})

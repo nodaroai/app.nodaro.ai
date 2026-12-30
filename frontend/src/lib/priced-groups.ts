@@ -2,11 +2,12 @@
  * The runs of a node as its price reads them: in groups that get the same inputs
  * (`RunCounter.groups`, `@nodaro/render-rules`), told apart further by the clips
  * and sounds that the server prices a run by (`runsQuotedApart`) and by the
- * pictures an image model is charged for (`picturesByRow`). Each group is
+ * pictures an image model is charged for (`picturesByRow`), and by how long the
+ * saved take is that each of them gets (`takesByRow`). Each group is
  * priced as a node of its own, on a view of the canvas that holds what one of its
  * runs gets, and `creditsOfRuns` adds them up.
  */
-import { picturesByRow, withoutWires, type RunCounter, type RunGroup } from "@nodaro/render-rules"
+import { picturesByRow, showingTakes, takesByRow, withoutWires, type RunCounter, type RunGroup } from "@nodaro/render-rules"
 import { pricedGraph, type PricedGraph } from "@/lib/priced-graph"
 import { runCounter } from "@/lib/run-counts"
 import { NO_RERUNS, PRICED_AS_RUN } from "@/lib/run-engine"
@@ -34,13 +35,15 @@ function toldApart(node: WorkflowNode, nodes: readonly WorkflowNode[], edges: re
   // Of a group that `rowOf` names no row for, the run with the most pictures is priced.
   if (pictures) return counter.groups(node.id, pictures.alike).map((group) => ({ ...group, row: pictures.rowOf(group.row) }))
   const quoted = runsQuotedApart(node, nodes, edges, rerunIds, counter.runsOnWire)
-  return quoted && counter.groups(node.id, quoted)
+  const takes = takesByRow(node.id, nodes, edges, counter.nodeRuns(node.id)?.count ?? 0, counter.valueOnWire)
+  if (!takes) return quoted && counter.groups(node.id, quoted)
+  return takes.on(counter.groups(node.id, (row) => JSON.stringify([quoted?.(row), takes.alike(row)])))
 }
 
 /** Whether all runs get what the canvas shows of the node: one price, on the canvas as it is, stands for each. */
 export function runsAreAlike(groups: readonly RunGroup[]): boolean {
   const [first, ...others] = groups
-  return !first || (others.length === 0 && !first.rest && first.empty.size === 0 && Object.keys(first.settings).length === 0)
+  return !first || (others.length === 0 && !first.rest && !first.takes && first.empty.size === 0 && Object.keys(first.settings).length === 0)
 }
 
 /** The canvas, its wires as they carry, where the runs one press of Run makes of the node do not all cost the same; undefined where they do. */
@@ -57,13 +60,14 @@ export interface RunView {
 }
 
 /** What the runs of a group get: a wire whose list is blank for them is not there, and a setting that a list fills in is the node's own. */
-export function viewOfRuns({ row, start, sent, empty, settings, rest }: RunGroup, node: WorkflowNode, nodes: readonly WorkflowNode[], edges: readonly WorkflowEdge[]): RunView {
+export function viewOfRuns({ row, start, sent, empty, settings, takes, rest }: RunGroup, node: WorkflowNode, nodes: readonly WorkflowNode[], edges: readonly WorkflowEdge[]): RunView {
   const { fieldMappings, ...data } = node.data as Record<string, unknown>
   const mapped = Object.entries((fieldMappings ?? {}) as Record<string, unknown>).filter(([field]) => !Object.hasOwn(settings, field))
   const filled = new Set(Object.keys(settings).map((field) => `field-${field}`))
   const gone: ReadonlySet<unknown> = empty
   const run = { ...node, data: { ...data, ...settings, ...(mapped.length > 0 && { fieldMappings: Object.fromEntries(mapped) }), [PRICED_AS_RUN]: { row, start, ...(sent && { sent }), ...(rest && { isRest: true }) } } } as WorkflowNode
   const wires = withoutWires(edges, node.id, (edge) => gone.has(edge) || filled.has(edge.targetHandle ?? ""))
+  const showing = takes ? showingTakes(nodes, takes) : nodes
   // An array of its own: what is read of a canvas is kept by its wires.
-  return { node: run, nodes: nodes.map((one) => (one.id === node.id ? run : one)), edges: [...wires] }
+  return { node: run, nodes: showing.map((one) => (one.id === node.id ? run : one)), edges: [...wires] }
 }

@@ -294,6 +294,31 @@ describe("a node that lists run is shown at the sum of what its runs hold", () =
   }, scaledTimeout(30_000))
 })
 
+describe("a batch whose takes are not equally long", () => {
+  const clip = (sec: number) => ({ url: `https://cdn.example.com/1280x720-${sec}s.mp4`, duration: sec })
+  const batch = (shown: number, ...takes: ReturnType<typeof clip>[]) => {
+    const urls = takes.map(({ url }) => url)
+    return node("vid", "trim-video", { generatedVideoUrl: urls[shown], generatedResults: takes, activeResultIndex: shown, __listResults: urls, __alignedListResults: urls })
+  }
+  const edit = node(RUN, "video-to-video", { provider: "wan-videoedit", prompt: "x", resolution: "720p" })
+  const [short, long] = [clip(5), clip(10)]
+
+  it.each([0, 1])("shows each run at the take it gets, whichever the card shows (%i)", async (shown) => {
+    const nodes = [batch(shown, short, long), edit]
+    const wires = [wire("vid.video", `${RUN}.video`, "each")]
+    const held = await heldBy(nodes, wires)
+    expect(held).toHaveLength(2)
+    expect(held[0]).not.toBe(held[1])
+    expect(await shownFor(nodes, wires)).toBe(sumOf(held))
+  })
+
+  it("and a single run at the take on the card", async () => {
+    const nodes = [batch(1, short, long), edit]
+    const wires = [wire("vid.video", `${RUN}.video`, "last")]
+    expect(await shownFor(nodes, wires)).toBe(sumOf(await heldBy(nodes, wires)))
+  })
+})
+
 describe("on any graph", () => {
   /** How many graphs of each family, and where the seeds begin: each family has its own. */
   const GRAPHS = Number(process.env.LIST_PRICE_GRAPHS ?? 300)
