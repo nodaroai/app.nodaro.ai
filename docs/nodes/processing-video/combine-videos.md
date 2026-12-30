@@ -116,6 +116,8 @@ default 8. The run proceeds; it is never rejected for this.
 **Inputs:** 2 to 100 video clips (connected via input handles). A run of more than 100 clips is refused before any clip is read: `400 validation_error` on the API, and in a workflow the node fails with `Combine Videos joins at most 100 clips; this run has N.`
 **Outputs:** Single combined video
 
+**The clip of a Voice Changer, Voice Changer Pro or Dubbing node is not joined.** Wired straight into Combine Videos, their video is left out of the clips, on the node's own Run and in a workflow run. Pass it through a node that hands on its input's video first, such as Add Captions or Trim Video.
+
 **One input passes through.** In a workflow, when only one video reaches Combine Videos, the node outputs that video unchanged, at no cost. Calling the API directly still needs at least two videos.
 
 A link must be an ordinary video or audio file, not a streaming playlist (HLS, DASH): such a link is refused with a `400` before anything is charged — see [media links](../../features/media-links.md).
@@ -154,7 +156,7 @@ Frame trims a request leaves out are the join's defaults (1 at the start, 2 at t
 
 The frame trims are quoted at the rate the join will use when the graph knows every clip's rate (each upload declaring its `fps`, kept through a Trim, a Loop or a Combine Videos whose clips share one). When it does not — a clip another node makes in the run, an upload that declares no rate — the quote takes no frames off: the uncut clips, a bound, since the run is charged at the rates it measures.
 
-For example, two 15-second generations joined by cuts (with the default 1 + 2 frame trims) are quoted at 30 seconds (each 15.15 seconds less the 0.15-second grace, no frames taken off since a clip not made yet has no known rate) — 66 credits<!-- credits: combine-videos@6 --> — and charged by the clips they deliver, their frame trims at the rate the run measures. Two 10-second uploads each extended by 5 seconds on PixVerse V6 are quoted at 30.2 seconds (each 15.25 seconds less the grace) — 77 credits<!-- credits: combine-videos@7 --> — where the same extensions on Seedance 2.5 are quoted at 66 credits<!-- credits: combine-videos@6 -->. A Dubbing of each of two 10-second uploads, joined by cuts, is quoted at 20 seconds (each 10.15 seconds less the grace) — 44 credits<!-- credits: combine-videos@4 -->.
+For example, two 15-second generations joined by cuts (with the default 1 + 2 frame trims) are quoted at 30 seconds (each 15.15 seconds less the 0.15-second grace, no frames taken off since a clip not made yet has no known rate) — 66 credits<!-- credits: combine-videos@6 --> — and charged by the clips they deliver, their frame trims at the rate the run measures. Two 10-second uploads each extended by 5 seconds on PixVerse V6 are quoted at 30.2 seconds (each 15.25 seconds less the grace) — 77 credits<!-- credits: combine-videos@7 --> — where the same extensions on Seedance 2.5 are quoted at 66 credits<!-- credits: combine-videos@6 -->.
 
 Examples:
 

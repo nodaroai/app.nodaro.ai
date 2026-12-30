@@ -4,7 +4,7 @@
 
 ## Overview
 
-The List node is a fan-out source: every downstream node connected to it runs **once per row** in the list. It is a data node — it makes no API call, produces no job, and costs **0 credits**.
+The List node is a fan-out source: every downstream node connected to it runs **once per row** in the list, unless the wire is set to **Bundle** or **Item**, or the node takes a whole list in one run (Combine Text, Sort List and others, see [Edge Modes](../../edge-modes.md#mode-3-bundle-all-at-once)). It is a data node — it makes no API call, produces no job, and costs **0 credits**.
 
 By default it is a simple single-column list of text items ("Items") — paste or add one value per row, and each value is emitted to downstream nodes in turn. When you need more than one variable per iteration, the same node **grows into a multi-column typed table**: connect a producer to the node's bottom-left **"+"** handle and a new column is added. Each column is typed and gets its own input handle (to receive values from upstream) and output handle (to feed a downstream node).
 
@@ -38,9 +38,10 @@ Each row is one iteration. The item/row counter shows the total number of entrie
 When two or more columns feed the **same** downstream node (for example a `prompt` column into a Generate Image node's `prompt` input and a `negative` column into its `negative` input), the node runs once per **row** and every input gets the value from **that row**:
 
 - **Row 3 always stays row 3.** An empty cell is simply empty for its row — that input gets nothing for that run. It does not pull the rows below it up.
-- **A row runs when any of its cells has a value.** A row that is empty in every column is ignored (so the blank row at the bottom of the table never adds a run).
+- **A row runs when one of the cells wired into the node has a value.** A row that is empty in every column wired into that node makes no run of it, also when another column of the row is filled (so the blank row at the bottom of the table never adds a run).
 - **The order you connected the wires in does not matter.** The column wired to the node's prompt input is the one that supplies the prompt, whichever wire you drew first. A column wired to `negative` (or another side input such as `system-prompt`) is never used as the prompt.
 - **Repeat ×N repeats the row.** With Repeat set to 2 on the downstream node, each row runs twice with that same row's values.
+- **Each row is priced at what its run costs.** A row with a longer duration or without its start picture may cost more than the others; the price shown is the sum of the runs (see [Edge Modes](../../edge-modes.md#mode-2-each-fan-out)).
 - The table on the canvas shows the rows exactly as they will run, including the empty cells.
 
 A per-row prompt **replaces** the prompt typed on the downstream node (it is not appended to it) — also when another list, such as a column of images, feeds the same node. For a row whose prompt cell is empty, the typed prompt is used.
