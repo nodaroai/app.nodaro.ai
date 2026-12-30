@@ -85,6 +85,8 @@ async function listed(app: RandomApp, { publishType = "app", past }: { publishTy
 
 /** The limit of a test that prices hundreds of graphs. */
 const SLOW = scaledTimeout(15_000)
+/** Of one that prices an app again for every List with more items: each run is priced by what it gets, and the largest apps drawn take half a minute on a CI host of usual speed. */
+const SLOWEST = scaledTimeout(40_000)
 
 const count = (n: number) => Array.from({ length: n }, (_, i) => i)
 /** A clip of this model costs 60 from a picture, 130 from text. */
@@ -432,6 +434,6 @@ describe.each([
         expect(held, `seed ${seed}, past ${past}, run ${run}`).toBeLessThanOrEqual(most.ceiling.preview + further * at(most.ceiling, "previewPerItem"))
       }
     }
-  }, SLOW)
+  }, SLOWEST)
   it("most of them have a picture that a user may leave out", () => expect(pictures).toBeGreaterThan(40))
 })
