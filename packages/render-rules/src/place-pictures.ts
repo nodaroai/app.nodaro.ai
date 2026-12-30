@@ -195,3 +195,11 @@ export function placePicturesSent({ handedOn, ...place }: WiredPlace, prompt: st
   const own = new Set([...unnamed, ...pictures])
   return handedOn && !own.has(handedOn) ? [...sent, handedOn] : sent
 }
+
+/** The pictures a run may send of a place, whatever its prompt mentions. */
+export function mostPlacePictures(place: WiredPlace): string[] {
+  const variants = variantsOf(place.data, LOCATION_VARIANT_BUCKETS).map(({ url }) => url)
+  const main = place.data.sourceImageUrl
+  // The main picture stands for the place where the prompt names the variant its typed words describe.
+  return [...placePicturesSent(place, "", false), ...(hasText(main) ? [main, ...variants] : [])]
+}

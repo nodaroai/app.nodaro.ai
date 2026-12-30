@@ -66,8 +66,8 @@ describe("an image node that names no model is priced on the one its own Run use
   it.each([
     [{}, "gpt-image-2"],
     [{ resolution: "2K", aspectRatio: "9:16" }, "gpt-image-2:2K"],
-    // A ratio the model does not draw: the own Run keeps the model, a workflow's run takes another.
-    [{ resolution: "2K", aspectRatio: "21:9" }, "gpt-image-2:2K"],
+    // A ratio the model does not draw: the own Run kept the model, and now takes the one a workflow's run takes.
+    [{ resolution: "2K", aspectRatio: "21:9" }, "gpt-image-2-6-sunburst:medium:2K"],
   ])("Generate Image, %j", async (data, id) => {
     const graph = graphOf("generate-image", data, 0)
     expect(heldOn(await press(graph))).toBe(id)
@@ -111,9 +111,10 @@ describe("a model priced by its pictures is priced for those its own Run sends",
     expect(ownRunId(graph)).toBe(heldOn(run))
   })
 
-  it("a workflow's run is priced with every picture wired", () => {
+  // It was priced with every picture wired, and sent them all, until a workflow's run kept to the canvas limit too.
+  it("a workflow's run is priced as the own one", () => {
     const { node, nodes, edges } = graphOf("generate-image", { provider: "flux-2-klein", resolution: "2 MP" }, 4)
-    expect(runModelIds([node], nodes, edges)[0]).toBe(buildCreditModelIdentifier("flux-2-klein", undefined, "2 MP", undefined, undefined, 4))
+    expect(runModelIds([node], nodes, edges)[0]).toBe(buildCreditModelIdentifier("flux-2-klein", undefined, "2 MP", undefined, undefined, imageReferenceLimit("flux-2-klein")))
   })
 })
 
@@ -181,12 +182,12 @@ describe("a place that is named goes with the picture named, never with a refere
     }
   })
 
-  // Its wire brings the main picture, whatever the card shows; the card's own once an order is saved for what is wired.
+  // Its wire brings the main picture, whatever the card shows, with an order saved for what is wired or without.
   it.each(EDITS)("Modify Image on %s, a place whose card shows another picture", async (provider) => {
     const shown = { defaultAssetUrl: at("elsewhere") }
     for (const [prompt, picture] of [["a street", "harbour"], ["the boats of @harbour:1", "harbour"], ["the boats of @harbour:1:weather/rain", "rain"]] as const) {
       expect(await sends("modify-image", provider, 0, prompt, shown), prompt).toEqual([at(picture)])
-      expect(await sends("modify-image", provider, 0, prompt, shown, undefined, ["p0", "harbour", "style"]), prompt).toEqual([at(picture), at("elsewhere")])
+      expect(await sends("modify-image", provider, 0, prompt, shown, undefined, ["p0", "harbour", "style"]), prompt).toEqual([at(picture)])
     }
   })
 
@@ -205,9 +206,15 @@ describe("a place that is named goes with the picture named, never with a refere
     expect(await sends("modify-image", provider, 1, "the boats of @old-harbour:1", unnamed)).toEqual([at("harbour")])
   })
 
-  it.each([0, 1, 5])("Generate Image, %i photos: it sends the main picture and leaves the others out", async (photos) => {
+  // Beside a character it goes with its photos, as in a workflow run.
+  it.each([0, 1, 5])("Generate Image, %i photos", async (photos) => {
     const run = (prompt: string, place: Partial<LocationNodeData> = {}) => sends("generate-image", "gpt-image-2-6-flare", photos, prompt, place)
-    for (const prompt of ["the boats of @harbour:1", "a street in the rain", "@harbour:1 beside @harbour:2:weather/rain"]) expect(await run(prompt), prompt).toEqual([at("harbour")])
-    for (const place of [{ locationName: "נמל" }, { defaultAssetUrl: at("elsewhere") }]) expect(await run("a street", place)).toEqual([at("harbour")])
+    const all = PHOTOS.slice(0, photos).map(at)
+    expect(await run("the boats of @harbour:1")).toEqual([at("harbour")])
+    expect(await run("@harbour:1 beside @harbour:2:weather/rain")).toEqual([at("harbour"), at("rain")])
+    // This Run picks no variant by the words.
+    expect(await run("a street in the rain")).toEqual([at("harbour"), ...all])
+    expect(await run("a street", { locationName: "נמל" })).toEqual([at("harbour"), at("rain"), ...all])
+    expect(await run("a street", { defaultAssetUrl: at("elsewhere") })).toEqual([at("harbour"), ...all])
   })
 })

@@ -35,6 +35,8 @@ export async function executeComponent(
   inputs: FrontendResolvedInputs,
   ctx: ExecutionContext,
   runId?: string,
+  /** Whether a list makes this run: every input then has its own value, or none. */
+  hasRow = false,
 ): Promise<string> {
   const { updateNodeData } = useWorkflowStore.getState()
   const data = isNodeOf(node, "component") ? node.data : undefined
@@ -59,8 +61,9 @@ export async function executeComponent(
   const inputOverrides: Record<string, Record<string, unknown>> = {}
 
   for (const handle of metadata.inputs) {
-    const value =
-      inputs.componentInputMap?.[handle.id] ??
+    const wired = inputs.componentInputMap?.[handle.id]
+    // In a run of a list an input takes its own wire or, below, the panel's value, never another input's.
+    const value = hasRow ? wired : wired ??
       inputs[handle.fieldKey as keyof FrontendResolvedInputs] ??
       (handle.type === "image" ? inputs.imageUrl : undefined) ??
       (handle.type === "video" ? inputs.videoUrl : undefined) ??

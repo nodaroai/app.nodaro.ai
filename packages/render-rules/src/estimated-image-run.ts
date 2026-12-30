@@ -38,9 +38,8 @@ export interface EstimatedImageRun {
  * images listed on it. Like the count it reads, this may quote over what a run
  * sends, never under.
  *
- * `ownRun`: the node's own Run, which leaves out the references past the model's
- * limit (`imageReferenceLimit`) and is priced without them. A workflow run is
- * priced with every one, and so is any run of a Reference Board.
+ * A run leaves out the references past the model's limit (`imageReferenceLimit`)
+ * and is priced without them; a Reference Board's is priced with every one.
  */
 export function estimatedImageRun(
   nodeType: string | undefined,
@@ -48,7 +47,6 @@ export function estimatedImageRun(
   data: Record<string, unknown>,
   wiredImages: number,
   graph?: ImageRunGraph,
-  ownRun = false,
 ): EstimatedImageRun {
   const model = nodeType === "modify-image" ? T2I_TO_I2I_VARIANT[named] ?? named : named
   if (priceReadsInputImages(model)) {
@@ -63,7 +61,7 @@ export function estimatedImageRun(
   }
   const listed = pricedEstimatedImages(model, { ...data, baseImageUrl: undefined, sourceImageUrl: undefined, direction: undefined }, wiredImages)
   if (nodeType === "reference-board") return { model, images: listed }
-  const own = ownRun ? Math.min(listed, imageReferenceLimit(model)) : listed
+  const own = Math.min(listed, imageReferenceLimit(model))
   if (nodeType === "modify-image") return { model, images: own + 1 }
   const moodboard = pricedEstimatedImages(model, { direction: data.direction }, 0)
   const images = own + Math.min(moodboard, Math.max(0, imageReferenceLimit(model) - own))

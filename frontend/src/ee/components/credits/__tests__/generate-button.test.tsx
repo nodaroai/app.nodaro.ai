@@ -194,6 +194,12 @@ describe("GenerateButton", () => {
     expect(button.textContent).toContain("(22 credits)")
   })
 
+  it("multiplier=0 (nothing is left to run on) names no price, as the node's own Run button", () => {
+    render(<GenerateButton {...defaultProps} multiplier={0} />)
+    expect(screen.getByTestId("generate-button").textContent).toBe("Generate")
+    expect(screen.getByTestId("generate-button")).not.toBeDisabled()
+  })
+
   it("multiplier=1 (default) preserves original cost display", () => {
     render(<GenerateButton {...defaultProps} multiplier={1} />)
     const button = screen.getByTestId("generate-button")

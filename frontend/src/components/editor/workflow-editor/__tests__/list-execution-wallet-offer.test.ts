@@ -65,7 +65,7 @@ const patchWhere = (match: Record<string, unknown>) =>
   patches().find((p) => Object.entries(match).every(([key, value]) => p[key] === value))
 
 async function runOver(items: string[], outcome: (i: number) => Promise<string>) {
-  mockExecuteNode.mockImplementation((_node: unknown, _ctx: unknown, _prompt: unknown, _url: unknown, i: number) => outcome(i))
+  mockExecuteNode.mockImplementation((_node: unknown, _ctx: unknown, _prompt: unknown, i: number) => outcome(i))
   await executeNodeForList(mockNodes[0]!, items, executionContext())
 }
 
@@ -115,7 +115,7 @@ describe("executeNodeForList — a deployment wallet's decline among the items",
 
   it("never offers twice for one batch: an item's own offer is held, and the batch's is made once", async () => {
     let batchRunId: string | undefined
-    mockExecuteNode.mockImplementation(async (node: WorkflowNode, _ctx: unknown, _prompt: unknown, _url: unknown, i: number, runId: string) => {
+    mockExecuteNode.mockImplementation(async (node: WorkflowNode, _ctx: unknown, _prompt: unknown, i: number, runId: string) => {
       batchRunId = runId
       // An item that delivered with part of its work declined offers under the batch's run: held.
       if (i === 0) {

@@ -49,6 +49,8 @@ const { cases: SOURCES, held: HELD } = JSON.parse(
 ) as { cases: SourceCase[]; held: Array<{ name: string; data: Record<string, unknown> }> }
 const sourceCase = (name: string): SourceCase => SOURCES.find((c) => c.name === name)!
 
+const RUN_BY_A_WRITTEN_LIST = "a List with a row that has no picture, run by a Generate Text list"
+
 type Run = "alone" | "whole"
 const PRICED = { base: (id: string) => STATIC_CREDIT_COSTS[id], charge: (_id: string, base: number) => base }
 const video = (provider: string, settings: Record<string, unknown> = {}): SimpleNode =>
@@ -93,9 +95,13 @@ describe.each(["bytedance-lite", "bytedance-pro"])("%s, no resolution set: the e
       const due = reserved(source, video(provider, settings), handle, run)
       // The runs the estimate counts, read where the size is named: how many is not this test's question.
       const runs = quoted(source, video(provider, { resolution: "1080p" }), handle, run) / STATIC_CREDIT_COSTS[`${provider}:5s:1080p`]!
-      // Where one row runs from a picture and another from text, all are priced at the dearer.
       expect(new Set(due).size, label).toBe(source.mixed ? 2 : 1)
-      expect(quoted(source, video(provider, settings), handle, run) / runs, label).toBe(Math.max(...due))
+      // Where one row runs from a picture and another from text, each is priced at its own: the
+      // quote used to say the dearer for both, more than the runs hold together.
+      // Which rows a list the run writes again will have nobody knows: each of its runs may be the dearer.
+      const isWrittenAgain = run === "whole" && source.name === RUN_BY_A_WRITTEN_LIST
+      const sum = due.reduce((total, credits) => total + credits, 0)
+      expect(quoted(source, video(provider, settings), handle, run), label).toBe(source.mixed && !isWrittenAgain ? sum : Math.max(...due) * runs)
     }
   })
 })

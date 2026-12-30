@@ -26,7 +26,8 @@ function node(id: string, type: string, data: Record<string, unknown> = {}): Wor
 
 describe("text producers → a Prompt node's prompt", () => {
   it.each([...TEXT_PRODUCER_TYPES])("%s hands its text over", (type) => {
-    const source = node("SRC", type)
+    // A List hands on its cells, which are read off the node itself.
+    const source = node("SRC", type, type === "list" ? { items: MARKER } : {})
     const consumer = node("DST", "llm-chat", { userInput: "", systemPrompt: "" })
     const edge = { id: "e", source: "SRC", target: "DST", targetHandle: "prompt" } as unknown as WorkflowEdge
     expect(resolveNodeInputs(consumer, [source, consumer], [edge]).prompt).toContain(MARKER)

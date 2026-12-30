@@ -53,7 +53,7 @@ import { canonicalExposedFieldKey } from "@nodaro/shared/apps"
 import { PARAMETER_NODE_TYPES } from "@nodaro/shared/catalogs"
 import { imageFormatInputOf, resolveNormalizedImageGen } from "@nodaro/shared/credits"
 import { videoRunsHdr } from "@nodaro/shared/models"
-import { SETTINGS_INPUT_CONSUMERS, withRunOverrides, withWiredSettings } from "@nodaro/shared/nodes"
+import { SETTINGS_INPUT_CONSUMERS, withRunOverrides, wiredSettingsOf } from "@nodaro/shared/nodes"
 import { routeChoicesNow, type RouteChoicesNow } from "./route-choices.js"
 import { routeOnlyHoldRefusal, type RouteOnlySendMedia } from "./route-only-gate.js"
 import { videoNodeRunOf, type VideoNodeRun } from "./video-run-levers.js"
@@ -80,12 +80,26 @@ interface NodeAsRun {
   readonly run: VideoNodeRun | undefined
 }
 
+const NO_EDGES: NonNullable<RouteChoiceGraph["edges"]> = []
+function readGraph({ nodes, edges: drawn }: RouteChoiceGraph) {
+  const edges = (drawn ?? NO_EDGES).flatMap((e) => (typeof e.target === "string" ? [{ source: e.source ?? undefined, target: e.target, targetHandle: e.targetHandle ?? null }] : []))
+  return { ids: new Set(nodes.flatMap((n) => (n.id ? [n.id] : []))), edges, asWired: wiredSettingsOf(nodes, edges) }
+}
+/** What every node of a graph is read with. An estimate asks it of each node in turn: the same arrays are the same graph. */
+const graphsRead = new WeakMap<object, WeakMap<object, ReturnType<typeof readGraph>>>()
+function readOnce(graph: RouteChoiceGraph): ReturnType<typeof readGraph> {
+  const byEdges = graphsRead.get(graph.nodes) ?? new WeakMap<object, ReturnType<typeof readGraph>>()
+  graphsRead.set(graph.nodes, byEdges)
+  const read = byEdges.get(graph.edges ?? NO_EDGES) ?? readGraph(graph)
+  byEdges.set(graph.edges ?? NO_EDGES, read)
+  return read
+}
+
 function nodeAsRun(node: GraphNode, graph: RouteChoiceGraph): NodeAsRun | null {
   const type = node.type ?? undefined
   if (!type) return null
-  const ids = new Set(graph.nodes.flatMap((n) => (n.id ? [n.id] : [])))
-  const edges = (graph.edges ?? []).flatMap((e) => (typeof e.target === "string" ? [{ source: e.source ?? undefined, target: e.target, targetHandle: e.targetHandle ?? null }] : []))
-  const data = (withWiredSettings({ id: node.id, type, data: node.data ?? {} }, graph.nodes, edges).data ?? {}) as Record<string, unknown>
+  const { ids, edges, asWired } = readOnce(graph)
+  const data = (asWired({ id: node.id, type, data: node.data ?? {} }).data ?? {}) as Record<string, unknown>
   const wiring = routeChoiceWiringOfNode({ id: node.id, type, data }, edges, ids)
   const run = videoNodeRunOf(type, data, {
     hasStartFrame: wiring.firstFrame === true,

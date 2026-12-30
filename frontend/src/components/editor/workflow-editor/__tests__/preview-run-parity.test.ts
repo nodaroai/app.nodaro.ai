@@ -1426,12 +1426,18 @@ describe("unnamed Character nodes — the editor's Run names them as the workflo
     expect(subjects.map((s) => s.name)).toEqual(["Character 2", "Character 1"])
   })
 
+  /** The pictures of these nodes' wires, each kept with the wire it came by. */
+  const picturesOf = (pictures: Array<[string, unknown]>) => ({
+    referenceImageUrls: pictures.map(([, url]) => url),
+    wiredPictures: pictures.map(([id, url]) => ({ wireId: wire(id).id, sourceId: id, targetHandle: null, url })),
+  })
+
   async function imageRun(chars: ReturnType<typeof character>[]) {
     const node = makeNode("generate-image", { prompt: "a portrait in the rain", provider: "nano-banana-pro" })
     mockNodes = [...chars, node]
     mockEdges = chars.map((c) => wire(c.id))
     // What the editor's resolver hands a Character's wire: its portrait.
-    mockResolveNodeInputs.mockReturnValue({ referenceImageUrls: chars.map((c) => c.data.sourceImageUrl) })
+    mockResolveNodeInputs.mockReturnValue(picturesOf(chars.map((c) => [c.id, c.data.sourceImageUrl])))
     mockRunImageGeneration.mockResolvedValue(undefined)
     await executeNode(node, makeCtx())
     expect(mockRunImageGeneration).toHaveBeenCalledTimes(1)
@@ -1464,7 +1470,7 @@ describe("unnamed Character nodes — the editor's Run names them as the workflo
       const char = character("u1", extra)
       mockNodes = [char, node]
       mockEdges = [wire("u1")]
-      mockResolveNodeInputs.mockReturnValue({ referenceImageUrls: ["http://u1/result.png"] })
+      mockResolveNodeInputs.mockReturnValue(picturesOf([["u1", "http://u1/result.png"]]))
       mockRunImageGeneration.mockResolvedValue(undefined)
       await executeNode(node, makeCtx())
       const [, prompt, , refs] = mockRunImageGeneration.mock.calls[0] as [string, string, unknown, string[]]

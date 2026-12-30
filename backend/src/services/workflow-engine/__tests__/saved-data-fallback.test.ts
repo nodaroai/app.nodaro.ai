@@ -116,7 +116,8 @@ describe("Group members", () => {
     const target = node("T", "llm-chat")
     const edges = [edge("G", "L", "out-text", "col-1_in"), edge("L", "T", "col-1", "in")]
     const states: Record<string, NodeExecutionState> = { M: { status: "completed", output: { text: "fresh one\nfresh two" } } }
-    expect(getListFanOutForNode(target, edges, states, [group, member, list, target])?.items).toEqual(["fresh one", "fresh two"])
+    // A row per member, each member whole: this Group has one.
+    expect(resolveNodeInputs(target, edges, states, [group, member, list, target]).prompt).toBe("fresh one\nfresh two")
   })
 })
 

@@ -67,7 +67,7 @@ import {
   asEditPlanTier,
   transcriptDurationSec
 } from "@nodaro/shared/edl"
-import { LOCATION_VARIANT_BUCKETS, namedInPrompt, pictureOfPlace, placePhotos, cameraSwitchSpeakerMapProblem, SCENE3D_BRIEF_MAX_CHARS, cameraSwitchSpeakerMapProblemText, editPlanSourceKind, EXTEND_VIDEO_DEFAULT_PROVIDER, geminiOmniExtendAddedCreditId, isGeminiOmniExtendProvider, isSeedanceExtendPricedBySecondsSent, loopVideoRunFields, nodaroVideoUpscaleModeCreditId, nodaroVideoUpscaleModeTierOf, ownTaskInputOf, pickSunoSeparateSource, seedanceExtendRateCreditId, switchXMaxResolutionOf, TOPAZ_VIDEO_UNIT_CREDIT_ID, topazTargetFpsOf, trimVideoRunFields, willSendFramesWithReferences, withAddedPictures, type UpstreamTaskGraph } from "@nodaro/render-rules"
+import { addedPicturesStayReferences, drivingLinkMedium, fileAddress, framesOfVideoRun, LOCATION_VARIANT_BUCKETS, placePhotos, cameraSwitchSpeakerMapProblem, SCENE3D_BRIEF_MAX_CHARS, cameraSwitchSpeakerMapProblemText, editPlanSourceKind, EXTEND_VIDEO_DEFAULT_PROVIDER, geminiOmniExtendAddedCreditId, isGeminiOmniExtendProvider, isSeedanceExtendPricedBySecondsSent, loopVideoRunFields, nodaroVideoUpscaleModeCreditId, nodaroVideoUpscaleModeTierOf, ownTaskInputOf, picturesFurtherUp, pickSunoSeparateSource, seedanceExtendRateCreditId, switchXMaxResolutionOf, TOPAZ_VIDEO_UNIT_CREDIT_ID, topazTargetFpsOf, trimVideoRunFields, withAddedPictures, type UpstreamTaskGraph, namedInPrompt, pictureOfPlace, willSendFramesWithReferences } from "@nodaro/render-rules"
 import {
   assembleVideoOverlayRequest,
   formatVideoOverlayError,
@@ -196,8 +196,8 @@ import {
   resolveVideoModeForInputs,
   videoProviderRequiresImage,
   videoRunDeclaresReferenceMode,
+  VIDEO_REFERENCE_FRAME_DELIVERY,
   requestSendsFramesWithReferences,
-  isSeedance2Provider,
   isSeedanceVideoEditProvider,
   videoToVideoProviderOf,
   isTailExtendProvider,
@@ -205,10 +205,8 @@ import {
   isGrokExtendProvider,
   canonicalVideoProvider,
   listedSeedanceTaskType,
-  isMinimaxH3Provider,
   isWan3Provider,
   isGeminiOmniProvider,
-  videoProviderTakesLoneEndFrame,
   videoStartFrameOnlyProblem,
   videoHdrResolutionProblem,
   videoNamedFrameProblem,
@@ -250,6 +248,8 @@ import {
   SEED_AUDIO_SEPARATION_ID,
   SEED_AUDIO_V2A_ID,
   veoExtendTier,
+  imageReferenceLimit,
+  refusesImagesOverLimitOn,
 } from "@nodaro/shared/models"
 import {
   isRenderNodeType,
@@ -301,7 +301,6 @@ import {
   voicesToJudge,
 } from "./dispatched-voices.js"
 import {
-  collectAncestorRefs as sharedCollectAncestorRefs,
   locationReferencePhotoKindLabel,
   referenceSheetCreditId,
   resolveEffectiveSourceType,
@@ -314,7 +313,7 @@ import {
   knownEntitySlugsFromRefs,
 } from "@nodaro/shared/entities"
 import { resolveVideoAnalysisModel, buildLlmCreditIdentifier, motionGraphicsFeature, LLM_FEATURE_DEFAULTS } from "@nodaro/shared/llm-models"
-import { extractReferencedLabels, canonicalVarName, resolveNodeRefs, countRefModalityEdges as countRefModalityEdgesCore, type ReferenceModality, unresolvedRefTokens, classifyRefToken, parseNodeRef, replaceNodeRefTokens } from "@nodaro/shared/workflow"
+import { extractReferencedLabels, isFanOutUrlItem, canonicalVarName, resolveNodeRefs, countRefModalityEdges, type ReferenceModality, unresolvedRefTokens, classifyRefToken, parseNodeRef, replaceNodeRefTokens } from "@nodaro/shared/workflow"
 import { VIDEO_ONLY_PARAMETER_NODE_TYPES, EXECUTION_GRAPH_COMPOSED_PARAMETER_TYPES } from "@nodaro/shared/catalogs"
 import { captionRoutesToRemotion, normalizeCaptionNumericLevers, styleCaptionPlan } from "@nodaro/shared/captions"
 import { composeNegative, computeNodePrompt, appendPromptHints, joinSentences, computeScriptTopic, applyPromptAffixes, NODE_PROMPT_CANDIDATE_FIELDS, speechTextBeforeCap, dialogueTextBeforeCap } from "@nodaro/prompts/prompt-fields"
@@ -394,6 +393,8 @@ import { AUDIO_SYNC_MAX_SOURCES, AUDIO_SYNC_MIN_SOURCES } from "../../providers/
 import { buildNodeRefMap } from "./node-ref-map.js"
 import { extractSavedNodeOutput, extractSourceNodeOutput, getPrimaryOutput } from "./output-extractor.js"
 import { savedDataAllowed, listFor } from "./saved-data.js"
+import { readsItsWire, valuesOnWire, wireReader } from "./wire-in-run.js"
+import { outputListOf, wireGraph } from "./wire-lists.js"
 import {
   appendScene3DStillScopingLines,
   collectScene3DLayoutReferences,
@@ -736,7 +737,8 @@ function unitRequiredMedia(r: { readonly anyOf: ReadonlyArray<string>; readonly 
 type MediaValueVerdict = "ok" | "unfetchable" | "absent"
 
 function mediaValueVerdict(key: string, value: unknown): MediaValueVerdict {
-  const keyNamesUrl = /url/i.test(key)
+  // A step that lists `prompt` among its media reads the address of a file there, never words.
+  const keyNamesUrl = /url/i.test(key) || key === "prompt"
   const one = (v: unknown): MediaValueVerdict => {
     if (typeof v === "string") {
       if (!v.trim()) return "absent"
@@ -1023,63 +1025,33 @@ function settleAuthoredPromptFields(
   return settled ?? data
 }
 
-
-// ---------------------------------------------------------------------------
-// Seedance 2 frame-numbering guard (shared by the image-to-video AND
-// generate-video cases — single source of truth so the semantics can't drift).
-//
-// `resolveVideoPromptMentions` numbers every `Image N` mention bullet against
-// the FRONT of the reference list. Promoting the first mention URL into the
-// frame slot (`imageUrl` → `first_frame_url`) is fine for ordinary i2v
-// providers, but Seedance 2's resolver (`resolveSeedance2Inputs`) re-appends
-// `first_frame_url` to the TAIL of `reference_image_urls` in reference mode and
-// emits a "Use Image <tail> as the opening frame" suffix. That tail ordinal
-// contradicts the mention's frozen front-of-list bullet number (and shifts
-// every other bullet), so a @-mentioned character that auto-fills the empty
-// start frame WHILE other references are present ends up double-numbered.
-//
-// Suppress the promotion ONLY for Seedance 2 / MiniMax H3 AND when other
-// references will remain (→ reference mode is guaranteed): the mention then
-// stays front-of-list at its bullet's number and no frame suffix is emitted. A
-// lone mention with no other refs still fills the frame slot — genuine strict
-// first-frame mode, a single image, nothing to collide with. (MiniMax H3 runs
-// the SAME shared resolver with the same tail-fold semantics, so the guard
-// applies identically.)
-function keepSeedance2MentionsAsRefs(
-  provider: string,
-  opts: {
-    remainingMentionCount: number
-    baseRefCount: number
-    refVideoCount: number
-    refAudioCount: number
-  },
-): boolean {
-  const otherRefsPresent =
-    opts.remainingMentionCount > 1 ||
-    opts.baseRefCount > 0 ||
-    opts.refVideoCount > 0 ||
-    opts.refAudioCount > 0
-  return (isSeedance2Provider(provider) || isMinimaxH3Provider(provider)) && otherRefsPresent
+/**
+ * The pictures a run sends of those wired: as many as the model takes, cut before the
+ * prompt is put together, so the picture numbers in its words are those of the
+ * pictures sent. All of them where the model refuses a run with too many.
+ */
+function withinReferenceLimit(urls: readonly string[], provider: string): string[] {
+  const limit = imageReferenceLimit(provider)
+  return limit > 0 && !refusesImagesOverLimitOn(provider, "workflow") ? urls.slice(0, limit) : [...urls]
 }
 
 // ---------------------------------------------------------------------------
 // Ancestor reference image collection — delegates to shared implementation
 // ---------------------------------------------------------------------------
 
+/** In a run that a list makes, each wire on the way is read in the row of the run. */
 function collectAncestorRefs(
   nodeId: string,
   nodes: SimpleNode[],
   edges: SimpleEdge[],
   nodeStates: Record<string, NodeExecutionState>,
-  visited = new Set<string>(),
+  row: number | undefined,
 ): string[] {
-  return sharedCollectAncestorRefs(
-    nodeId,
-    nodes,
-    edges,
-    (src) => getNodeImageUrl(src, nodeStates),
-    visited,
-  )
+  const graph = wireGraph(nodes, edges, nodeStates)
+  return picturesFurtherUp(nodeId, graph, row, {
+    pictureOf: (source: SimpleNode) => getNodeImageUrl(source, nodeStates),
+    listOf: (source: SimpleNode, pip) => outputListOf(source, pip, graph),
+  })
 }
 
 // ---------------------------------------------------------------------------
@@ -1473,30 +1445,21 @@ export function expandWiredObjectCreatureRefs(
 }
 
 /**
- * Count the reference-handle edges of a given reference MODALITY wired into a
- * node. Counts by modality (via the shared `referenceModalityForHandle`) rather
- * than a single handle string, so BOTH the legacy single-name ids
- * (`references` / `reference-videos` / `reference-audio`) AND the canonical
- * Generate Video ids (`imageReferences` / `videoReferences` / `audioReferences`)
- * are counted — the latter is what real generate-video nodes wire, and counting
- * only `references` left `{image:N}` tokens silently uncounted on every
- * generate-video node (the bug this closes).
- *
- * This is the EDGE count (mirrors the FE preview + run `countRefModality`), NOT
- * the resolved/list-expanded URL count — the FE can only edge-count (its preview
- * has no URL-resolution layer), so matching it keeps the two paths identical.
- * The edge-vs-resolved divergence for a reference edge that fans out to >1 URL
- * (a List producer) is a shared, documented v1 limitation.
+ * The seats that the reference wires of a kind take in this run, which the names
+ * behind them are numbered after: one a wire, as the editor's preview counts them,
+ * or the files the wires brought where one brings several, and in a list's run,
+ * whose row may bring none. By kind (`countRefModalityEdges`, @nodaro/shared), so
+ * the older ids (`references`) count beside Generate Video's own (`imageReferences`).
  */
-function countRefModalityEdges(
+function countRefModality(
   consumerNodeId: string,
   modality: ReferenceModality,
   buildCtx: PayloadBuildContext | undefined,
+  { imageReferenceHandleUrls, referenceVideoUrls, referenceAudioUrls }: ResolvedInputs,
 ): number {
-  // Thin buildCtx adapter over the shared `countRefModalityEdges` (the ONE
-  // modality-edge counter shared with the FE preview + run) so the orchestrator
-  // and editor never drift on `{image:N}`/`{video:N}`/`{audio:N}` numbering.
-  return countRefModalityEdgesCore(buildCtx?.edges ?? [], consumerNodeId, modality)
+  const wires = countRefModalityEdges(buildCtx?.edges ?? [], consumerNodeId, modality)
+  const brought = (modality === "image" ? imageReferenceHandleUrls : modality === "video" ? referenceVideoUrls : referenceAudioUrls)?.length ?? 0
+  return buildCtx?.listRow !== undefined || brought > wires ? brought : wires
 }
 
 export interface PayloadResult {
@@ -1858,6 +1821,7 @@ function collectAudioStyleHints(
 ): SoundComposition {
   const allNodes = ctx?.nodes ?? []
   const allEdges = ctx?.edges ?? []
+  const words = audioStyleWords(consumerNode.id, ctx)
   return composeSoundHintFromConnections(
     { id: consumerNode.id, type: consumerNode.type, data: consumerNode.data },
     consumerType,
@@ -1870,7 +1834,25 @@ function collectAudioStyleHints(
         targetHandle: e.targetHandle ?? null,
       })),
     },
+    words,
   )
+}
+
+/**
+ * The words that lists wired to Audio Style bring the run of a row. A picker and a
+ * Text are read from the node by the composition itself; without a list's run, none.
+ */
+function audioStyleWords(consumerId: string, ctx: PayloadBuildContext | undefined): string[] {
+  if (ctx?.listRow === undefined || !ctx.nodes || !ctx.edges || !ctx.nodeStates) return []
+  const { nodes } = ctx
+  const onWire = wireReader(nodes, ctx.edges, ctx.nodeStates, ctx.listRow)
+  return ctx.edges.flatMap((edge) => {
+    if (edge.target !== consumerId || edge.targetHandle !== "audio-style") return []
+    const source = nodes.find((node) => node.id === edge.source)
+    const words = source && !getParameterPromptHint(source) ? onWire(edge) : undefined
+    // The address of a sound is a sound, no words about one.
+    return words && !isFanOutUrlItem(words) ? [words] : []
+  })
 }
 
 /**
@@ -2222,8 +2204,13 @@ function applyEdlPlanBasis(node: SimpleNode, buildCtx: PayloadBuildContext | und
  * again without one. The editor reads it the same way (`sound-page-links.ts`).
  * Undefined outside a run's graph, or when no such node holds a track.
  */
-function videoLinkTrackInto(nodeId: string, buildCtx: PayloadBuildContext | undefined): string | undefined {
+function videoLinkTrackInto(nodeId: string, buildCtx: PayloadBuildContext | undefined, drivingWires: readonly string[] | undefined): string | undefined {
+  // The sound of the list that makes the runs is what this run is about.
   if (!buildCtx?.edges || !buildCtx.nodes || !buildCtx.nodeStates) return undefined
+  if (buildCtx.listRow !== undefined && drivingWires?.length) {
+    const onWire = wireReader(buildCtx.nodes, buildCtx.edges, buildCtx.nodeStates, buildCtx.listRow)
+    if (buildCtx.edges.some((edge) => drivingWires.includes(edge.id) && fileAddress(onWire(edge)) !== undefined)) return undefined
+  }
   for (const edge of buildCtx.edges) {
     if (edge.target !== nodeId) continue
     const source = buildCtx.nodes.find((n) => n.id === edge.source)
@@ -2232,6 +2219,16 @@ function videoLinkTrackInto(nodeId: string, buildCtx: PayloadBuildContext | unde
     if (track) return track
   }
   return undefined
+}
+
+/**
+ * The files of a node by the order set on it: each source keeps the files it brings
+ * together, in their order, and a source the order does not name comes last. The
+ * editor orders them the same way (`applyMediaOrder`).
+ */
+function inSavedOrder<T extends { readonly nodeId: string }>(files: readonly T[], order: readonly string[]): T[] {
+  const named = [...new Set(order)]
+  return [...named.flatMap((id) => files.filter(({ nodeId }) => nodeId === id)), ...files.filter(({ nodeId }) => !named.includes(nodeId))]
 }
 
 /** The voice lock's dispatch backstop: throws the coded refusal the route answers with. */
@@ -2425,7 +2422,7 @@ function buildPayloadOf(
   }
 
   // Build label→output map for resolving {Node Label} refs in text fields
-  const refMap = buildNodeRefMap(node.id, buildCtx)
+  const refMap = buildNodeRefMap(node.id, buildCtx, undefined, buildCtx?.listRow)
   // Pre-resolve refs in the upstream prompt so all downstream code sees clean text
   if (resolvedInputs.prompt && refMap.size > 0) {
     resolvedInputs.prompt = resolveRefs(resolvedInputs.prompt, refMap)
@@ -2502,45 +2499,19 @@ function buildPayloadOf(
       // Wired upstream images — use source node IDs as keys (matching frontend)
       const chainRefs = resolvedInputs.referenceImageUrls
         ?? (resolvedInputs.imageUrl ? [resolvedInputs.imageUrl] : undefined)
-      // Is the `wiredSourceIds` ↔ `chainRefs` zip below actually 1:1? See the
-      // long note at its assignment — it gates the NAME lookup only, never the
-      // keys themselves.
-      let wiredZipIsOneToOne = true
-      if (chainRefs) {
-        const imageSourceTypes = new Set(["upload-image", "generate-image", "edit-image", "image-to-image", "modify-image", "upscale-image", "remove-background", "extract-frame"])
-        const wiredSourceIds = (buildCtx?.edges ?? [])
-          .filter((e) => e.target === node.id)
-          .map((e) => (buildCtx?.nodes ?? []).find((n) => n.id === e.source))
-          .filter((n): n is SimpleNode => !!n && imageSourceTypes.has(n.type))
-          .map((n) => n.id)
-        // The zip is POSITIONAL and only correct when every URL in `chainRefs`
-        // came from a DISTINCT `imageSourceTypes` upstream, in edge order. Two
-        // shapes break it, both real: an upstream that contributes MORE than one
-        // URL (`reference-sheet` spreads its whole `panels` set, `generate-script`
-        // its whole `images` set — see input-resolver), and an upstream whose
-        // type is not in the set at all (both of those, again) — either shifts
-        // every later position.
-        //
-        // Mis-keying used to be inert: the id only fed `referenceImageOrder`
-        // matching. P3 made the id carry the source node's LABEL, and the label
-        // is exactly what `@<name-slug>:<index>` binds to — so a shifted zip
-        // would silently bind a mention to the WRONG image, with no error.
-        //
-        // Guard, not repair: the keys stay byte-identical (repairing them would
-        // move `referenceImageOrder` matching under every existing graph), and
-        // a non-1:1 zip simply forfeits the NAME lookup below. The mention then
-        // finds nothing to bind and stays literal text — pre-P3 behavior, and
-        // the safe direction to fail in.
-        //
-        // Known bound of the heuristic: a URL-contributing NON-image upstream
-        // paired with an image-type upstream that contributes ZERO URLs gives
-        // equal lengths while still being misaligned. Constructible, not
-        // reachable through the two confirmed multi-URL sources above.
-        wiredZipIsOneToOne = wiredSourceIds.length === chainRefs.length
-        for (let i = 0; i < chainRefs.length; i++) {
-          const key = wiredSourceIds[i] ?? `wired_${i}`
-          refUrlMap.set(key, chainRefs[i])
-        }
+      // Each under the node its wire comes from, which an order set by hand and a
+      // mention name; the further pictures of one node under keys of their own, and
+      // one that no wire brought under its position.
+      const keysOf = new Map<string, string[]>()
+      const unnamed = [...(resolvedInputs.wiredPictures ?? [])]
+      for (const [i, url] of (chainRefs ?? []).entries()) {
+        const at = unnamed.findIndex((picture) => picture.url === url)
+        const sourceId = at < 0 ? undefined : unnamed.splice(at, 1)[0]?.sourceId
+        const keys = sourceId === undefined ? [] : keysOf.get(sourceId) ?? []
+        if (keys.some((held) => refUrlMap.get(held) === url)) continue
+        const key = sourceId === undefined ? `wired_${i}` : keys.length === 0 ? sourceId : `${sourceId} ${keys.length + 1}`
+        if (sourceId !== undefined) keysOf.set(sourceId, [...keys, key])
+        refUrlMap.set(key, url)
       }
       const extractedRefs = data.extractedReferenceUrls as string[] | undefined
       if (extractedRefs) {
@@ -2560,7 +2531,7 @@ function buildPayloadOf(
       }
 
       // Apply ordering: use referenceImageOrder if set, otherwise default map order
-      const orderIds = (data.referenceImageOrder as string[]) ?? []
+      const orderIds = ((data.referenceImageOrder as string[]) ?? []).flatMap((id) => keysOf.get(id) ?? [id])
       const directRefs: string[] = []
       const seen = new Set<string>()
       for (const id of orderIds) {
@@ -2576,7 +2547,7 @@ function buildPayloadOf(
 
       // Ancestor refs fallback
       const ancestorRefs = directRefs.length === 0 && buildCtx?.nodes && buildCtx?.edges && buildCtx?.nodeStates
-        ? collectAncestorRefs(node.id, buildCtx.nodes, buildCtx.edges, buildCtx.nodeStates)
+        ? collectAncestorRefs(node.id, buildCtx.nodes, buildCtx.edges, buildCtx.nodeStates, buildCtx.listRow)
         : []
 
       let rawPrompt = promptFor("generate-image", true)
@@ -2631,12 +2602,7 @@ function buildPayloadOf(
           orderIds,
           wiredLocRefs,
           wiredObjCreatureRefs,
-          // Names ONLY when the `wiredSourceIds` ↔ `chainRefs` zip is 1:1 —
-          // otherwise a node id in `refUrlMap` points at another node's URL and
-          // the label would bind a mention to the wrong image (see the guard's
-          // note at the zip). Empty map ⇒ every entry keeps its id as its name,
-          // byte-identically to before P3, and the mention stays literal.
-          wiredZipIsOneToOne ? buildRefNameLookup(buildCtx) : new Map(),
+          buildRefNameLookup(buildCtx),
         ),
         ...extraRefEntries,
       ]
@@ -2769,7 +2735,7 @@ function buildPayloadOf(
             flowTemplates: settings?.flowPromptTemplates,
             // BE gate: same env signal as the connected-refs branch above.
             ...(backendHybridRoles() ? { referenceFormat: "hybrid" as const } : {}),
-            extraReferenceImageUrls: directRefs,
+            extraReferenceImageUrls: withinReferenceLimit(directRefs, provider),
             ancestorRefs,
             referenceOrder: generateRefOrder,
             suppressedCanonicalCharacterIds: generateSuppressed,
@@ -2942,6 +2908,7 @@ function buildPayloadOf(
       if (chainRefs) {
         for (const url of chainRefs) refUrls.push(url)
       }
+      const boardRefs = withinReferenceLimit(refUrls, provider)
 
       // A quality left over from another model is dropped, as on the route.
       const boardRunQuality = boardQuality(provider, data.quality)
@@ -2950,7 +2917,7 @@ function buildPayloadOf(
       // priced by it (Ideogram 4.6 Dev's edit, which the board does not offer
       // but a workflow can name): this run reads no picture, so "auto" with a
       // picture is held at the larger size and settled on the picture it made.
-      const boardRunResolution = estimatedAutoSourceResolution(provider, { aspectRatio: data.aspectRatio, resolution: data.resolution }, refUrls.length, undefined)
+      const boardRunResolution = estimatedAutoSourceResolution(provider, { aspectRatio: data.aspectRatio, resolution: data.resolution }, boardRefs.length, undefined)
         ?? boardResolution(provider, data.aspectRatio, data.resolution)
       const boardCreditId = buildCreditModelIdentifier(
         provider,
@@ -2958,7 +2925,7 @@ function buildPayloadOf(
         boardRunResolution,
         undefined,
         undefined,
-        refUrls?.length ?? 0,
+        boardRefs.length,
       )
 
       return {
@@ -2968,9 +2935,9 @@ function buildPayloadOf(
         payload: {
           jobId,
           // What the run settles on once its picture exists (lib/auto-size-settle.ts).
-          ...autoSizeHold(normalizedImageGenModelId({ provider, refCount: refUrls.length, swapToI2i: true }), data.aspectRatio, boardCreditId),
+          ...autoSizeHold(normalizedImageGenModelId({ provider, refCount: boardRefs.length, swapToI2i: true }), data.aspectRatio, boardCreditId),
           prompt: rawPrompt,
-          referenceImageUrls: refUrls,
+          referenceImageUrls: boardRefs,
           provider,
           aspectRatio: data.aspectRatio,
           resolution: boardRunResolution,
@@ -3036,9 +3003,8 @@ function buildPayloadOf(
       const settings = buildCtx?.settings
 
       // Apply connectedMediaOrder to determine main image vs references
-      const i2iOrdered = orderedSourceImages(node, resolvedInputs, buildCtx)
-      const i2iMainImage = i2iOrdered.main
-      const i2iChainRefs = i2iOrdered.rest ?? resolvedInputs.referenceImageUrls ?? []
+      const { main: i2iMainImage, rest: i2iChainRefs } = orderedSourceImages(node, resolvedInputs)
+      if (!i2iMainImage && buildCtx?.listRow !== undefined) throw new Error("Modify Image needs an image, and this row of the list has none")
 
       // Collect reference images from character assets
       const charIds = (data.characterDefinitionIds as string[]) ?? []
@@ -3118,7 +3084,7 @@ function buildPayloadOf(
             characterDefs: charDefs as CharacterDef[],
             userTemplates: settings?.userPromptTemplates,
             flowTemplates: settings?.flowPromptTemplates,
-            referenceImageUrls: directRefs,
+            referenceImageUrls: withinReferenceLimit(directRefs, provider),
             ancestorRefs: [],
             referenceOrder: modRefOrder,
             suppressedCanonicalCharacterIds: modSuppressed,
@@ -3282,7 +3248,15 @@ function buildPayloadOf(
       const i2vRawPrompt = promptFor("image-to-video")
       // The wired / stored start frame (a mention may still fill an empty slot
       // below). Read here so the subject fold knows its lane.
-      const i2vBaseImage = resolvedInputs.startFrameUrl || resolvedInputs.imageUrl || data.imageUrl as string | undefined
+      const { startFrameUrl: i2vBaseImage, endFrameUrl: i2vEndFrameUrl } = framesOfVideoRun({
+        start: resolvedInputs.startFrameUrl,
+        end: resolvedInputs.endFrameUrl,
+        main: resolvedInputs.imageUrl,
+        stored: data.imageUrl as string | undefined,
+        // A frame that goes as a reference picture is named by its place, the last one too.
+        sentAsReferences: data.frameDelivery === VIDEO_REFERENCE_FRAME_DELIVERY && !!provider && hasFeature(provider, "reference-image"),
+        provider,
+      })
       // Resolve `{image:N}` body tokens for ref-capable providers (FE↔BE parity
       // with execute-node.ts / video-prompt-assembly.ts). Pass the per-handle
       // EDGE count so in-range tokens bind to `@image_N`; non-ref → 0 so the core
@@ -3299,7 +3273,7 @@ function buildPayloadOf(
       // offset past the leading refs (D5). i2v OWNS the URL merge (frame-promotion
       // below), so the core only OFFSETS the numbering (`ordinalOffset`) — it does
       // NOT prepend the leading refs.
-      const i2vOrderedRefs = picturesInHandOrder(node, provider, buildCtx)
+      const i2vOrderedRefs = picturesInHandOrder(node, provider, buildCtx, resolvedInputs.wiredPictures)
       // A keyframes model's in-between frames are exactly what is wired into its
       // Image References (decided 2026-11-11): a wired asset adds no image.
       const i2vKeyframesModel = !!provider && hasFeature(provider, "keyframes")
@@ -3316,10 +3290,10 @@ function buildPayloadOf(
         // EDGE count, for FE↔BE parity) + entities attach. Non-ref: legacy
         // (imageRefCount 0 → tokens bare-label).
         ...(i2vSupportsRefs
-          ? { ordinalOffset: countRefModalityEdges(node.id, "image", buildCtx), includeWiredEntities: !i2vKeyframesModel, assetsTakeNoSeat: i2vKeyframesModel }
+          ? { ordinalOffset: countRefModality(node.id, "image", buildCtx, resolvedInputs), includeWiredEntities: !i2vKeyframesModel, assetsTakeNoSeat: i2vKeyframesModel }
           : { imageRefCount: 0 }),
-        videoRefCount: i2vSupportsRefs ? countRefModalityEdges(node.id, "video", buildCtx) : 0,
-        audioRefCount: i2vSupportsRefs ? countRefModalityEdges(node.id, "audio", buildCtx) : 0,
+        videoRefCount: i2vSupportsRefs ? countRefModality(node.id, "video", buildCtx, resolvedInputs) : 0,
+        audioRefCount: i2vSupportsRefs ? countRefModality(node.id, "audio", buildCtx, resolvedInputs) : 0,
       })
       const i2vFramesWithReferences = willSendFramesWithReferences(
         provider,
@@ -3346,12 +3320,12 @@ function buildPayloadOf(
       const i2vMention = resolveI2vMentions(i2vComposed)
       const i2vPrompt = appendScene3DStillScopingLines(i2vMention.prompt, i2vScene3D)
       // Seedance 2 frame-numbering guard (shared helper — see
-      // keepSeedance2MentionsAsRefs). Keep a @-mention front-of-list as a plain
+      // addedPicturesStayReferences). Keep a @-mention front-of-list as a plain
       // reference (no frame promotion) when other references will remain, so the
       // resolver's tail "Use Image <tail>" suffix can't contradict the mention's
       // frozen bullet ordinal. A lone mention with no other refs still fills the
       // frame slot.
-      const i2vKeepsMentionsAsRefs = keepSeedance2MentionsAsRefs(provider, {
+      const i2vKeepsMentionsAsRefs = addedPicturesStayReferences(provider, {
         remainingMentionCount: i2vMention.additionalUrls.length,
         baseRefCount: i2vBaseRefs?.length ?? 0,
         refVideoCount: resolvedInputs.referenceVideoUrls?.length ?? 0,
@@ -3386,7 +3360,7 @@ function buildPayloadOf(
       const i2vClip = kling3NodeSettingsAsRun(provider, data)
       const i2vNorm = videoGenerationRunNorm(provider, data, videoRequestSendsPicture({
         imageUrl: i2vImageUrl,
-        endFrameUrl: resolvedInputs.endFrameUrl,
+        endFrameUrl: i2vEndFrameUrl,
         referenceImageUrls: i2vReferenceImageUrls,
       }), { referencePictures: i2vReferenceImageUrls?.length ?? 0, prompt: i2vPrompt })
       // A named 4K frame (`UHD`, `DCI`) on a model that does not list it is
@@ -3406,7 +3380,7 @@ function buildPayloadOf(
         resolution: i2vNorm.resolution,
         durationSec: i2vNorm.duration ?? (data.duration as number | string | undefined),
         startFrameUrl: i2vImageUrl,
-        endFrameUrl: resolvedInputs.endFrameUrl,
+        endFrameUrl: i2vEndFrameUrl,
         inBetweenFrameUrls: i2vReferenceImageUrls,
       })
       return videoGenerationResult(
@@ -3426,7 +3400,7 @@ function buildPayloadOf(
         {
           jobId,
           imageUrl: i2vImageUrl,
-          endFrameUrl: resolvedInputs.endFrameUrl,
+          endFrameUrl: i2vEndFrameUrl,
           audioUrl: resolvedInputs.audioUrl,
           prompt: i2vPrompt,
           provider,
@@ -3470,9 +3444,10 @@ function buildPayloadOf(
           // with pictures as a reference run either way: the lengths counted
           // for the run depend on it. Change the two together.
           // The start frame read is the wired one: a mentioned picture that
-          // filled an empty start slot is not a frame the person gave.
+          // filled an empty start slot, or an end frame standing in for the
+          // start, is not a start frame the person gave.
           generationType: imageLaneGenerationType(provider, {
-            imageUrl: i2vBaseImage,
+            imageUrl: resolvedInputs.startFrameUrl || resolvedInputs.imageUrl || (data.imageUrl as string | undefined),
             referenceImageUrls: i2vReferenceImageUrls,
             asksForReferenceMode: data.veoMode === "reference",
           }),
@@ -3515,7 +3490,7 @@ function buildPayloadOf(
       const t2vKeyframesModel = !!provider && hasFeature(provider, "keyframes")
       // Plain image-refs LEAD the unified @image_N numbering (D5) — computed BEFORE
       // the resolver so they can be passed in as `leadingRefUrls`.
-      const t2vOrderedRefs = picturesInHandOrder(node, provider, buildCtx)
+      const t2vOrderedRefs = picturesInHandOrder(node, provider, buildCtx, resolvedInputs.wiredPictures)
       const t2vLeadingRefs = t2vOrderedRefs ?? (t2vKeyframesModel ? resolvedInputs.imageReferenceHandleUrls : resolvedInputs.referenceImageUrls)
       // Scene3D layout references — see the i2v case.
       const t2vScene3D = collectScene3DLayoutReferences(node, resolvedInputs, buildCtx, t2vLeadingRefs)
@@ -3528,10 +3503,10 @@ function buildPayloadOf(
         // URL layer) + entities attach (D5). The caller owns the URL merge below.
         // Non-ref: legacy (imageRefCount 0 → tokens drop, no entities).
         ...(t2vSupportsRefs
-          ? { ordinalOffset: countRefModalityEdges(node.id, "image", buildCtx), includeWiredEntities: !t2vKeyframesModel, assetsTakeNoSeat: t2vKeyframesModel }
+          ? { ordinalOffset: countRefModality(node.id, "image", buildCtx, resolvedInputs), includeWiredEntities: !t2vKeyframesModel, assetsTakeNoSeat: t2vKeyframesModel }
           : { imageRefCount: 0 }),
-        videoRefCount: t2vSupportsRefs ? countRefModalityEdges(node.id, "video", buildCtx) : 0,
-        audioRefCount: t2vSupportsRefs ? countRefModalityEdges(node.id, "audio", buildCtx) : 0,
+        videoRefCount: t2vSupportsRefs ? countRefModality(node.id, "video", buildCtx, resolvedInputs) : 0,
+        audioRefCount: t2vSupportsRefs ? countRefModality(node.id, "audio", buildCtx, resolvedInputs) : 0,
       })
       const t2vComposed = composeVideoPrompt({
         rawPrompt: t2vRawPrompt,
@@ -3628,6 +3603,16 @@ function buildPayloadOf(
       // data and folds regardless, additively, exactly like the image side.
       const gvDirectionLevers = readNodeDirectionLevers(data)
 
+      // An end frame with no start frame stays the END on a model that takes one
+      // alone (`framesOfVideoRun`); elsewhere the clip starts from it, so that the
+      // provider gets a picture in its first slot and none twice.
+      const { startFrameUrl, endFrameUrl } = framesOfVideoRun({
+        start: resolvedInputs.startFrameUrl,
+        end: resolvedInputs.endFrameUrl,
+        main: resolvedInputs.imageUrl,
+        provider,
+      })
+
       // ─── LTX 2.3 task dispatch ───────────────────────────────────────────
       // LTX has a single Replicate endpoint per variant that switches behavior
       // via a `task` discriminator in the input. Dispatch the right task based
@@ -3645,8 +3630,8 @@ function buildPayloadOf(
         // before Generate Video dropped its "Audio" input still carries it there.
         const ltxAudioUrl = resolvedInputs.referenceAudioUrls?.[0] ?? resolvedInputs.audioUrl
         const hasAudio = !!ltxAudioUrl && provider === "ltx-2.3-pro"
-        const hasStart = !!resolvedInputs.startFrameUrl
-        const hasEnd = !!resolvedInputs.endFrameUrl
+        const hasStart = !!startFrameUrl
+        const hasEnd = !!endFrameUrl
 
         let task: "text_to_video" | "image_to_video" | "audio_to_video"
         if (hasAudio) task = "audio_to_video"
@@ -3728,8 +3713,8 @@ function buildPayloadOf(
               },
             ),
             ...(task === "image_to_video" && {
-              image: resolvedInputs.startFrameUrl,
-              ...(hasEnd && { last_frame_image: resolvedInputs.endFrameUrl }),
+              image: startFrameUrl,
+              ...(hasEnd && { last_frame_image: endFrameUrl }),
             }),
             ...(task === "audio_to_video" && { audio: ltxAudioUrl }),
             resolution: ltxNorm.resolution,
@@ -3743,19 +3728,6 @@ function buildPayloadOf(
         }
       }
 
-      // EndFrame-only swap: if user wired endFrame but no startFrame, use
-      // endFrame as the start so providers (veo3, minimax, kling-turbo, etc.)
-      // get at least one image in their primary slot. We then clear
-      // endFrameUrl to avoid the worker repeating the same image twice.
-      // Kling 4.0 Keyframes and Omni Flash 1.2 take an end frame alone, so
-      // their end frame stays the END (videoProviderTakesLoneEndFrame). Grok
-      // Imagine Video 1.5 needs its start image: its lone end frame moves to
-      // the start like every other model's.
-      const keepsLoneEndFrame = videoProviderTakesLoneEndFrame(provider)
-      const startFrameUrl = resolvedInputs.startFrameUrl ?? resolvedInputs.imageUrl ?? (keepsLoneEndFrame ? undefined : resolvedInputs.endFrameUrl)
-      const endFrameUrl = (resolvedInputs.startFrameUrl || resolvedInputs.imageUrl || keepsLoneEndFrame)
-        ? resolvedInputs.endFrameUrl
-        : undefined
       const hasStart = !!startFrameUrl
       // A keyframes model's in-between frames are exactly what is wired into
       // its Image References, in order (decided 2026-11-11): a wired asset's
@@ -3772,7 +3744,7 @@ function buildPayloadOf(
       // twin cannot carry them (Grok Imagine 1, #861).
       // A keyframes model takes an end frame on its own (no start frame); only
       // the image-to-video lane carries it, so any wired frame picks that lane.
-      const mode = resolveVideoModeForInputs(provider, { hasStartFrame: hasStart || (keepsLoneEndFrame && !!endFrameUrl), hasImageRefs: hasImageRef })
+      const mode = resolveVideoModeForInputs(provider, { hasStartFrame: hasStart || !!endFrameUrl, hasImageRefs: hasImageRef })
 
       // Gemini Omni family (video + flash): a connected source video is a
       // video-edit (V2V) job, routed through the image-to-video worker path (one
@@ -3820,7 +3792,7 @@ function buildPayloadOf(
       // so the core only OFFSETS the numbering (`ordinalOffset`) — no URL prepend.
       // Drag-to-reorder writes referenceImageOrder on the new node (the rename
       // migration normalizes the legacy connectedRefImageOrder field).
-      const gvBaseRefs = picturesInHandOrder(node, provider, buildCtx) ?? wiredImageRefs
+      const gvBaseRefs = picturesInHandOrder(node, provider, buildCtx, resolvedInputs.wiredPictures) ?? wiredImageRefs
       // Scene3D layout references — see the i2v case. The leading image list
       // is the one `@image_N` numbers from, so a still seat indexes into it.
       const gvScene3D = collectScene3DLayoutReferences(node, resolvedInputs, buildCtx, gvBaseRefs)
@@ -3838,10 +3810,10 @@ function buildPayloadOf(
           // keyframes model, whose wired assets add no image (a character keeps
           // its identity text). Non-ref: legacy (imageRefCount 0 → tokens bare-label).
           ...(gvSupportsRefs
-            ? { ordinalOffset: countRefModalityEdges(node.id, "image", buildCtx), includeWiredEntities: !keyframesModel, assetsTakeNoSeat: keyframesModel }
+            ? { ordinalOffset: countRefModality(node.id, "image", buildCtx, resolvedInputs), includeWiredEntities: !keyframesModel, assetsTakeNoSeat: keyframesModel }
             : { imageRefCount: 0 }),
-          videoRefCount: gvSupportsRefs ? countRefModalityEdges(node.id, "video", buildCtx) : 0,
-          audioRefCount: gvSupportsRefs ? countRefModalityEdges(node.id, "audio", buildCtx) : 0,
+          videoRefCount: gvSupportsRefs ? countRefModality(node.id, "video", buildCtx, resolvedInputs) : 0,
+          audioRefCount: gvSupportsRefs ? countRefModality(node.id, "audio", buildCtx, resolvedInputs) : 0,
         },
       )
       const gvFramesWithReferences = willSendFramesWithReferences(
@@ -3863,12 +3835,12 @@ function buildPayloadOf(
       const mentionResult = resolveGvMentions(gvComposed)
       const composedPrompt = appendScene3DStillScopingLines(mentionResult.prompt, gvScene3D)
       // Seedance 2 frame-numbering guard (shared helper — see
-      // keepSeedance2MentionsAsRefs). generate-video is the PRIMARY path (only
+      // addedPicturesStayReferences). generate-video is the PRIMARY path (only
       // creatable video node + migration target), so the same mention→frame
       // promotion that desynced `Image N` in the i2v case must be suppressed
       // here too: don't promote a mention into `imageUrl` when other refs will
       // remain. A lone mention with no other refs still fills the frame slot.
-      const keepMentionsAsRefs = keepSeedance2MentionsAsRefs(provider, {
+      const keepMentionsAsRefs = addedPicturesStayReferences(provider, {
         remainingMentionCount: mentionResult.additionalUrls.length,
         baseRefCount: gvBaseRefs?.length ?? 0,
         refVideoCount: resolvedInputs.referenceVideoUrls?.length ?? 0,
@@ -4597,9 +4569,9 @@ function buildPayloadOf(
       const resolveEditMentions = (body: string | undefined) => resolveVideoPromptMentions(buildSeedanceVideoEditPrompt(body), node.id, buildCtx, readExtraRefs(data), {
         referenceOrder: readStringArray(data.referenceOrder),
         suppressedCanonicalCharacterIds: readStringArray(data.suppressedCanonicalCharacterIds),
-        imageRefCount: countRefModalityEdges(node.id, "image", buildCtx),
+        imageRefCount: countRefModality(node.id, "image", buildCtx, resolvedInputs),
         videoRefCount: 1,
-        audioRefCount: countRefModalityEdges(node.id, "audio", buildCtx),
+        audioRefCount: countRefModality(node.id, "audio", buildCtx, resolvedInputs),
       })
       // `{image:N}` token resolution — see i2v note. Mirrors the FE v2v run
       // (execute-node.ts: `v2vProviderSupportsRefs` gate). Wan 2.6 et al. are
@@ -4608,9 +4580,9 @@ function buildPayloadOf(
       const resolveV2vMentions = (body: string | undefined) => resolveVideoPromptMentions(body, node.id, buildCtx, readExtraRefs(data), {
         referenceOrder: readStringArray(data.referenceOrder),
         suppressedCanonicalCharacterIds: readStringArray(data.suppressedCanonicalCharacterIds),
-        imageRefCount: v2vSupportsRefs ? countRefModalityEdges(node.id, "image", buildCtx) : 0,
-        videoRefCount: v2vSupportsRefs ? countRefModalityEdges(node.id, "video", buildCtx) : 0,
-        audioRefCount: v2vSupportsRefs ? countRefModalityEdges(node.id, "audio", buildCtx) : 0,
+        imageRefCount: v2vSupportsRefs ? countRefModality(node.id, "image", buildCtx, resolvedInputs) : 0,
+        videoRefCount: v2vSupportsRefs ? countRefModality(node.id, "video", buildCtx, resolvedInputs) : 0,
+        audioRefCount: v2vSupportsRefs ? countRefModality(node.id, "audio", buildCtx, resolvedInputs) : 0,
       })
       const v2vEdit = isSeedanceVideoEditProvider(v2vProvider)
       const v2vNegative = resolvedInputs.negativePrompt || (data.negativePrompt as string | undefined)
@@ -4731,7 +4703,9 @@ function buildPayloadOf(
         videoRefCount: 0,
         audioRefCount: 0,
       })
-      const sxUpstreamRef = (typeof resolvedInputs.referenceImageUrls === "string"
+      // The picture on Reference is the reference, whichever wire was drawn first; one on an input that names no place for it stands in where Reference has none.
+      const sxOnReference = resolvedInputs.wiredPictures?.find(({ targetHandle }) => targetHandle === "image")?.url
+      const sxUpstreamRef = sxOnReference ?? (typeof resolvedInputs.referenceImageUrls === "string"
         ? resolvedInputs.referenceImageUrls
         : Array.isArray(resolvedInputs.referenceImageUrls)
           ? resolvedInputs.referenceImageUrls[0]
@@ -4746,7 +4720,7 @@ function buildPayloadOf(
         payload: {
           jobId,
           videoUrl: resolvedInputs.videoUrl || data.videoUrl,
-          referenceImageUrl: sxUpstreamRef ?? sxMention.additionalUrls[0],
+          referenceImageUrl: sxUpstreamRef ?? resolvedInputs.imageUrl ?? sxMention.additionalUrls[0],
           prompt: sxMention.prompt,
           alphaMode: (data.alphaMode as string) ?? "auto",
           maskUrl: (resolvedInputs.maskUrl as string | undefined) ?? (data.maskUrl as string | undefined),
@@ -5518,7 +5492,8 @@ function buildPayloadOf(
           jobId,
           provider: VIDEO_RETAKE_MODEL,
           video: resolvedInputs.videoUrl || (data.videoUrl as string | undefined),
-          prompt: promptFor("video-retake"),
+          // What is wired to Look, words and pickers, follows the prompt, as in the node's own Run.
+          prompt: appendPromptHints(promptFor("video-retake"), collectCinematographyHints(node.id, buildCtx, { surface: "video" })) || undefined,
           retake_start_time: data.retakeStartTime as number | undefined,
           retake_duration: ltxRetakeDurationSec(data.retakeDuration),
           retake_mode: data.retakeMode as string | undefined,
@@ -5997,6 +5972,13 @@ function buildPayloadOf(
       // What its price reads (lib/generate-video-pro-run.ts): the executor prices the payload these
       // are written on, and a workflow's estimate prices the same levers.
       const gvpLevers = generateVideoProLevers(data)
+      const gvpFrames = framesOfVideoRun({
+        start: resolvedInputs.startFrameUrl,
+        end: resolvedInputs.endFrameUrl,
+        main: resolvedInputs.imageUrl,
+        stored: data.startFrameUrl as string | undefined,
+        provider: gvpLevers.provider,
+      })
       // FULL generate-video prompt assembly (parity by construction): user
       // prompt + look/elements cinematography hints + identity-lock clause,
       // then @mention/assets resolution numbering AFTER the leading image
@@ -6011,10 +5993,10 @@ function buildPayloadOf(
       const gvpMention = resolveVideoPromptMentions(gvpPrompt, node.id, buildCtx, readExtraRefs(data), {
         referenceOrder: readStringArray(data.referenceImageOrder),
         suppressedCanonicalCharacterIds: readStringArray(data.suppressedCanonicalCharacterIds),
-        ordinalOffset: countRefModalityEdges(node.id, "image", buildCtx),
+        ordinalOffset: countRefModality(node.id, "image", buildCtx, resolvedInputs),
         includeWiredEntities: true,
-        videoRefCount: countRefModalityEdges(node.id, "video", buildCtx),
-        audioRefCount: countRefModalityEdges(node.id, "audio", buildCtx),
+        videoRefCount: countRefModality(node.id, "video", buildCtx, resolvedInputs),
+        audioRefCount: countRefModality(node.id, "audio", buildCtx, resolvedInputs),
       })
       gvpPrompt = gvpMention.prompt
       if (gvpMention.additionalUrls.length > 0) {
@@ -6036,7 +6018,7 @@ function buildPayloadOf(
         prompt: gvpPrompt,
         ...gvpLevers,
         noBackgroundMusic: typeof data.noBackgroundMusic === "boolean" ? data.noBackgroundMusic : undefined,
-        startFrameUrl: resolvedInputs.startFrameUrl || resolvedInputs.imageUrl || (data.startFrameUrl as string | undefined),
+        ...gvpFrames,
         referenceImageUrls: gvpRefs || (data.referenceImageUrls as string[] | undefined),
         // Typed-handle levers (resolved generically by targetHandle in
         // input-resolver.ts): panel-typed + wired negative composed exactly
@@ -6045,7 +6027,6 @@ function buildPayloadOf(
         // reference audio. Inert on plugin versions predating their
         // consumption (extra payload keys are ignored by the handler).
         negativePrompt: composeNegative(resolveRefs(data.negativePrompt as string | undefined, refMap), resolvedInputs.negativePrompt) || undefined,
-        endFrameUrl: resolvedInputs.endFrameUrl,
         extendVideoUrl: resolvedInputs.referenceVideoUrls?.[0],
         audioUrl: resolvedInputs.audioUrl,
         referenceAudioUrls: resolvedInputs.referenceAudioUrls,
@@ -6203,6 +6184,7 @@ function buildPayloadOf(
           resolvedInputs.prompt || resolveRefs(data.prompt as string | undefined, refMap),
           readPromptAffixes(data), refMap) || "",
         lyrics: resolveRefs(data.lyrics as string | undefined, refMap),
+        audioStyleWords: audioStyleWords(node.id, buildCtx),
         persona: resolvePersona(resolvedInputs, data),
         throwOnEmpty: false,
       })
@@ -6223,7 +6205,7 @@ function buildPayloadOf(
       // uploadUrl: "", which is equally falsy here). A Video URL node wired in
       // gives the track it fetched (videoLinkTrackInto), never its page link.
       const coverUploadUrl =
-        videoLinkTrackInto(node.id, buildCtx) || resolvedInputs.uploadUrl || resolvedInputs.audioUrl || data.uploadUrl || data.audioUrl
+        videoLinkTrackInto(node.id, buildCtx, resolvedInputs.drivingWires) || resolvedInputs.uploadUrl || resolvedInputs.audioUrl || data.uploadUrl || data.audioUrl
       // A wired Suno track carries its ids beside its URL. Which of the two the
       // run covers is decided with the route's rule before the reservation
       // (lib/suno-id-source.ts, node-executor's stamp): the URL, while the gate
@@ -6466,7 +6448,7 @@ function buildPayloadOf(
       const provider = (data.provider as string) ?? DEFAULT_TRANSCRIBE_NODE_PROVIDER
       // A Video URL node wired in gives the track it fetched (videoLinkTrackInto).
       const transcribeAudioUrl =
-        videoLinkTrackInto(node.id, buildCtx) || resolvedInputs.audioUrl || resolvedInputs.videoUrl || data.audioUrl
+        videoLinkTrackInto(node.id, buildCtx, resolvedInputs.drivingWires) || resolvedInputs.audioUrl || resolvedInputs.videoUrl || data.audioUrl
 
       // Word timings only make the `json` (Transcript) handle useful, and the
       // two whisper providers omit them unless asked (elevenlabs-stt is always
@@ -6532,18 +6514,11 @@ function buildPayloadOf(
       const sourceEntries = resolvedInputs.videoUrlsWithSourceIds
       let upstreamDurations: Array<number | undefined> | undefined
       if (clipOrder?.length && sourceEntries?.length) {
-        const ordered: string[] = []
-        const orderedDurations: Array<number | undefined> = []
-        for (const nodeId of clipOrder) {
-          const entry = sourceEntries.find((e) => e.nodeId === nodeId)
-          if (entry) {
-            ordered.push(entry.url)
-            orderedDurations.push(entry.duration)
-          }
-        }
+        // A clip the order does not name is left out, unless fewer than two are named.
+        const ordered = inSavedOrder(sourceEntries.filter(({ nodeId }) => clipOrder.includes(nodeId)), clipOrder)
         if (ordered.length >= 2) {
-          combineVideoUrls = ordered
-          upstreamDurations = orderedDurations
+          combineVideoUrls = ordered.map(({ url }) => url)
+          upstreamDurations = ordered.map(({ duration }) => duration)
         }
       } else if (sourceEntries?.length) {
         upstreamDurations = sourceEntries.map((e) => e.duration)
@@ -6715,15 +6690,8 @@ function buildPayloadOf(
       // sources append in edge order. Mirrors frontend execute-node.ts.
       const collageImageOrder = data.imageOrder as string[] | undefined
       if (collageImageOrder?.length && withSourceIds?.length === collageImageUrls.length) {
-        const listed = new Set(collageImageOrder)
-        const ordered = [
-          ...collageImageOrder.flatMap((nodeId) => withSourceIds!.filter((e) => e.nodeId === nodeId)),
-          ...withSourceIds!.filter((e) => !listed.has(e.nodeId)),
-        ]
-        if (ordered.length === collageImageUrls.length) {
-          withSourceIds = ordered
-          collageImageUrls = ordered.map((e) => e.url)
-        }
+        withSourceIds = inSavedOrder(withSourceIds, collageImageOrder)
+        collageImageUrls = withSourceIds.map((e) => e.url)
       }
       // Per-image size hints (0 auto / 1 big / 2 medium / 3 small). Editor
       // workflows key them by SOURCE NODE ID (data.imageSizeBySource) — align
@@ -7358,16 +7326,8 @@ function buildPayloadOf(
       // emit them in the same order as audioUrls (the worker expects a plain
       // number[] aligned with audioUrls indexing).
       const sourceEntries = resolvedInputs.audioUrlsWithSourceIds ?? []
-      let orderedEntries: Array<{ nodeId: string; url: string }> = sourceEntries
       const trackOrder = data.trackOrder as string[] | undefined
-      if (trackOrder?.length && sourceEntries.length) {
-        const ordered: Array<{ nodeId: string; url: string }> = []
-        for (const nodeId of trackOrder) {
-          const entry = sourceEntries.find((e) => e.nodeId === nodeId)
-          if (entry) ordered.push(entry)
-        }
-        if (ordered.length >= 2) orderedEntries = ordered
-      }
+      const orderedEntries = trackOrder?.length ? inSavedOrder(sourceEntries, trackOrder) : sourceEntries
 
       // If the frontend only gave us raw audioUrls (no source IDs), fall back.
       const fallbackUrls = resolvedInputs.audioUrls || (data.audioUrls as string[] | undefined) || []
@@ -7428,17 +7388,7 @@ function buildPayloadOf(
       // from the unordered source list — so a workflow run concatenated segments
       // in edge-arrival order instead of the user's chosen order.
       if (segmentOrder?.length && resolvedInputs.audioUrlsWithSourceIds?.length) {
-        const entries = resolvedInputs.audioUrlsWithSourceIds
-        const ordered: Array<{ nodeId: string; url: string }> = []
-        const seen = new Set<string>()
-        for (const nodeId of segmentOrder) {
-          const entry = entries.find((e) => e.nodeId === nodeId)
-          if (entry && !seen.has(nodeId)) { ordered.push(entry); seen.add(nodeId) }
-        }
-        for (const entry of entries) {
-          if (!seen.has(entry.nodeId)) ordered.push(entry)
-        }
-        if (ordered.length >= 1) sourceEntries = ordered
+        sourceEntries = inSavedOrder(resolvedInputs.audioUrlsWithSourceIds, segmentOrder)
       }
       const segmentSettings = (data.segmentSettings ?? {}) as Record<string, { startTime?: number; endTime?: number }>
       const segments = sourceEntries.map((entry) => {
@@ -7573,15 +7523,17 @@ function buildPayloadOf(
         entityPrompt = resolveRefs(data.description as string | undefined, refMap)
           ?? resolveRefs(data.prompt as string | undefined, refMap)
       }
+      // The face's own photo, else the picture wired in, as in the editor's own Run.
+      const sourceImageUrl = (data.sourceImageUrl as string | undefined) || resolvedInputs.imageUrl
       assertImagePromptLongEnough(provider, entityPrompt)
       return {
         jobName: "generate-face",
         queueName: "video-generation",
-        modelIdentifier: plainEntityCreditIdentifier(provider, data.sourceImageUrl ? 1 : 0),
+        modelIdentifier: plainEntityCreditIdentifier(provider, sourceImageUrl ? 1 : 0),
         payload: {
           jobId,
           prompt: entityPrompt,
-          sourceImageUrl: data.sourceImageUrl,
+          sourceImageUrl,
           provider,
           referenceImageUrls: resolvedInputs.referenceImageUrls,
           // W1-a — the DAG twin of POST /v1/generate-face. Same entity-image
@@ -8064,7 +8016,7 @@ function buildPayloadOf(
         // Auto-composition fallback: if no plan found, collect media assets and
         // build a simple scene graph (matches frontend buildAutoComposition)
         if (!resolvedPlan && !resolvedSceneGraph) {
-          const assets = collectMediaAssetsForRender(node, buildCtx.edges, buildCtx.nodes, buildCtx.nodeStates)
+          const assets = collectMediaAssetsForRender(node, buildCtx.edges, buildCtx.nodes, buildCtx.nodeStates, buildCtx.listRow)
           if (assets.length > 0) {
             const renderFps = (data.fps as number) ?? 30
             const renderDuration = (data.durationSeconds as number) ?? 10
@@ -8121,29 +8073,36 @@ function scene3DGraphReferences(
 ): Scene3DReference[] {
   const references: Scene3DReference[] = []
   const seen = new Set<string>()
+  const graph = wireGraph(ctx?.nodes ?? [], ctx?.edges ?? [], ctx?.nodeStates ?? {})
   const roles = (data.referenceRoles ?? {}) as Record<string, string>
   const objectIds = (data.referenceObjectIds ?? {}) as Record<string, string>
   for (const edge of ctx?.edges ?? []) {
-    if (edge.target !== node.id || edge.targetHandle !== "references" || seen.has(edge.source)) continue
+    if (edge.target !== node.id || edge.targetHandle !== "references") continue
     const source = ctx?.nodes?.find((candidate) => candidate.id === edge.source)
     if (!source) continue
     const sourceState = ctx?.nodeStates?.[source.id]
     const output = sourceState?.output ?? (savedDataAllowed(sourceState) ? (extractSourceNodeOutput(source) ?? extractSavedNodeOutput(source)) : undefined)
-    const url = output ? getPrimaryOutput(output, source.type, edge.sourceHandle) : undefined
-    if (!url || !/^https?:\/\//.test(url)) continue
-    seen.add(source.id)
-    // A shot still is an IMAGE even though the node that produced it is a video
-    // producer — the type-only fallback below would otherwise file a still as a
-    // MOTION reference, which is the opposite of what it shows. Decided from
-    // the output's own data rather than from the handle id, so it stays right
-    // wherever a still URL arrives from.
-    const isShotStill = pro3DRenderShotStills(output).some((still) => still.url === url)
-    const kind = !isShotStill
-      && (output?.videoUrl === url || inputs.referenceVideoUrls?.includes(url) || VIDEO_SOURCE_TYPES.has(source.type))
-      ? "video" : "image"
-    const role = roles[source.id] ?? (kind === "video" ? "motion" : "appearance")
-    references.push({ id: source.id, url, kind, role: role as Scene3DReference["role"],
-      ...(objectIds[source.id] ? { objectId: objectIds[source.id] } : {}) })
+    // A second wire of a source tells of the same file, unless each names its own.
+    if (seen.has(source.id) && !readsItsWire(edge, source) && ctx?.listRow === undefined) continue
+    const ofSource = () => references.filter(({ id }) => id === source.id || id.startsWith(`${source.id}-`))
+    for (const url of valuesOnWire(edge, graph, ctx?.listRow)) {
+      if (!/^https?:\/\//.test(url) || ofSource().some((reference) => reference.url === url)) continue
+      seen.add(source.id)
+      // A shot still is an IMAGE even though the node that produced it is a video
+      // producer — the type-only fallback below would otherwise file a still as a
+      // MOTION reference, which is the opposite of what it shows. Decided from
+      // the output's own data rather than from the handle id, so it stays right
+      // wherever a still URL arrives from.
+      const isShotStill = pro3DRenderShotStills(output).some((still) => still.url === url)
+      const kind = !isShotStill
+        && (output?.videoUrl === url || inputs.referenceVideoUrls?.includes(url) || VIDEO_SOURCE_TYPES.has(source.type) || drivingLinkMedium(url) === "video")
+        ? "video" : "image"
+      const role = roles[source.id] ?? (kind === "video" ? "motion" : "appearance")
+      const place = ofSource().length
+      // What is set for the source holds for each file it brings; an id names one.
+      references.push({ id: place === 0 ? source.id : `${source.id}-${place + 1}`, url, kind, role: role as Scene3DReference["role"],
+        ...(objectIds[source.id] ? { objectId: objectIds[source.id] } : {}) })
+    }
   }
   return references
 }
@@ -8236,7 +8195,9 @@ function collectMediaAssetsForRender(
   edges: SimpleEdge[],
   allNodes: SimpleNode[],
   nodeStates: Record<string, NodeExecutionState>,
+  row?: number,
 ): Array<{ id: string; type: "image" | "video" | "audio"; url: string }> {
+  const onWire = row === undefined ? undefined : wireReader(allNodes, edges, nodeStates, row)
   const assets: Array<{ id: string; type: "image" | "video" | "audio"; url: string }> = []
   const seen = new Set<string>()
   const incomingEdges = edges.filter((e) => e.target === node.id)
@@ -8250,7 +8211,9 @@ function collectMediaAssetsForRender(
 
     let output: string | undefined
     const state = nodeStates[srcNode.id]
-    if (state?.output) {
+    if (onWire) {
+      output = onWire(edge)
+    } else if (state?.output) {
       output = getPrimaryOutput(state.output, srcType, edge.sourceHandle)
     } else if (isSourceNode(srcType)) {
       const srcOutput = extractSourceNodeOutput(srcNode)
@@ -8263,6 +8226,8 @@ function collectMediaAssetsForRender(
     if (IMAGE_SOURCE_TYPES.has(srcType)) assetType = "image"
     else if (VIDEO_SOURCE_TYPES.has(srcType)) assetType = "video"
     else if (AUDIO_SOURCE_TYPES.has(srcType)) assetType = "audio"
+    // A list holds files of any kind: its row's address says which.
+    else if (onWire) assetType = drivingLinkMedium(output)
 
     if (assetType) {
       assets.push({ id: srcNode.id, type: assetType, url: output })

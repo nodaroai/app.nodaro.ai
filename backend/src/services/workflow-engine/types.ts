@@ -10,14 +10,19 @@ import type { NodeExecutionStatus, NodeExecutionStateWire, NodeSkipReason } from
 import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
 import type { VideoOverlayWarning } from "@nodaro/shared/video"
 import type { RenderQuality, RunResultRowStamp } from "@nodaro/shared/nodes"
-import type { UnitInputValue, UseCaseCamerasReport } from "@nodaro/render-rules"
+import type { UnitInputValue, UseCaseCamerasReport, WiredPicture } from "@nodaro/render-rules"
 
 // ---------------------------------------------------------------------------
 // Node execution state (stored in workflow_executions.node_states JSONB)
 // ---------------------------------------------------------------------------
 
+/** The supplier's ids of one result. */
+export type ResultTask = Pick<NodeOutput, "kieTaskId" | "sunoTrackId" | "sunoTaskId" | "sunoStemIds">
+
 export interface NodeOutput {
   imageUrl?: string
+  /** What the production of a Scene made, by the pip that hands it on. */
+  sceneOutputs?: Readonly<Record<string, string>>
   /** A 3D model result (decided 2026-12-27; `Model3dJobOutput`, @nodaro/shared):
    *  the model as one file — what a `model3d` pip hands on — or, for a format
    *  that is several files, its ZIP package (`modelArchiveUrl`, never handed
@@ -128,6 +133,8 @@ export interface NodeOutput {
   /** The resolution the job recorded beside its task (`input_data.resolution`, as stored). */
   recordedResolution?: string
   paramOutputs?: Record<string, string>
+  /** What the supplier calls each of `listResults`, by position; null where it names none. Read by a step that works on one of them (Extend, Upscale, the Suno steps). */
+  listResultTasks?: ReadonlyArray<ResultTask | null>
   /** Accumulated results from fan-out (list/loop/split-text) execution */
   listResults?: string[]
   /** content-ideas: the own brand whose lessons the run leaned on, and how
@@ -140,6 +147,7 @@ export interface NodeOutput {
   /**
    * The same list ROW-ALIGNED with the array it was cut from: one entry per
    * element, "" where the element has no value (Extract Field, List output).
+   * Of a node that ran once per row of a list with blank rows, its results by row.
    * Read ONLY by the fan-out, so two lists cut from one array pair by row.
    * `listResults` stays the public list — the values that exist — which is what
    * item / item:N / range / Bundle and every list node index.
@@ -667,6 +675,12 @@ export interface SimpleEdge {
 // ---------------------------------------------------------------------------
 
 export interface ResolvedInputs {
+  /** Every picture the wires brought as a frame, the main picture or a reference, with the wire and the
+   *  drawn source of each, in wire order. What an order set by hand, a picture's name and `{image:N}`
+   *  are read against, so no source is asked again. */
+  wiredPictures?: readonly WiredPicture[]
+  /** The wires whose lists make this node's runs, the driving one last (`FanOutPlan.wireIds`). */
+  drivingWires?: readonly string[]
   /** Slideshow: transition pick from a wired transition PARAMETER node
    *  (value routing, not a prompt hint — the suno-voice personaId precedent).
    *  Resolved to the combine/xfade vocabulary in the payload builder. */

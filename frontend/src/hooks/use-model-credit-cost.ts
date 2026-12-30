@@ -242,6 +242,15 @@ function quoteBackingOff(key: string): boolean {
   return false
 }
 
+/**
+ * How long until every one of these keys that failed for a moment may be asked
+ * again (ms); undefined when none of them did, so that asking again is no use.
+ */
+function quoteRetryIn(keys: readonly string[]): number | undefined {
+  const waiting = keys.filter((key) => getCachedModelCredits(key) === undefined).flatMap((key) => quoteRetryAt.get(key) ?? [])
+  return waiting.length > 0 ? Math.max(0, Math.max(...waiting) - Date.now()) : undefined
+}
+
 /** A reference-video quote as a price display reads it. */
 export interface SeedanceRefQuoteState {
   /** The answer for this key (a refetch that failed keeps the key's own earlier answer). */
@@ -331,9 +340,11 @@ export function getCachedModelCredits(model: string): number | undefined {
  * Fetch these model ids' prices into that cache — one batch request, falling
  * back to one request per id. Ids already cached, and ids the server has
  * reported priced nowhere, are skipped; a build without credits fetches nothing.
+ * Answers with how long to wait before asking again for the quotes that failed for
+ * a moment (`quoteRetryIn`).
  */
-export async function prefetchModelCreditCosts(models: readonly string[]): Promise<void> {
-  if (!hasCredits() || models.length === 0) return
+export async function prefetchModelCreditCosts(models: readonly string[]): Promise<number | undefined> {
+  if (!hasCredits() || models.length === 0) return undefined
   // Reference-video quote keys go to their own endpoint (the server probes the
   // clips), a Pro video's to its own; one the server refuses (a clip or a
   // setting the run would refuse too) is not asked again.
@@ -371,11 +382,8 @@ export async function prefetchModelCreditCosts(models: readonly string[]): Promi
     }),
   ])
   const uncached = models.filter((m) => !isQuoteKey(m) && queryClient.getQueryData(queryKeys.credits.modelCost(m)) === undefined && !unpricedModelIds.has(m))
-  if (uncached.length === 0) {
-    await quoted
-    return
-  }
-  await Promise.all([quoted, prefetchRows(uncached)])
+  await Promise.all([quoted, ...(uncached.length > 0 ? [prefetchRows(uncached)] : [])])
+  return quoteRetryIn(models)
 }
 
 async function prefetchRows(uncached: readonly string[]): Promise<void> {

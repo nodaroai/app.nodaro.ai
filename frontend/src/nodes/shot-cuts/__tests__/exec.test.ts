@@ -14,7 +14,6 @@ const nodeWith = (data: Record<string, unknown> = {}) =>
 function kit(over: Partial<UnitExecKit> = {}): UnitExecKit {
   return {
     inputs: {},
-    overrideMediaUrl: undefined,
     userId: "user-1",
     runProcessingNode: vi.fn(),
     runJsonNode: vi.fn(async (start: () => Promise<{ jobId: string }>) => { await start(); return "{\"shotCount\":1}" }),
@@ -41,8 +40,8 @@ describe("shot-cuts executor", () => {
     expect(k.setUserPromptTemplate).toHaveBeenCalledWith(undefined)
   })
 
-  it("sends the node's frames toggle; a list fan-out's media URL wins over the wired one", async () => {
-    const k = kit({ inputs: { videoUrl: "https://media.test/wired.mp4" }, overrideMediaUrl: "https://media.test/item.mp4" })
+  it("sends the node's frames toggle with the clip its input brings this run", async () => {
+    const k = kit({ inputs: { videoUrl: "https://media.test/item.mp4" } })
     await executor.execute(nodeWith({ frames: true }), k)
     expect(m.shotCutsApi).toHaveBeenCalledWith({ videoUrl: "https://media.test/item.mp4", frames: true }, "user-1")
   })

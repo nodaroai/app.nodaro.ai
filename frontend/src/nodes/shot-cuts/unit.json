@@ -32,7 +32,7 @@
     "kind": "worker",
     "queue": "video",
     "requires": {
-      "anyOf": ["videoUrl"],
+      "anyOf": ["videoUrl", "prompt"],
       "kind": "video",
       "noun": "a video"
     }

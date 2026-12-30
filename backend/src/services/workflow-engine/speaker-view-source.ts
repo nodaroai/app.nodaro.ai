@@ -18,11 +18,12 @@
  * The Speaker View's own dispatch keeps its checks (`speakerViewVideoEdit`) as
  * the backstop.
  */
+import { planFanOut } from "@nodaro/shared/workflow"
 import { speakerViewSourceRefusal, speakerViewVideoModeLive } from "@nodaro/render-rules"
 import { ClipMeasureError, measureClip, type MeasuredClip } from "../../lib/clip-measure.js"
 import { judgeInputLinks } from "../../lib/input-links.js"
 import { LINK_IMPORTS_DISABLED_MESSAGE } from "../../lib/link-imports.js"
-import { resolveNodeInputs } from "./input-resolver.js"
+import { getListFanOutForNode, resolveNodeInputs } from "./input-resolver.js"
 import { ancestorsOf, videoFedSpeakerViews, type VideoFedSpeakerView } from "./speaker-view-source-graph.js"
 import type { NodeExecutionState, SimpleEdge, SimpleNode } from "./types.js"
 
@@ -65,17 +66,21 @@ async function refusalFor(view: VideoFedSpeakerView, url: string, measure: (url:
   return speakerViewSourceRefusal(view, clip)
 }
 
-function videoUrlOf(
+/** The clips the node runs on: one, or one for each run that a list makes. */
+function videoUrlsOf(
   view: VideoFedSpeakerView,
   nodes: SimpleNode[],
   edges: SimpleEdge[],
   nodeStates: Record<string, NodeExecutionState>,
   triggerData?: Record<string, unknown>,
-): string | undefined {
+  /** A graph inside a sub-workflow node runs each of its nodes once. */
+  runsPerRow = true,
+): string[] {
   const sv = nodes.find((n) => n.id === view.id)
-  if (!sv) return undefined
-  const url = resolveNodeInputs(sv, edges, nodeStates, nodes, triggerData).videoUrl
-  return typeof url === "string" && url.trim() ? url.trim() : undefined
+  if (!sv) return []
+  const plan = runsPerRow ? planFanOut(getListFanOutForNode(sv, edges, nodeStates, nodes, triggerData), sv.type, sv.data) : undefined
+  const urls = (plan?.rows ?? [undefined]).map((row) => resolveNodeInputs(sv, edges, nodeStates, nodes, triggerData, row, plan?.wireIds).videoUrl?.trim())
+  return [...new Set(urls.filter((url): url is string => !!url))]
 }
 
 /**
@@ -99,10 +104,12 @@ export async function speakerViewRunStartSourceCheck(input: {
   for (const view of videoFedSpeakerViews(input.nodes, input.edges)) {
     if (!running.has(view.id)) continue
     if (input.nodeStates[view.videoSourceId]?.status !== "completed") continue
-    const url = videoUrlOf(view, input.nodes, input.edges, input.nodeStates, input.triggerData)
-    if (!url) continue
-    const message = await refusalFor(view, url, measure)
-    if (message) messages.push(message)
+    for (const url of videoUrlsOf(view, input.nodes, input.edges, input.nodeStates, input.triggerData)) {
+      const message = await refusalFor(view, url, measure)
+      if (!message) continue
+      messages.push(message)
+      break
+    }
   }
   return messages.length === 0 ? null : `${messages.join(" ")} The run did not start and nothing was charged.`
 }
@@ -147,9 +154,9 @@ export async function speakerViewDispatchGate(
     if (view.videoSourceId === node.id) continue
     if (!ancestorsOf(view.id, edges).has(node.id) || ancestorsOf(view.videoSourceId, edges).has(node.id)) continue
     if (nodeStates[view.videoSourceId]?.status !== "completed") continue
-    const url = videoUrlOf(view, allNodes, edges, nodeStates, triggerData)
-    if (!url) continue
-    const message = await refusalFor(view, url, measure)
-    if (message) throw new Error(`${message} Nothing that feeds it was run or charged.`)
+    for (const url of videoUrlsOf(view, allNodes, edges, nodeStates, triggerData, runNodeIds !== undefined)) {
+      const message = await refusalFor(view, url, measure)
+      if (message) throw new Error(`${message} Nothing that feeds it was run or charged.`)
+    }
   }
 }

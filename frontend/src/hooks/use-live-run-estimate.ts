@@ -53,7 +53,7 @@ export interface LiveRunEstimateDeps {
   /** The cached live price for a model identifier, or undefined when not yet fetched. */
   readonly getCachedCredits: (modelId: string) => number | undefined
   /** Fetch the live prices for these identifiers into the cache. */
-  readonly prefetchModelCredits: (modelIds: string[]) => Promise<void>
+  readonly prefetchModelCredits: (modelIds: string[]) => Promise<unknown>
   /** The server has reported this id priced nowhere (not asked again). Absent = never. */
   readonly isModelUnpriced?: (modelId: string) => boolean
 }

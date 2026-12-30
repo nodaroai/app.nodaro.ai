@@ -1,6 +1,6 @@
 import { FAN_OUT_ALL_OR_NOTHING_TYPES, fanOutItemMeta, type FanOutItemMeta, type RunResultRowStamp } from "@nodaro/shared/nodes"
 import { unitBatchSideOutputs } from "@nodaro/render-rules"
-import type { NodeOutput } from "../services/workflow-engine/types.js"
+import type { NodeOutput, ResultTask } from "../services/workflow-engine/types.js"
 import type { ExecuteNodeResult } from "../services/workflow-engine/node-executor.js"
 import { DrainAbortError } from "../lib/worker-drain.js"
 import { carriedWalletRefusal } from "../lib/reserve-errors.js"
@@ -70,6 +70,30 @@ function withoutSideOutputs(o: NodeOutput): NodeOutput {
   return rest
 }
 
+/** What the supplier calls one iteration's result, for a step that works on it by that name; null where it has none. */
+function resultTaskOf({ kieTaskId, sunoTrackId, sunoTaskId, sunoStemIds }: NodeOutput): ResultTask | null {
+  const task = {
+    ...(kieTaskId ? { kieTaskId } : {}),
+    ...(sunoTrackId ? { sunoTrackId } : {}),
+    ...(sunoTaskId ? { sunoTaskId } : {}),
+    ...(sunoStemIds ? { sunoStemIds } : {}),
+  }
+  return Object.keys(task).length > 0 ? task : null
+}
+
+/**
+ * The results by the row that made each, where the list skipped a row: a step that
+ * reads this list beside another then takes them side by side. Nothing where every
+ * row ran, and nothing with Repeat, whose copies share a row.
+ */
+function resultsByRow(results: readonly string[], rows: ReadonlyArray<number | undefined> | undefined): Pick<NodeOutput, "alignedListResults"> {
+  const ran = (rows ?? []).filter((row): row is number => row !== undefined)
+  if (ran.length !== results.length || new Set(ran).size !== ran.length || ran.every((row, i) => row === i)) return {}
+  const byRow: string[] = new Array(Math.max(...ran) + 1).fill("")
+  ran.forEach((row, i) => { byRow[row] = results[i]! })
+  return { alignedListResults: byRow }
+}
+
 /** One iteration's identity: its job, its thumbnail, and what a render stamped. */
 function rowStampOf(result: ExecuteNodeResult): RunResultRowStamp {
   const o = result.output
@@ -132,6 +156,8 @@ export function assembleFanOutResult(
   itemCount: number,
   nodeType?: string,
   rowSent?: ReadonlyArray<RunResultRowStamp | undefined>,
+  /** The list row of each iteration (`FanOutPlan.rows`). */
+  rows?: ReadonlyArray<number | undefined>,
 ): FanOutAssembly {
   const allOrNothing = nodeType !== undefined && FAN_OUT_ALL_OR_NOTHING_TYPES.has(nodeType)
   const allResults: string[] = new Array(itemCount).fill("")
@@ -156,6 +182,8 @@ export function assembleFanOutResult(
   // Each row's notes (warnings + real length) — row-aligned with allResults.
   // Filled only for all-or-nothing types (UGC Clip); nothing else reads it.
   const allMeta: (FanOutItemMeta | null)[] = new Array(itemCount).fill(null)
+  // Each row's supplier ids (`ResultTask`) — row-aligned with allResults.
+  const allTasks: (ResultTask | null)[] = new Array(itemCount).fill(null)
   let firstOutput: NodeOutput | undefined            // iteration 0's output (preferred primary)
   let firstSuccessfulOutput: NodeOutput | undefined  // first fulfilled output (fallback primary)
   let succeededCount = 0
@@ -175,6 +203,7 @@ export function assembleFanOutResult(
       }
       allStamps[index] = { ...allStamps[index], ...rowStampOf(result) }
       allSideOutputs[index] = sideOutputsOf(result.output)
+      allTasks[index] = resultTaskOf(result.output)
       if (allOrNothing) allMeta[index] = fanOutItemMeta(result.output)
       succeededCount++
       if (index === 0) firstOutput = result.output
@@ -239,6 +268,8 @@ export function assembleFanOutResult(
     ...batchSide,
     ...(batchSide ? { unitTakeSide: (primaryOutput && sideOutputsOf(primaryOutput)) || {} } : {}),
     listResults: allResults,
+    ...resultsByRow(allResults, rows),
+    ...(allTasks.some(Boolean) ? { listResultTasks: allTasks } : {}),
     // The primary's `resultCompositionKey` is iteration 0's; the rows carry their own.
     ...(anyCompositionKey ? { listResultCompositionKeys: allCompositionKeys } : {}),
     listResultStamps: allStamps,

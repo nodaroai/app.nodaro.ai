@@ -63,7 +63,7 @@ describe.each(Object.keys(WAYS_TO_A_VIDEO) as WayToAVideo[])("the layers of chai
     const { nodes, edges, clips } = graphOf(way, 5)
     const video = nodes.map((n) => (n.id === VIDEO_ID ? { ...n, data: { ...n.data, provider: "kling-3-omni" } } : n))
     const ids = new Set(video.map((n) => n.id))
-    expect(await timed(() => serverRunsOf(video, edges, ids).picturesSent(VIDEO_ID))).toEqual({ frames: 1, referenceImages: 0 })
+    expect(await timed(() => serverRunsOf(video, edges, ids).picturesSent(VIDEO_ID))).toEqual([{ frames: 1, referenceImages: 0 }])
     const run = await timed(() => ofTheVideo((all) => CreditsService.estimateWorkflowBaseCredits(all, edges, { runNodeIds: ids }), video))
     expect(run).toBe(clips * STATIC_CREDIT_COSTS["kling-3-omni:5s:720p:audio"]!)
   })

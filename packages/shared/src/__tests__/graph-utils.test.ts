@@ -472,6 +472,23 @@ describe("collectAncestorRefs", () => {
     expect(refs).toEqual([])
   })
 
+  it("goes behind a chain of texts as long as a workflow may hold, and keeps the order of the wires", () => {
+    const count = 20_000
+    const nodes: GenericNode[] = [
+      mkGenericNode("deep", "upload-image", { imageUrl: "deep.png" }),
+      ...Array.from({ length: count }, (_, i) => mkGenericNode(`t${i}`, "text-prompt")),
+      mkGenericNode("near", "upload-image", { imageUrl: "near.png" }),
+      mkGenericNode("c", "generate-image"),
+    ]
+    const edges: GenericEdge[] = [
+      mkGenericEdge("deep", "t0"),
+      ...Array.from({ length: count - 1 }, (_, i) => mkGenericEdge(`t${i}`, `t${i + 1}`)),
+      mkGenericEdge(`t${count - 1}`, "c"),
+      mkGenericEdge("near", "c"),
+    ]
+    expect(collectAncestorRefs("c", nodes, edges, getImageUrl)).toEqual(["deep.png", "near.png"])
+  })
+
   it("collects from multiple image ancestors", () => {
     // A(face) -> C
     // B(character) -> C

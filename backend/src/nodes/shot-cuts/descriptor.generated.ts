@@ -55,7 +55,8 @@ export const descriptor = {
     "queue": "video",
     "requires": {
       "anyOf": [
-        "videoUrl"
+        "videoUrl",
+        "prompt"
       ],
       "kind": "video",
       "noun": "a video"

@@ -169,7 +169,7 @@ describe("only an Each wire fans out — the same answer in both engines", () =>
     storeNodes = nodes
     const bundle = edge("e-n", "list1", "col_b", "gi1", "negative", { outputMode: "all" })
     const fanOut = getListFanOutForNode(nodes[1], nodes, [bundle, PROMPT_EDGE])
-    expect(fanOut).toEqual({ items: ["PROMPT-1", "PROMPT-2", "PROMPT-3"], rowIndices: [0, 1, 2], targetHandle: "prompt" })
+    expect(fanOut).toEqual({ items: ["PROMPT-1", "PROMPT-2", "PROMPT-3"], rowIndices: [0, 1, 2], targetHandle: "prompt", wireIds: [PROMPT_EDGE.id] })
   })
 })
 
@@ -386,7 +386,7 @@ describe("Extract Field (List) lists wired into Generate Image", () => {
       edge("e5", "exP", "text", "gi1", "prompt", { outputMode: "each" }),
     ]
     const { fanOut, iterations } = runFanOut(target, direct, [holedPrompts, negatives, target])
-    expect(fanOut).toEqual({ items: ["PROMPT-1", "", "PROMPT-3"], rowIndices: [0, 1, 2], targetHandle: "prompt" })
+    expect(fanOut).toEqual({ items: ["PROMPT-1", "", "PROMPT-3"], rowIndices: [0, 1, 2], targetHandle: "prompt", wireIds: ["e6", "e5"] })
     expect(iterations.map((i) => i.negativePrompt)).toEqual(["NEG-1", "NEG-2", "NEG-3"])
   })
 

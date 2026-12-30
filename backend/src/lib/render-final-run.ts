@@ -21,6 +21,7 @@ import { isUseCaseNodeType, renderFinalRunSet, renderRunOverrides } from "@nodar
 import { hasCredits } from "./config.js"
 import type { BillingContext } from "./billing-context.js"
 import type { ContinuationSource } from "../services/workflow-engine/run-continuation.js"
+import type { HandedOn } from "../services/workflow-engine/video-run-start.js"
 
 /** The request field: which render to finalize. */
 export const renderFinalRequestSchema = z.object({ renderNodeId: z.string().min(1) }).strict()
@@ -117,9 +118,9 @@ export interface RenderFinalCredits {
   readonly subscriptionRequired?: true
 }
 
-/** A continued run's seeding, for pricing a use-case node that resumes a failed attempt (lib/use-case/resume-credits.ts). */
+/** A continued run's seeding: what the nodes it does not run hand on, and the failed attempt a use-case node resumes (lib/use-case/resume-credits.ts). */
 export interface ContinuationPricing {
-  /** The execution the run is seeded from, with its states (loaded on demand: only a run with such a node needs them). */
+  /** The execution the run is seeded from, with its states (loaded on demand: a run that no other node hands anything on to needs none). */
   readonly source: () => Promise<ContinuationSource | null>
   /** The overrides SENT with the run (the orchestrator seeds from them). */
   readonly sentOverrides: Readonly<Record<string, Record<string, unknown>>> | undefined
@@ -157,6 +158,7 @@ export async function renderFinalCredits(input: {
   const continuation = input.continuation && { ...input.continuation, source: once(input.continuation.source) }
   const resumed = await resumedCredits({ ...input, continuation })
   const stateTaskIdOf = await continuationTaskIdOf(priced, input.runNodeIds, continuation)
+  const handedOn = await continuationHandedOn(priced, input.edges, input.runNodeIds, continuation)
   // The figure's own lines: a part priced elsewhere (a UGC video's, from its quote) says itself whether it is an estimate.
   const lines: Array<{ readonly credits: number; readonly estimate: boolean }> = []
   const figures = await estimateRunSetFigures(
@@ -170,6 +172,7 @@ export async function renderFinalCredits(input: {
     // A finalize of a Seedance draft that already exists: priced exactly, as its gate prices that draft —
     // the task the run finalizes, which a continued run takes from the states it is seeded from.
     { priceOf: existingDraftFinalizePricer(input.userId), ...(stateTaskIdOf ? { stateTaskIdOf } : {}) },
+    handedOn,
   )
   const resumedTotal = [...resumed.values()].reduce((sum, credits) => sum + credits, 0)
   const estimatedCredits = figures.credits + resumedTotal
@@ -231,6 +234,32 @@ async function continuationTaskIdOf(
       const taskId = (states[nodeId]?.output as { kieTaskId?: unknown } | undefined)?.kieTaskId
       return typeof taskId === "string" && taskId !== "" ? taskId : undefined
     }
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * What a continued run is handed by the nodes it does not run, as it is seeded
+ * with it (`continuationSeeds`): a step after a plan, or after one that ran
+ * several times, runs once on each result. Read only when a wire leads from
+ * such a node into the run; undefined without a continuation, or when its
+ * source cannot be read (what the saved graph holds is then counted).
+ */
+async function continuationHandedOn(
+  nodes: ReadonlyArray<GraphNode>,
+  edges: readonly GraphEdge[],
+  runNodeIds: readonly string[],
+  continuation: ContinuationPricing | undefined,
+): Promise<HandedOn | undefined> {
+  const run = new Set(runNodeIds)
+  if (!continuation || !edges.some(({ source, target }) => run.has(target) && !run.has(source))) return undefined
+  try {
+    const source = await continuation.source()
+    if (!source) return undefined
+    const { continuationSeeds } = await import("../services/workflow-engine/run-continuation.js")
+    const graph = nodes.map(({ id, type, data }) => ({ id, type: type ?? "", data: (data ?? {}) as Record<string, unknown> }))
+    return continuationSeeds(graph, source, run, continuation.sentOverrides)
   } catch {
     return undefined
   }

@@ -588,6 +588,8 @@ export interface RunWireLengthOptions {
    * stands in).
    */
   readonly otherSec?: (origin: EstimateGraphNode) => number | undefined
+  /** How many clips a wire hands a Combine Videos, which joins them all: one when this is left out. */
+  readonly clipsOnWire?: (wire: EstimateGraphEdge) => number
 }
 
 /**
@@ -630,9 +632,13 @@ export function runWireLengthSec(
     if (read.has(origin.id)) return read.get(origin.id)
     read.set(origin.id, undefined)
     const inputs = edges.filter((e) => e.target === origin.id)
-    const lengths = inputs.map((e): WireLength => {
-      const sec = runWireLengthSec(e.source, nodes, edges, rerunIds, options, read)
-      return sec === undefined ? undefined : { fixedSec: sec, perEpisodeSec: 0 }
+    const ofOne = inputs.map((e) => runWireLengthSec(e.source, nodes, edges, rerunIds, options, read))
+    const clips = inputs.map((e) => (origin.type === "combine-videos" ? options.clipsOnWire?.(e) ?? 1 : 1))
+    const isKnown = ofOne.some((sec) => sec !== undefined)
+    const lengths = ofOne.map((one, i): WireLength => {
+      // Of several clips none of which says its length, each counts at the fallback, as one does.
+      const sec = one ?? (isKnown && clips[i]! > 1 ? VIDEO_UTIL_PRICING.FALLBACK_DURATION_SECONDS : undefined)
+      return sec === undefined ? undefined : { fixedSec: sec * clips[i]!, perEpisodeSec: 0 }
     })
     const sec = knownLength(utilityOutputLength(origin, inputs, lengths))?.fixedSec
     read.set(origin.id, sec)

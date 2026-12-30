@@ -2,9 +2,11 @@ import { referenceModalityForHandle } from "@nodaro/shared/workflow"
 import { withWiredSettings } from "@nodaro/shared/nodes"
 import { videoRunSendsPicture } from "@nodaro/shared/model-catalog"
 import { countVideoReferencePictureWires } from "@nodaro/shared/models"
-import { extendSourceEstimateSec, isRoutablePriceId } from "@nodaro/render-rules"
+import { extendSourceEstimateSec, isRoutablePriceId, pickedFrames, type RunCounter } from "@nodaro/render-rules"
 import { tailExtendRunLevers, videoNodeAsRun, videoNodeRunOf, type VideoNodeRun } from "../../lib/video-run-levers.js"
+import { isRouteCannotTakeRequestError } from "../../lib/video-route-refusal.js"
 import type { ChargedPriceTable, EstimateEdge, EstimateNode } from "./credits.js"
+import type { RoutedNodeEstimate, RoutedNodeEstimateArgs } from "./routed-node-estimators.js"
 import { seedanceRefVideoEstimateInput } from "./seedance-ref-video-estimate-input.js"
 import { uploadClipSec } from "./upload-clip-lengths.js"
 
@@ -19,15 +21,15 @@ export function routedEstimateData(
 ): Record<string, unknown> {
   const data = node.data ?? {}
   const ids = new Set(nodes.map(n => n.id).filter(Boolean))
-  const selected = (key: string) => typeof data[key] === "string" && ids.has(data[key])
+  const picked = pickedFrames(data, (id) => ids.has(id))
   const wired = (handles: readonly string[]) => edges?.some(edge =>
     edge.target === node.id && edge.source && ids.has(edge.source) && handles.includes(edge.targetHandle ?? ""),
   ) === true
   const url = (key: string) => typeof data[key] === "string" && data[key].trim().length > 0
   return {
     ...data,
-    hasStartFrame: wired(["startFrame", "image"]) || selected("selectedStartFrameNodeId") || url("startFrameUrl") || url("imageUrl"),
-    hasEndFrame: wired(["endFrame"]) || selected("selectedEndFrameNodeId") || url("endFrameUrl"),
+    hasStartFrame: wired(["startFrame", "image"]) || picked.start !== undefined || url("startFrameUrl") || url("imageUrl"),
+    hasEndFrame: wired(["endFrame"]) || picked.end !== undefined || url("endFrameUrl"),
     unknownReferenceVideos,
   }
 }
@@ -90,6 +92,42 @@ export function routedEstimateRun(
   // The reference clips a routed run bills, read as the node's own estimate reads them.
   const clips = seedanceRefVideoEstimateInput(node, nodes, edges, prices, "routed")
   return { run, ...counts, clipsSec: clips?.durationsSec ?? [], unknownClips: clips?.unknownClips ?? 0 }
+}
+
+/** The most further pictures, or sounds, that a route is asked about: no model takes as many, and a list may count millions. */
+const FURTHER_ASKED_AT_MOST = 100
+
+/**
+ * A routed run's price where one wire brings several pictures or sounds (a Bundle, a Group): a route may take the few
+ * wires and decline all that they bring, and how many of those the run sends is its model's to say. So the route is
+ * asked about both, and the run is priced at the dearer answer.
+ */
+export function routedPriceOfAllItems(
+  ask: (args: RoutedNodeEstimateArgs) => RoutedNodeEstimate,
+  args: RoutedNodeEstimateArgs,
+  node: EstimateNode,
+  edges: ReadonlyArray<EstimateEdge> | undefined,
+  itemsOnWire: RunCounter["itemsOnWire"],
+): RoutedNodeEstimate {
+  const byWires = ask(args)
+  const wires = (edges ?? []).filter((wire): wire is EstimateEdge & { source: string } => wire.source !== undefined && wire.target === node.id)
+  const further = (modality: "image" | "audio") => wires
+    .filter(({ targetHandle }) => referenceModalityForHandle(targetHandle) === modality)
+    .reduce((sum, wire) => Math.min(FURTHER_ASKED_AT_MOST, sum + Math.max(0, itemsOnWire(wire) - 1)), 0)
+  const [images, sounds] = [further("image"), further("audio")]
+  if (images + sounds === 0) return byWires
+  let byItems: RoutedNodeEstimate
+  try {
+    byItems = ask({ ...args, imageRefCount: args.imageRefCount + images, audioRefCount: args.audioRefCount + sounds })
+  } catch (refusal) {
+    // The run may send fewer: only its admission can refuse it for them.
+    if (isRouteCannotTakeRequestError(refusal)) return byWires
+    throw refusal
+  }
+  const [routed, other] = byWires?.kind === "route" ? [byWires, byItems] : [byItems, byWires]
+  if (routed?.kind !== "route" || (other?.kind !== "route" && other?.kind !== "default")) return byWires
+  if (other.kind === "default") return { ...routed, alsoDefault: true }
+  return { kind: "route", credits: Math.max(routed.credits, other.credits), ...((routed.alsoDefault || other.alsoDefault) && { alsoDefault: true as const }) }
 }
 
 /** The source an Extend Video node continues: its `video` wire's upstream node, else its first input's. */

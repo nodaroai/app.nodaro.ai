@@ -24,6 +24,7 @@ import { useReadOnlyCanvas } from "@/components/nodes/read-only-canvas-context"
 import { useComponentPrices } from "@/hooks/use-component-credits"
 import { getCachedModelCredits, prefetchModelCreditCosts } from "@/hooks/use-model-credit-cost"
 import { runModelIds } from "@/components/editor/workflow-editor/estimate-run-credits"
+import type { RunEngine } from "@/components/editor/workflow-editor/priced-run"
 import type { RunUnpriced } from "@/components/editor/workflow-editor/run-unpriced"
 import { runFromHereExecutable } from "@/components/editor/workflow-editor/run-from-here-set"
 import {
@@ -60,6 +61,13 @@ export interface RunSetPrice {
    */
   readonly unpriced?: RunUnpriced
 }
+
+/**
+ * How often a price that failed for a moment is asked for again while the canvas
+ * stays as it is. A node whose every row sends another clip asks for more quotes
+ * than the server answers in a minute: the tries last longer than that minute.
+ */
+const ASKED_AGAIN_AT_MOST = 6
 
 const NO_PRICE: RunSetPrice = { credits: 0, hold: 0, estimating: false, approx: false }
 
@@ -120,6 +128,8 @@ export function useRunSetPrice(
   executable: WorkflowNode[],
   nodes: WorkflowNode[],
   edges: WorkflowEdge[],
+  /** Who makes the run: "browser" for a node's own Run, else the server. The two read a few wires another way. */
+  engine?: RunEngine,
 ): RunSetPrice {
   const [pricesLoaded, setPricesLoaded] = useState(0)
   // What this install runs prices some nodes (Nodaro Video Upscale with no mode): re-read once the answer lands.
@@ -130,24 +140,31 @@ export function useRunSetPrice(
   useEffect(() => {
     if (readOnly || !hasCredits() || executable.length === 0) return
     // Every id the run is priced at: each of several providers' own too.
-    const ids = runModelIds(executable, nodes, edges)
+    const ids = runModelIds(executable, nodes, edges, engine)
     const missing = ids.filter((id) => getCachedModelCredits(id) === undefined)
     if (missing.length === 0) return
     let cancelled = false
-    void prefetchModelCreditCosts(missing).then(() => {
-      if (!cancelled) setPricesLoaded((n) => n + 1)
-    })
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const ask = (againAtMost: number) => {
+      void prefetchModelCreditCosts(missing).then((wait) => {
+        if (cancelled) return
+        setPricesLoaded((n) => n + 1)
+        if (wait !== undefined && againAtMost > 0) timer = setTimeout(() => ask(againAtMost - 1), wait)
+      })
+    }
+    ask(ASKED_AGAIN_AT_MOST)
     return () => {
       cancelled = true
+      clearTimeout(timer)
     }
-  }, [executable, nodes, edges, readOnly])
+  }, [executable, nodes, edges, readOnly, engine])
 
   const answers = useUgcRunAnswers(executable, nodes, edges)
   const componentPrices = useComponentPrices(executable, nodes, edges)
 
   return useMemo(() => {
     if (!hasCredits()) return NO_PRICE
-    const figure = ugcRunCredits(executable, nodes, edges, getCachedModelCredits, answers.answerOf, answers.ticketAnswerOf)
+    const figure = ugcRunCredits(executable, nodes, edges, getCachedModelCredits, answers.answerOf, answers.ticketAnswerOf, engine)
     const unchecked = runSetPriceState(figure, answers)
     return {
       credits: figure.credits,
@@ -160,7 +177,7 @@ export function useRunSetPrice(
     // `pricesLoaded` re-reads the cache once fetched prices land; `availability` once the install's answer does;
     // `componentPrices` once the price of a component's own run does.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [executable, nodes, edges, pricesLoaded, answers, componentPrices, availability])
+  }, [executable, nodes, edges, engine, pricesLoaded, answers, componentPrices, availability])
 }
 
 /** Why a figure that never waits is not the server's checked one, or undefined when it is (or has no UGC part). */
@@ -179,8 +196,9 @@ export function useRunSetCredits(
   executable: WorkflowNode[],
   nodes: WorkflowNode[],
   edges: WorkflowEdge[],
+  engine?: RunEngine,
 ): number {
-  return useRunSetPrice(executable, nodes, edges).credits
+  return useRunSetPrice(executable, nodes, edges, engine).credits
 }
 
 /** Run from here's price on a node, marked `estimating` as every run-set price is. */

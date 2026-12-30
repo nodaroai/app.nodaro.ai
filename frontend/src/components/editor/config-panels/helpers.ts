@@ -2,7 +2,7 @@
 import type { WorkflowNode, WorkflowEdge, FieldMappings, ProbedVideoInfo } from "@/types/nodes"
 import { savedNodeType } from "@/lib/workflow-node"
 import type { SourceNodeInfo } from "./types"
-import { STILL_VIDEO_RATE } from "@nodaro/render-rules"
+import { STILL_VIDEO_RATE, withSettingsWired } from "@nodaro/render-rules"
 import { unitCreditIdOf, wiredInputsOf } from "@/lib/unit-price-ids"
 import { DEFAULT_TRANSCRIBE_NODE_PROVIDER, isSeedanceVideoEditProvider, videoToVideoProviderOf, isCatalogExtendProvider, isGrokExtendProvider, canonicalVideoProvider, applyDefaultVideoSelection, MUSIC_CREDIT_ID, dialogueProviderOf, sunoSeparateCreditId, sunoMashupVocalsOf, NODARO_VIDEO_UPSCALE_PROVIDER, wanRun } from "@nodaro/shared/models"
 import { videoMaskCreditId, resolveVideoMaskProvider, videoDepthCreditId, resolveVideoDepthProvider } from "@nodaro/shared/media"
@@ -58,11 +58,11 @@ import { captionRoutesToRemotion, captionsNeedTranscription } from "@nodaro/shar
 import { addCaptionsEngineHere } from "@/lib/caption-engine"
 import { referenceSheetCreditId } from "@nodaro/shared/entities"
 import { editPlanReserveCreditId, asEditPlanMode, asEditPlanTier } from "@nodaro/shared/edl"
-import { autoSourcePricingOfNode, isRenderNodeType, nodeAspectRatio, transcribeNodeReturnsWords, withWiredSettings } from "@nodaro/shared/nodes"
+import { autoSourcePricingOfNode, isRenderNodeType, nodeAspectRatio, transcribeNodeReturnsWords } from "@nodaro/shared/nodes"
 import { videoAuditAnalysisWired } from "@/components/editor/workflow-editor/types"
 import { aiAvatarQuoteCreditId, switchXQuoteCreditId, EXTEND_VIDEO_DEFAULT_PROVIDER, geminiOmniExtendEstimateSource, geminiOmniExtendResolution, isGeminiOmniExtendProvider, LIP_SYNC_DEFAULT_PROVIDER, isSeedanceExtendPricedBySecondsSent, isUseCaseNodeType, nodaroImageUpscaleCreditId, nodaroVideoUpscaleModeCreditId, nodaroVideoUpscaleModeTierOf, renderEstimateCreditId, seedanceExtendRateCreditId, seedanceFinalizeResolutionOfNode, TOPAZ_VIDEO_UNIT_CREDIT_ID, usecaseFeeCreditId } from "@nodaro/render-rules"
 import { sendsPricedReferenceVideo } from "@/lib/seedance-ref-quote"
-import { runsInBrowser } from "@/components/editor/workflow-editor/priced-run"
+import { itemsOnWireOf, valueInRunOf } from "@/lib/run-counts"
 import { isQuotedForFramesWithReferences, videoRunStart } from "@/components/editor/workflow-editor/video-run-start"
 import { seedanceTaskTypeRunDuration } from "@/lib/seedance-task-type"
 import { bypassTeleports, drawnSourceId, estimatedImageRun, generateVideoQuoteLane, REPLACE_AUDIO_NODE_TYPE, replaceAudioNodeCreditId, wiredImageCount, type ImageRunGraph } from "@nodaro/render-rules"
@@ -463,7 +463,7 @@ export function getModelIdentifier(
   reruns?: ReadonlySet<string>,
 ): string {
   // Priced as it runs: a wired Settings input sets the model and length.
-  const node = withWiredSettings(storedNode, nodes, edges)
+  const node = withSettingsWired(storedNode, nodes, edges)
   const data = node.data as Record<string, unknown>
   // A node unit priced by its settings (its price-id.ts): the row its run
   // reserves, named by the same rule as its backend price.ee.ts creditId.
@@ -930,11 +930,8 @@ export function getModelIdentifier(
   // Speech to Video: the row of the clip its resolution, frames and frame rate make, as the server estimate.
   if (nodeType === "speech-to-video") return speechToVideoRun({ resolution: data.resolution, numFrames: data.numFrames, fps: data.fps }).creditId
 
-  // An image node naming no model is priced on the one its run uses. The own Run of a Generate Image or a
-  // Modify Image keeps the default at every ratio; a workflow run, and a Reference Board, take one that draws the ratio.
-  const workflowRun = !runsInBrowser(reruns ?? NO_RERUNS_FOR_ID)
-  const drawnRatio = workflowRun || nodeType === "reference-board" ? data.aspectRatio as string | undefined : undefined
-  const nodeDefault = data.provider ? undefined : defaultImageModelForNode(nodeType, drawnRatio)
+  // An image node naming no model is priced on the one its run uses, which draws the node's ratio.
+  const nodeDefault = data.provider ? undefined : defaultImageModelForNode(nodeType, data.aspectRatio as string | undefined)
   // An Extend Video node naming no provider runs on the node's default
   // (`EXTEND_VIDEO_DEFAULT_PROVIDER`) and is quoted as that run, never the
   // node-type row (mirror of the backend estimator).
@@ -1039,7 +1036,7 @@ export function getModelIdentifier(
     }
   }
 
-  const graph = { nodes: nodes ?? [], edges: edges ?? [], rerunIds: reruns }
+  const graph = { nodes: nodes ?? [], edges: edges ?? [], rerunIds: reruns, itemsOnWire: itemsOnWireOf(nodes ?? [], edges, reruns ?? NO_RERUNS_FOR_ID), inRun: valueInRunOf(node, nodes ?? [], edges, reruns ?? NO_RERUNS_FOR_ID) }
   return buildCreditModelIdentifier(
     provider,
     data,
@@ -1055,7 +1052,6 @@ export function getModelIdentifier(
     },
     edges && nodes ? { nodeId: node.id, ...graph } : undefined,
     nodeType,
-    workflowRun,
   )
 }
 
@@ -1073,8 +1069,6 @@ export function getModelIdentifier(
  * `nodeType`: the node that runs, for what its run makes of the images (a
  * Generate Image sends them to the model's edit, a Modify Image adds its
  * source) and for how it reads an unset ratio and prices an edit on Auto.
- * `workflowRun`: a workflow's run, which is priced with every reference; the
- * node's own Run only with those its model takes.
  */
 export function buildCreditModelIdentifier(
   provider: string,
@@ -1085,7 +1079,6 @@ export function buildCreditModelIdentifier(
   // run does (a character's views grouped, each image once).
   graph?: ImageRunGraph,
   nodeType?: string,
-  workflowRun = false,
 ): string {
   // Nodaro Image Upscale is priced by the OUTPUT's size: the wired photo's recorded
   // size × the factor, by the one sizing every lane uses — the hold when the
@@ -1093,7 +1086,7 @@ export function buildCreditModelIdentifier(
   if (provider === "nodaro-image-upscale") return nodaroImageUpscaleCreditId(photo?.sourceImage, data.upscaleFactor)
   // The model the run goes to with those images, and how many of them its price
   // counts: the server's estimate reads the same rule.
-  const { model, images } = estimatedImageRun(nodeType, provider, data, wiredImageRefs, graph, !workflowRun)
+  const { model, images } = estimatedImageRun(nodeType, provider, data, wiredImageRefs, graph)
   // Topaz bills on the upscale FACTOR. The legacy `targetResolution` still on
   // stored node data is mapped forward by resolveTopazUpscale — the same
   // authority the route, the estimator and the worker use — so the credit badge

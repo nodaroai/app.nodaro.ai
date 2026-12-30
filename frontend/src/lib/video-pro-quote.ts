@@ -15,13 +15,11 @@ export const VIDEO_PRO_QUOTE_PREFIX = "video-pro-quote:"
 
 /**
  * What a run of a node with these settings is priced on. A node's own Run and a
- * workflow's run of it differ in two cases. With no model saved, its own Run
- * sends keyframes, a workflow's run the default model's method. With no segment
- * mode saved, a workflow's run is priced without its aspect ratio (`workflowRun`).
+ * workflow's run of it differ in one case: with no segment mode saved, a
+ * workflow's run is priced without its aspect ratio (`workflowRun`).
  */
 function videoProEstimateInput(data: GenerateVideoProNodeData, hasOpeningVideo: boolean, workflowRun: boolean): VideoProEstimateInput {
   const provider = data.provider || GVP_DEFAULT_PROVIDER
-  const named = workflowRun ? provider : data.provider
   return {
     provider,
     ...(hasOpeningVideo ? { hasOpeningVideo: true } : {}),
@@ -32,8 +30,8 @@ function videoProEstimateInput(data: GenerateVideoProNodeData, hasOpeningVideo: 
     preferredSegmentSec: data.preferredSegmentSec,
     segmentDurations: data.segmentDurations,
     sourceSegmentDurations: data.sourceSegmentDurations,
-    renderMethod: data.renderMethod === "keyframes" || !supportsExtendRender(named) ? "keyframes" : "extend",
-    anchorMode: resolveGvpAnchorWire(data.anchorMode, named),
+    renderMethod: data.renderMethod === "keyframes" || !supportsExtendRender(provider) ? "keyframes" : "extend",
+    anchorMode: resolveGvpAnchorWire(data.anchorMode, provider),
     contextTailSec: data.contextTailSec,
     planOnly: data.planOnly,
     generateAudio: data.generateAudio,

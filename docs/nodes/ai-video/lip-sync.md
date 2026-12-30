@@ -165,6 +165,8 @@ Wav2Lip, VideoReTalking and SadTalker are retired from Lip Sync. A saved node, a
 - Video (required for HeyGen Lipsync Precision, Sync Lipsync 2 Pro, Sync Lipsync v3, and Volcengine Lip Sync) — the source clip to dub. OmniHuman 2.0 takes an image only
 - Audio (required) — speech or voiceover track
 
+With several nodes wired to one input, the run takes the one picked in the settings panel, or the last one wired when none is picked. A picked node that is no longer wired is used only when nothing is wired to that input. A [List](../input/list.md) wired to any of these inputs gives each run the picture, video or audio in its own row, on that input.
+
 **Outputs:**
 - Lip-synced video
 
@@ -279,7 +281,7 @@ The node's credit chip and the Run button show an estimate: the price of the aud
 
 The run itself is priced on the length Nodaro measures, which is not always the estimate's. A voice made again during the run (a Text to Speech or Text to Dialogue node that runs before the Lip Sync) is estimated at the length of its last take. If the new take comes out longer, the run is held and charged on its measured length, which can cost more than the estimate.
 
-**Which audio is priced.** When several audio nodes reach a Lip Sync, the estimate reads the audio its run plays. A workflow, app or API run plays the last wired audio, or, with none wired, the audio picked in the node's settings. The editor's own Run of the node plays the picked audio first, else the last wired one.
+**Which audio is priced.** When several audio nodes reach a Lip Sync, the estimate reads the audio its run plays. Every run plays the audio picked in the node's settings when that node is wired in, else the last wired audio, or, with none wired, the picked one. The picture and the video are chosen the same way.
 
 ### How the audio's length is measured
 

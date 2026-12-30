@@ -17,6 +17,11 @@ The Split Text node breaks a single text input into multiple items based on a de
 
 **Inputs:** Text (required)
 **Outputs:** List of text items
+
+- **One text on each of several wires:** the texts are joined in the order they are connected, then split.
+- **A wired list:** every value of the list is split on its own, in one run, and the parts make one list. Set the wire to **Item N** or **Selected** to split that one value only.
+- **A [Group](../utility/group.md) or a [Collect](../utility/collect.md):** its first text is split; set the wire to **Bundle** to split all of them.
+
 ## Best Practices
 
 - Use newline delimiter for multi-line text (scripts, lists)

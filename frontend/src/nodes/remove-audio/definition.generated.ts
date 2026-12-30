@@ -58,7 +58,8 @@ export const definition = {
     "queue": "video",
     "requires": {
       "anyOf": [
-        "videoUrl"
+        "videoUrl",
+        "prompt"
       ],
       "kind": "video",
       "noun": "a video"

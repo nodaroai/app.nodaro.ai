@@ -168,6 +168,7 @@ const HAND_MERGES: Record<string, { readonly count: number; readonly reason: str
   "hooks/use-wired-settings.ts": { count: 1, reason: "lays the wired settings it resolved over the node's own data, to read; nothing is written" },
   "lib/add-face-tracking.ts": { count: 1, reason: "builds the inserted node from the frames node's own data; no failure is written" },
   "lib/entity-node-data.ts": { count: 1, reason: "builds the patch it hands to updateNodeData, which merges through the one merge" },
+  "lib/priced-groups.ts": { count: 1, reason: "a view of the canvas that a price is read on, with the settings a list fills in; nothing is written" },
   "lib/replace-render-node.ts": { count: 1, reason: "a new node's own data; no failure is carried over" },
   "lib/use-case-audio-lock.ts": { count: 2, reason: "an audio-lock settings patch; it never writes a failure" },
 }

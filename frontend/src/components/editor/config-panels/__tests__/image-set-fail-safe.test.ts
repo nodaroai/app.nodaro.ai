@@ -41,11 +41,13 @@ describe("the editor's badge counts Kling Image 4.0 input items as the run does"
   })
   const gen = { id: "g", type: "generate-image", data: {} }
   const edges = [{ source: "c", target: "g", targetHandle: "assets", sourceHandle: "output" }]
+  /** Each wire brings a run one item. */
+  const itemsOnWire = () => 1
   it("a character with 5 views is 2 items, 6 views 3; a reference wired twice is one", () => {
-    expect(buildCreditModelIdentifier("kling-image-4", { resolution: "2K" }, 1, undefined, { nodeId: "g", nodes: [gen, character(4)], edges })).toBe("kling-image-4-i2i:2K:2ref")
-    expect(buildCreditModelIdentifier("kling-image-4", { resolution: "2K" }, 1, undefined, { nodeId: "g", nodes: [gen, character(5)], edges })).toBe("kling-image-4-i2i:2K:3ref")
+    expect(buildCreditModelIdentifier("kling-image-4", { resolution: "2K" }, 1, undefined, { nodeId: "g", nodes: [gen, character(4)], edges, itemsOnWire })).toBe("kling-image-4-i2i:2K:2ref")
+    expect(buildCreditModelIdentifier("kling-image-4", { resolution: "2K" }, 1, undefined, { nodeId: "g", nodes: [gen, character(5)], edges, itemsOnWire })).toBe("kling-image-4-i2i:2K:3ref")
     const ref = { source: "u", target: "g", targetHandle: "references", sourceHandle: "output" }
-    expect(buildCreditModelIdentifier("kling-image-4", { resolution: "2K" }, 2, undefined, { nodeId: "g", nodes: [gen, { id: "u", type: "upload-image", data: {} }], edges: [ref, ref] })).toBe("kling-image-4-i2i:2K:1ref")
+    expect(buildCreditModelIdentifier("kling-image-4", { resolution: "2K" }, 2, undefined, { nodeId: "g", nodes: [gen, { id: "u", type: "upload-image", data: {} }], edges: [ref, ref], itemsOnWire })).toBe("kling-image-4-i2i:2K:1ref")
   })
 })
 

@@ -25,6 +25,7 @@ describe("settings-panel Run button — Seedance reference-video price", () => {
   it("config-panel.tsx routes the Run button's creditOverride through it", () => {
     const src = readFileSync(join(__dirname, "../../config-panel.tsx"), "utf8")
     expect(src).toMatch(/useNodeVideoPrice\(/)
-    expect(src).toMatch(/creditOverride=\{runButtonCreditOverride\(/)
+    // Runs that do not all cost the same show the sum of theirs, which already holds each quote.
+    expect(src).toMatch(/creditOverride=\{_unlikeRuns\?\.credits \?\? runButtonCreditOverride\(/)
   })
 })

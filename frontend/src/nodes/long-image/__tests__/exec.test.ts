@@ -18,7 +18,6 @@ const node = (data: Record<string, unknown> = {}) =>
 function kit(over: Partial<UnitExecKit> = {}): UnitExecKit {
   return {
     inputs: {},
-    overrideMediaUrl: undefined,
     userId: "user-1",
     runProcessingNode: vi.fn(async (start: () => Promise<{ jobId: string }>) => { await start(); return "https://r2.test/page.png" }),
     runJsonNode: vi.fn(),
@@ -51,8 +50,8 @@ describe("long-image executor", () => {
     expect(m.longImageApi).toHaveBeenLastCalledWith({ mode: "ecommerce", resolution: "2K", length: "long", prompt: "own", productImageUrls: [null, A] }, "user-1")
   })
 
-  it("a list's item is read on the input it drives, never from the media override that names no input", async () => {
-    await executor.execute(node({ prompt: "p" }), kit({ overrideMediaUrl: B, inputs: { unitInputs: { subjectImage: A } } }))
+  it("a list's item is read on the input it drives", async () => {
+    await executor.execute(node({ prompt: "p" }), kit({ inputs: { unitInputs: { subjectImage: A } } }))
     expect(m.longImageApi).toHaveBeenLastCalledWith({ mode: "webpage", resolution: "2K", prompt: "p", subjectImageUrl: A }, "user-1")
   })
 

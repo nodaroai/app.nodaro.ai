@@ -9,7 +9,7 @@
  * runner's live estimate, the figure an app run is checked against) quote
  * ONE figure for the same graph. All three read `@nodaro/render-rules`: the
  * render's minutes (`resolveApplyEdlEstimateMinutes`), the runs a node makes
- * (`nodeFanOut`) and the providers it runs (`nodeProviders`, each at its own
+ * (`nodeRuns`) and the providers it runs (`nodeProviders`, each at its own
  * price).
  *
  * A graph whose render is set to Preview — the podcast templates (decided

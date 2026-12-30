@@ -35,6 +35,7 @@ import type { ConnectedReference } from "@nodaro/shared/types"
 import { collectCinematographyHintEntries } from "@/lib/cinematography-hints"
 import { stampElementInjections, collectCharacterElementInjections } from "@/components/editor/workflow-editor/node-input-resolver"
 import { collectWiredPromptContribution } from "@/lib/node-refs"
+import { APPEND_WIRED_CONSUMERS } from "@/lib/append-wired-consumers"
 import { IMAGE_REFERENCE_FORMAT } from "@/lib/image-reference-format"
 import { isNodeOf } from "@/lib/workflow-node"
 
@@ -531,7 +532,7 @@ export function assembleVideoPrompt(nodeType: string, args: AssembleVideoPromptA
   // ~1814). Resolve the same effective mode so every per-mode branch below (token
   // strip/resolve, motion-vs-cinematography hint fold, @-mention) fires identically.
   // Every other type passes through unchanged. `node.type` (the REAL type) still
-  // drives `appendWired` — generate-video appends its wired prompt-handle.
+  // drives `appendWired` (APPEND_WIRED_CONSUMERS): those nodes append their wired prompt-handle.
   const effectiveType =
     nodeType === "generate-video" ? resolveGenerateVideoMode(node, edges) : nodeType
 
@@ -541,7 +542,7 @@ export function assembleVideoPrompt(nodeType: string, args: AssembleVideoPromptA
   // candidate-field lists for generate-video and i2v/t2v are identical
   // (["prompt","motionPrompt"]), so computing on `effectiveType` reads the same
   // typed text the run does. ──
-  const appendWired = node.type === "generate-video"
+  const appendWired = APPEND_WIRED_CONSUMERS.has(node.type ?? "")
   const wired = appendWired
     ? collectWiredPromptContribution(node.id, nodes, edges, "prompt") || undefined
     : undefined

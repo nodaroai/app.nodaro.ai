@@ -60,8 +60,9 @@ type UseCaseRowFields = "type" | "label" | "route" | "inputs" | "reviewable"
 export type UseCaseBuilderSpec = Omit<UseCaseDescriptor, UseCaseRowFields>
 
 /** A spec as written: its builder takes the settings its own resolver makes, type-checked as such. */
-interface UseCaseSpec<S extends object> extends Omit<UseCaseBuilderSpec, "resolveSettings" | "build"> {
+interface UseCaseSpec<S extends object> extends Omit<UseCaseBuilderSpec, "resolveSettings" | "build" | "resultItems"> {
   resolveSettings(raw: UseCaseSettings | undefined, mediaKind: UseCaseMediaKind, shape?: UseCaseSourcesShape): S
+  resultItems?(settings: S): number
   build(settings: S, sources: UseCaseSources): UseCaseGraph
 }
 
@@ -82,9 +83,10 @@ function withFramingDefault(raw: UseCaseSettings | undefined, absent: UseCaseFra
  * here, once, and nowhere else: each builder is checked against its own settings.
  * Its resolver reads an absent framing source as the spec's `absentFramingSource`.
  */
-function defineUseCase<S extends object>(spec: UseCaseSpec<S>): UseCaseBuilderSpec {
+function defineUseCase<S extends object>({ resultItems, ...spec }: UseCaseSpec<S>): UseCaseBuilderSpec {
   return {
     ...spec,
+    ...(resultItems && { resultItems: (settings: UseCaseSettings) => resultItems(settings as unknown as S) }),
     resolveSettings: (raw, kind, shape) => spec.resolveSettings(withFramingDefault(raw, spec.absentFramingSource), kind, shape) as unknown as UseCaseSettings,
     build: (settings, sources) => spec.build(settings as unknown as S, sources),
   }
@@ -134,6 +136,7 @@ export const USE_CASE_SPECS = {
     // `cameras` is resolved (and sent) only for two or more recordings or a Master audio.
     settingKeys: ["formats", "reviewBeforeRender", "planTier", "instructions", "styleGuide", "cameras"],
     resultKind: "formats",
+    resultItems: ({ formats }) => formats.length,
     absentFramingSource: "static",
     // Every chosen format is made, whichever one fails: a failed format refunds itself and is named.
     triesEvery: Object.values(TRAILER_FORMAT_SPECS).map((spec) => spec.nodeId),
@@ -153,6 +156,7 @@ export const USE_CASE_SPECS = {
     // `cameras` is resolved (and sent) only for two or more recordings or a Master audio; `framingSource` only when a framed pack follows faces.
     settingKeys: ["count", "targetDurationSec", "framing", "captions", "captionStyle", "reviewBeforeRender", "planTier", "instructions", "styleGuide", "cameras", "framingSource"],
     resultKind: "clips",
+    resultItems: ({ count }) => count,
     absentFramingSource: CLIP_PACK_ABSENT_FRAMING_SOURCE,
     // Every clip is switched, rendered and captioned, whichever one fails: each failed clip refunds itself and is named.
     // The switch comes last: the render and the captions keep their places.

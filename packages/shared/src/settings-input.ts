@@ -401,3 +401,32 @@ export function withWiredSettings<T extends SettingsNodeLike>(
   const { data } = applySettingsInput(type, node.id, given, graphEdges, (id) => graphNodes.find((n) => n.id === id)?.type)
   return { ...node, data }
 }
+
+/**
+ * `withWiredSettings` for a reader that asks it of every node of a graph: the
+ * wires are sorted by the node they go into once, so the graph costs what it
+ * holds, not its nodes times its wires.
+ */
+export function wiredSettingsOf(
+  nodes: ReadonlyArray<SettingsNodeLike>,
+  edges: ReadonlyArray<SettingsEdgeLike>,
+): <T extends SettingsNodeLike>(node: T) => T {
+  let index: { readonly byId: ReadonlyMap<string, SettingsNodeLike>; readonly into: ReadonlyMap<string, SettingsEdgeLike[]> } | undefined
+  const indexed = () => {
+    const into = new Map<string, SettingsEdgeLike[]>()
+    for (const edge of edges) {
+      const wires = into.get(edge.target)
+      if (wires) wires.push(edge)
+      else into.set(edge.target, [edge])
+    }
+    return { byId: new Map(nodes.flatMap((n) => (n.id ? [[n.id, n] as const] : []))), into }
+  }
+  return (node) => {
+    if (!node.id || !SETTINGS_CONSUMERS[node.type ?? ""]) return node
+    const { byId, into } = (index ??= indexed())
+    const wires = into.get(node.id) ?? []
+    const { fieldMappings } = (node.data ?? {}) as { readonly fieldMappings?: Readonly<Record<string, { readonly sourceNodeId?: unknown } | null | undefined>> }
+    const ids = new Set<unknown>([...wires.map(({ source }) => source), ...Object.values(fieldMappings ?? {}).map((mapping) => mapping?.sourceNodeId)])
+    return withWiredSettings(node, [...ids].flatMap((id) => (typeof id === "string" ? byId.get(id) ?? [] : [])), wires)
+  }
+}

@@ -31,7 +31,7 @@ export function modifyImageSentImages(
   templates: ModifyImageTemplates = {},
 ): number {
   const inputs = resolveNodeInputs(node, nodes, edges)
-  const { orderedImageUrls, imageUrl } = modifyImageSourceImages(node, nodes, edges, inputs)
+  const { orderedImageUrls, imageUrl } = modifyImageSourceImages(node, inputs)
   const { provider, result } = assembleModifyImagePrompt({
     node,
     nodes,
@@ -39,6 +39,7 @@ export function modifyImageSentImages(
     refMap: buildNodeRefMap(node.id, nodes, edges),
     imageUrl,
     orderedImageUrls,
+    wiredPrompt: inputs.prompt,
     characterDefinitions,
     ...templates,
   })

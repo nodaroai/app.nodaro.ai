@@ -74,6 +74,13 @@ describe("what the node shows as set by a wire, and what its price reads", () =>
     expect(view()).toEqual({ data: SAVED, priced: SAVED, wired: [], labels: {} })
   })
 
+  it("a skipped Teleport into the field's own input is read behind it, as the run reads a field", () => {
+    const [send, receive] = pair
+    const { view } = settingsOn([TEN, workflowNode("send", send!.type!, { skipped: true }), receive!], [...throughPair("ten"), intoLength("receive")])
+    expect(view().data).toEqual(SAVED)
+    expect(Number(view().priced.duration)).toBe(10)
+  })
+
   it("a node type without a Settings input reads its own data, whatever is mapped", () => {
     const data = { ...SAVED, ...mapped("ten") }
     useWorkflowStore.setState({ nodes: [TEN, workflowNode(VIDEO, "video-to-video", data)], edges: [intoSettings("ten")] })

@@ -21,6 +21,7 @@ import { existingDraftFinalizePricer } from "../billing/seedance-draft-finalize-
 import { ugcRunSetVideos, ugcVideoEstimate } from "../billing/ugc-run-set.js"
 import { estimateUgcRun, quoteUgcTickets } from "./ugc-estimate.js"
 import type { BillingContext } from "../../lib/billing-context.js"
+import type { HandedOn } from "../../services/workflow-engine/video-run-start.js"
 import { verifiedReusedClips, type UgcReuseClaim } from "./ugc-clip-reuse-check.js"
 
 type Node = { readonly id: string; readonly type: string; readonly data?: Record<string, unknown> }
@@ -65,17 +66,19 @@ export async function appRunResumeCredits(input: {
   readonly runKey: string
   /** What the runner may use (`usecaseViewerEstimateFor`): a use-case node is priced on the recordings and framing source their run reads. */
   readonly viewer?: UseCaseViewerFlags
+  /** What the Retry is seeded with (`continuationSeeds`): how often the steps after a node it does not make run. */
+  readonly handedOn?: HandedOn
 }): Promise<AppRunResumeCredits> {
   const { caller, nodes, edges, runNodeIds, sourceStates, runKey } = input
   // A Retry that finalizes a Seedance draft the failed run made: priced exactly, as its gate prices that draft.
   const existingDrafts = appRunExistingDrafts(caller.userId, sourceStates)
-  const rest = await estimateRunSetCreditsWithoutUgc(nodes, edges, runNodeIds, input.viewer, existingDrafts)
+  const rest = await estimateRunSetCreditsWithoutUgc(nodes, edges, runNodeIds, input.viewer, existingDrafts, input.handedOn)
   const byId = new Map(nodes.map((n) => [n.id, n] as const))
   const prices: Array<{ id: string; credits: number }> = []
   const holds: Array<{ id: string; credits: number }> = []
   let reusedClips = 0
   // The parts the Retry executes, read as every run-set estimate reads them (`ugcRunSetVideos`).
-  for (const { chain, inputs, parts: members } of ugcRunSetVideos(nodes, edges, runNodeIds)) {
+  for (const { chain, inputs, parts: members } of ugcRunSetVideos(nodes, edges, runNodeIds, { handedOn: input.handedOn })) {
     const estimate = await ugcVideoEstimate(inputs, (input) => estimateUgcRun(caller, input))
     // The video's clips when they are fixed: its UGC Clips completed in the failed run and is seeded.
     const clipsState = chain.clipsId !== undefined && !runNodeIds.has(chain.clipsId) ? sourceStates[chain.clipsId] : undefined

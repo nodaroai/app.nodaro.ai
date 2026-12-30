@@ -129,8 +129,8 @@ function payloadsOf({ nodes, edges }: Graph) {
 /** The price id of each of them. */
 const runsOf = (made: Graph): string[] => payloadsOf(made).map(({ modelIdentifier }) => modelIdentifier!)
 
-/** What its runs hold when each is quoted at the dearest. */
-const held = (ids: readonly string[]) => Math.max(...ids.map((id) => STATIC_CREDIT_COSTS[id]!)) * ids.length
+/** What its runs hold together. It was every run at the dearest of them: the estimate said so when only one row had the most pictures. */
+const held = (ids: readonly string[]) => ids.reduce((sum, id) => sum + STATIC_CREDIT_COSTS[id]!, 0)
 const refsOf = (id: string) => Number(/:(\d+)ref$/.exec(id)?.[1] ?? 0)
 
 /** The pictures the dearest run sends, once the estimate is found to be its hold. */
@@ -179,10 +179,14 @@ describe("a wire that brings several pictures is counted for each of them", () =
     }
   })
 
+  it("a picture on a Modify Image's Prompt is one more to look at, beside the one on Image", () => {
+    expect(sentAsEstimated("modify-image", {}, [upload("a"), "prompt"], [upload("b"), "prompt"])).toBe(3)
+  })
+
   it.each(NODES)("of a scene with the characters and places that stand on the canvas: %s", (type) => {
     expect(sentAsEstimated(type, {}, [scene, "references"])).toBe(1 + beside(type))
-    // On a Modify Image its own picture takes the source's place.
-    expect(sentAsEstimated(type, {}, [scene, "assets"])).toBe(3)
+    // On a Modify Image its own picture took the place of the source; it is a reference now, beside the picture on Image.
+    expect(sentAsEstimated(type, {}, [scene, "assets"])).toBe(3 + beside(type))
   })
 })
 
@@ -236,9 +240,12 @@ describe("a character is counted for every view its prompt mentions", () => {
   it("and for all of them past the rows that are read one by one", () => {
     const rows = [...Array.from({ length: 20_000 }, (_, i) => [`@kira:1:look-${i}`]), [NAMED]]
     const list: Source = { nodes: [{ id: "rows", type: "list", data: { columns: [{ handleId: "p", type: "text" }], rows } }], out: { source: "rows", sourceHandle: "p" } }
-    // The three views and, for a look it has no picture of, the portrait.
-    const most = estimated(graph("generate-image", { prompt: `${NAMED} @kira:1` }, [[kira(), "assets"]]))
-    expect(estimated(graph("generate-image", { prompt: "a street" }, [[kira(), "assets"], [list, "prompt"]]))).toBe(rows.length * most)
+    // The three views and, for a look it has no picture of, the portrait. Rows that are read cost what they send; the rest cost the most.
+    const [one, most] = [NAMED.split(" ")[0]!, `${NAMED} @kira:1`].map((prompt) => estimated(graph("generate-image", { prompt }, [[kira(), "assets"]]))) as [number, number]
+    const priced = estimated(graph("generate-image", { prompt: "a street" }, [[kira(), "assets"], [list, "prompt"]]))
+    expect(priced).toBeGreaterThanOrEqual((rows.length - 1_000) * most + 1_000 * one)
+    expect(priced).toBeLessThanOrEqual(rows.length * most)
+    // (It was all of them at the most.)
   })
 
   it("in a prompt of a million characters, beside a List of a thousand rows", () => {

@@ -9,7 +9,9 @@
  */
 import { ADULT_AGE_IDS, MINOR_IMPLYING_TYPE_IDS, PICKER_CATALOGS } from "@nodaro/prompts/picker-catalogs"
 import { defaultEdgeOutputMode } from "@nodaro/shared/nodes"
+import { planFanOut } from "@nodaro/shared/workflow"
 import { describe, expect, it } from "vitest"
+import { resolveFanOutIterationInputs } from "../../../workers/fan-out-inputs.js"
 import { getListFanOutForNode, getNodeOutput, resolveNodeInputs } from "../input-resolver.js"
 import { executePreview } from "../inline-executor.js"
 import { extractSavedNodeOutput, getPrimaryOutput } from "../output-extractor.js"
@@ -311,5 +313,22 @@ describe("a UGC node outside the run is read from its saved data", () => {
 
   it("a UGC node that never ran has no saved output", () => {
     for (const n of [script, creator, clips, clip, cards]) expect(extractSavedNodeOutput(n), n.type).toBeUndefined()
+  })
+})
+
+describe("a List on a UGC slot", () => {
+  const rows = ["a", "b", "c"].map((name) => `https://cdn.example/${name}.png`)
+  const list = node("list", "list", { columns: [{ id: "p", name: "Pictures", handleId: "P", type: "image-url" }], rows: rows.map((value) => [value]) })
+  const photoOf = node("creator", "ugc-creator", { source: "photo", gender: "woman" })
+  it.each([
+    ["Photo of UGC Creator", photoOf, "photo", []],
+    ["Screenshot 2 of UGC Script, beside a website and a first screenshot of its own", script, "screenshot2", [edge("site", "prompt", "script", "site"), edge("shot1", "image", "script", "screenshot")]],
+  ] as const)("hands each run its own row: %s", (_name, target, slot, beside) => {
+    const nodes = [list, site, shot1, target]
+    const edges = [...beside, edge("list", "P", target.id, slot)]
+    const plan = planFanOut(getListFanOutForNode(target, edges, {}, nodes), target.type, target.data)!
+    const runs = plan.items.map((_, k) => resolveFanOutIterationInputs(target, plan, k, edges, {}, nodes).ugc as Record<string, unknown>)
+    expect(runs.map((ugc) => ugc[slot])).toEqual(rows)
+    if (beside.length > 0) expect(runs.map((ugc) => [ugc.site, ugc.screenshot])).toEqual(rows.map(() => ["Acme", "https://cdn.example/1.png"]))
   })
 })

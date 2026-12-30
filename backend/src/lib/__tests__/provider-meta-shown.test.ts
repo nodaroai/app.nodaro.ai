@@ -22,6 +22,8 @@ import { jobRowRunMetaShownTo, nodeStateProviderMetaShown, nodeStatesRunMetaShow
 import { jobOutputShown, maskTrendRunError, maskTrendRunErrors, redactRecordedJobEvent } from "../public-job-data.js"
 import { runStatesProviderWords, withoutNodeStateProviderWords } from "../provider-words.js"
 import { appRunViewStates } from "../app-run-states.js"
+import { formatExecutionResult, summarizeNodeStates } from "../execution-result.js"
+import { collectComponentOutputs } from "../../routes/_collect-component-outputs.js"
 
 /** A video job's result as the worker stores it (workers/shared.ts `buildProviderMeta`). */
 const storedOutput = () => ({
@@ -490,5 +492,96 @@ describe("the task withheld from a reader who is not the job's owner", () => {
       expect(nodeStatesRunMetaShownTo(plain, OWNER, ADMIN)).toBe(plain)
       expect(nodeStatesRunMetaShownTo(null, OWNER, ADMIN)).toBeNull()
     })
+  })
+})
+
+describe("the tasks of a run's results (a node that ran once for each row of a list)", () => {
+  const OWNER = "00000000-0000-4000-8000-000000000001"
+  const ADMIN = "00000000-0000-4000-8000-0000000000ad"
+  const url = (n: number) => `https://cdn.example/v${n}.mp4`
+
+  /** As the orchestrator stores it: the first result's task beside each result's own; the second row failed. `later` is a key that nobody has written yet. */
+  const batch = () => ({
+    videoUrl: url(1),
+    kieTaskId: "task-1",
+    listResults: [url(1), "", url(3)],
+    listResultStamps: [{ jobId: "job-1" }, {}, { jobId: "job-3" }],
+    listResultTasks: [{ kieTaskId: "task-1", fallbackUsed: true }, null, { kieTaskId: "task-3" }],
+    listResultLater: [{ width: 1, kieTaskId: "task-1" }, null, { width: 3, fallbackUsed: false }],
+  })
+  const states = () => ({
+    batch: { status: "completed", nodeType: "generate-video", output: batch() },
+    next: { status: "completed", nodeType: "extend-video", inputs: batch(), output: { videoUrl: url(4) } },
+  })
+  const parts = (shown: unknown) => {
+    const { batch: made, next } = shown as ReturnType<typeof states>
+    return [made.output, next.inputs]
+  }
+
+  it("unset: the owner, another person and an admin read the very states", () => {
+    const stored = states()
+    const shown = runStatesProviderWords(stored, { isAdmin: true, canRead: true })
+    expect(shown).toBe(stored)
+    for (const reader of [OWNER, ADMIN]) expect(nodeStatesRunMetaShownTo(shown, OWNER, reader)).toBe(stored)
+    expect(providerMetaShown(stored.batch.output)).toBe(stored.batch.output)
+  })
+
+  it("hidden: the owner reads each result's task under its public name, in its place", () => {
+    hide()
+    const stored = states()
+    const shown = nodeStatesRunMetaShownTo(runStatesProviderWords(stored, { isAdmin: false, canRead: true }), OWNER, OWNER)
+    for (const part of parts(shown)) {
+      expect(part).toStrictEqual({
+        videoUrl: url(1),
+        providerTaskId: "task-1",
+        listResults: [url(1), "", url(3)],
+        listResultStamps: [{ jobId: "job-1" }, {}, { jobId: "job-3" }],
+        listResultTasks: [{ providerTaskId: "task-1" }, null, { providerTaskId: "task-3" }],
+        listResultLater: [{ width: 1, providerTaskId: "task-1" }, null, { width: 3 }],
+      })
+    }
+    expect(JSON.stringify(shown)).not.toMatch(PROVIDER_KEYS)
+    // What a run itself reads is the stored output.
+    expect(stored).toStrictEqual(states())
+  })
+
+  it("hidden: another person and an admin read no task of any result, nor that there are any", () => {
+    hide()
+    for (const reader of [{ isAdmin: true, canRead: true }, { isAdmin: false, canRead: false }]) {
+      const shown = nodeStatesRunMetaShownTo(runStatesProviderWords(states(), reader), OWNER, ADMIN)
+      for (const part of parts(shown)) {
+        expect(part).toStrictEqual({
+          videoUrl: url(1),
+          listResults: [url(1), "", url(3)],
+          listResultStamps: [{ jobId: "job-1" }, {}, { jobId: "job-3" }],
+          listResultLater: [{ width: 1 }, null, { width: 3 }],
+        })
+      }
+    }
+    // The tasks alone, with nothing else to tell of one.
+    expect(withoutRunMeta({ videoUrl: url(1), listResultTasks: [{ sunoTaskId: "s" }, null] })).toStrictEqual({ videoUrl: url(1) })
+  })
+
+  it("hidden: a job's output and a published app's run read the same way", () => {
+    hide()
+    for (const shown of [jobOutputShown(batch()), appRunViewStates(states(), [], null)]) expect(JSON.stringify(shown)).not.toMatch(PROVIDER_KEYS)
+    const row = jobRowRunMetaShownTo({ output_data: batch() }, OWNER, ADMIN)
+    expect(JSON.stringify(row)).not.toMatch(/providerTaskId|kieTaskId|fallbackUsed|listResultTasks/)
+  })
+
+  it.each([false, true])("what an API token, a webhook, an MCP client and a component's caller read of a run names no task (hidden: %j)", (hidden) => {
+    if (hidden) hide()
+    const nodes = [{ id: "batch", type: "generate-video", data: {} }]
+    const nodeStates = states() as unknown as Parameters<typeof summarizeNodeStates>[0]
+    const component = { inputs: [], outputs: [{ id: "batch", type: "video", fieldKey: "videoUrl" }] } as unknown as Parameters<typeof collectComponentOutputs>[0]
+    const read = [
+      formatExecutionResult("run", { status: "completed", node_states: nodeStates }, nodes),
+      summarizeNodeStates(nodeStates, nodes),
+      collectComponentOutputs(component, nodeStates as unknown as Parameters<typeof collectComponentOutputs>[1], nodes, []),
+    ]
+    for (const shown of read) {
+      expect(JSON.stringify(shown)).toContain(url(1))
+      expect(JSON.stringify(shown)).not.toMatch(/task-[13]|TaskId|fallbackUsed|listResultTasks/)
+    }
   })
 })

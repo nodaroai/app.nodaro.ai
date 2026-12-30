@@ -1,13 +1,14 @@
-import { STILL_VIDEO_RATE, stillVideoCredits, videoSecondRateRow } from "@nodaro/render-rules"
+import { STILL_VIDEO_RATE, stillVideoCredits, videoSecondRateRow, withSettingsWired } from "@nodaro/render-rules"
 import type { GeneratedResult, WorkflowNode, WorkflowEdge, GenerateVideoProNodeData, EditVideoProNodeData, ProbedVideoInfo } from "@/types/nodes";
 import { StorageExceededError, SubscriptionRequiredError } from "@/lib/api";
 import { promptCreditsShortfall, type CreditsShortfall } from "./credits-shortfall";
-import { NO_RERUNS, readNodeRuns } from "./priced-run";
+import { NO_RERUNS } from "./priced-run";
+import { runsOf } from "@/lib/run-counts";
 import { useWorkflowStore } from "@/hooks/use-workflow-store";
 import { resolveApplyEdlEstimateMinutes, speakerFramesEstimateBlocks } from "@/lib/apply-edl-estimate";
 import { editPlanOutputOf } from "@/lib/edit-plan-saved-output";
 import { editVideoProSpan } from "@/lib/edit-video-pro-span";
-import { EACH_WIRE_FAN_OUT as SHARED_EACH_WIRE_FAN_OUT, GENERATE_VIDEO_PRO_DEFAULT_DURATION_SEC, gvpRenderResolution, gvpSegmentAudio, nodeFanOut, PRODUCER_FAN_OUT as SHARED_PRODUCER_FAN_OUT, runsCounted, renderEstimateCreditId, videoProSeconds, type ProducerFanOut } from "@nodaro/render-rules";
+import { EACH_WIRE_FAN_OUT as SHARED_EACH_WIRE_FAN_OUT, GENERATE_VIDEO_PRO_DEFAULT_DURATION_SEC, gvpRenderResolution, gvpSegmentAudio, PRODUCER_FAN_OUT as SHARED_PRODUCER_FAN_OUT, renderEstimateCreditId, videoProSeconds, type ProducerFanOut } from "@nodaro/render-rules";
 import { audioIsolationQuotedSec, audioIsolationPricingUnits, dubbingQuotedMinutesOf, lipSyncPricingUnits, maskCompositePricingUnits, motionTransferPricingUnits, motionTransferQuote, videoOverlayPricingUnits, videoToVideoQuote, videoUpscalePricingUnits, videoUtilityPricingUnits, voiceChangerPricingUnits } from "@/lib/video-utility-estimate";
 import { extendVideoPricingUnits } from "@/lib/extend-video-estimate";
 import { videoRetakePricingUnits } from "@/lib/video-retake-estimate";
@@ -18,7 +19,7 @@ import { AUDIO_ISOLATION_RATE_ID, VOICE_CHANGER_RATE_ID, buildVideoAnalysisCredi
 import type { SelectorFields } from "@nodaro/shared/workflow"
 import { buildScraperCreditId, isScraperActor, SCRAPER_CREDIT_COSTS, META_ADS_SCRAPE_CREDIT_COSTS, metaAdsScrapeCreditIdFromNode, INSTAGRAM_SCRAPE_CREDIT_COSTS, instagramScrapeCreditIdFromNode, SOCIAL_SEARCH_CREDIT_COSTS, socialSearchCreditIdFromNode } from "@nodaro/shared/social"
 import { resolveVideoAnalysisModel } from "@nodaro/shared/llm-models"
-import { FAN_OUT_EACH_TYPES, withWiredSettings, FAN_IN_TARGETS, isRenderNodeType } from "@nodaro/shared/nodes"
+import { FAN_OUT_EACH_TYPES, FAN_IN_TARGETS, isRenderNodeType } from "@nodaro/shared/nodes"
 import { SEEDANCE_2_CONTINUATION_REF_SEC, isSeedance2Provider, isMinimaxH3Provider, maxSegmentSecFor, sunoSeparateCreditId } from "@nodaro/shared/models"
 import { getModel } from "@nodaro/shared/model-catalog"
 import { PRO3D_RENDER_CREDIT_ID } from "@nodaro/shared/scene3d"
@@ -600,7 +601,7 @@ function estimateEditVideoProCredits(data: EditVideoProNodeData, priceOf: PriceO
 export function countVideoPro(node: WorkflowNode, nodes: ReadonlyArray<WorkflowNode>, edges: ReadonlyArray<WorkflowEdge>, priceOf: PriceOf): number | undefined {
   if (node.type === "edit-video-pro") return estimateEditVideoProCredits(node.data, priceOf)
   if (node.type !== "generate-video-pro") return undefined
-  return countGenerateVideoPro(withWiredSettings(node, nodes, edges).data, priceOf)
+  return countGenerateVideoPro(withSettingsWired(node, nodes, edges).data, priceOf)
 }
 
 /**
@@ -639,7 +640,7 @@ export function estimateNodeCredits(
   /** The nodes about to run, for a whole-run estimate (see `getCostMultiplier`). */
   reruns?: ReadonlySet<string>,
 ): number {
-  const node = withWiredSettings(storedNode, nodes, edges)
+  const node = withSettingsWired(storedNode, nodes, edges)
   const nodeType = node.type ?? ""
   // A node unit priced by its settings (its price-id.ts): the row its run
   // reserves — the live charged price when cached, else the price mirror's
@@ -1048,9 +1049,9 @@ export function isExecutableNode(node: WorkflowNode): boolean {
 export { FAN_OUT_EACH_TYPES };
 
 /**
- * Estimate the fan-out multiplier for a node based on upstream list/loop nodes.
- * Returns 1 if no fan-out, or the number of list items if fan-out is detected.
- * Multiplies by repeatCount so credit estimates reflect repeated execution.
+ * How many times the run executes a node: once per item of the longest list that
+ * drives it, times its Repeat, counted as the engine that makes the run plans it
+ * (`@/lib/run-counts`). 0 for a node that nothing is left to run on.
  */
 export function getFanOutMultiplier(
   node: WorkflowNode,
@@ -1058,10 +1059,7 @@ export function getFanOutMultiplier(
   edges: WorkflowEdge[],
   rerunIds: ReadonlySet<string> = NO_RERUNS,
 ): number {
-  // `@nodaro/render-rules`' rule — the stored listing reads it too (decided 2026-10-07).
-  const counted = nodeFanOut(node, allNodes, edges, rerunIds, readPlan);
-  // The two whose price needs the run's own count: a Generate Video, and a node of several models.
-  return runsCounted(node, counted, (id) => readNodeRuns(id, allNodes, edges, rerunIds));
+  return runsOf(node, allNodes, edges, rerunIds);
 }
 
 export { NO_RERUNS };
@@ -1109,7 +1107,7 @@ const PRICING_UNIT_ESTIMATORS: Readonly<
   // Dubbing: the started minutes of its span (the window, else the source's
   // length the measured walk gives), at most 30 — one minute when it is not
   // known (a minimum: the run measures the source).
-  "dubbing": (node, allNodes, edges, rerunIds) => dubbingQuotedMinutesOf(withWiredSettings(node, allNodes, edges), allNodes, edges, rerunIds),
+  "dubbing": (node, allNodes, edges, rerunIds) => dubbingQuotedMinutesOf(withSettingsWired(node, allNodes, edges), allNodes, edges, rerunIds),
   // Video Upscale on Topaz: the Topaz units its target renders at the length
   // the measured walk gives its video wire (else 10 s, a minimum), on the
   // clip's known frame and declared rate (else 16:9 at 30 fps) — the server's
@@ -1153,7 +1151,7 @@ const PRICING_UNIT_ESTIMATORS: Readonly<
  */
 function speechPricingUnits(node: WorkflowNode, allNodes: WorkflowNode[], edges: WorkflowEdge[]): number {
   // Priced as it runs — the same wired view getModelIdentifier reads, so the two never disagree.
-  const wired = withWiredSettings(node, allNodes, edges)
+  const wired = withSettingsWired(node, allNodes, edges)
   return speechQuote(wired.type ?? "", wired.data as Record<string, unknown>, upstreamSpeechText(wired, allNodes, edges, {}), getCachedCredits)?.priced.units ?? 1
 }
 
@@ -1234,7 +1232,7 @@ export function getCostFactors(
   };
 }
 
-/** The editor's Edit Plan reader, handed to the shared fan-out rule. */
+/** The editor's Edit Plan reader, handed to the producers' counts. */
 const readPlan = (data: Readonly<Record<string, unknown>>) => editPlanOutputOf(data);
 
 /** A shared producer table with the editor's Edit Plan reader bound. */

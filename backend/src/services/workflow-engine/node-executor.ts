@@ -99,13 +99,14 @@ import { analysisRefusal } from "../../middleware/video-analysis-access.js"
 import { assertNodeAvailableForUser, viewerForNode } from "../../lib/availability-viewer.js"
 import { passThroughFor } from "./pass-through.js"
 import { ensureWorkflowSheetPanels } from "./reference-sheet-stage-a.js"
-import { buildNodeOutputFromJobData } from "./output-extractor.js"
+import { buildNodeOutputFromJobData, sceneNodeOutput } from "./output-extractor.js"
 import { failedJobErrorCode, retainedOutputOfFailedJob, withChargedCredits } from "./failed-node-output.js"
 import { resolveFieldMappings, NODE_MAPPABLE_FIELDS } from "./resolve-field-mappings.js"
 import { videoAnalysisPostDuration } from "./video-analysis-post-probe.js"
 
 import { executeCombineText, executeSplitText, executeComposite, executeWebhookOutput, executePreview, executeTeleporterPassthrough, executeRouter, executeExtractField, executeJsonProcess, executeFilterList, executeDeduplicateList, executeMergeLists, executeSortList, executeSelector } from "./inline-executor.js"
 import { executeSubWorkflow } from "./sub-workflow-handler.js"
+import { subWorkflowPortValues } from "./wire-in-run.js"
 import { idempotencyScopeSegment, syncHttpIdempotencyKey } from "./idempotency-key.js"
 import {
   mergeExposedSettings,
@@ -606,6 +607,8 @@ export async function executeNode(
       mappableFields,
       node.id,
       edges,
+      listRow,
+      ctx.triggerData,
     )
     node = { ...node, data: resolvedData }
   }
@@ -644,7 +647,7 @@ export async function executeNode(
   // `totalCredits += result.creditsUsed ?? 0` ignored all component spend
   // (under-reported total + under-paid monetized creators).
   if (node.type === "component") {
-    const result = await executeComponentNode(node, resolvedInputs, ctx)
+    const result = await executeComponentNode(node, resolvedInputs, ctx, listRow !== undefined)
     return { output: result.output, jobId: result.jobId, creditsUsed: result.creditsUsed }
   }
 
@@ -661,7 +664,8 @@ export async function executeNode(
     // The inner nodes' idempotency keys carry THIS node and the iteration that
     // entered it: a fan-out into a sub-workflow writes once per iteration.
     const scope = [...(idempotencyScope ?? []), idempotencyScopeSegment(node.id, iterationIndex)]
-    const result = await executeSubWorkflow(node, resolvedInputs, ctx, 0, new Set(), scope)
+    const ports = subWorkflowPortValues(node, { nodes: allNodes, edges, nodeStates, triggerData: ctx.triggerData }, listRow)
+    const result = await executeSubWorkflow(node, resolvedInputs, ctx, 0, new Set(), scope, [node.id], ports)
     return { output: result.output, creditsUsed: result.creditsUsed }
   }
 
@@ -690,8 +694,9 @@ export async function executeNode(
   // the generative-pipeline short-circuit above + the frontend execute-node
   // no-op. The legacy case "scene" in payload-builder.ts is dead as long
   // as this short-circuit fires before the worker-queued path.
+  // What its production made stands on the node, and its wires hand that on.
   if (node.type === "scene") {
-    return { output: {} }
+    return { output: sceneNodeOutput(node.data as Record<string, unknown>) }
   }
 
   // Nothing to do → the input, unchanged: no job, no reservation (spec R14).
@@ -710,7 +715,7 @@ export async function executeNode(
   const isLottieMotionGraphics =
     node.type === "motion-graphics" && (node.data.engine as string | undefined) === "lottie"
   if (SYNC_HTTP_NODES.has(node.type) && !isLottieMotionGraphics) {
-    return executeSyncHttpNode(node, resolvedInputs, ctx, userPromptTemplate, edges, allNodes, nodeStates, authoredData, iterationIndex, idempotencyScope)
+    return executeSyncHttpNode(node, resolvedInputs, ctx, userPromptTemplate, edges, allNodes, nodeStates, authoredData, iterationIndex, idempotencyScope, listRow)
   }
 
   // Reference Sheet — run Stage A (generate the panels the chosen type needs but
@@ -739,8 +744,9 @@ async function executeInlineNode(
   allNodes: SimpleNode[],
   nodeStates: Record<string, NodeExecutionState>,
   ctx: OrchestratorContext,
-  // The fan-out row this iteration reads (`plan.rows[k]`) — a Webhook Output
-  // run once per item posts that row's values. Undefined when not fanned out.
+  // The fan-out row this iteration reads (`plan.rows[k]`) — a step run once per
+  // item routes, processes or posts that row's values. Undefined when not fanned
+  // out; the steps that gather a whole list run once and take none.
   listRow?: number,
 ): Promise<ExecuteNodeResult> {
   let output: NodeOutput
@@ -756,7 +762,7 @@ async function executeInlineNode(
       output = executeExtractField(node, edges, allNodes, nodeStates)
       break
     case "json-process":
-      output = executeJsonProcess(node, edges, allNodes, nodeStates)
+      output = executeJsonProcess(node, edges, allNodes, nodeStates, listRow)
       break
     case "filter-list":
       output = executeFilterList(node, edges, allNodes, nodeStates, ctx.triggerData)
@@ -774,7 +780,7 @@ async function executeInlineNode(
       output = executeSelector(node, edges, allNodes, nodeStates, ctx.triggerData)
       break
     case "composite":
-      output = executeComposite(node, edges, allNodes, nodeStates)
+      output = executeComposite(node, edges, allNodes, nodeStates, listRow)
       break
     case "webhook-output":
       output = await executeWebhookOutput(node, edges, allNodes, nodeStates, ctx, listRow)
@@ -787,7 +793,7 @@ async function executeInlineNode(
       output = executeTeleporterPassthrough(node, resolvedInputs)
       break
     case "router":
-      output = executeRouter(node, edges, allNodes, nodeStates, ctx.triggerData)
+      output = executeRouter(node, edges, allNodes, nodeStates, ctx.triggerData, listRow)
       break
     default:
       throw new Error(`Unknown inline node type: ${node.type}`)
@@ -865,6 +871,8 @@ async function executeSyncHttpNode(
   authoredData?: Record<string, unknown>,
   iterationIndex?: number,
   idempotencyScope?: readonly string[],
+  /** The row of the list that makes this run: its `{Label}` names are read there. */
+  listRow?: number,
 ): Promise<ExecuteNodeResult> {
   const isScene3D = isScene3DAuthoringType(node.type)
   // A UGC Script or UGC Clip: its route answers with a job of its own, which
@@ -940,7 +948,7 @@ async function executeSyncHttpNode(
     node.type === "llm-chat" || node.type === "lottie-overlay" || collectionRefs ||
     SOCIAL_POST_NODE_TYPES.has(node.type)
   const refMap = needsRefMap
-    ? buildNodeRefMap(node.id, { nodes: allNodes, edges, nodeStates })
+    ? buildNodeRefMap(node.id, { nodes: allNodes, edges, nodeStates }, undefined, listRow)
     : new Map<string, string>()
 
   // describe-to-picker fans its analyzed JSON out to the picker node types wired
@@ -955,7 +963,7 @@ async function executeSyncHttpNode(
   const builtBody = isScene3D
     ? buildScene3DHttpBody(node, resolvedInputs, ctx, {
         settings: ctx.workflowSettings as WorkflowSettings | undefined,
-        nodes: allNodes, edges, nodeStates, authoredData,
+        nodes: allNodes, edges, nodeStates, authoredData, listRow,
         viewer: await viewerForNode(node.type, ctx.userId),
       }, userPromptTemplate)
     : buildSyncHttpBody(node, resolvedInputs, ctx, userPromptTemplate, refMap, downstreamPickerTypes, authoredData)
@@ -1218,10 +1226,10 @@ export function buildSyncHttpBody(
     case "video-composer": {
       // Build assets array from resolved inputs (matches frontend collectMediaAssets)
       const assets: Array<{ id: string; type: string; url: string }> = []
-      if (resolvedInputs.referenceImageUrls) {
-        for (const url of resolvedInputs.referenceImageUrls) {
-          assets.push({ id: `img_${assets.length}`, type: "image", url })
-        }
+      // Every wired picture, in the order of the wires; those with an input of their own stand among the references as well.
+      const pictures = [...(resolvedInputs.wiredPictures ?? []).map(({ url }) => url), ...(resolvedInputs.referenceImageUrls ?? []), resolvedInputs.imageUrl]
+      for (const url of new Set(pictures)) {
+        if (url) assets.push({ id: `img_${assets.length}`, type: "image", url })
       }
       if (resolvedInputs.videoUrl) {
         assets.push({ id: `vid_${assets.length}`, type: "video", url: resolvedInputs.videoUrl })
@@ -4256,6 +4264,8 @@ async function executeComponentNode(
   node: SimpleNode,
   resolvedInputs: ResolvedInputs,
   ctx: OrchestratorContext,
+  /** Whether a list makes this run: every input then has its own value, or none. */
+  hasRow = false,
 ): Promise<{ output: NodeOutput; jobId: string; creditsUsed: number }> {
   const data = node.data as Record<string, unknown>
   const appSlug = data.appSlug as string
@@ -4280,8 +4290,9 @@ async function executeComponentNode(
   const inputOverrides: Record<string, Record<string, unknown>> = {}
 
   for (const handle of componentMetadata.inputs) {
-    const value =
-      resolvedInputs.componentInputMap?.[handle.id] ??
+    const wired = resolvedInputs.componentInputMap?.[handle.id]
+    // In a run of a list an input takes its own wire or, below, the panel's value, never another input's.
+    const value = hasRow ? wired : wired ??
       resolvedInputs[handle.fieldKey as keyof ResolvedInputs] ??
       (handle.type === "image" ? resolvedInputs.imageUrl : undefined) ??
       (handle.type === "video" ? resolvedInputs.videoUrl : undefined) ??

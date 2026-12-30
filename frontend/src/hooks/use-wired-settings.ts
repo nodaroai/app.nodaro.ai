@@ -1,5 +1,6 @@
+import { withSettingsWired } from "@nodaro/render-rules"
 import { useMemo } from "react"
-import { SETTINGS_INPUT_HANDLE, resolveWiredSettings, settingsInputFields, withWiredSettings, type SettingsInputProblem, type WiredSetting } from "@nodaro/shared/nodes"
+import { SETTINGS_INPUT_HANDLE, resolveWiredSettings, settingsInputFields, type SettingsInputProblem, type WiredSetting } from "@nodaro/shared/nodes"
 import { getParameterValue } from "@nodaro/shared/catalogs"
 import { carriedEdges } from "@/components/editor/workflow-editor/carried-edges"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
@@ -14,7 +15,7 @@ export interface WiredSettingsView<D extends Readonly<Record<string, unknown>> =
   /**
    * The node's data as its run reads it, for its price: `data`, and the settings
    * another node gives the run another way, mapped onto the node or wired into
-   * the field's own input (`withWiredSettings`).
+   * the field's own input (`withSettingsWired`).
    */
   readonly priced: D
   readonly wired: readonly WiredSetting[]
@@ -84,7 +85,7 @@ export function useWiredSettings<D extends Readonly<Record<string, unknown>>>(
     // resolveWiredSettings starts from a copy of `data` and only adds or
     // overwrites fields (applySettingsInput never removes one), so laying its
     // data over the node's own is the same object, typed as the node's data.
-    return { ...resolved, data: { ...data, ...resolved.data }, priced: withWiredSettings({ id: nodeId, type: nodeType, data }, nodes, edges).data, labels }
+    return { ...resolved, data: { ...data, ...resolved.data }, priced: withSettingsWired({ id: nodeId, type: nodeType, data }, nodes, edges).data, labels }
     // `key` carries every value and label this reads from the store.
   }, [key, data, nodeId, nodeType])
 }

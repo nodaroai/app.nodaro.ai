@@ -275,8 +275,8 @@ describe("executeNode: a fan-out iteration resolves its inputs on its ROW", () =
     mockNodes = [node]
     mockResolveNodeInputs.mockReturnValue({})
     // Iteration #5 of a Repeat x2 fan-out sits on row 2.
-    await executeNode(node, makeCtx(), undefined, undefined, 5, undefined, undefined, 2)
-    expect(mockResolveNodeInputs).toHaveBeenCalledWith(node, mockNodes, mockEdges, 2)
+    await executeNode(node, makeCtx(), undefined, 5, undefined, undefined, 2)
+    expect(mockResolveNodeInputs).toHaveBeenCalledWith(node, mockNodes, mockEdges, 2, undefined)
   })
 
   it("a row left on the context by mistake is ignored — the context is not a channel for it", async () => {
@@ -285,16 +285,17 @@ describe("executeNode: a fan-out iteration resolves its inputs on its ROW", () =
     mockResolveNodeInputs.mockReturnValue({})
     // Deliberately not an ExecutionContext member: the row is an executeNode argument, never part of ctx.
     const ctxWithRow = makeCtx({ listRowIndex: 2 } as unknown as Partial<ExecutionContext>)
-    await executeNode(node, ctxWithRow, undefined, undefined, 5)
-    expect(mockResolveNodeInputs).toHaveBeenCalledWith(node, mockNodes, mockEdges, 5)
+    await executeNode(node, ctxWithRow, undefined, 5)
+    expect(mockResolveNodeInputs).toHaveBeenCalledWith(node, mockNodes, mockEdges, undefined, undefined)
   })
 
-  it("outside a list-driven fan-out the iteration number stands (repeat-only / provider-only runs)", async () => {
+  // Repeats and several models have no row: each of their runs reads the wires as a run alone does.
+  it("outside a list-driven fan-out there is no row (repeat-only / provider-only runs)", async () => {
     const node = workflowNode("ex", "extract-field", { label: "x", field: "" })
     mockNodes = [node]
     mockResolveNodeInputs.mockReturnValue({})
-    await executeNode(node, makeCtx(), undefined, undefined, 5)
-    expect(mockResolveNodeInputs).toHaveBeenCalledWith(node, mockNodes, mockEdges, 5)
+    await executeNode(node, makeCtx(), undefined, 5)
+    expect(mockResolveNodeInputs).toHaveBeenCalledWith(node, mockNodes, mockEdges, undefined, undefined)
   })
 })
 

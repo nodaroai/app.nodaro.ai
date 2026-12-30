@@ -26,4 +26,14 @@ describe("remove-audio payload", () => {
     payload(k)
     expect(k.ffmpegResult).toHaveBeenCalledWith("remove-audio", { jobId: "job-1", videoUrl: "https://media.test/own.mp4", usageLogId: "ul-1" })
   })
+
+  it("takes the address of a clip that a wired text holds, and no other words", () => {
+    const own = { videoUrl: "https://media.test/own.mp4" }
+    const linked = kit({ resolvedInputs: { prompt: "https://media.test/clip" } as UnitPayloadKit["resolvedInputs"], data: own })
+    payload(linked)
+    expect(linked.ffmpegResult).toHaveBeenCalledWith("remove-audio", { jobId: "job-1", videoUrl: "https://media.test/clip", usageLogId: "ul-1" })
+    const words = kit({ resolvedInputs: { prompt: "a slow pan" } as UnitPayloadKit["resolvedInputs"], data: own })
+    payload(words)
+    expect(words.ffmpegResult).toHaveBeenCalledWith("remove-audio", { jobId: "job-1", videoUrl: "https://media.test/own.mp4", usageLogId: "ul-1" })
+  })
 })

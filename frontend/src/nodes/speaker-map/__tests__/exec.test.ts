@@ -33,7 +33,6 @@ const nodeOf = (data: Record<string, unknown> = {}) =>
 function kit(unitInputs: Record<string, unknown> | undefined): UnitExecKit {
   return {
     inputs: unitInputs ? { unitInputs } : {},
-    overrideMediaUrl: undefined,
     userId: "user-1",
     runProcessingNode: vi.fn(),
     runJsonNode: vi.fn(async (start: () => Promise<{ jobId: string }>) => { await start(); return "{\"version\":1}" }),

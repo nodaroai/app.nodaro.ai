@@ -3766,7 +3766,7 @@
       }
     },
     {
-      "name": "74k. Nothing wired, the 300 s upload picked in the node's settings: the engines play different audio — a workflow, app or API run (the server) plays the picked node, at its 360 s bucket; the editor's own Run plays only a wired audio, so its figure is the 120 s default, a minimum (the run measures what it plays)",
+      "name": "74k. Nothing wired, the 300 s upload picked in the node's settings: every run plays the picked node, at its 360 s bucket",
       "steps": [
         "aiAvatar"
       ],
@@ -3790,16 +3790,10 @@
       "edges": [],
       "expected": {
         "whole": {
-          "aiAvatar": {
-            "editor": 120,
-            "server": 360
-          }
+          "aiAvatar": 360
         },
         "alone": {
-          "aiAvatar": {
-            "editor": 120,
-            "server": 360
-          }
+          "aiAvatar": 360
         }
       }
     },

@@ -13,6 +13,7 @@ vi.mock("../../../lib/config.js", async (importOriginal) => ({
   hasCredits: () => false,
 }))
 
+import { scaledTimeout } from "../../../../../tools/vitest/ci-limits.mjs"
 import { componentRunOf } from "../../../lib/component-picture-inputs.js"
 import { exposedListNodeIds, exposedMediaNodeIds } from "../../../lib/exposed-text-caps.js"
 import type { SimpleNode } from "../../../services/workflow-engine/types.js"
@@ -71,12 +72,12 @@ const CASES: readonly Case[] = [
   ["a start and an end frame alone", [...uploads(2, "frame"), video()], [wire("frame0", "image", "startFrame"), wire("frame1", "image", "endFrame")], [120]],
   ["a Reference Sheet's eight panels", [{ id: "sheet", type: "reference-sheet", data: { panelUrls: count(8).map((i) => link(`panel${i}`)), generatedResults: [{ url: link("sheet") }] } }, video()], [wire("sheet", "panels")], [150]],
   ["six characters", [...count(6).map((i): SimpleNode => ({ id: `c${i}`, type: "character", data: { label: `C${i}`, characterName: `C${i}`, sourceImageUrl: link(`c${i}`) } })), video()], count(6).map((i) => wire(`c${i}`, "image", "assets")), [130]],
-  ["a Group's seven pictures, of which a run takes one", [{ id: "g", type: "group", data: {} }, ...uploads(7).map((n) => ({ ...n, parentId: "g" })), video()], [wire("g", "out-image")], [120]],
+  ["a Group's seven pictures", [{ id: "g", type: "group", data: {} }, ...uploads(7).map((n) => ({ ...n, parentId: "g" })), video()], [wire("g", "out-image")], [140]], // every picture of a Group on Image References is one of the run's
   ["three pictures added to the node itself beside four", [...uploads(4), video({ extraRefs: count(3).map((i) => ({ id: `x${i}`, url: link(`x${i}`) })) })], onReferences(uploads(4)), [140]],
-  // Each picture of the List is what its run starts from, and on its own input besides.
-  ["a List of three pictures beside five", [...five, shots("l", 3), video()], [...onReferences(five), wire("l", "q")], [140, 140, 140]],
-  ["the same with an end frame", [...five, shots("l", 3), ...uploads(1, "frame"), video()], [...onReferences(five), wire("l", "q"), wire("frame0", "image", "endFrame")], [150, 150, 150]],
-  ["a List of three end frames beside five", [...five, shots("l", 3), video()], [...onReferences(five), wire("l", "q", "endFrame")], [140, 140, 140]],
+  // A picture of the List is one more reference of its run: it was once its start frame as well, and paid for twice.
+  ["a List of three pictures beside five", [...five, shots("l", 3), video()], [...onReferences(five), wire("l", "q")], [130, 130, 130]],
+  ["the same with an end frame", [...five, shots("l", 3), ...uploads(1, "frame"), video()], [...onReferences(five), wire("l", "q"), wire("frame0", "image", "endFrame")], [140, 140, 140]],
+  ["a List of three end frames beside five", [...five, shots("l", 3), video()], [...onReferences(five), wire("l", "q", "endFrame")], [130, 130, 130]],
   // The prompts run it: the picture beside each is a reference.
   ["a List of three prompts with a picture each beside five", [...five, shots("l", 3), video()], [wire("l", "p", "prompt"), ...onReferences(five), wire("l", "q")], [130, 130, 130]],
   ["a List of three prompts with an end frame each beside five", [...five, shots("l", 3), video()], [wire("l", "p", "prompt"), ...onReferences(five), wire("l", "q", "endFrame")], [130, 130, 130]],
@@ -123,41 +124,48 @@ const on = (drawn: DrawnWire, data: Record<string, unknown>): DrawnWire => ({ ..
 const skipped = (node: SimpleNode): SimpleNode => ({ ...node, data: { ...node.data, skipped: true } })
 const withKira = [...five, kira]
 const kirasWires = [...onReferences(five), wire("kira", "characterRef")]
-/** What a run adds to its wired pictures, and the graphs whose runs do not all send the same. Five pictures and Kira are six. */
+/**
+ * What a run adds to its wired pictures, and the graphs whose runs do not all send the same. Five pictures and Kira are six.
+ * A picture of a List, a script, a Group or a sheet is one picture of its run, on the input it is wired to: runs once
+ * sent it as their start frame besides, and were held for it twice. A pick on a wire is obeyed, and words on an input
+ * for pictures are none.
+ */
 const RUNS: readonly Case[] = [
   ["a List of prompts that each mention another variant", [...withKira, takes("l", ["@kira:1:smile waves"], ["@kira:1:angry waves"]), video()], [...kirasWires, wire("l", "p", "prompt")], [140, 140]],
   ["a List with two variants in one of its prompts", [...withKira, takes("l", ["@kira:1:smile, then @kira:1:angry"], ["a fox"]), video()], [...kirasWires, wire("l", "p", "prompt")], [150, 130]],
   ["a List of prompts in place of a typed one that mentions a variant", [...withKira, takes("l", ["a fox"], ["a hare"]), video({ prompt: "@kira:1:sad waves" })], [...kirasWires, wire("l", "p", "prompt")], [130, 130]],
   ["a List's last prompt alone", [...withKira, takes("l", ["@kira:1:smile, then @kira:1:angry"], ["@kira:1:sad waves"]), video()], [...kirasWires, on(wire("l", "p", "prompt"), { outputMode: "last" })], [140]],
-  ["a List set to one prompt, in a row that has none of its own", [...uploads(3), kira, takes("l", ["@kira:1:smile waves"]), takes("m", ["a fox", "a"], ["", "b"]), video()], [...onReferences(uploads(3)), wire("kira", "characterRef"), wire("l", "p", "prompt"), on(wire("m", "p", "prompt"), { outputMode: "item:0" }), wire("m", "q")], [130, 140]],
+  ["a List set to one prompt, in a row that has none of its own", [...uploads(3), kira, takes("l", ["@kira:1:smile waves"]), takes("m", ["a fox", "a"], ["", "b"]), video()], [...onReferences(uploads(3)), wire("kira", "characterRef"), wire("l", "p", "prompt"), on(wire("m", "p", "prompt"), { outputMode: "item:0" }), wire("m", "q")], [120, 120]],
   ["a List that fills in a Text", [...withKira, takes("l", ["a fox"], ["@kira:1:smile waves"]), text("t", { text: "{Takes} in the snow" }), video()], [...kirasWires, wire("l", "p", "in", "t"), wire("t", "text", "prompt")], [130, 140]],
   ["the same on an input for pictures", [...uploads(4), takes("l", ["a fox"], ["a hare"]), text("t", { text: "{Takes} in the snow" }), video()], [...onReferences(uploads(4)), wire("l", "p", "in", "t"), wire("t", "text")], [120, 120]],
-  ["a List that fills in a Text beside a List of pictures, which runs it instead", [...withKira, takes("l", ["a fox"], ["@kira:1:smile, then @kira:1:angry"], ["a hare"]), text("t", { text: "{Takes} in the snow" }), takes("m", ["", "a"], ["", "b"]), video()], [...kirasWires, wire("l", "p", "in", "t"), wire("t", "text", "prompt"), wire("m", "q")], [150, 150]],
+  ["a List that fills in a Text beside a List of pictures, each run with the text of its own row", [...withKira, takes("l", ["a fox"], ["@kira:1:smile, then @kira:1:angry"], ["a hare"]), text("t", { text: "{Takes} in the snow" }), takes("m", ["", "a"], ["", "b"]), video()], [...kirasWires, wire("l", "p", "in", "t"), wire("t", "text", "prompt"), wire("m", "q")], [140, 160]],
   ["a Text that names the Text wired to it, beside three pictures", [...uploads(3), kira, text("t1", { label: "Scene", text: "@kira:1:smile, then @kira:1:angry" }), text("t2", { text: "{Scene} in the snow" }), video()], [...onReferences(uploads(3)), wire("kira", "characterRef"), wire("t1", "text", "in", "t2"), wire("t2", "text", "prompt")], [130]],
   ["a Text kept out of the prompt", [...withKira, text("t", { text: "@kira:1:smile waves" }), video({ injectPrompt: false })], [...kirasWires, wire("t", "text", "prompt")], [130]],
   ["the last of the texts a model wrote", [...withKira, { id: "llm", type: "llm-chat", data: { generatedText: "@kira:1:sad waves\n===NEXT===\n@kira:1:smile, then @kira:1:angry" } }, video()], [...kirasWires, on(wire("llm", "items", "prompt"), { outputMode: "last" })], [150]],
   ["four variants in the second prompt, beside one picture", [...uploads(1), kira, takes("l", ["a fox"], ["@kira:1:smile, @kira:1:angry, @kira:1:sad, then @kira:1:calm"]), video()], [...onReferences(uploads(1)), wire("kira", "characterRef"), wire("l", "p", "prompt")], [120, 130]],
-  ["a List whose first picture is one of those wired, and the second is not", [...uploads(3), takes("l", ["", "up0"], ["", "a"]), video({ extraRefs: extras(1) })], [...onReferences(uploads(3)), wire("l", "q")], [120, 130]],
+  ["a List whose first picture is one of those wired, and the second is not", [...uploads(3), takes("l", ["", "up0"], ["", "a"]), video({ extraRefs: extras(1) })], [...onReferences(uploads(3)), wire("l", "q")], [120, 120]],
   ["a List's one picture on a wire set to its last, which is wired already", [...uploads(4), takes("l", ["a fox", "up0"]), video({ extraRefs: extras(1) })], [...onReferences(uploads(4)), on(wire("l", "q"), { outputMode: "last" })], [120]],
-  ["a prompt that names a List whose first prompt is empty", [...withKira, takes("l", ["", "a"], ["@kira:1:smile waves", "b"]), video({ prompt: "{Takes}" })], [...kirasWires, wire("l", "q")], [160, 160]],
+  ["a prompt that names a List whose first prompt is empty", [...withKira, takes("l", ["", "a"], ["@kira:1:smile waves", "b"]), video({ prompt: "{Takes}" })], [...kirasWires, wire("l", "q")], [140, 140]],
   ["the same of a List wired twice, whose name goes by the prompt set on one of its wires", [...withKira, takes("l", ["@kira:1:smile waves", "a"], ["a hare", "b"]), video({ prompt: "{Takes}" })], [...kirasWires, wire("l", "q", "prompt"), on(wire("l", "p", "prompt"), { outputMode: "item:1" })], [140, 140]],
   ["two Texts of one name", [...withKira, text("t1", { label: "Scene", text: "@kira:1:smile waves" }), text("t2", { label: "Scene", text: "@kira:1:angry leaves" }), video({ prompt: "{Scene}" })], [...kirasWires, wire("t1", "text", "prompt"), wire("t2", "text", "prompt")], [150]],
   ["a start frame in one row and a variant in the other", [...withKira, takes("l", ["a fox", "a"], ["@kira:1:smile waves"]), video()], [...kirasWires, wire("l", "p", "prompt"), wire("l", "q", "startFrame")], [140, 140]],
   ["a shorter List that starts over", [...withKira, takes("l", ["a fox"], ["a hare"], ["@kira:1:smile waves"]), takes("m", ["no picture"], ["", "a"]), video()], [...kirasWires, wire("l", "p", "prompt"), wire("m", "q")], [130, 140, 140]],
-  ["a List's one picture beside five put in order by hand", [...five, takes("l", ["a fox", "a"]), video({ referenceImageOrder: ["up1"] })], [...onReferences(five), wire("l", "q")], [120]],
-  ["a Reference Sheet's own picture, which starts the clip and is one of those put in order by hand", [...uploads(4), sheet, video({ referenceImageOrder: ["sheet"] })], [...onReferences(uploads(4)), wire("sheet", "sheet")], [130]],
+  ["a List's one picture beside five put in order by hand", [...five, takes("l", ["a fox", "a"]), video({ referenceImageOrder: ["up1"] })], [...onReferences(five), wire("l", "q")], [130]],
+  ["a Reference Sheet's own picture among those put in order by hand", [...uploads(4), sheet, video({ referenceImageOrder: ["sheet"] })], [...onReferences(uploads(4)), wire("sheet", "sheet")], [120]],
   ["a place on both frames, beside a picture and two added", [park, ...uploads(1), video({ extraRefs: extras(2) })], [wire("park", "locationRef", "startFrame"), wire("park", "locationRef", "endFrame"), ...onReferences(uploads(1))], [130]],
   ["a Reference Sheet on the end frame, which starts the clip instead", [...five, ...uploads(1, "frame"), sheet, video()], [...onReferences(five), wire("frame0", "image", "startFrame"), wire("sheet", "image", "endFrame")], [130]],
   ["variants that Texts of their own name", [...uploads(3), kira, text("t1", { label: "First", text: "smile" }), text("t2", { label: "Then", text: "angry" }), video({ prompt: "@kira:1:{First}, then @kira:1:{Then}" })], [...onReferences(uploads(3)), wire("kira", "characterRef"), wire("t1", "text", "prompt"), wire("t2", "text", "prompt")], [130]],
-  ["a List of three pictures beside four, each the start of its run too", [...uploads(4), shots("l", 3), video()], [...onReferences(uploads(4)), wire("l", "q")], [130, 130, 130]],
-  ["the same on an older node", [...uploads(4), shots("l", 3), video({}, "image-to-video")], [...uploads(4).map(({ id }) => wire(id, "image", "references")), wire("l", "q", "references")], [130, 130, 130]],
+  ["a List of three pictures beside four, each one reference of its run", [...uploads(4), shots("l", 3), video()], [...onReferences(uploads(4)), wire("l", "q")], [120, 120, 120]],
+  ["the same on an older node", [...uploads(4), shots("l", 3), video({}, "image-to-video")], [...uploads(4).map(({ id }) => wire(id, "image", "references")), wire("l", "q", "references")], [120, 120, 120]],
   ["every still of a 3D render", [...uploads(2), render, video()], [...onReferences(uploads(2)), wire("render", "stills")], [130]],
-  ["the same on the start frame, which takes no set", [...uploads(2), render, video()], [...onReferences(uploads(2)), wire("render", "stills", "startFrame")], [130]],
-  ["the pictures of a script's scenes, all of them with each scene's prompt", [...uploads(4), kira, script(["@kira:1:smile waves", "scene0"], ["a fox"], ["a hare", "scene2"]), video()], [...onReferences(uploads(4)), wire("kira", "characterRef"), on(wire("script", "images", "prompt"), { outputMode: "last" })], [150, 140, 140]],
-  ["all the prompts of a script that runs nothing itself", [kira, script(["@kira:1:smile waves", "scene0"], ["@kira:1:angry waves"]), shots("l", 3), video()], [wire("kira", "characterRef"), wire("script", "images", "prompt"), wire("l", "q")], [130, 130, 130]],
+  ["the same beside five, in an order set by hand", [...five, render, video({ referenceImageOrder: ["render"] })], [...onReferences(five), wire("render", "stills")], [160]],
+  ["four panels of a Reference Sheet beside five, which are the sheet's one picture in an order set by hand", [...five, sheet, video({ referenceImageOrder: ["sheet"] })], [...onReferences(five), wire("sheet", "panels")], [130]],
+  ["every still of a 3D render on the start frame, which takes no set", [...uploads(2), render, video()], [...onReferences(uploads(2)), wire("render", "stills", "startFrame")], [130]],
+  ["the last picture of a script's scenes, picked on its wire", [...uploads(4), kira, script(["@kira:1:smile waves", "scene0"], ["a fox"], ["a hare", "scene2"]), video()], [...onReferences(uploads(4)), wire("kira", "characterRef"), on(wire("script", "images", "prompt"), { outputMode: "last" })], [130]],
+  ["all the prompts of a script that runs nothing itself", [kira, script(["@kira:1:smile waves", "scene0"], ["@kira:1:angry waves"]), shots("l", 3), video()], [wire("kira", "characterRef"), wire("script", "images", "prompt"), wire("l", "q")], [120, 120, 120]],
   ["the first scene of one, picked on its wire: its picture, and none of the words of the other", [...five, kira, script(["a fox", "scene0"], ["@kira:1:smile, then @kira:1:angry"]), video()], [...kirasWires, on(wire("script", "images", "prompt"), { rangeTo: "1" })], [140]],
   ["the second one: its words, and not the picture of the first", [...five, kira, script(["a fox", "scene0"], ["@kira:1:smile, then @kira:1:angry"]), video()], [...kirasWires, on(wire("script", "images", "prompt"), { rangeFrom: "2" })], [150]],
-  ["the same on Assets, where a run reads them as on the prompt", [...uploads(2), kira, script(["@kira:1:smile waves", "scene0"], ["a fox"], ["a hare", "scene2"]), video()], [...onReferences(uploads(2)), wire("kira", "characterRef"), wire("script", "images", "assets")], [130, 120, 120]],
+  ["the same on Assets, where a run reads them as on the prompt", [...uploads(2), kira, script(["@kira:1:smile waves", "scene0"], ["a fox"], ["a hare", "scene2"]), video()], [...onReferences(uploads(2)), wire("kira", "characterRef"), wire("script", "images", "assets")], [120, 120, 120]],
   ["a script on an input for pictures, which takes its words for one", [...five, script(["a fox", "scene0"], ["a hare", "scene1"]), video()], [...onReferences(five), wire("script", "images")], [130, 130]],
   ["the same words on it from a List too, and one added", [...uploads(3), takes("l", ["a fox"]), script(["a fox"], ["a hare"]), video({ extraRefs: extras(1) })], [...onReferences(uploads(3)), wire("l", "p"), wire("script", "images")], [120, 120]],
   ["a Text on Assets that mentions a variant", [...withKira, text("t", { text: "@kira:1:smile waves" }), video()], [...kirasWires, wire("t", "text", "assets")], [140]],
@@ -176,11 +184,11 @@ const RUNS: readonly Case[] = [
   ["a mention that begins in the text before the prompt", [...withKira, video({ promptPrefix: "@kira:1", prompt: ":smile waves" })], kirasWires, [140]],
   ["one that begins in a text which another text names", [...withKira, text("part", { label: "Part", text: "@kira:1" }), text("shot", { label: "Shot", text: "{Part}:smile waves" }), video({ prompt: "{Shot}" })],
     [...kirasWires, wire("part", "text", "negative"), wire("shot", "text", "negative")], [140]],
-  ["a List of prompts on an input for pictures", [...withKira, takes("l", ["@kira:1:smile waves"], ["a fox"]), video({ prompt: "a hare" })], [...kirasWires, wire("l", "p")], [150, 140]],
+  ["a List of prompts on an input for pictures", [...withKira, takes("l", ["@kira:1:smile waves"], ["a fox"]), video({ prompt: "a hare" })], [...kirasWires, wire("l", "p")], [140, 130]],
   ["the texts and the picture of a Group", [...uploads(4), kira, { id: "g", type: "group", data: {} }, { ...text("t", { text: "@kira:1:smile waves" }), parentId: "g" }, ...uploads(1, "in").map((n) => ({ ...n, parentId: "g" })), video()], [...onReferences(uploads(4)), wire("kira", "characterRef"), wire("g", "out-text", "prompt"), wire("g", "out-image")], [140]],
-  ["a List whose prompts come through a Text and whose pictures end the clip", [...uploads(4), takes("l", ["a fox", "a"], ["a hare", "b"], ["a wolf", "c"]), text("t", { text: "{Takes} in the snow" }), video()], [...onReferences(uploads(4)), wire("l", "p", "in", "t"), wire("t", "text", "prompt"), wire("l", "q", "endFrame")], [130, 130, 130]],
-  ["a Group's picture on the end frame, which starts the clip instead, beside another", [...uploads(4), ...uploads(1, "frame"), { id: "g", type: "group", data: {} }, ...uploads(1, "in").map((n) => ({ ...n, parentId: "g" })), video()], [...onReferences(uploads(4)), wire("frame0", "image", "endFrame"), wire("g", "out-image", "endFrame")], [130]],
-  ["a List with two columns of pictures, each empty in another row", [...uploads(2), ...uploads(1, "frame"), pairs("l", ["a", ""], ["", "b"], ["c", "d"], ["e", ""]), video()], [...onReferences(uploads(2)), wire("frame0", "image", "endFrame"), wire("l", "q"), wire("l", "r")], [120, 120, 130, 120]],
+  ["a List whose prompts come through a Text and whose pictures end the clip", [...uploads(4), takes("l", ["a fox", "a"], ["a hare", "b"], ["a wolf", "c"]), text("t", { text: "{Takes} in the snow" }), video()], [...onReferences(uploads(4)), wire("l", "p", "in", "t"), wire("t", "text", "prompt"), wire("l", "q", "endFrame")], [120, 120, 120]],
+  ["a Group's picture on the end frame, which starts the clip instead, beside another", [...uploads(4), ...uploads(1, "frame"), { id: "g", type: "group", data: {} }, ...uploads(1, "in").map((n) => ({ ...n, parentId: "g" })), video()], [...onReferences(uploads(4)), wire("frame0", "image", "endFrame"), wire("g", "out-image", "endFrame")], [120]],
+  ["a List with two columns of pictures, each empty in another row", [...uploads(2), ...uploads(1, "frame"), pairs("l", ["a", ""], ["", "b"], ["c", "d"], ["e", ""]), video()], [...onReferences(uploads(2)), wire("frame0", "image", "endFrame"), wire("l", "q"), wire("l", "r")], [120, 120, 120, 120]],
   ["a character on the assets of a video that mentions two variants", [...five, kira, video({ prompt: "@kira:1:smile, then @kira:1:angry" })], [...onReferences(five), wire("kira", "characterRef", "assets")], [150]],
 ]
 
@@ -190,9 +198,9 @@ describe("MiniMax H3 with more pictures than it takes for free", () => {
     expect(estimated(nodes, wires)).toBe(sum(held))
   })
 
-  it.each(RUNS)("%s: each run is estimated at the dearest", (_name, nodes, wires, held) => {
+  it.each(RUNS)("%s: each run is estimated at what it is held at, not all at the dearest", (_name, nodes, wires, held) => {
     expect(reservedForVideo(nodes, wires, "v")).toEqual(held)
-    expect(estimated(nodes, wires)).toBe(held.length * Math.max(...held))
+    expect(estimated(nodes, wires)).toBe(sum(held))
   })
 
   describe("a picture that is not there yet is another than the one saved in its place", () => {
@@ -223,8 +231,8 @@ describe("MiniMax H3 with more pictures than it takes for free", () => {
       const wires = [...onReferences(five), wire("made", "image", "q_in", "l"), wire("l", "q")]
       expect(inWholeRun([...five, made(), filled, adding], wires)).toBe(140)
       expect(estimated([...five, made(), filled, adding], wires)).toBe(130)
-      // Put in order by hand, one picture is sent for each node, and a List shows none.
-      expect(inWholeRun([...five, made(), filled, video({ referenceImageOrder: ["up1"] })], wires)).toBe(120)
+      // Put in order by hand, a run sends every picture that is wired, the row's of a List too.
+      expect(inWholeRun([...five, made(), filled, video({ referenceImageOrder: ["up1"] })], wires)).toBe(130)
     })
 
     it("of a place, one picture on both of its outputs beside the one it holds", () => {
@@ -246,16 +254,16 @@ describe("MiniMax H3 with more pictures than it takes for free", () => {
       ({ id: "l", type: "list", data: { columns: [{ id: "p", handleId: "p", name: "Items", type: "text", ...filledBy }], rows } })
 
     it("of such a column that was saved with links, which the user puts there again", async () => {
-      const nodes = [...uploads(4), items([[link("a")], [link("b")]]), video()]
-      const wires = [...onReferences(uploads(4)), wire("l", "p")]
+      const nodes = [...five, items([[link("a")], [link("b")]]), video()]
+      const wires = [...onReferences(five), wire("l", "p")]
       expect(reservedForVideo(nodes, wires, "v")).toEqual([130, 130])
       expect(await listed(nodes, wires, ["l"], { emptied: false })).toEqual({ from: 260, upTo: 260 })
     })
 
     it("of one that a node fills with pictures", () => {
       const prompts: SimpleNode = { id: "two", type: "list", data: { columns: [{ id: "t", handleId: "t", name: "Items" }], rows: [["a fox"], ["a hare"]] } }
-      const nodes = [...uploads(4), prompts, made({ generatedResults: undefined }), items([], { connectedSourceId: "made", connectedSourceHandle: "image" }), video()]
-      const wires = [...onReferences(uploads(4)), wire("two", "t", "prompt", "made"), wire("made", "image", "p_in", "l"), wire("l", "p")]
+      const nodes = [...five, prompts, made({ generatedResults: undefined }), items([], { connectedSourceId: "made", connectedSourceHandle: "image" }), video()]
+      const wires = [...onReferences(five), wire("two", "t", "prompt", "made"), wire("made", "image", "p_in", "l"), wire("l", "p")]
       expect(inWholeRun(nodes, wires)).toBe(2 * 130)
     })
 
@@ -268,11 +276,11 @@ describe("MiniMax H3 with more pictures than it takes for free", () => {
       expect(await listedVideo(nodes, wires, ["l"])).toBe(260)
     })
 
-    it("of each still a 3D render holds, and none of them in an order set by hand", () => {
+    it("of each still a 3D render holds, in an order set by hand too", () => {
       const wires = [...onReferences(uploads(2)), wire("render", "stills")]
       expect(inWholeRun([...uploads(2), render, video({ extraRefs: [{ id: "x", url: link("still0") }] })], wires)).toBe(140)
       expect(estimated([...uploads(2), render, video({ extraRefs: [{ id: "x", url: link("still0") }] })], wires)).toBe(130)
-      expect(inWholeRun([...five, render, video({ referenceImageOrder: ["render"] })], [...onReferences(five), wire("render", "stills")])).toBe(120)
+      expect(inWholeRun([...five, render, video({ referenceImageOrder: ["render"] })], [...onReferences(five), wire("render", "stills")])).toBe(160)
     })
 
     it("of a 3D render still to be made, whose stills nobody can count yet: one", () => {
@@ -315,13 +323,13 @@ describe("MiniMax H3 with more pictures than it takes for free", () => {
       expect(ofRun([...withKira, writer(), video()], intoPrompt)).toBe(130)
     })
 
-    it("may be fewer than the pictures of a List beside them, each of which starts its run then", () => {
+    it("may be fewer than the pictures of a List beside them, each of which stays one reference of its run", () => {
       const nodes = [...uploads(4), shots("l", 3), writer(), video()]
       const wires = [...onReferences(uploads(4)), wire("l", "q"), wire("writer", "items", "prompt")]
       const wroteItems = (n: number) => ({ writer: { status: "completed", output: { text: "all of them", items: count(n).map((i) => `a fox, take ${i + 1}`) } } as const })
       expect(reservedForVideo(nodes, wires, "v", wroteItems(3))).toEqual([120, 120, 120])
-      expect(reservedForVideo(nodes, wires, "v", wroteItems(2))).toEqual([130, 130, 130])
-      expect(ofRun(nodes, wires)).toBe(3 * 130)
+      expect(reservedForVideo(nodes, wires, "v", wroteItems(2))).toEqual([120, 120, 120])
+      expect(ofRun(nodes, wires)).toBe(3 * 120)
     })
 
     it("may complete a mention with any of a character's pictures, or begin one", () => {
@@ -366,6 +374,17 @@ describe("MiniMax H3 with more pictures than it takes for free", () => {
     expect(estimated([...withKira, text("t", { text: "a hare" }), filled], kirasWires)).toBe(130)
   })
 
+  it("rows past what is read of them count as many pictures as a run may send at most", () => {
+    // Every row has a long prompt of its own that mentions no one: a few hundred are read, and the rest cost no less than any.
+    const long = "a quiet street, ".repeat(1_250)
+    const graph = (rows: number) => [...withKira, takes("l", ...count(rows).map((i): readonly [string] => [`${long} ${i}`])), video()]
+    const intoPrompt = [...kirasWires, wire("l", "p", "prompt")]
+    expect(estimated(graph(20), intoPrompt)).toBe(20 * 130)
+    const started = performance.now()
+    expect(estimated(graph(3_000), intoPrompt)).toBeGreaterThanOrEqual(3_000 * 130)
+    expect(performance.now() - started).toBeLessThan(scaledTimeout(3_000))
+  })
+
   it("texts of any length are read in time that grows with their length, and count what they mention", () => {
     const long = "a quiet street @ dawn, ".repeat(45_000)
     const story = (said: string) => text("t", { label: "Story", text: said })
@@ -375,12 +394,28 @@ describe("MiniMax H3 with more pictures than it takes for free", () => {
     // One that names itself.
     expect(once(`{Story} and {Story}, ${"{Story} ".repeat(1_000)} @kira:1:smile`, "{Story}")).toBe(140)
 
-    // Each of a thousand rows with a long text around it, and with one in it.
+    // Each of a thousand rows with a long text around it, and with one in it: only the row that mentions a variant sends its picture.
     const rows = (named: string) => count(1_000).map((i): readonly [string] => [i === 700 ? "@kira:1:smile waves" : `street ${i} ${named}`])
     const byList = (named: string, data: Record<string, unknown>) =>
       estimated([...withKira, story(long), takes("l", ...rows(named)), video(data)], [...kirasWires, wire("t", "text", "prompt"), wire("l", "p", "prompt")])
-    expect(byList("", { promptPrefix: long })).toBe(1_000 * 140)
-    expect(byList("{Story}", {})).toBe(1_000 * 140)
+    expect(byList("", { promptPrefix: long })).toBe(999 * 130 + 140)
+    expect(byList("{Story}", {})).toBe(999 * 130 + 140)
+  })
+
+  it("a set of many pictures is gone through a fixed number of times, however many rows run beside it", () => {
+    // More than the model takes, which is what each of the runs is priced at.
+    const many = 50_000
+    const priceOfMost = 160
+    const sheet: SimpleNode = { id: "sheet", type: "reference-sheet", data: { panelUrls: count(many).map((i) => link(`panel-${i}`)) } }
+    const onSheet = wire("sheet", "panels")
+    const started = performance.now()
+    for (const type of ["generate-video", "image-to-video"]) {
+      const own = estimated([sheet, video({}, type)], [onSheet])
+      expect(own).toBe(priceOfMost)
+      const runs = estimated([sheet, takes("l", ...count(1_000).map((i): readonly [string] => [`a fox, take ${i}`])), video({}, type)], [onSheet, wire("l", "p", "prompt")])
+      expect(runs).toBe(1_000 * own)
+    }
+    expect(performance.now() - started).toBeLessThan(scaledTimeout(3_000))
   })
 
   it("a saved value of another kind than its field's does not stop the price, which counts all the model takes", () => {
@@ -409,7 +444,7 @@ describe("MiniMax H3 with more pictures than it takes for free", () => {
     expect(all - pictures).toBe(140)
   })
 
-  it("end frames that are surely more than the prompts beside them start the runs too, though the run writes how many there are", () => {
+  it("end frames that are surely more than the prompts beside them are one picture of each run, though the run writes how many there are", () => {
     const at = { base: (id: string) => STATIC_CREDIT_COSTS[id], charge: (_id: string, base: number) => base }
     const stills: SimpleNode[] = [
       { id: "script", type: "generate-script", data: { prompt: "a fox" } },
@@ -424,7 +459,7 @@ describe("MiniMax H3 with more pictures than it takes for free", () => {
     // A script of one scene: its two prompts, three pictures of each.
     const pictures = count(6).map((i) => link(`still${i}`))
     const held = reservedForVideo(nodes, intoVideo, "v", { still: { status: "completed", output: { imageUrl: pictures[0], listResults: pictures } } })
-    expect(held).toEqual(pictures.map(() => 140))
+    expect(held).toEqual(pictures.map(() => 130))
     expect(all - before).toBe(sum(held))
   })
 
@@ -464,9 +499,9 @@ describe("MiniMax H3 with more pictures than it takes for free", () => {
     expect(await listed(graph(2), wires, ["mine"])).toEqual({ from: two, upTo: one })
   })
 
-  it("an app's listed price counts the pictures of its user's List where a run sends them, twice when they end the clip that they start", async () => {
-    const throughText = [...uploads(4), takes("l", ["a fox", "a"], ["a hare", "b"], ["a wolf", "c"]), text("t", { text: "{Takes} in the snow" }), video()]
-    const wires = [...onReferences(uploads(4)), wire("l", "p", "in", "t"), wire("t", "text", "prompt"), wire("l", "q", "endFrame")]
+  it("an app's listed price counts the pictures of its user's List where a run sends them, once when they end the clip", async () => {
+    const throughText = [...five, takes("l", ["a fox", "a"], ["a hare", "b"], ["a wolf", "c"]), text("t", { text: "{Takes} in the snow" }), video()]
+    const wires = [...onReferences(five), wire("l", "p", "in", "t"), wire("t", "text", "prompt"), wire("l", "q", "endFrame")]
     expect(await listed(throughText, wires, ["l"], { emptied: false })).toEqual({ from: 390, upTo: 390 })
   })
 

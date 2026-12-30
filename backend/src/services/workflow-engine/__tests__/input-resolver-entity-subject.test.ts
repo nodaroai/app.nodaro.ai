@@ -30,8 +30,9 @@ const LEGACY_ENTITY_SUBJECT_TARGETS = ["ai-avatar", "lip-sync", "motion-transfer
 const UNIT_ENTITY_SUBJECT_TARGETS = ["gif-to-video", "segment-objects", "split-into-layers"]
 /** Takes an entity as its image in its own branch, before the entity branch reads the set. */
 const ROUTED_BEFORE_THE_ENTITY_BRANCH = ["image-overlay"]
-/** Targets the entity's image never reaches. */
+/** Targets the entity's image never reaches as a picture: the steps that gather what is wired in take it as one of their items. */
 const NOT_REACHED = [
+  "combine-text", "extract-field", "split-text",
   "content-ideas", "deduplicate", "filter-list", "image-collage", "merge-lists", "reduce", "selector",
   "slideshow", "sort-list", "speaker-frames", "telegram-account-send", "ugc-finish-clips", "video-overlay",
 ]

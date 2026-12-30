@@ -34,6 +34,8 @@ The Speech to Video node creates video content driven by speech audio. It uses W
 - Audio (required) — speech audio track
 - Image (required) — the portrait that speaks
 
+With several nodes wired to one input, the run takes the one picked in the settings panel, or the last one wired when none is picked. A picked node that is no longer wired is used only when nothing is wired to that input. A [List](../input/list.md) wired to any of these inputs gives each run the picture or audio in its own row, on that input.
+
 **Outputs:**
 - Generated video URL
 

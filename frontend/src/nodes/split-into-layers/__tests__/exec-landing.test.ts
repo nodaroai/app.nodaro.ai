@@ -32,7 +32,7 @@ describe("a canvas run of Split into Layers lands its layers beside the base", (
     })
     const updateNodeData = vi.fn()
     const kit = createUnitExecKit({
-      node, ctx, inputs: {}, overrideMediaUrl: undefined, poll, pollJson: vi.fn(),
+      node, ctx, inputs: {}, poll, pollJson: vi.fn(),
       setUserPromptTemplate: vi.fn(), getNodeData: () => node.data as Record<string, unknown>, updateNodeData,
     })
 

@@ -135,8 +135,8 @@ export const FRAMES_WITH_REFERENCES_CASES: readonly FramesWithReferencesCase[] =
   // Two runs, of the first and the third row: the batch has a picture in the second row alone.
   ...[[], ["photos"]].map((order) => ({
     name: `a start frame and a batch with no picture in the rows of the runs${order.length > 0 ? ", put in order by hand" : ""}`,
-    // The server leaves the failed ones out, and sends the picture its node shows of one put in order by hand.
-    both: { own: false, alone: true, whole: true },
+    // A run on a row whose picture failed gets none, in either engine. A run of every node makes them all.
+    both: { own: false, alone: false, whole: true },
     ...fromStart(
       [words("one", "", "three"), node("photos", "generate-image", batch("", url("p2")))],
       [wire("words.c1", "video.prompt"), wire("photos", "video.imageReferences", { outputMode: "each" })],
@@ -145,10 +145,10 @@ export const FRAMES_WITH_REFERENCES_CASES: readonly FramesWithReferencesCase[] =
     ),
   })),
 
-  // The picture of an ad: the server starts from it on Image References too, where the browser sends it as a reference.
+  // The picture of an ad goes where its wire lands, as any other.
   {
     name: "an end frame and the picture of an ad on Image References",
-    both: { own: true, alone: false, whole: false },
+    both: every(true),
     ...from([upload("end"), node("ads", "meta-ads-scrape", ad("ad"))], [wire("end", "video.endFrame"), wire("ads.image", "video.imageReferences")], {}, { ads: ad("ad") }),
   },
 

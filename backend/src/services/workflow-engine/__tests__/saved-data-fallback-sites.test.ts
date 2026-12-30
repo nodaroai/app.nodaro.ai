@@ -42,17 +42,17 @@ const FIELD_SCOPE = (where: string) =>
 /** File → how many reads of saved node data it makes, and why each is allowed. */
 const EXPECTED: Record<string, { count: number; why: string }> = {
   "services/workflow-engine/input-resolver.ts": {
-    count: 8,
+    count: 7,
     why: [
-      "calls: getSavedNodeOutput (its one caller asks savedDataAllowed), fan-out steps 5b and 6 (after the !savedOk branch), Suno ids (behind savedDataAllowed), Split into Chunks' parts x2 — a wire's value and fan-out step 3a (splitMediaPartsFor reads this run's output first, its saved parts only behind savedDataAllowed)",
-      "fields: readSunoIdsFromData itself (its caller asks), producedVideoIn (behind savedDataAllowed)",
+      "calls: getSavedNodeOutput (its one caller asks savedDataAllowed), Suno ids (behind savedDataAllowed), what a wire with no pip from Split into Chunks counts as (splitMediaPartsFor reads this run's output first, its saved parts only behind savedDataAllowed)",
+      "fields: readSunoIdsFromData itself (its caller asks), producedVideoIn (behind savedDataAllowed), and the saved results x2 that asMakerOf looks a file up in for the ids kept with it (after the branch that answers for a node this run ran)",
     ].join("; "),
   },
   "services/workflow-engine/wire-lists.ts": {
-    count: 7,
+    count: 9,
     why: [
-      "calls: usecasePlanListFor's usecaseSavedNodeOutput (a use-case node's reviewed plan list, behind savedDataAllowed), a connected List column's accumulated results (behind savedDataAllowed; Extract Field / JSON Process go through savedListFor instead), Split into Chunks' parts x2 — a wire's list and a connected List column (as in input-resolver.ts)",
-      "fields: Selector picked/rest (selectorChannelFor) and Generate Text items (resolveLlmChatItems), all behind savedDataAllowed",
+      "calls: usecasePlanListFor's usecaseSavedNodeOutput (a use-case node's reviewed plan list, behind savedDataAllowed), Split into Chunks' parts x3 — a wire's list of a node's items, its list for any reader, and the part a wire shows (splitMediaPartsFor, as in input-resolver.ts)",
+      "fields: Selector picked/rest (selectorChannelFor) and Generate Text items (resolveLlmChatItems), and the last batch by its rows (byRow), all behind savedDataAllowed",
     ].join("; "),
   },
   "services/workflow-engine/output-extractor.ts": {
@@ -63,7 +63,6 @@ const EXPECTED: Record<string, { count: number; why: string }> = {
     count: 12,
     why: "the saved-output reader itself (usecaseSavedNodeOutput), reached only through extractSavedNodeOutput — fields: its generatedVideoUrl / generatedAudioUrl / generatedText reads, a no-plan type's (Speaker Layout's) generatedJson as held (the edit its render drew; no review applies), and a list-result node's saved deliveries (__listResults, Trailer's formats); calls: editPlanSavedOutput (a use-case node's plan with the person's review applied)",
   },
-  "services/workflow-engine/node-ref-map.ts": { count: 1, why: "fields: Split Text's split for a list ref (behind savedDataAllowed)" },
   "services/workflow-engine/payload-builder.ts": {
     count: 3,
     why: [
@@ -88,7 +87,6 @@ const EXPECTED: Record<string, { count: number; why: string }> = {
     count: 1,
     why: "fields: an Edit Plan's review (editedEdl) applied to the plan a CONTINUED run's earlier execution made (resolveEditPlanOutput) — the person's authored edit, read for a node the run does not execute; the plan itself comes from that execution's node_states, never from saved data",
   },
-  "services/workflow-engine/scene3d-reference-scoping.ts": { count: 1, why: "calls: layout references, behind savedDataAllowed" },
   "services/workflow-engine/use-case-request.ts": {
     count: 1,
     why: "fields: a use-case node's Render final sends the person's review of its plan (editedEdl) to the continue route — the authored edit, never a result standing in for a run",

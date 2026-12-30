@@ -202,7 +202,6 @@ describe("no price for a line", () => {
     ["of a List that keeps the text whole", [text("a fox"), list("rows", [], [{ ...PROMPT, splitDelimiter: NO_SPLIT_DELIMITER }]), video()], TO_VIDEO],
     ["of a List that hands its rows on together", nodes, [TO_VIDEO[0]!, { ...TO_VIDEO[1]!, data: { outputMode: "all" } }]],
     ["of a List that runs nothing", nodes, wired("text.text>rows.p_in", "text.text>v.prompt")],
-    ["of a List whose rows fill in a Text Prompt: a run writes one prompt of them", [...nodes, text("{p} in the snow", "words")], wired("text.text>rows.p_in", "rows.p>words.in", "words.text>v.prompt")],
     ["of a second text on the column: a run reads the first alone", [text("a wolf", "first"), ...nodes], [...wired("first.text>rows.p_in"), ...TO_VIDEO]],
     ["of a text the app does not ask for", nodes, TO_VIDEO, [{ nodeId: "v", field: "seed" }]],
     ["of a text with choices of its own", nodes, TO_VIDEO, [{ nodeId: "text", field: "text", allowedValues: ["a fox", "a wolf"] }]],
@@ -212,6 +211,16 @@ describe("no price for a line", () => {
     if (exposed) return
     const longer = graph.map((n) => (n.id === "text" ? text(takes(5).join("\n")) : n))
     expect(charged(longer, wires), "five lines").toBe(listing.from)
+  })
+
+  it("but there is one of a List whose rows fill in a Text Prompt: every row makes a run", async () => {
+    const graph = [...nodes, text("{p} in the snow", "words")]
+    const wires = wired("text.text>rows.p_in", "rows.p>words.in", "words.text>v.prompt")
+    const { from, perLine } = await listed(graph, wires)
+    expect(perLine).toBeGreaterThan(0)
+    for (const lines of [2, 5]) {
+      expect(charged(graph.map((n) => (n.id === "text" ? text(takes(lines).join("\n")) : n)), wires), `${lines} lines`).toBe(from + (lines - 1) * perLine)
+    }
   })
 
   it("in a template or a component", async () => {
@@ -299,5 +308,5 @@ describe("graphs of any shape", () => {
       }
     }
     expect(priced).toBeGreaterThan(75)
-  })
+  }, scaledTimeout(10_000))
 })

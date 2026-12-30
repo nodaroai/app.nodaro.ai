@@ -38,6 +38,7 @@ import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
 import { executeNode } from "../execute-node"
 import { executeNodeForList } from "../list-execution"
 import { getListFanOutForNode } from "../node-input-resolver"
+import "../video-run-start"
 
 const link = (name: string) => `https://cdn.example/${name}.png`
 const count = (n: number) => Array.from({ length: n }, (_, i) => i)
@@ -103,14 +104,17 @@ describe("a node's own price is asked with the pictures its Run sends", () => {
     ["views named in a Text", [...four, kira, text("t", views("smile", "angry")), video()], [...onReferences(four), kirasWire, wire("t", "text", "prompt")], [7]],
     ["views named in the text before the prompt", [...four, kira, video({ promptPrefix: views("smile", "angry") })], [...onReferences(four), kirasWire], [7]],
     ["a List of prompts, of which the second names more", [...four, kira, shots(["a fox", ""], [views("smile", "angry", "sad"), ""]), video()], [...onReferences(four), kirasWire, wire("l", "p", "prompt")], [5, 8]],
-    ["a List of three pictures beside five", [...five, shots(["", "a"], ["", "b"], ["", "c"]), video()], [...onReferences(five), wire("l", "q")], [7, 7, 7]],
+    // Seven until a row stayed on its own input: it went out as the start frame as well.
+    ["a List of three pictures beside five", [...five, shots(["", "a"], ["", "b"], ["", "c"]), video()], [...onReferences(five), wire("l", "q")], [6, 6, 6]],
     ["a place", [...five, park, video()], [...onReferences(five), wire("park", "locationRef", "assets")], [6]],
     ["pictures on the node itself", [...five, video({ extraRefs: count(2).map((i) => ({ id: `x${i}`, url: link(`x${i}`) })) })], onReferences(five), [7]],
     ["a picture wired twice", [...five, video()], [...onReferences(five), wire("up0", "image")], [6]],
     ["the same put in order by hand", [...five, video({ referenceImageOrder: ["up1"] })], [...onReferences(five), wire("up0", "image")], [5]],
+    ["a List beside pictures put in order by hand", [...five, shots(["a fox", "a"], ["a dog", "b"]), video({ referenceImageOrder: ["up1"] })], [...onReferences(five), wire("l", "q")], [6, 6]],
     ["the same beside a character", [...five, kira, video()], [...onReferences(five), wire("up0", "image"), kirasWire], [6]],
     ["an end frame alone beside five", [...five, frame, video()], [...onReferences(five), wire("frame0", "image", "endFrame")], [6]],
-    ["a Group on the end frame, which starts the clip as well", [...five, workflowNode("g", "group", { label: "Group" }), { ...frame, parentId: "g" }, video()], [...onReferences(five), wire("g", "out-image", "endFrame")], [7]],
+    // Seven until its picture stayed on the input it is wired to: it went out as the start frame as well.
+    ["a Group on the end frame", [...five, workflowNode("g", "group", { label: "Group" }), { ...frame, parentId: "g" }, video()], [...onReferences(five), wire("g", "out-image", "endFrame")], [6]],
     ["more than the model takes", [...uploads(12), video()], onReferences(uploads(12)), [9]],
     ["an older node with no frame", [...four, kira, video({ prompt: views("smile", "angry") }, "text-to-video")], [...four.map(({ id }) => wire(id, "image", "references")), kirasWire], [7]],
   ])("%s", async (_, nodes, wires, pictures) => {
@@ -140,6 +144,16 @@ describe("the price of a run of several nodes is asked with the pictures they ar
     expect(asked(nodes, wires, runIdsOf(nodes.filter(({ type }) => type !== "upload-image"), "server"))).toBe(pictures)
   })
 
+  it("a Group of which one picture is there and two are still to be made", () => {
+    const group = workflowNode("g", "group", { label: "Group" })
+    const members = [...uploads(1, "in"), made("one", "generate-image"), made("two", "generate-image")].map((node): WorkflowNode => ({ ...node, parentId: "g" }))
+    const nodes = [...four, group, ...members, video()]
+    const wires = [...onReferences(four), wire("g", "out-image")]
+    expect(asked(nodes, wires, runIdsOf(nodes.filter(({ type }) => type === "generate-image" || type === "generate-video"), "server"))).toBe(7)
+    // The node's own Run sends what is there.
+    expect(asked(nodes, wires)).toBe(5)
+  })
+
   it("a picture the user of an app is still to give", () => {
     const empty = workflowNode("own", "upload-image", { label: "Yours", [RUN_WAITS_FOR_INPUT]: true })
     const wires = [...onReferences(five), wire("own", "image")]
@@ -154,6 +168,7 @@ describe("the price of a run of several nodes is asked with the pictures they ar
 
   it("a List beside pictures put in order by hand", () => {
     const nodes = [...five, shots(["a fox", "a"]), video({ referenceImageOrder: ["up1"] })]
-    expect(asked(nodes, [...onReferences(five), wire("l", "q")], runIdsOf([video()], "server"))).toBe(5)
+    // Five until an order set by hand kept a List's picture too: a run left it out.
+    expect(asked(nodes, [...onReferences(five), wire("l", "q")], runIdsOf([video()], "server"))).toBe(6)
   })
 })

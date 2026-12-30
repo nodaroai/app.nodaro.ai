@@ -1,6 +1,7 @@
-// @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { LAYER_SPLIT_MAX_LAYERS, layerSplitMaxLayers, layerSplitRunLayersDelivered, nodeFanOut, UNIT_LIST_RULES } from "@nodaro/render-rules"
+import { LAYER_SPLIT_MAX_LAYERS, layerSplitMaxLayers, layerSplitRunLayersDelivered, UNIT_LIST_RULES } from "@nodaro/render-rules"
+import { runsOf } from "@/lib/run-counts"
+import "@/components/editor/workflow-editor/video-run-start"
 import { definition } from "../definition.generated"
 
 /**
@@ -14,6 +15,8 @@ import { definition } from "../definition.generated"
  * costs no memory.
  */
 const node = (id: string, type: string, data: Record<string, unknown> = {}) => ({ id, type, data })
+/** How often a run of `ids` executes the node, as every price in the editor counts it. */
+const runsMade = (of: unknown, nodes: unknown, edges: unknown, ids: ReadonlySet<string>): number => runsOf(of as never, nodes as never, edges as never, ids)
 const wire = (source: string, target: string, sourceHandle?: string) => ({ id: `${source}-${target}`, source, target, ...(sourceHandle ? { sourceHandle } : {}), targetHandle: "image" })
 const up = node("up", "upscale-image")
 const everyNode = (...ids: string[]) => new Set(ids)
@@ -36,7 +39,7 @@ describe("Split into Layers: the downstream count follows the layers a run deliv
     for (const [maxLayers, layers] of table) {
       const data = { maxLayers }
       const s = node("s", definition.type, data)
-      const runs = nodeFanOut(up, [s, up], [wire("s", "up", "layers")], everyNode("s", "up"))
+      const runs = runsMade(up, [s, up], [wire("s", "up", "layers")], everyNode("s", "up"))
       expect(layerSplitRunLayersDelivered(data), String(maxLayers)).toBe(layers)
       // One layer is one run (an Each wire over one item does not fan out).
       expect(runs, String(maxLayers)).toBe(Math.max(1, layerSplitRunLayersDelivered(data)))
@@ -53,7 +56,7 @@ describe("Split into Layers: the downstream count follows the layers a run deliv
     for (const [data, layers] of cases) {
       const s = node("s", definition.type, data)
       expect(layerSplitRunLayersDelivered(data), JSON.stringify(data)).toBe(layers)
-      expect(nodeFanOut(up, [s, up], [wire("s", "up", "layers")], everyNode("s", "up")), JSON.stringify(data)).toBe(layers)
+      expect(runsMade(up, [s, up], [wire("s", "up", "layers")], everyNode("s", "up")), JSON.stringify(data)).toBe(layers)
     }
   })
 
@@ -63,7 +66,7 @@ describe("Split into Layers: the downstream count follows the layers a run deliv
     const edges = [wire("a", "b", "layers"), wire("b", "a", "layers"), wire("b", "up", "layers")]
     const nodes = [a, b, up]
     for (const target of nodes) {
-      const runs = nodeFanOut(target, nodes, edges, everyNode("a", "b", "up"))
+      const runs = runsMade(target, nodes, edges, everyNode("a", "b", "up"))
       expect(Number.isFinite(runs), target.id).toBe(true)
       expect(runs).toBeGreaterThanOrEqual(1)
     }
@@ -72,7 +75,7 @@ describe("Split into Layers: the downstream count follows the layers a run deliv
   it("a Max layers past the limit, however large, is quoted at the most a run makes", () => {
     for (const maxLayers of [100, 1e9, 2 ** 40, Number.MAX_VALUE]) {
       const s = node("s", definition.type, { maxLayers })
-      expect(nodeFanOut(up, [s, up], [wire("s", "up", "layers")], everyNode("s", "up")), String(maxLayers)).toBe(layerSplitMaxLayers(maxLayers))
+      expect(runsMade(up, [s, up], [wire("s", "up", "layers")], everyNode("s", "up")), String(maxLayers)).toBe(layerSplitMaxLayers(maxLayers))
       expect(layerSplitMaxLayers(maxLayers)).toBe(LAYER_SPLIT_MAX_LAYERS.max)
     }
   })
@@ -85,15 +88,15 @@ describe("Split into Layers: the downstream count follows the layers a run deliv
     const nodes = [pictures, first, second, up]
     const edges = [wire("l", "s1"), wire("s1", "s2", "layers"), wire("s2", "up", "layers")]
     const max = LAYER_SPLIT_MAX_LAYERS.max
-    expect(nodeFanOut(second, nodes, edges, everyNode("l", "s1", "s2", "up"))).toBe(3 * max)
-    expect(nodeFanOut(up, nodes, edges, everyNode("l", "s1", "s2", "up"))).toBe(3 * max * max)
+    expect(runsMade(second, nodes, edges, everyNode("l", "s1", "s2", "up"))).toBe(3 * max)
+    expect(runsMade(up, nodes, edges, everyNode("l", "s1", "s2", "up"))).toBe(3 * max * max)
   })
 
   it("five splits deep: past what an array can hold, still a finite exact count", () => {
     const pictures = node("l", "list", { items: "https://r2/a.png\nhttps://r2/b.png" })
     const splits = Array.from({ length: 5 }, (_, i) => node(`s${i}`, definition.type, { maxLayers: 1e9 }))
     const edges = [wire("l", "s0"), ...splits.slice(1).map((s, i) => wire(`s${i}`, s.id, "layers")), wire("s4", "up", "layers")]
-    const runs = nodeFanOut(up, [pictures, ...splits, up], edges, everyNode("l", "s0", "s1", "s2", "s3", "s4", "up"))
+    const runs = runsMade(up, [pictures, ...splits, up], edges, everyNode("l", "s0", "s1", "s2", "s3", "s4", "up"))
     expect(runs).toBe(2 * LAYER_SPLIT_MAX_LAYERS.max ** 5)
     expect(runs).toBeGreaterThan(2 ** 32)
     expect(() => Array.from({ length: runs })).toThrow(RangeError)

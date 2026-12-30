@@ -14,7 +14,8 @@ export interface FieldEdgeSource {
  *      output. Prefix-agnostic — the caller decides which edges map to which
  *      field (e.g. FE/BE wrappers match `field-<key>` handles). Wins over both
  *      fieldMappings and {} injection.
- *   2. fieldMappings: field mapped to source node → use that node's output
+ *   2. fieldMappings: field mapped to source node → use that node's output, of
+ *      the pip the mapping names (`sourceHandle`) when it names one
  *   3. {} injection: manual field contains {} → replace with upstreamText
  *
  * Does NOT inject upstream into empty unmapped fields — that stays in
@@ -36,7 +37,7 @@ export function resolveFieldMappings(
   getSourceOutput: (sourceNodeId: string, sourceHandle?: string | null) => string | undefined,
   edgeSourceForField?: (field: string) => FieldEdgeSource | string | undefined,
 ): Record<string, unknown> {
-  const fm = data.fieldMappings as Record<string, { sourceNodeId: string }> | undefined
+  const fm = data.fieldMappings as Record<string, FieldEdgeSource | undefined> | undefined
   const resolved = { ...data }
 
   for (const field of mappableFieldNames) {
@@ -45,7 +46,7 @@ export function resolveFieldMappings(
     const sourceNodeId = edge?.sourceNodeId ?? fm?.[field]?.sourceNodeId
 
     if (sourceNodeId) {
-      const output = getSourceOutput(sourceNodeId, edge?.sourceHandle)
+      const output = getSourceOutput(sourceNodeId, edge ? edge.sourceHandle : fm?.[field]?.sourceHandle)
       if (output != null) resolved[field] = output
     } else {
       const current = resolved[field]

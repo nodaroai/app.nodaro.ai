@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { bypassTeleports, drawnSourceId, resolveTeleportOrigin } from "@nodaro/render-rules"
+import { bypassTeleports, carriedFieldMappings, drawnSourceId, resolveTeleportOrigin } from "@nodaro/render-rules"
 
 type N = { id: string; type: string }
 type E = { id: string; source: string; target: string; sourceHandle?: string | null; targetHandle?: string | null; data?: Record<string, unknown> }
@@ -103,5 +103,26 @@ describe("bypassTeleports", () => {
     const before = JSON.stringify(g.edges)
     bypassTeleports(g.nodes, g.edges)
     expect(JSON.stringify(g.edges)).toBe(before)
+  })
+})
+
+describe("carriedFieldMappings", () => {
+  const mapped = (fieldMappings: unknown, skipped = false) => {
+    const { nodes, edges } = pair()
+    return { edges, nodes: nodes.map((n) => ({ ...n, data: n.id === "gi" ? { prompt: "typed", fieldMappings } : n.id === "recv" ? { skipped } : {} })) }
+  }
+  const after = ({ nodes, edges }: ReturnType<typeof mapped>) => carriedFieldMappings(nodes, edges).at(-1)!.data
+
+  it("a mapping onto a Teleport names the node behind the pair and the pip it leaves", () => {
+    expect(after(mapped({ prompt: { sourceNodeId: "recv", kept: 1 }, seed: { sourceNodeId: "list" } }))).toEqual({
+      prompt: "typed", fieldMappings: { prompt: { sourceNodeId: "list", sourceHandle: "col_a", kept: 1 }, seed: { sourceNodeId: "list" } },
+    })
+  })
+
+  it("is the same array back when nothing changes: no such mapping, a skipped Teleport, one without a source, an older mapping", () => {
+    const whole = mapped({ prompt: { sourceNodeId: "recv" } })
+    for (const { nodes, edges } of [mapped({ prompt: { sourceNodeId: "list" } }), mapped({ prompt: { sourceNodeId: "recv" } }, true), { ...whole, edges: [] }, mapped({ prompt: "recv" }), mapped(null)]) {
+      expect(carriedFieldMappings(nodes, edges)).toBe(nodes)
+    }
   })
 })
