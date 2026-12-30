@@ -730,7 +730,8 @@ export function getListFanOutForNode(
   let length = 0
   const textOf = (text: SimpleNode) => (_value: string, row: number): string => {
     const words = textAt(text, row, graph)
-    length += words.length
+    // A text whose names are all blank was read as well.
+    length += Math.max(words.length, String(text.data.text ?? "").length)
     if (length > 10 * RESOLVED_AT_MOST) throw new Error("The texts this list makes are too long together. Use fewer rows, or a shorter text.")
     return words
   }

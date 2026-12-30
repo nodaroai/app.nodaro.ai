@@ -37,7 +37,9 @@ function namedOutput(
     if (reading.kind === "none") return row === undefined ? undefined : ""
   }
 
-  return shownByName(node, graph)
+  const { shown } = aroundNodes(graph)
+  if (!shown.has(node.id)) shown.set(node.id, shownByName(node, graph))
+  return shown.get(node.id)
 }
 
 /** The value the node shows: from its state in this run, or its data. */
@@ -79,6 +81,91 @@ function shownByName(node: SimpleNode, { nodes, edges, nodeStates: states }: Wir
   return undefined
 }
 
+/** A node that a text can name, by the wires that lead from it. `category`: of a node wired to the text's own, the input it is on; -1 further up. */
+interface Named {
+  readonly node: SimpleNode
+  readonly label: string
+  readonly connectingEdges: readonly SimpleEdge[]
+  readonly category: number
+}
+
+/** What was found around a graph's nodes, kept for all the rows of a run's node. */
+interface AroundNodes {
+  readonly behind: Map<string, ReadonlyMap<string, readonly Named[]>>
+  /** What a node shows is the same in every row. */
+  readonly shown: Map<string, string | undefined>
+}
+const known = new WeakMap<WireGraph, AroundNodes>()
+function aroundNodes(graph: WireGraph): AroundNodes {
+  const around = known.get(graph) ?? { behind: new Map(), shown: new Map() }
+  known.set(graph, around)
+  return around
+}
+
+/** Direct-parent handle category (prompt→0, elements→1, look-family→2, else -1), for the nodes of one name. Mirror of the editor's buildNodeRefMap. */
+function categoryOf(group: readonly SimpleEdge[]): number {
+  const found = group.map(({ targetHandle }) => refHandleCategory(targetHandle)).filter((category) => category >= 0)
+  return found.length > 0 ? Math.min(...found) : -1
+}
+
+/** The wires into a node, by the node each comes from. */
+function bySource(edges: readonly SimpleEdge[]): ReadonlyMap<string, readonly SimpleEdge[]> {
+  const groups = new Map<string, SimpleEdge[]>()
+  for (const edge of edges) {
+    const group = groups.get(edge.source)
+    if (group) group.push(edge)
+    else groups.set(edge.source, [edge])
+  }
+  return groups
+}
+
+/** All nodes that lead to one, nearest first, by the name a text calls them. Walked once for a graph: no row changes it. */
+function namedBehind(nodeId: string, graph: WireGraph): ReadonlyMap<string, readonly Named[]> {
+  const { behind } = aroundNodes(graph)
+  const walked = behind.get(nodeId)
+  if (walked) return walked
+  const byName = new Map<string, Named[]>()
+  behind.set(nodeId, byName)
+  const visited = new Set<string>()
+  const queue: Array<{ readonly id: string; readonly connectingEdges: readonly SimpleEdge[]; readonly category: number }> = []
+  const follow = (id: string, isDirect: boolean) => {
+    for (const [source, connectingEdges] of bySource(graph.wiresInto(id))) {
+      if (visited.has(source)) continue
+      visited.add(source)
+      queue.push({ id: source, connectingEdges, category: isDirect ? categoryOf(connectingEdges) : -1 })
+    }
+  }
+  follow(nodeId, true)
+  // The queue grows while it is walked.
+  for (const { id, connectingEdges, category } of queue) {
+    const node = graph.nodeById.get(id)
+    if (!node) continue
+    follow(id, false)
+    const label = node.data.label || node.type || id
+    // A name that no text can hold is no node's.
+    if (typeof label !== "string") continue
+    const name = canonicalVarName(label)
+    const named = { node, label, connectingEdges, category }
+    const ofName = byName.get(name)
+    if (ofName) ofName.push(named)
+    else byName.set(name, [named])
+  }
+  return byName
+}
+
+/**
+ * What one name stands for. Of several nodes with it, those wired to the text's own node are combined (prompt → elements →
+ * look, inner edge order); else the last one is meant. Mirror of the editor's.
+ */
+function saidByName(named: readonly Named[], graph: WireGraph, row: number | undefined, isUsed?: (label: string) => boolean): string | undefined {
+  const results = named.flatMap(({ node, label, connectingEdges, category }) => {
+    const output = isUsed && !isUsed(label) ? undefined : namedOutput(node, connectingEdges, graph, row)
+    return output || (output === "" && row !== undefined) ? [{ label, output, category }] : []
+  })
+  const [combined] = combineSameLabelRefs(results).values()
+  return combined ?? results.at(-1)?.output
+}
+
 /**
  * Build a label→output map for resolving {Node Label} refs in text fields.
  * Uses BFS with edge tracking so list/loop/split-text nodes respect the
@@ -96,89 +183,35 @@ export function buildNodeRefMap(
   const map = new Map<string, string>()
   if (!ctx?.nodes || !ctx?.edges || !ctx?.nodeStates) return map
 
-  const nodes = ctx.nodes
-  const edges = ctx.edges
-  const graph = "seen" in ctx ? (ctx as WireGraph) : wireGraph(nodes, edges, ctx.nodeStates)
-  // Index nodes by id and edges by target once, so the BFS below is O(N+E)
-  // instead of re-scanning every node/edge on each dequeued node.
-  const nodesById = new Map(nodes.map((n) => [n.id, n] as const))
-  const edgesByTarget = new Map<string, SimpleEdge[]>()
-  for (const edge of edges) {
-    const group = edgesByTarget.get(edge.target)
-    if (group) group.push(edge)
-    else edgesByTarget.set(edge.target, [edge])
+  const graph = "seen" in ctx ? (ctx as WireGraph) : wireGraph(ctx.nodes, ctx.edges, ctx.nodeStates)
+  for (const [name, named] of namedBehind(nodeId, graph)) {
+    const said = saidByName(named, graph, row, isUsed)
+    if (said !== undefined) map.set(name, said)
   }
-  const visited = new Set<string>()
-  const queue: Array<{ id: string; connectingEdges: ReadonlyArray<SimpleEdge>; category: number }> = []
-
-  // Direct-parent handle category (prompt→0, elements→1, look-family→2, else -1)
-  // for same-label combination — mirror of the frontend buildNodeRefMap.
-  const edgeGroupCategory = (group: ReadonlyArray<SimpleEdge>): number => {
-    let cat = -1
-    for (const e of group) {
-      const c = refHandleCategory(e.targetHandle)
-      if (c >= 0 && (cat === -1 || c < cat)) cat = c
-    }
-    return cat
-  }
-
-  // Seed BFS with direct parents, grouping edges by source
-  const seedEdges = new Map<string, SimpleEdge[]>()
-  for (const edge of edgesByTarget.get(nodeId) ?? []) {
-    if (!seedEdges.has(edge.source)) seedEdges.set(edge.source, [])
-    seedEdges.get(edge.source)!.push(edge)
-  }
-  for (const [sourceId, edgeGroup] of seedEdges) {
-    visited.add(sourceId)
-    queue.push({ id: sourceId, connectingEdges: edgeGroup, category: edgeGroupCategory(edgeGroup) })
-  }
-
-  // Collect results for combine + last-wins. `category` is -1 for deeper nodes.
-  const results: Array<{ label: string; output: string; category: number }> = []
-
-  while (queue.length > 0) {
-    const { id: currentId, connectingEdges, category } = queue.shift()!
-    const node = nodesById.get(currentId)
-    if (!node) continue
-
-    const label = (node.data.label as string) || node.type || currentId
-
-    const output = isUsed && !isUsed(label) ? undefined : namedOutput(node, connectingEdges, graph, row)
-    if (output || (output === "" && row !== undefined)) results.push({ label, output, category })
-
-    // BFS: traverse to parents of current node
-    const nextEdges = new Map<string, SimpleEdge[]>()
-    for (const edge of edgesByTarget.get(currentId) ?? []) {
-      if (!visited.has(edge.source)) {
-        if (!nextEdges.has(edge.source)) nextEdges.set(edge.source, [])
-        nextEdges.get(edge.source)!.push(edge)
-      }
-    }
-    for (const [sourceId, edgeGroup] of nextEdges) {
-      visited.add(sourceId)
-      queue.push({ id: sourceId, connectingEdges: edgeGroup, category: -1 })
-    }
-  }
-
-  // Same-label COMBINE (prompt → elements → look, inner edge order); the rest
-  // keep last-wins (BE's historical behavior). Mirror of the frontend. Map is
-  // CANONICAL-keyed (lowercase) so {TEXT}/{Text}/{text} all resolve.
-  const combined = combineSameLabelRefs(results)
-  for (const [label, value] of combined) map.set(label, value)
-  for (const r of results) {
-    const canon = canonicalVarName(r.label)
-    if (combined.has(canon)) continue
-    map.set(canon, r.output)
-  }
-
   return map
+}
+
+/** What the names stand for in a row, each read when a text asks for it: a list may have very many rows, and a Text very many nodes behind it. */
+class NamedInRow extends Map<string, string> {
+  constructor(private readonly behind: ReadonlyMap<string, readonly Named[]>, private readonly graph: WireGraph, private readonly row: number) {
+    super()
+  }
+
+  override get(name: string): string | undefined {
+    const read = super.get(name)
+    if (read !== undefined) return read
+    const said = saidByName(this.behind.get(name) ?? [], this.graph, this.row)
+    if (said !== undefined) this.set(name, said)
+    return said
+  }
 }
 
 /**
  * The words of a Text in one row: each name in it filled from that row, a blank cell
- * as nothing. `graph` is one for all the rows of a run's node, so a list is read once.
+ * as nothing. `graph` is one for all the rows of a run's node, so a list is read once,
+ * and so are the nodes behind the Text.
  */
 export function textAt(text: SimpleNode, row: number, graph: WireGraph): string {
   const words = typeof text.data.text === "string" ? text.data.text : ""
-  return words.includes("{") ? resolveNodeRefs(words, buildNodeRefMap(text.id, graph, undefined, row)) : words
+  return words.includes("{") ? resolveNodeRefs(words, new NamedInRow(namedBehind(text.id, graph), graph, row)) : words
 }

@@ -15,6 +15,7 @@ import { heldOutputOf } from "../../services/workflow-engine/output-extractor.js
 import { seededFromSavedData } from "../../services/workflow-engine/saved-data.js"
 import type { NodeExecutionState, ResolvedInputs, SimpleEdge, SimpleNode } from "../../services/workflow-engine/types.js"
 import { picturesInHandOrder } from "../../services/workflow-engine/video-reference-pictures.js"
+import { wireGraph } from "../../services/workflow-engine/wire-lists.js"
 import { resolveFanOutIterationInputs } from "../../workers/fan-out-inputs.js"
 import { isToCome, type RunGraph } from "./known-video-wires.js"
 
@@ -54,7 +55,7 @@ export function isPromptFilledIn({ data }: SimpleNode, edges: readonly SimpleEdg
 
 /** The most rows that are read one by one. */
 const RUNS_READ_AT_MOST = 1_000
-/** The most characters put together for a video, its runs together, the addresses of their pictures among them: past them no further run is read. */
+/** The most characters put together for a video, its runs together, the addresses of their pictures and each node and wire read for a run among them: past them no further run is read. */
 const COMPOSED_AT_MOST = 2_000_000
 
 /**
@@ -78,9 +79,10 @@ export function knownVideoRuns(video: SimpleNode, graph: RunGraph, addedBy: ((me
   const runOn = new Map<number | undefined, number>()
   plan?.rows.forEach((row, run) => { if (!runOn.has(row)) runOn.set(row, run) })
 
+  const graphOfRuns = wireGraph(nodes, edges, nodeStates)
   let composed = 0
   const promptOf = (inputs: ResolvedInputs, row: number | undefined): string => {
-    const refMap = buildNodeRefMap(video.id, { nodes, edges, nodeStates }, undefined, row)
+    const refMap = buildNodeRefMap(video.id, graphOfRuns, undefined, row)
     for (const text of refMap.values()) composed += text.length
     const wired = inputs.prompt && resolveNodeRefs(inputs.prompt, refMap)
     return computeNodePrompt(video.type, video.data, { override: inputs.overridePrompt, wired, refMap, appendWired: true }) ?? ""
@@ -98,6 +100,7 @@ export function knownVideoRuns(video: SimpleNode, graph: RunGraph, addedBy: ((me
   }
   return (row) => {
     if (composed > COMPOSED_AT_MOST) return undefined
+    composed += nodes.length + edges.length
     if (!plan) return sentBy(resolveNodeInputs(video, edges, nodeStates, nodes), undefined)
     const run = runOn.get(row)
     return run === undefined ? undefined : sentBy(resolveFanOutIterationInputs(video, plan, run, edges, nodeStates, nodes), row)
