@@ -243,9 +243,9 @@ Default is "individual" for backwards compatibility — existing published apps 
 - Loop: at least 1 row, every cell in every row must be non-empty (text must have content, URLs must be valid)
 
 **Credit estimate in app mode:**
-- `getFanOutMultiplier()` already exists in frontend — reads list length dynamically
+- The run counter (`runCounterOf`, `packages/render-rules/src/run-counter.ts`) reads how many runs each node makes, for the editor's figures and the server's estimate
 - Credit estimate updates reactively as items are added/removed (recalculates on each render)
-- Estimate covers immediate fan-out node only, not full downstream chain (too complex, matches current editor behavior)
+- Estimate counts every node the run makes, the ones after the fan-out node too, each run at its own price
 
 **Progress during fan-out:**
 - Output card shows "3/10 generated" progress (reads `iterationCompleted` / `iterationTotal` from nodeStates)
