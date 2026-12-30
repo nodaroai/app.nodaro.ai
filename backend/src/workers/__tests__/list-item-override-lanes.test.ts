@@ -50,6 +50,12 @@ describe("overrideInputWithListItem", () => {
     expect(apply("https://cdn.example.test/cover.jpg", { nodeType: "collection-write", targetHandle: "image" })).toEqual({})
   })
 
+  it("on the Voice of a Suno node a link is no prompt: the typed one stays", () => {
+    for (const nodeType of ["suno-generate", "suno-add-vocals", "suno-cover", "suno-extend"]) {
+      expect(apply("https://cdn.example.test/voice.mp3", { nodeType, targetHandle: "voice" })).toEqual({})
+    }
+  })
+
   it("an empty cell overrides nothing", () => {
     expect(apply("   ")).toEqual({})
   })

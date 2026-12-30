@@ -116,8 +116,6 @@ describe.skipIf(IS_WRITING)("on every input of every node type", () => {
   const isComparable = ({ type, input, kind }: InputCase): boolean =>
     // They take the whole list in one run, whatever the wire is set to.
     !isFanInEdge(type, input) && type !== "preview" && type !== "speaker-frames"
-    // A picker's voice of a character, never a file.
-    && !(input === "voice" && type.startsWith("suno-"))
     // Words on an input for files: no run of a list sends them as an address.
     && !(kind === "text" && (input === "references" || type === "replace-audio" || type === "image-collage"))
     // A Text here says its words twice, a list's row once.
@@ -154,6 +152,25 @@ describe.skipIf(IS_WRITING)("on every input of every node type", () => {
   }, scaledTimeout(120_000))
 })
 
+/** The types that say nothing here though they run, and why. */
+const CARRIES_NOTHING: Readonly<Record<string, string>> = {
+  component: "its inputs are those of its own definition; the case file has its canvases",
+  composite: "it makes a plan of layers, and no plan is read here",
+  "content-ideas": "it needs what a Content Recipe made",
+  "extract-field": "it reads JSON; the case file has it behind every kind of list",
+  preview: "it shows what is wired and sends nothing",
+  "reference-sheet": "it needs a saved character",
+  router: "it hands on what its rules choose; the case file has it",
+  "social-media-format": "only its text input is among the inputs asked about, and it needs a file beside it",
+  "speaker-view": "it needs a measured clip",
+  "suno-convert-wav": "it names a song by its ids, not by a file",
+  "suno-music-video": "it names a song by its ids, not by a file",
+  "ugc-cards": "it makes its own calls and has no single request",
+  "ugc-clip": "it needs the clips a UGC Clips made",
+  "ugc-creator": "it makes its own calls and has no single request; ugc-resolver.test.ts has a List on its Photo",
+  "ugc-script": "it needs a name or a website on a wire of its own; ugc-resolver.test.ts has a List on its Screenshots",
+}
+
 describe.skipIf(IS_WRITING)("what is kept", () => {
   it("what every kind of source hands a step that folds a list", () => {
     expect(folded()).toEqual(answers().folded)
@@ -165,6 +182,17 @@ describe.skipIf(IS_WRITING)("what is kept", () => {
 
   it("one value on every input of a node that is ready to run", () => {
     expect(one()).toEqual(answers().one)
+  }, scaledTimeout(120_000))
+
+  it("every node type that runs carries something of its canvas, but for these", () => {
+    const [silent, says] = [new Set<string>(), new Set<string>()]
+    for (const of of readyCases(inputs)) {
+      const [run] = serverRunsOf(single(of, inputs, valueOf(of.kind, "a")), "run", true)
+      // Pickers, lists and uploads are read off their data: no run of theirs is sent.
+      if (run!.refused?.includes("Unknown node type")) continue
+      ;(saysOf(of.type, run!) === "nothing" ? silent : says).add(of.type)
+    }
+    expect([...silent].filter((type) => !says.has(type)).sort()).toEqual(Object.keys(CARRIES_NOTHING).sort())
   }, scaledTimeout(120_000))
 
   it("a List on every input of a node that is ready to run", () => {

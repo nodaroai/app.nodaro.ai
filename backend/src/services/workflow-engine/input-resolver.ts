@@ -81,6 +81,7 @@ import {
   linkLandsAs,
   listFanOutOf,
   listWireDefault,
+  lookedAtOn,
   pickOnWire,
   pictureWithNoPlace,
   placedAs,
@@ -156,8 +157,6 @@ function countsAs(node: SimpleNode, sourceHandle: string | null | undefined, sta
 
 type Medium = "image" | "video" | "audio"
 const UPLOAD_OF: Readonly<Record<Medium, string>> = { image: "upload-image", video: "upload-video", audio: "upload-audio" }
-/** Where Generate Text looks at a file of each kind that its Prompt brings. */
-const LOOKED_AT_ON: ReadonlyMap<string, string> = new Map([[UPLOAD_OF.image, "references"], [UPLOAD_OF.video, "reference-videos"], [UPLOAD_OF.audio, "reference-audio"]])
 const SCENE_FILE: Readonly<Record<string, string>> = { last_frame: UPLOAD_OF.image, audio_track: UPLOAD_OF.audio }
 /** Nodes that change the first picture on Image and look at the others. */
 const TAKES_FURTHER_PICTURES: ReadonlySet<string> = new Set(["modify-image", "image-to-image"])
@@ -340,18 +339,21 @@ export function resolveNodeInputs(
     if (reading.kind === "none") return
     const isBundle = read?.outputMode === "all"
     const counted = countsAs(source, sourceHandle, nodeStates[source.id])
-    // Generate Text looks at a file its Prompt brings, a List's column or an upload, as a file of its own kind.
-    const lookedAtOn = targetType === "llm-chat" && (!handle || handle === "prompt") ? LOOKED_AT_ON.get(counted) : undefined
-    const as = lookedAtOn || hasRow || source.type === "scene" || (isBundle && reading.kind === "values") || landsOnItsInput(source.type, targetType, handle)
+    const as = hasRow || source.type === "scene" || (isBundle && reading.kind === "values") || landsOnItsInput(source.type, targetType, handle)
       ? counted
       : source.type
-    const wire: PlacedWire = { edge: lookedAtOn ? { ...edge, targetHandle: lookedAtOn } : edge, source, as, sourceHandle }
+    const wire: PlacedWire = { edge, source, as, sourceHandle }
+    // Generate Text looks at a file that its Prompt or its References brings on the input of the file's own kind.
+    const lookedAt = (from: PlacedWire, value: string, countedAs = counted): PlacedWire => {
+      const at = lookedAtOn(aim, countedAs, value)
+      return at && at.handle !== handle ? { ...from, as: UPLOAD_OF[at.medium], edge: { ...edge, targetHandle: at.handle } } : from
+    }
 
     if (reading.kind === "shown") {
       const file = isOnlyForAFile(targetType, handle) ? fileOfMessage(source, sourceHandle, handle, nodeStates[source.id]) : undefined
       const value = file ?? shown()
       if (!value) place(inputs, value, wire, 0)
-      else if (!isRefused(value, handle)) placedByWire.set(edge.id, placeWire(inputs, [value], (into, one, index) => place(into, one, wire, index)))
+      else if (!isRefused(value, handle)) placedByWire.set(edge.id, placeWire(inputs, [value], (into, one, index) => place(into, one, lookedAt(wire, one), index)))
       return
     }
     const values = source.type === "list" ? reading.values.map((value) => value.trim()) : reading.values
@@ -376,14 +378,12 @@ export function resolveNodeInputs(
     const isJoined = isBundle && holdsWords && told.length > 1
     // Video Analysis reads the address of a page as a Text's; a List counts as a source of clips there.
     const wordsAs: PlacedWire = targetType === "video-analysis" && as === "list" ? { ...wire, as: "text-prompt" } : wire
-    const own = placeWire(inputs, isJoined ? [told.join(", ")] : told, (into, value, index) => place(into, value, wordsAs, index))
+    const own = placeWire(inputs, isJoined ? [told.join(", ")] : told, (into, value, index) => place(into, value, lookedAt(wordsAs, value), index))
     const files = lands.flatMap(({ value, file }) => (file ? [{ value, file }] : []))
-    // A link on that Prompt too.
-    const linkedAs = (file: Medium): PlacedWire => {
-      const as = UPLOAD_OF[file]
-      return targetType === "llm-chat" ? { ...wire, as, edge: { ...edge, targetHandle: LOOKED_AT_ON.get(as) } } : { ...wire, as }
-    }
-    const ownFiles = placeWire(inputs, files.map(({ value }) => value), (into, value, index) => place(into, value, linkedAs(files[index]!.file), index))
+    const ownFiles = placeWire(inputs, files.map(({ value }) => value), (into, value, index) => {
+      const as = UPLOAD_OF[files[index]!.file]
+      return place(into, value, lookedAt({ ...wire, as }, value, as), index)
+    })
     // The words of a link are an address: they never take the place of a prompt.
     const isAddress = files.length > 0 || (holdsWords && told.some(isFanOutUrlItem))
     placedByWire.set(edge.id, [...(isAddress ? [] : own), ...ownFiles])

@@ -59,6 +59,11 @@ const asList = (value: string | readonly string[] | undefined): readonly string[
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
 const at = (body: Body, path: string): unknown => path.split(".").reduce<unknown>((held, key) => (held as Record<string, unknown> | undefined)?.[key], body)
 
+/** Names that only one of the engines uses for a part, with the other's. */
+const SAID_AS: Readonly<Record<string, string>> = { video: "clip", "request.query": "query", "source.prompt": "prompt" }
+/** A field of a request by its name in a case, under the one the engine uses for it. */
+const fieldAt = (body: Body, name: string): unknown => at(body, name) ?? at(body, Object.keys(SAID_AS).find((path) => SAID_AS[path] === name) ?? name)
+
 /** What a step that makes a list or a text of its own handed on. */
 export function madeListOf(makes: unknown): readonly string[] {
   const made = (makes ?? {}) as Record<string, unknown>
@@ -83,8 +88,8 @@ export function runDiffers(type: string, expected: CaseSent, run: RunReported): 
       return expected[part] === undefined || says === expected[part] ? [] : [`${part}: ${JSON.stringify(says)}, not ${JSON.stringify(expected[part])}`]
     }),
     ...FILE_PARTS.flatMap((part) => (same(parts[part] ?? [], asList(expected[part])) ? [] : [`${part}: ${JSON.stringify(parts[part] ?? [])}, not ${JSON.stringify(asList(expected[part]))}`])),
-    ...Object.entries(named).flatMap(([path, value]) => (same(at(body, path), value) ? [] : [`${path}: ${JSON.stringify(at(body, path))}, not ${JSON.stringify(value)}`])),
-    ...Object.entries(others).filter(([path]) => !(path in named)).map(([path, value]) => `${path}: ${JSON.stringify(value)}, which it is not to have`),
+    ...Object.entries(named).flatMap(([path, value]) => (same(fieldAt(body, path), value) ? [] : [`${path}: ${JSON.stringify(fieldAt(body, path))}, not ${JSON.stringify(value)}`])),
+    ...Object.entries(others).filter(([path]) => !(path in named) && !((SAID_AS[path] ?? path) in named)).map(([path, value]) => `${path}: ${JSON.stringify(value)}, which it is not to have`),
   ]
 }
 
@@ -100,8 +105,6 @@ export function runsDiffer(expected: ListRunCase, runs: readonly RunReported[]):
 
 /** The words the canvases of `list-run-generated.ts` hand out: a typed prompt, and an owl on a wire. */
 const IS_OF_THE_CANVAS = /\bowls?\b|a typed fox|words of|cdn\.example\.com/
-/** Names that only one of the engines uses for a part, with the other's. */
-const SAID_AS: Readonly<Record<string, string>> = { video: "clip", "request.query": "query" }
 /** The part a value of a request is, by the name both engines' requests are read by; a value of its own keeps its path. */
 const partOf = (type: string, path: string): string => {
   const [name = ""] = path.split(".")

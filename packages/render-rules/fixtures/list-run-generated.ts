@@ -78,6 +78,19 @@ const SETTINGS: Readonly<Record<string, Record<string, unknown>>> = {
   "generate-video": { provider: "seedance-2" },
   "generate-video-pro": { provider: "seedance-2" },
 }
+const CUT = {
+  version: 1,
+  sources: [{ id: "own", url: address("own-cut", "mp4"), kind: "video", durationMs: 10_000, speakers: ["ada"] }],
+  segments: [{ id: "s1", inMs: 0, outMs: 5000, video: "own", speaker: "ada" }],
+}
+const SAID = { language: "en", durationSec: 10, words: [{ text: "hello", start: 0, end: 1, speaker: "ada" }], segments: [{ text: "hello", start: 0, end: 1, speaker: "ada" }] }
+const STAGE = {
+  planType: "3d-scene", schemaVersion: 1, revisionId: "11111111-2222-4333-8444-555555555555",
+  width: 1920, height: 1080, fps: 24, durationInFrames: 96, backgroundColor: "#101014",
+  camera: { position: [0, 2, 6], target: [0, 0, 0], focalLengthMm: 35, sensorWidthMm: 36 },
+  objects: [{ id: "hero", name: "Hero", primitive: "capsule", dimensions: [0.5, 1.7, 0.5], position: [0, 0.85, 0], rotation: [0, 0, 0], scale: [1, 1, 1], color: "#cc8844" }],
+  lighting: { ambientIntensity: 0.4, keyIntensity: 1.2, keyPosition: [4, 6, 4] },
+}
 /** What a node that is ready to run has besides: its prompt where it keeps it under another name, and what it does not run without. */
 const READY: Readonly<Record<string, Record<string, unknown>>> = {
   "llm-chat": { userInput: FOX },
@@ -106,24 +119,38 @@ const READY: Readonly<Record<string, Record<string, unknown>>> = {
   "tiktok-post": { platform: "tiktok", tiktok: { privacy: "private" } },
   "telegram-post": { platform: "telegram", chatId: "@pond" },
   "collection-write": { collectionId: "11111111-1111-4111-8111-111111111111" },
+  "ai-avatar": { avatarSource: "image", speechMode: "text", voiceId: "v1" },
+  "cinematic-avatar": { avatarLooks: ["look-1"] },
+  "text-to-dialogue": { provider: "seed-audio-1-5", scenePrompt: FOX },
+  "voice-changer-pro": { orderedVoices: [{ voiceId: "v1" }] },
+  "telegram-account-send": { accountId: "account-1" },
+  "pro-3d-render": { scenePrompt: FOX },
+  "apply-edl": { edl: CUT, transcript: SAID },
+  "speaker-view": { transcript: SAID },
+  "edit-3d-scene": { scenePlan: STAGE, editPrompt: FOX },
+  "edit-plan": { transcript: SAID },
 }
 /** Steps that need two files on one input: the kind of the one that is always there. */
-const JOINS: Readonly<Record<string, readonly [input: string, kind: Medium]>> = {
+const JOINS: Readonly<Record<string, readonly [input: string, kind: Medium, beside?: Medium]>> = {
   "combine-videos": ["in", "video"],
+  "audio-sync": ["sources", "video"],
+  // A clip and its sound: the one that is not asked about.
+  "merge-video-audio": ["in", "video", "audio"],
   "image-collage": ["in", "image"],
   "mix-audio": ["in", "audio"],
   slideshow: ["images", "image"],
 }
 
 /** The node, with files on its other inputs that are for one, as `beside` says. */
-function nodeWithTheRest({ type, input, beside, isReady }: InputCase, inputs: InputsByType): GeneratedCanvas {
+function nodeWithTheRest(of: InputCase, inputs: InputsByType): GeneratedCanvas {
+  const { type, input, beside, isReady } = of
   const others = (inputs[type] ?? []).filter((name) => name !== input && !TAKES_ANY.has(name)).flatMap((name) => {
     const kind = kindOf(name)
     return kind && kind !== "text" ? [{ name, kind, id: `for ${name}` }] : []
   })
   const rest = beside === "first" ? others.slice(0, 1) : others
   const joined = isReady ? JOINS[type] : undefined
-  if (joined?.[0] === input) rest.push({ name: input, kind: joined[1], id: "for a second" })
+  if (joined?.[0] === input) rest.push({ name: input, kind: joined[2] && of.kind === joined[1] ? joined[2] : joined[1], id: "for a second" })
   return {
     nodes: [...rest.map(({ kind, id, name }) => sourceOf(kind, id, valueOf(kind, `own-${name}`))), node(RUN, type, { prompt: FOX, ...SETTINGS[type], ...(isReady && READY[type]) })],
     edges: rest.map(({ id, name, kind }) => ({ ...wire("x", "x"), id: `${id} -> ${name}`, source: id, sourceHandle: PIP[kind], target: RUN, targetHandle: name })),

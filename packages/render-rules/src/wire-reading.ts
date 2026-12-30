@@ -125,6 +125,14 @@ export function readWire(list: OutputList | undefined, pick: WirePick | undefine
   return handOn(list, named(counted, pick))
 }
 
+/** The row of the list from which a wire takes the value it hands the run of `row`; undefined where that is no one row of it. */
+export function placeOnWire(list: OutputList, pick: WirePick | undefined, unset: WireDefault, row: number): number | undefined {
+  const { mode, item } = modeOf(pick, unset)
+  if (mode === "each") return placeAt(list, pick, row)
+  const counted = list.itemCounts === "rows" ? placesOf(list.rows) : filled(list.rows)
+  return mode === "item" && counted.length > 0 ? counted[resolveIndex(item, counted.length)] : undefined
+}
+
 /** The rows an Each wire brings to the count of a node's runs, blank ones kept; undefined when it has no part in it. */
 export function rowsThatRun(list: OutputList | undefined, pick: WirePick | undefined, unset: WireDefault): readonly string[] | undefined {
   if (!list || modeOf(pick, unset).mode !== "each") return undefined
@@ -195,6 +203,16 @@ export function gatherWire(list: OutputList | undefined, pick: WirePick | undefi
 export function namesOneValue(pick: WirePick | undefined): boolean {
   const saved = pick?.outputMode
   return saved === "last" || saved === "item" || saved?.startsWith("item:") === true
+}
+
+/** Steps whose output is items, however many it holds: a List's column never splits one of them. */
+const HANDS_ON_ITEMS: ReadonlySet<string> = new Set(["list", "split-text", "json-process", "filter-list", "deduplicate", "merge-lists", "sort-list", "group", "collect"])
+
+/** Whether the only value an output holds is one text, which a List's column splits into its rows, and not the one item of a list. */
+export function isOneText(list: OutputList | undefined, source: { readonly type?: string; readonly data?: unknown }, pip: string | null | undefined): boolean {
+  if (list?.rows.length !== 1 || list.sceneOf || HANDS_ON_ITEMS.has(source.type ?? "")) return false
+  if (source.type === "llm-chat" && pip === "items") return false
+  return source.type !== "extract-field" || (source.data as { readonly outputType?: unknown } | undefined)?.outputType !== "list"
 }
 
 /** The rows a wire gives a List's column, blank ones kept. "shown" is one text, which the column splits by its own delimiter unless `namesOneValue`. */

@@ -298,6 +298,49 @@ const WHAT_A_WIRE_PICKS: readonly ListRunCase[] = [
 // Steps that take a whole list
 // ---------------------------------------------------------------------------
 
+/** What one source hands on: its rows, a blank one kept, and the one it shows. */
+interface Handing {
+  readonly from: string
+  readonly nodes: readonly ListRunNode[]
+  readonly rows: readonly string[]
+  readonly shows: string
+  /** Unset, its wire carries all its rows to a Split Text too; the others hand it what they show. */
+  readonly isList?: true
+}
+const OWLS = ["one owl", "two owls"] as const
+const HANDING: Readonly<Record<string, Handing>> = {
+  "a List": { from: "from.W", nodes: [table("from", { W: ["text", ["one owl", "", "three owls"]] })], rows: ["one owl", "", "three owls"], shows: "three owls", isList: true },
+  "a batch of images": { from: "from.image", nodes: [node("from", "generate-image", batch(A, "", C))], rows: [A, "", C], shows: A },
+  "images of three runs": { from: "from.image", nodes: [node("from", "generate-image", { generatedImageUrl: A, generatedResults: [{ url: A }, { url: B }, { url: C }] })], rows: [A, B, C], shows: A },
+  "Generate Text's items": { from: "from.items", nodes: [node("from", "llm-chat", { generatedText: OWLS.join("\n===NEXT===\n") })], rows: OWLS, shows: OWLS[1], isList: true },
+  "a Split Text": { from: "from.text", nodes: [node("from", "split-text", listed("split-text", ...OWLS))], rows: OWLS, shows: OWLS[0], isList: true },
+  "a Filter": { from: "from.out", nodes: [node("from", "filter-list", listed("filter-list", ...OWLS))], rows: OWLS, shows: OWLS[0], isList: true },
+  "a Selector": { from: "from.picked", nodes: [node("from", "selector", listed("selector", ...OWLS))], rows: OWLS, shows: OWLS[0], isList: true },
+  "an Extract Field": { from: "from.text", nodes: [node("from", "extract-field", field("one owl", "", "three owls"))], rows: ["one owl", "", "three owls"], shows: "one owl\nthree owls" },
+  "scraped records": { from: "from.json", nodes: [node("from", "web-scrape", { generatedJson: [{ name: "owl" }, { name: "fox" }] })], rows: ['{"name":"owl"}', '{"name":"fox"}'], shows: '[{"name":"owl"},{"name":"fox"}]' },
+}
+/** What a wire names of those rows. */
+const NAMED: ReadonlyArray<readonly [named: string, data: Record<string, unknown> | undefined, of: (from: Handing) => readonly string[]]> = [
+  ["nothing set", undefined, ({ rows }) => rows],
+  ["on Each", { outputMode: "each" }, ({ rows }) => rows],
+  ["as a Bundle", { outputMode: "all" }, ({ rows }) => rows],
+  ["on Selected", { outputMode: "last" }, ({ shows }) => [shows]],
+  ["on Item 2", { outputMode: "item", itemIndex: "2" }, ({ rows }) => [rows.filter(Boolean)[1]!]],
+  ["with a range of rows 2 to 3", { outputMode: "each", selectorMode: "range", rangeFrom: "2", rangeTo: "3" }, ({ rows }) => rows.slice(1, 3)],
+  ["with rows 1 and 3", { outputMode: "each", selectorMode: "list", listExpression: "1,3" }, ({ rows }) => rows.filter((_, row) => row !== 1)],
+]
+/** Every source into the three text steps, by every way to set the wire: one run with the rows it names. */
+const TEXT_STEPS_GATHER: readonly ListRunCase[] = Object.entries(HANDING).flatMap(([source, of]) => NAMED.flatMap(([named, data, rowsOf]) =>
+  (["combine-text", "split-text", "extract-field"] as const)
+    // One text that is no JSON is nothing Extract Field reads, and a records' array is one that Split Text takes apart at its commas.
+    .filter((type) => !(named === "on Selected" && (type === "extract-field" || (type === "split-text" && source === "scraped records"))) && !(named === "nothing set" && type === "split-text" && !of.isList))
+    .map((type) => {
+      // A row number past a list's end is the nearest one there is.
+      const rows = (named === "with rows 1 and 3" && of.rows.length < 3 ? of.rows : rowsOf(of)).filter(Boolean)
+      return about(`${source} into a node of type ${type}, ${named}: one run`, [...of.nodes, node(RUN, type, type === "extract-field" ? { field: "", outputType: "list" } : { separator: "comma" })],
+        [{ ...wire(of.from, `${RUN}.${type === "extract-field" ? "in" : "text"}`), ...(data && { data }) }], [{ list: type === "combine-text" ? [rows.join(", ")] : rows }])
+    })))
+
 const LIST_STEPS = ["filter-list", "sort-list", "merge-lists", "deduplicate"] as const
 /** The List of the cases about them: words, behind a first column of pictures. */
 const behind = table("L", { P: ["image-url", [A, B, C]], W: ["text", [ONE, "", THREE]] })
@@ -582,6 +625,48 @@ const POSTS_AND_PAGES: readonly ListRunCase[] = [
     [1, 2].map((scene) => ({ fields: { "inputOverrides.port.url": address(`scene-${scene}`) } }))),
 ]
 
+// ---------------------------------------------------------------------------
+// Pictures of other inputs beside a list, pictures further up, files Generate Text looks at
+// ---------------------------------------------------------------------------
+
+const hero = node("hero", "character", { characterName: "Ada", sourceImageUrl: address("ada") })
+const pagesInto = (type: string, data: Record<string, unknown>, field: string): ListRunCase =>
+  about(`addresses of pages in a column of words into a node of type ${type}: each run its page`, [pages, node(RUN, type, data)], [wire("L.W", `${RUN}.in`)], each(PAGES, (one) => ({ fields: { [field]: one } })))
+/** A picture whose second run failed. */
+const failedOnce = node("made", "generate-image", batch(A, "", C))
+const upwards = [text("says", "an owl"), image({ prompt: "" })] as const
+const BESIDE_AND_BEHIND: readonly ListRunCase[] = [
+  ...["seedance-2", "minimax-h3"].map((provider) => about(`a character on Assets, beside three pictures of a List on Image References, on ${provider}`, [L, hero, video({ provider })],
+    [wire("L.P", `${RUN}.imageReferences`), wire("hero.characterRef", `${RUN}.assets`)], each([A, B, C], (one) => ({ images: [one, address("ada")] })))),
+  ...["seedance-2", "minimax-h3"].map((provider) => about(`a picture on Look, beside three pictures of a List on Image References, on ${provider}`, [L, picture, video({ provider })],
+    [wire("L.P", `${RUN}.imageReferences`), wire("U.image", `${RUN}.look`)], each([A, B, C], (one) => ({ prompt: TYPED, startFrame: U, images: [one] })))),
+  about("a place with photos beside a character, beside three words of a List: all of its pictures in each run", [hero, place, words("L", "one owl", "two owls", "three owls"), image()],
+    [wire("hero.characterRef", `${RUN}.assets`), wire("place.locationRef", `${RUN}.assets`), wire("L.W", `${RUN}.prompt`)], each([1, 2, 3], () => ({ images: [address("ada"), U, A, B] }))),
+  about("a field mapped to a script's Images: each run its scene's words", [script, words("L", "slow", "fast"), node(RUN, "suno-generate", { prompt: TYPED, customMode: true, fieldMappings: { style: { sourceNodeId: "script", sourceHandle: "images" } } })],
+    [wire("L.W", `${RUN}.prompt`)], [{ prompt: "slow", fields: { style: "owl 1" } }, { prompt: "fast" }]),
+  pagesInto("instagram-scrape", {}, "targets.0"),
+  pagesInto("meta-ads-scrape", {}, "query"),
+  pagesInto("social-search", {}, "query"),
+  pagesInto("content-recipe", {}, "source"),
+  // Generate Image with no picture of its own sends those further up, each run the one of its row.
+  about("a batch of pictures behind a Text, on Each: each run the picture of its row", [failedOnce, words("L", "one owl", "two owls", "three owls"), text("says", "an owl"), image()],
+    [wire("made.image", "says.variables", "each"), wire("says.prompt", `${RUN}.prompt`), wire("L.W", `${RUN}.negative`)], [{ images: [A] }, {}, { images: [C] }]),
+  about("a picture of a List's row whose run failed, beside words of the same List: that run has none", [failedOnce, table("L", { P: ["image-url", []], W: ["text", ["one owl", "two owls", "three owls"]] }), image()],
+    [wire("made.image", "L.P_in"), wire("L.P", `${RUN}.references`), wire("L.W", `${RUN}.prompt`)], [{ prompt: "one owl", images: [A] }, { prompt: "two owls" }, { prompt: "three owls", images: [C] }]),
+  about("the second and third picture of a batch on References, on Each, beside three words: a row without one has none", [failedOnce, words("L", "one owl", "two owls", "three owls"), image()],
+    [wire("made.image", `${RUN}.references`, range("2", "3")), wire("L.W", `${RUN}.prompt`)], [{ prompt: "one owl" }, { prompt: "two owls", images: [C] }, { prompt: "three owls" }]),
+  about("a Selector that picked one text into a List's column: its lines are the rows", [node("picked", "selector", listed("selector", "owl a\nowl b")), words("L"), image()],
+    [wire("picked.picked", "L.W_in"), wire("L.W", `${RUN}.prompt`)], [{ prompt: "owl a" }, { prompt: "owl b" }]),
+  // Generate Text looks at a file as one of its kind.
+  about("a picture a node made, on the Prompt of Generate Text", [node("made", "generate-image", { generatedImageUrl: A, generatedResults: [{ url: A }] }), node(RUN, "llm-chat", { userInput: TYPED })], [wire("made.image", `${RUN}.prompt`)], [{ images: [A], fields: { userInput: TYPED } }]),
+  about("a clip a node made, on the Prompt of Generate Text", [node("made", "generate-video", { generatedVideoUrl: KA, generatedResults: [{ url: KA }] }), node(RUN, "llm-chat", { userInput: TYPED })], [wire("made.video", `${RUN}.prompt`)], [{ clips: [KA], fields: { userInput: TYPED } }]),
+  about("three clips of a List on the References of Generate Text", [L, node(RUN, "llm-chat", { userInput: TYPED })], [wire("L.V", `${RUN}.references`)], each([KA, KB, KC], (one) => ({ clips: [one], fields: { userInput: TYPED } }))),
+  about("a picture, a clip and a sound on the References of Generate Text", [picture, film, sound("S", SA), node(RUN, "llm-chat", { userInput: TYPED })], [wire("U.image", `${RUN}.references`), wire("K.video", `${RUN}.references`), wire("S.audio", `${RUN}.references`)],
+    [{ images: [U], clips: [K], sounds: [SA], fields: { userInput: TYPED } }]),
+  ...["suno-generate", "suno-extend"].map((type) => about(`two sounds of a List on the Voice of a node of type ${type}: the typed prompt stays`, [table("L", { S: ["audio-url", [SA, SB]] }), sound("song", SC), node(RUN, type, { prompt: TYPED, audioId: "track-1" })],
+    [...(type === "suno-generate" ? [] : [wire("song.audio", `${RUN}.audio`)]), wire("L.S", `${RUN}.voice`)], [{ prompt: TYPED }, { prompt: TYPED }])),
+]
+
 export const LIST_RUN_CASES: readonly ListRunCase[] = [
-  ...BESIDE_THE_MAIN_INPUT, ...WHAT_A_WIRE_PICKS, ...STEPS_THAT_GATHER, ...MODIFY_IMAGE, ...TEXTS_AND_LINKS, ...OWN_PIPS, ...OWN_PLACES, ...MAPPED_FIELDS, ...FURTHER, ...POSTS_AND_PAGES,
+  ...BESIDE_THE_MAIN_INPUT, ...WHAT_A_WIRE_PICKS, ...STEPS_THAT_GATHER, ...TEXT_STEPS_GATHER, ...MODIFY_IMAGE, ...TEXTS_AND_LINKS, ...OWN_PIPS, ...OWN_PLACES, ...MAPPED_FIELDS, ...FURTHER, ...POSTS_AND_PAGES, ...BESIDE_AND_BEHIND,
 ]

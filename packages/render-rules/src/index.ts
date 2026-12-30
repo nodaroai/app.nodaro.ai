@@ -1482,10 +1482,11 @@ export type { CharacterView, RunPictures } from "./video-run-pictures"
 // The pictures of a Location: which variant stands for it and which reference photos a run sends.
 export { LOCATION_VARIANT_BUCKETS, pickSmartVariant, placePhotos } from "./place-pictures"
 // What a wire hands one run of a node, by the run's row, and where it lands: both run engines and the prices read it here.
-export { columnRows, gatherWire, listFanOutOf, listWireDefault, namesAPart, namesOneValue, readWire, rowsThatRun, takesTheDigest } from "./wire-reading"
+export { columnRows, gatherWire, isOneText, listFanOutOf, listWireDefault, namesAPart, namesOneValue, readWire, rowsThatRun, takesTheDigest } from "./wire-reading"
 export type { OutputList, WireDefault, WireIntoNode, WirePick, WireReading } from "./wire-reading"
-export { countsAsWords, fileAddress, isOnlyForAFile, linkLandsAs, pickOnWire, pictureWithNoPlace, placeWire, placedAs, writePlaced } from "./wire-landing"
+export { countsAsWords, fileAddress, isOnlyForAFile, isPromptOfRun, linkLandsAs, lookedAtOn, pickOnWire, pictureWithNoPlace, placeWire, placedAs, writePlaced } from "./wire-landing"
 export type { PlacedSlot, PlacedValue } from "./wire-landing"
+export { picturesFurtherUp, type PictureReader } from "./further-pictures"
 export { sceneOutput } from "./scene-output"
 export { framesOfVideoRun, type VideoRunFramesGiven } from "./video-run-frames"
 export { modifyImageSources, picturesInHandOrder, type WiredPicture } from "./wired-pictures"

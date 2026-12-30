@@ -67,7 +67,7 @@ import {
   asEditPlanTier,
   transcriptDurationSec
 } from "@nodaro/shared/edl"
-import { addedPicturesStayReferences, drivingLinkMedium, fileAddress, framesOfVideoRun, LOCATION_VARIANT_BUCKETS, pickSmartVariant, placePhotos, cameraSwitchSpeakerMapProblem, SCENE3D_BRIEF_MAX_CHARS, cameraSwitchSpeakerMapProblemText, editPlanSourceKind, EXTEND_VIDEO_DEFAULT_PROVIDER, geminiOmniExtendAddedCreditId, isGeminiOmniExtendProvider, isSeedanceExtendPricedBySecondsSent, loopVideoRunFields, nodaroVideoUpscaleModeCreditId, nodaroVideoUpscaleModeTierOf, ownTaskInputOf, pickSunoSeparateSource, seedanceExtendRateCreditId, switchXMaxResolutionOf, TOPAZ_VIDEO_UNIT_CREDIT_ID, topazTargetFpsOf, trimVideoRunFields, withAddedPictures, type UpstreamTaskGraph } from "@nodaro/render-rules"
+import { addedPicturesStayReferences, drivingLinkMedium, fileAddress, framesOfVideoRun, LOCATION_VARIANT_BUCKETS, pickSmartVariant, placePhotos, cameraSwitchSpeakerMapProblem, SCENE3D_BRIEF_MAX_CHARS, cameraSwitchSpeakerMapProblemText, editPlanSourceKind, EXTEND_VIDEO_DEFAULT_PROVIDER, geminiOmniExtendAddedCreditId, isGeminiOmniExtendProvider, isSeedanceExtendPricedBySecondsSent, loopVideoRunFields, nodaroVideoUpscaleModeCreditId, nodaroVideoUpscaleModeTierOf, ownTaskInputOf, picturesFurtherUp, pickSunoSeparateSource, seedanceExtendRateCreditId, switchXMaxResolutionOf, TOPAZ_VIDEO_UNIT_CREDIT_ID, topazTargetFpsOf, trimVideoRunFields, withAddedPictures, type UpstreamTaskGraph } from "@nodaro/render-rules"
 import {
   assembleVideoOverlayRequest,
   formatVideoOverlayError,
@@ -300,7 +300,6 @@ import {
   voicesToJudge,
 } from "./dispatched-voices.js"
 import {
-  collectAncestorRefs as sharedCollectAncestorRefs,
   locationReferencePhotoKindLabel,
   referenceSheetCreditId,
   resolveEffectiveSourceType,
@@ -1039,6 +1038,7 @@ function withinReferenceLimit(urls: readonly string[], provider: string): string
 // Ancestor reference image collection — delegates to shared implementation
 // ---------------------------------------------------------------------------
 
+/** In a run that a list makes, each wire on the way is read in the row of the run. */
 function collectAncestorRefs(
   nodeId: string,
   nodes: SimpleNode[],
@@ -1047,12 +1047,10 @@ function collectAncestorRefs(
   row: number | undefined,
 ): string[] {
   const graph = wireGraph(nodes, edges, nodeStates)
-  // A node that ran once per row gives the picture of this run's row.
-  const pictureOf = (source: SimpleNode): string | undefined => {
-    const rows = row === undefined ? undefined : outputListOf(source, undefined, graph)?.rows
-    return row !== undefined && rows && rows.length > 1 ? fileAddress(rows[row]) : getNodeImageUrl(source, nodeStates)
-  }
-  return sharedCollectAncestorRefs(nodeId, nodes, edges, pictureOf)
+  return picturesFurtherUp(nodeId, graph, row, {
+    pictureOf: (source: SimpleNode) => getNodeImageUrl(source, nodeStates),
+    listOf: (source: SimpleNode, pip) => outputListOf(source, pip, graph),
+  })
 }
 
 // ---------------------------------------------------------------------------

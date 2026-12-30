@@ -12,7 +12,7 @@ import { unitTakePipOf } from "../../lib/unit-compose.js"
 import { liveRowColumn, parseGroupHandle, selectListItems, splitByLoopDelimiter, splitGeneratedItems } from "@nodaro/shared/workflow"
 import { isRenderNodeType, listResultsServeHandle, ownsItsList } from "@nodaro/shared/nodes"
 import { featuredInstagramOutputs, featuredMetaAdOutputs } from "@nodaro/shared/social"
-import { columnRows, isUseCaseNodeType, listWireDefault, namesOneValue, readWire, savedListRows, savedStringList, scenePicturesOnWire, scriptSceneList, splitMediaPartAt, type OutputList, type WirePick } from "@nodaro/render-rules"
+import { columnRows, isOneText, isUseCaseNodeType, listWireDefault, namesOneValue, readWire, savedListRows, savedStringList, scenePicturesOnWire, scriptSceneList, splitMediaPartAt, type OutputList, type WirePick } from "@nodaro/render-rules"
 import { isSourceNode } from "./execution-graph.js"
 import { aggregateBuckets, extractSourceNodeOutput, getPrimaryOutput, heldOutputOf, memberOutput, savedOutputFor, unitListPipItemsFor, unitLookPipJsonFor, unitTakeBatchFor, type ExtractContext } from "./output-extractor.js"
 import { jsonArrayItems, listFor, savedDataAllowed, seededFromSavedData, splitMediaPartsFor } from "./saved-data.js"
@@ -349,10 +349,12 @@ function columnFilledBy(edge: SimpleEdge, columns: readonly Column[], graph: Wir
   const source = graph.nodeById.get(edge.source)
   if (!source) return undefined
   const pick = (edge.data ?? undefined) as WirePick | undefined
-  const reading = columnRows(outputListOf(source, edge.sourceHandle, graph), pick)
+  const list = outputListOf(source, edge.sourceHandle, graph)
+  const isText = isOneText(list, source, edge.sourceHandle)
+  const reading = columnRows(isText ? undefined : list, pick)
   if (reading.kind === "none") return undefined
   if (reading.kind === "values") return reading.values.map((value) => value.trim())
-  const shown = shownOutput(source, edge.sourceHandle, graph)
+  const shown = isText ? list?.rows[0] : shownOutput(source, edge.sourceHandle, graph)
   if (!shown) return undefined
   // One text: its parts are the rows, and a range on the wire counts those.
   const parts = namesOneValue(pick) ? [shown] : selectListItems(splitByLoopDelimiter(shown, columns), pick)

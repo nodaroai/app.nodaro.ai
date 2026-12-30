@@ -1,5 +1,4 @@
-import { fanOutTextFeedsPrompt, isFanOutUrlItem } from "@nodaro/shared/workflow"
-import { linkLandsAs } from "@nodaro/render-rules"
+import { isPromptOfRun } from "@nodaro/render-rules"
 import type { ResolvedInputs } from "../services/workflow-engine/types.js"
 
 /** The words of a fan-out item, as the run's prompt: both `prompt` (what the wires
@@ -21,9 +20,7 @@ export function overrideInputWithListItem(
   // An empty cell overrides nothing — the row simply has no value for this input.
   if (item.trim().length === 0) return
   const { nodeType, targetHandle } = lane ?? { nodeType: undefined, targetHandle: "prompt" }
-  if (isFanOutUrlItem(item) && linkLandsAs(item, { type: nodeType ?? "", handle: targetHandle }, true).file) return
-  if (!lane || fanOutTextFeedsPrompt(nodeType, targetHandle)) {
-    inputs.prompt = item
-    inputs.overridePrompt = item
-  }
+  if (!isPromptOfRun(item, { type: nodeType ?? "", handle: targetHandle })) return
+  inputs.prompt = item
+  inputs.overridePrompt = item
 }

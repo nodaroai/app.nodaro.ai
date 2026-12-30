@@ -4,9 +4,9 @@
  * where an input holds one.
  */
 import { outputPipSourceType } from "@nodaro/shared/entities"
-import { isLoneMediaLinkSource, loneMediaUrlKind } from "@nodaro/shared/nodes"
+import { AUDIO_PRODUCER_TYPES, IMAGE_PRODUCER_TYPES, isLoneMediaLinkSource, loneMediaUrlKind, VIDEO_PRODUCER_TYPES } from "@nodaro/shared/nodes"
 import { listColumnMediaType } from "@nodaro/shared/video"
-import { FRAME_TARGET_HANDLES, REFERENCE_HANDLE_MAP, fanOutUrlItemIsText, isFanOutUrlItem, parseGroupHandle, referenceModalityForHandle } from "@nodaro/shared/workflow"
+import { FRAME_TARGET_HANDLES, REFERENCE_HANDLE_MAP, fanOutTextFeedsPrompt, fanOutUrlItemIsText, isFanOutUrlItem, parseGroupHandle, referenceModalityForHandle } from "@nodaro/shared/workflow"
 import { drivingLinkMedium } from "./driving-item"
 import { IMAGE_MODEL3D_IMAGE_INPUTS } from "./image-model3d"
 import { UNIT_FILE_INPUTS } from "./unit-file-inputs.generated"
@@ -165,6 +165,18 @@ export function linkLandsAs(link: string, target: OnInput, makesTheRuns: boolean
   return saysItsKind || makesTheRuns ? { file: medium, words: true } : { words: true }
 }
 
+/**
+ * Whether the item a run is made for is its prompt too. Not where its list is on an
+ * input whose words go elsewhere, nor for a link that is a file there. A link on the
+ * Voice of a Suno node is neither: that input takes a voice, and the prompt stays.
+ */
+export function isPromptOfRun(item: string, target: OnInput): boolean {
+  if (!fanOutTextFeedsPrompt(target.type, target.handle)) return false
+  if (!isFanOutUrlItem(item)) return true
+  const isOnAVoice = target.handle === "voice" && target.type.startsWith("suno-")
+  return !isOnAVoice && !linkLandsAs(item, target, true).file
+}
+
 /** `value` when it is an address, as an input for a file takes it; its kind is not judged. */
 export function fileAddress(value: string | undefined): string | undefined {
   const address = value?.trim()
@@ -173,6 +185,25 @@ export function fileAddress(value: string | undefined): string | undefined {
 
 /** Whether an input takes a file and nothing else. */
 export const isOnlyForAFile = (type: string, handle: string | null | undefined): boolean => !linkLandsAs("https://file.invalid/a.png", { type, handle }, false).words
+
+const LOOKS_AT: Readonly<Record<Medium, string>> = { image: "references", video: "reference-videos", audio: "reference-audio" }
+
+/**
+ * Where Generate Text looks at a file that its Prompt or its References brings: a
+ * picture, a clip and a sound each on the input of its own kind, which a link's
+ * ending says before the type its source counts as. Undefined for words, for any
+ * other input and for any other node: the wire then lands where it is drawn.
+ */
+export function lookedAtOn(target: OnInput, countsAs: string, value: string): { readonly medium: Medium; readonly handle: string } | undefined {
+  const isOnPrompt = !target.handle || target.handle === "prompt"
+  if (target.type !== "llm-chat" || !(isOnPrompt || target.handle === "references") || !fileAddress(value)) return undefined
+  const made: Medium | undefined = VIDEO_PRODUCER_TYPES.has(countsAs) ? "video" : AUDIO_PRODUCER_TYPES.has(countsAs) ? "audio" : IMAGE_PRODUCER_TYPES.has(countsAs) ? "image" : undefined
+  // A link out of a step that writes is words on the Prompt: the page to read.
+  if (isOnPrompt && !made) return undefined
+  const said = drivingLinkMedium(value)
+  const medium = said && said !== "image" ? said : made
+  return medium && { medium, handle: LOOKS_AT[medium] }
+}
 
 /** The nodes that hold references by the kind; they share the names of their inputs. */
 const HOLDS_REFERENCES: ReadonlySet<string> = new Set(["generate-video", "generate-video-pro", "image-to-video"])

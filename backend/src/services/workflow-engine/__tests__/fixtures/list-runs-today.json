@@ -146,7 +146,7 @@
   "linkedin-post": "in/image:29w2uh8fwf4,29w2uh8fwf4 in/video:18ngbi7padr,18ngbi7padr in/audio:vtc0p5um1o,vtc0p5um1o in/text:1vsqoiw4imf,1vsqoiw4imf",
   "lip-sync": "image/image:1fgpxkc8sef,zwsuiosib1 video/video:l6xtionygt,zwsuiosib1 audio/audio:k8kr53f02b,2018525dlpy",
   "list": "in/image:yenk9okd81,yenk9okd81 in/video:yenk9okd81,yenk9okd81 in/audio:yenk9okd81,yenk9okd81 in/text:yenk9okd81,yenk9okd81",
-  "llm-chat": "prompt/image:1du2jmbp2d4,1du2jmbp2d4 prompt/video:159vyx5kqak,159vyx5kqak prompt/audio:1qveikl08pd,1qveikl08pd prompt/text:1ux9ldcz8u5,1ux9ldcz8u5 references/image:1du2jmbp2d4,1du2jmbp2d4 references/video:1qy5knos8r7,1qy5knos8r7 references/audio:1ogb70h4pue,1ogb70h4pue references/text:1m5u0n97t14,1m5u0n97t14 system-prompt/text:27wbmfwpy9r,27wbmfwpy9r",
+  "llm-chat": "prompt/image:1du2jmbp2d4,1du2jmbp2d4 prompt/video:159vyx5kqak,159vyx5kqak prompt/audio:1qveikl08pd,1qveikl08pd prompt/text:1ux9ldcz8u5,1ux9ldcz8u5 references/image:1du2jmbp2d4,1du2jmbp2d4 references/video:159vyx5kqak,159vyx5kqak references/audio:1qveikl08pd,1qveikl08pd references/text:1m5u0n97t14,1m5u0n97t14 system-prompt/text:27wbmfwpy9r,27wbmfwpy9r",
   "location": "in/image:ov5um6p0ig,ov5um6p0ig in/video:ov5um6p0ig,ov5um6p0ig in/audio:ov5um6p0ig,ov5um6p0ig in/text:ov5um6p0ig,ov5um6p0ig",
   "loop-subject": "in/image:3grgw8rbqi,3grgw8rbqi in/video:3grgw8rbqi,3grgw8rbqi in/audio:3grgw8rbqi,3grgw8rbqi in/text:3grgw8rbqi,3grgw8rbqi",
   "loop-video": "in/image:xeqmej4sm,xeqmej4sm in/video:gj744crwgy,gj744crwgy in/audio:xeqmej4sm,xeqmej4sm in/text:xeqmej4sm,xeqmej4sm",
