@@ -131,9 +131,7 @@ it("what every kind of source hands a step that folds a list is what a workflow 
       lines[line] = `${lines[line] ? `${lines[line]} ` : ""}${canvas.name}:${took.length}x${shortNameOf(took)}`
     }
   }
-  // One picture is one value here, whichever rows its wire names; a workflow run hands it once for each of them.
-  const expected = Object.fromEntries(Object.entries(ANSWERS.folded).map(([line, took]) => [line, line.startsWith("one image into ") ? took.replace(/(?<=rows-1,3:).*/, took.slice("unset:".length, took.indexOf(" "))) : took]))
-  expect(lines).toEqual(expected)
+  expect(lines).toEqual(ANSWERS.folded)
 }, scaledTimeout(60_000))
 
 /** What the runs of one node carry of its canvas, a run after the other. */

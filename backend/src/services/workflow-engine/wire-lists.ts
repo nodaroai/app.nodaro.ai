@@ -265,10 +265,11 @@ function readOutputList(source: SimpleNode, pip: string | null | undefined, grap
   // The structured half of a step that also writes a text is one object, not a list of its takes.
   const json = (state?.output ?? savedOutputFor(source, state))?.json
   if (!gatheredBy && pip === "json" && json !== undefined && json !== null && !Array.isArray(json) && !isUseCaseNodeType(type)) return undefined
-  // Records, batches and takes: one is what the source shows. A step that gathers them takes that one as a record too.
+  // Records, batches and takes: one is what the source shows, whichever rows a wire names. A step that gathers records takes one as a record too.
+  const holdsRecords = Array.isArray(json) || (pip === "json" && isUseCaseNodeType(type))
   const rows = byRow(source, state, wireListsFor(source, pip, state).rows)
-  // So does a wire from a step that this run neither ran nor seeded, which shows nothing: its one saved result is its list.
-  return gatheredBy || (!state && !isSourceNode(type)) ? listed(rows, "shown", "shown") : severalShown(rows)
+  // A step that this run neither ran nor seeded shows nothing: its one saved result is its list.
+  return (gatheredBy && holdsRecords) || (!state && !isSourceNode(type)) ? listed(rows, "shown", "shown") : severalShown(rows)
 }
 
 /** What a node shows, by the rows of its last batch while that is all it shows: a run that failed keeps its place. */
