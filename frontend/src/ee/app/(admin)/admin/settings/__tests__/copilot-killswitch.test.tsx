@@ -6,7 +6,7 @@
  * reaches the mutation.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import { render, screen, fireEvent, waitFor } from "@testing-library/react"
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react"
 
 const mutateAsync = vi.fn().mockResolvedValue({})
 const settings = {
@@ -74,6 +74,30 @@ describe("the copilot kill switch on the admin page", () => {
     await waitFor(() =>
       expect(mutateAsync).toHaveBeenCalledWith({ key: "copilot_enabled", value: false }),
     )
+  })
+
+  it("the saved note goes after 3 seconds, and leaves no timer when the page closes first", async () => {
+    vi.useFakeTimers()
+    try {
+      const saved = async () => {
+        const page = render(<AdminSettingsPage />)
+        fireEvent.click(toggle())
+        await act(async () => { fireEvent.click(save()) })
+        expect(screen.getByText("Settings saved")).toBeInTheDocument()
+        return page
+      }
+      const stays = await saved()
+      act(() => { vi.advanceTimersByTime(3000) })
+      expect(screen.queryByText("Settings saved")).toBeNull()
+      stays.unmount()
+
+      const before = vi.getTimerCount()
+      const closes = await saved()
+      closes.unmount()
+      expect(vi.getTimerCount()).toBe(before)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("does not send it when the toggle was not touched", async () => {

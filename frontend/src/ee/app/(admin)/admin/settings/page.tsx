@@ -124,6 +124,13 @@ export default function AdminSettingsPage() {
   const [saveSuccess, setSaveSuccess] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  // The "saved" note goes by itself; its timer ends with the page.
+  useEffect(() => {
+    if (!saveSuccess) return
+    const timer = setTimeout(() => setSaveSuccess(false), 3000)
+    return () => clearTimeout(timer)
+  }, [saveSuccess])
+
   useEffect(() => {
     if (settings) {
       setProvider(settings.ai_provider)
@@ -272,7 +279,6 @@ export default function AdminSettingsPage() {
 
     if (allSuccess && updates.length > 0) {
       setSaveSuccess(true)
-      setTimeout(() => setSaveSuccess(false), 3000)
     }
 
     setSaving(false)
