@@ -38,6 +38,8 @@ export const RUN_WAITS_FOR_INPUT = "__runWaitsForInput"
 export interface PricedRun {
   readonly row: number | undefined
   readonly start: VideoRunStart | undefined
+  /** It stands for the runs that are not told apart: what a long list brings them is not known. */
+  readonly isRest?: boolean
 }
 
 /**

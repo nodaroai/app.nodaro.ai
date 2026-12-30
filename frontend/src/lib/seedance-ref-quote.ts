@@ -67,7 +67,7 @@ import { buildNodeRefMap } from "@/lib/node-refs"
 import { expandWiredCharacterRefsForVideo } from "@/lib/video-prompt-assembly"
 import { framesOfRun, getListFanOutForNode, referencePicturesOfRun, resolveNodeInputs, type FrontendResolvedInputs } from "@/components/editor/workflow-editor/node-input-resolver"
 import { pricedGraph } from "@/lib/priced-graph"
-import { itemsOnWireOf } from "@/lib/run-counts"
+import { itemsOnWireOf, runCounter } from "@/lib/run-counts"
 import { NO_RERUNS, runPricedOf } from "@/lib/run-engine"
 import { seedanceRefQuoteKey } from "@/lib/seedance-ref-quote-key"
 import { routeTaskTypeSwitchesNow } from "@/lib/surface-availability"
@@ -162,6 +162,19 @@ function bringsNew(wire: WorkflowEdge, nodes: readonly WorkflowNode[], edges: re
 
 /** The most runs whose clips are told apart: more than a node has groups. */
 const CLIPS_TOLD_APART = 64
+/** The runs whose clips are priced one by one: as many as a node has groups (`groupsOf`, `@nodaro/render-rules`). */
+const CLIPS_PRICED_APART = 32
+
+/**
+ * Whether the runs that a priced view stands for get a clip or a sound off this
+ * wire that no price has seen: the server alone knows how long one is, so the
+ * clips of a list behind the last run told apart may be longer than all before.
+ */
+function unseenOnWire(node: WorkflowNode, nodes: ReadonlyArray<WorkflowNode>, rawEdges: ReadonlyArray<WorkflowEdge>, rerunIds: ReadonlySet<string>): (wire: WorkflowEdge) => boolean {
+  if (!runPricedOf(node)?.isRest) return () => false
+  const { runsOnWire } = runCounter(nodes, rawEdges, rerunIds)
+  return (wire) => runsOnWire(rawEdges.find((e) => e.id === wire.id) ?? wire) > CLIPS_PRICED_APART
+}
 
 /**
  * What tells the runs of a node apart that the server prices one by one: the clip
@@ -200,7 +213,7 @@ export function runsQuotedApart(
   const readable = edges.filter((e) => e.target !== node.id || !bringsNew(e, graphNodes, edges, rerunIds))
   const told = new Set<string>()
   return (row) => {
-    // The groups are full long before: the runs left over cost the dearest of them.
+    // The groups are full long before. The runs left over are asked as runs with a clip not known (`unseenOnWire`).
     if (told.size >= CLIPS_TOLD_APART) return ""
     const inputs = resolveNodeInputs(node, graphNodes, readable, row, row === undefined ? undefined : lists?.wireIds)
     const sends = JSON.stringify([
@@ -288,7 +301,8 @@ export function seedanceRefQuoteRequest(
   if (!billsClips && !(forRun && isRoutableVideoModel(provider))) return undefined
 
   // Resolve only the wires whose clip is already what the run will send.
-  const isNew = (e: WorkflowEdge) => bringsNew(e, nodes as WorkflowNode[], edges, rerunIds)
+  const isUnseen = unseenOnWire(storedNode, nodes, rawEdges, rerunIds)
+  const isNew = (e: WorkflowEdge) => isUnseen(e) || bringsNew(e, nodes as WorkflowNode[], edges, rerunIds)
   const stale = new Set(clipEdges.filter(isNew).map((e) => e.id))
   const readable = edges.filter((e) => !stale.has(e.id))
   const onlyWire = (wire: WorkflowEdge) => edges.filter((e) => e.target !== node.id || e.id === wire.id)
@@ -461,6 +475,19 @@ function chargesSecondsSent(provider: string): boolean {
   return isSeedanceExtendPricedBySecondsSent(provider) && seedanceExtendSentSecondWeight(provider) > 0
 }
 
+/**
+ * The wires of a node that is priced by its one file, less those whose file no
+ * price has seen (`unseenOnWire`). The server gives no price without the file, so
+ * the node then shows none, rather than that of another file.
+ */
+function seenWires(node: WorkflowNode, nodes: ReadonlyArray<WorkflowNode>, rawEdges: ReadonlyArray<WorkflowEdge>, edges: WorkflowEdge[], rerunIds: ReadonlySet<string>): WorkflowEdge[] {
+  const isUnseen = unseenOnWire(node, nodes, rawEdges, rerunIds)
+  const file = node.type === "lip-sync" ? "audioUrl" : "videoUrl"
+  const unseen = new Set(edges.filter((e) => e.target === node.id && isUnseen(e)
+    && inputsOfRun(node, nodes as WorkflowNode[], edges.filter((one) => one.target !== node.id || one.id === e.id))[file]).map((e) => e.id))
+  return unseen.size === 0 ? edges : edges.filter((e) => !unseen.has(e.id))
+}
+
 /** The node's quote key, or undefined when its price does not follow reference clips. */
 export function seedanceRefQuoteKeyFor(
   node: WorkflowNode,
@@ -472,7 +499,7 @@ export function seedanceRefQuoteKeyFor(
     const data = node.data as Record<string, unknown>
     const provider = typeof data.provider === "string" ? data.provider : "seedance-2"
     const graphEdges = bypassTeleports(nodes as WorkflowNode[], edges as WorkflowEdge[]) as WorkflowEdge[]
-    const inputs = inputsOfRun(node, nodes as WorkflowNode[], graphEdges)
+    const inputs = inputsOfRun(node, nodes as WorkflowNode[], seenWires(node, nodes, edges, graphEdges, rerunIds))
     const prompt = computeNodePrompt("edit-video-pro", data, { refMap: buildNodeRefMap(node.id, nodes, graphEdges), wired: inputs.prompt, appendWired: true })
     const params = { provider, prompt: prompt || inputs.prompt, videoUrl: inputs.videoUrl, ...editVideoProSpan(data), referenceImageUrls: inputs.referenceImageUrls, generateAudio: data.generateAudio }
     return seedanceRefQuoteKey({ provider, referenceVideoUrls: [], runQuote: { type: "edit-video-pro", params } })
@@ -486,7 +513,7 @@ export function seedanceRefQuoteKeyFor(
     // above 0: HappyWan's two and, since 2026-12-20, Muse Video 2.0's) waits on
     // the source's length like Seedance's; a weight of 0 would price without it.
     if (typeof provider !== "string" || !(node.type === "lip-sync" ? isSeedance2Provider(provider) : isSeedanceExtendProvider(provider) || chargesSecondsSent(provider))) return undefined
-    const inputs = inputsOfRun(effective, nodes as WorkflowNode[], bypassTeleports(nodes as WorkflowNode[], edges as WorkflowEdge[]) as WorkflowEdge[])
+    const inputs = inputsOfRun(effective, nodes as WorkflowNode[], seenWires(node, nodes, edges, bypassTeleports(nodes as WorkflowNode[], edges as WorkflowEdge[]) as WorkflowEdge[], rerunIds))
     const params: Record<string, unknown> = {
       provider, prompt: QUOTE_PROMPT_STAND_IN, resolution: data.resolution,
       ...(node.type === "lip-sync" ? { imageUrl: inputs.imageUrl, audioUrl: inputs.audioUrl, seed: data.seed }

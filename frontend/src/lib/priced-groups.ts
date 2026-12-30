@@ -57,12 +57,12 @@ export interface RunView {
 }
 
 /** What the runs of a group get: a wire whose list is blank for them is not there, and a setting that a list fills in is the node's own. */
-export function viewOfRuns({ row, start, empty, settings }: RunGroup, node: WorkflowNode, nodes: readonly WorkflowNode[], edges: readonly WorkflowEdge[]): RunView {
+export function viewOfRuns({ row, start, empty, settings, rest }: RunGroup, node: WorkflowNode, nodes: readonly WorkflowNode[], edges: readonly WorkflowEdge[]): RunView {
   const { fieldMappings, ...data } = node.data as Record<string, unknown>
   const mapped = Object.entries((fieldMappings ?? {}) as Record<string, unknown>).filter(([field]) => !Object.hasOwn(settings, field))
   const filled = new Set(Object.keys(settings).map((field) => `field-${field}`))
   const gone: ReadonlySet<unknown> = empty
-  const run = { ...node, data: { ...data, ...settings, ...(mapped.length > 0 && { fieldMappings: Object.fromEntries(mapped) }), [PRICED_AS_RUN]: { row, start } } } as WorkflowNode
+  const run = { ...node, data: { ...data, ...settings, ...(mapped.length > 0 && { fieldMappings: Object.fromEntries(mapped) }), [PRICED_AS_RUN]: { row, start, ...(rest && { isRest: true }) } } } as WorkflowNode
   const wires = withoutWires(edges, node.id, (edge) => gone.has(edge) || filled.has(edge.targetHandle ?? ""))
   // An array of its own: what is read of a canvas is kept by its wires.
   return { node: run, nodes: nodes.map((one) => (one.id === node.id ? run : one)), edges: [...wires] }
