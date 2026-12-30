@@ -8,7 +8,7 @@
 import { SETTINGS_INPUT_CONSUMERS, SETTINGS_INPUT_HANDLE, withWiredSettings } from "@nodaro/shared/nodes"
 import type { EstimateGraphNode } from "./apply-edl-estimate"
 import type { FanOutGraphEdge } from "./clip-fan-out"
-import { nodesOf, wiresInto } from "./graph-index"
+import { nodesOf, teleportOriginsOf, wiresInto } from "./graph-index"
 import { isTeleportNodeType } from "./teleport-bypass"
 
 type SettingsGraph = Parameters<typeof withWiredSettings>
@@ -19,19 +19,10 @@ function mappedFrom(data: unknown): readonly string[] {
   return Object.values(fieldMappings ?? {}).flatMap((mapping) => (typeof mapping?.sourceNodeId === "string" ? [mapping.sourceNodeId] : []))
 }
 
-/** What a wire that still names a Teleport hands on: the node behind the pair, and its pip. A frozen pair stands in the graph, and a run reads its field behind it. */
+/** What a wire that still names a Teleport hands on: the node behind the pair, and its pip. */
 function behindTeleport(from: string, pip: unknown, nodes: SettingsGraph[1], edges: SettingsGraph[2]): { readonly id: string; readonly pip: unknown } {
-  const nodeOf = nodesOf(nodes as readonly EstimateGraphNode[])
-  const into = wiresInto(edges as readonly FanOutGraphEdge[])
-  const met = new Set<string>()
-  let at = { id: from, pip }
-  while (isTeleportNodeType(nodeOf(at.id)?.type) && !met.has(at.id)) {
-    met.add(at.id)
-    const wire = into(at.id)[0]
-    if (!wire) break
-    at = { id: wire.source, pip: wire.sourceHandle }
-  }
-  return isTeleportNodeType(nodeOf(at.id)?.type) ? { id: from, pip } : at
+  const origin = teleportOriginsOf(nodes as readonly EstimateGraphNode[], edges as readonly FanOutGraphEdge[])(from)
+  return origin ? { id: origin.nodeId, pip: origin.sourceHandle } : { id: from, pip }
 }
 
 /** The node, with each field that is mapped onto a Teleport mapped onto what stands behind it. */

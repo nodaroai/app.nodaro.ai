@@ -100,11 +100,11 @@ interface GraphTexts {
 }
 const textsOf = oncePerGraph((_: readonly EstimateGraphNode[]): GraphTexts => ({ texts: new Map(), columns: new Map() }))
 
-/** What a text of a graph mentions, each text scanned once for all who ask. Undefined, with nothing scanned, for a new one longer than `atMost`. */
-export function mentionsRead(nodes: readonly EstimateGraphNode[], text: string, atMost: number): { readonly mentions: string; readonly scanned: number } | undefined {
+/** What a text of a graph mentions and the nodes it names, each text scanned once for all who ask. Undefined, with nothing scanned, for a new one longer than `atMost`. */
+export function mentionsRead(nodes: readonly EstimateGraphNode[], text: string, atMost: number): (Said & { readonly scanned: number }) | undefined {
   const known = textsOf(nodes).texts.get(text)
-  if (known) return { mentions: known.mentions, scanned: 0 }
-  return text.length > atMost ? undefined : { mentions: readerOf(nodes).said(text).mentions, scanned: text.length }
+  if (known) return { ...known, scanned: 0 }
+  return text.length > atMost ? undefined : { ...readerOf(nodes).said(text), scanned: text.length }
 }
 
 function readerOf(nodes: readonly EstimateGraphNode[]) {
@@ -315,4 +315,67 @@ export function knownPromptMentions(node: EstimateGraphNode, nodes: readonly Est
   const isItsPrompt = inRun !== undefined && draws && filling.length === 0 && further.length === 0 && told?.isItem === true && told.replaces
   const together = isItsPrompt || (edits && brought.some(({ replaces }) => replaces)) ? [] : standing.flatMap((texts) => beside.flatMap((wiredTo) => bothWays(texts, [...wiredTo, ...filling])))
   return promptsOf([...brought.flatMap(({ prompts }) => prompts), ...together])
+}
+
+/** The most nodes and wires that are walked for the prompts of one estimate's nodes, all their rows together. */
+const WALKED_AT_MOST = 3_000_000
+/** What is left of them to one estimate. */
+export interface PromptWalks {
+  left: number
+}
+export const walksOfOneEstimate = (): PromptWalks => ({ left: WALKED_AT_MOST })
+
+/** How many nodes and wires `knownPromptMentions` goes through for one run of a node. */
+function walkOf(node: EstimateGraphNode, nodes: readonly EstimateGraphNode[], edges: readonly FanOutGraphEdge[]): number {
+  const [nodeOf, into] = [nodesOf(nodes), wiresInto(edges)]
+  const met = new Set([node.id])
+  let steps = 0
+  // The set grows while it is walked. The members of a Group are looked for among all nodes, and each may lead further.
+  for (const id of met) {
+    const wires = into(id)
+    steps += 1 + wires.length + (nodeOf(id)?.type === "group" ? 2 * nodes.length + edges.length : 0)
+    for (const { source } of wires) met.add(source)
+  }
+  // Each wire is read by itself and with the rest, with what stands behind it and without.
+  return steps * 2 * (into(node.id).length + 1)
+}
+
+/**
+ * `knownPromptMentions` for the runs of a node, each on its row. Rows that say the same are read once. Undefined for a run
+ * past what one estimate walks, which may mention anything.
+ */
+export function promptMentionsByRow(
+  node: EstimateGraphNode,
+  nodes: readonly EstimateGraphNode[],
+  edges: readonly FanOutGraphEdge[],
+  valueOnWire: (wire: FanOutGraphEdge, row: number) => string | undefined,
+  walks: PromptWalks,
+): (row: number | undefined) => readonly string[] | undefined {
+  const { said } = readerOf(nodes)
+  const saying = (value: string | undefined): unknown => (value === undefined ? null : hasText(value) ? said(value) : "")
+  let walk: number | undefined
+  const read = (inRun?: ValueInRun): readonly string[] | undefined => {
+    walk ??= walkOf(node, nodes, edges)
+    if (walks.left < walk) return undefined
+    walks.left -= walk
+    return knownPromptMentions(node, nodes, edges, inRun)
+  }
+  // What a prompt mentions follows from what the wires that were asked about say.
+  const asked = new Set<FanOutGraphEdge>()
+  const bySaid = new Map<string, readonly string[]>()
+  const keyOf = (row: number) => JSON.stringify([...asked].map((wire) => saying(valueOnWire(wire, row))))
+  return (row) => {
+    if (row === undefined) return read()
+    const known = bySaid.get(keyOf(row))
+    if (known) return known
+    const wiresKnown = asked.size
+    const mentions = read((wire) => {
+      asked.add(wire)
+      return valueOnWire(wire, row)
+    })
+    // Another wire tells the rows read before apart as well.
+    if (asked.size > wiresKnown) bySaid.clear()
+    if (mentions) bySaid.set(keyOf(row), mentions)
+    return mentions
+  }
 }

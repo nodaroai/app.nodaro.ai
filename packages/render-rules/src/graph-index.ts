@@ -6,6 +6,7 @@
  */
 import type { EstimateGraphNode } from "./apply-edl-estimate"
 import type { FanOutGraphEdge } from "./clip-fan-out"
+import { teleportOrigins } from "./teleport-bypass"
 
 /** `read`, asked once about a graph's nodes or its wires. The same array is the same graph: no code changes one in place. */
 export function oncePerGraph<Item, Read extends object>(read: (items: readonly Item[]) => Read): (items: readonly Item[]) => Read {
@@ -62,4 +63,19 @@ export function withoutWires<Edge extends { readonly target: string }>(edges: re
     return { get: (id) => (id === nodeId ? own : whole.get(id)) }
   })
   return kept
+}
+
+const behindPairs = oncePerGraph((_nodes: readonly unknown[]) => new WeakMap<object, ReturnType<typeof teleportOrigins>>())
+/**
+ * What stands behind each Teleport that the wires of a graph still name (`teleportOrigins`): one left out of the run
+ * stands in its graph, and a run reads behind it. Each is walked once, however many wires leave it.
+ */
+export function teleportOriginsOf(nodes: readonly EstimateGraphNode[], edges: readonly FanOutGraphEdge[]): ReturnType<typeof teleportOrigins> {
+  const byEdges = behindPairs(nodes)
+  const known = byEdges.get(edges)
+  if (known) return known
+  const nodeOf = nodesOf(nodes)
+  const originOf = teleportOrigins((id) => nodeOf(id)?.type, edges)
+  byEdges.set(edges, originOf)
+  return originOf
 }

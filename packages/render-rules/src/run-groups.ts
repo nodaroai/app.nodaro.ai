@@ -42,14 +42,15 @@ export interface RunGroup {
   readonly empty: ReadonlySet<FanOutGraphEdge>
   /** What a video starts from; undefined for every other node. */
   readonly start: VideoRunStart | undefined
-  /** The settings a price reads that a list fills in for these runs, by field; undefined for a value that only the run knows. A blank row leaves the node's own. */
+  /** The settings a price reads that a wire fills in for these runs, by field; undefined for a value that only the run knows. A blank row leaves the node's own. */
   readonly settings: Readonly<Record<string, string | undefined>>
-  /** The type of the node, where a list fills in a setting of these runs: it says which models a run may name. */
+  /** The type of the node, where a wire fills in a setting that only the run knows, or one that differs by run: it says which models a run may name. */
   readonly nodeType?: string
   /**
    * Set on the runs that cannot be told apart. Each costs no more than the dearest
-   * of the node's other groups, those of 0 runs too, and of this one, in which every
-   * wire with a blank row anywhere brings nothing, with any of these settings.
+   * of the node's other groups, those of 0 runs too, and of this one with any of
+   * these settings, both with every wire that has a blank row anywhere (`empty`) and
+   * without them all: less that is wired can cost more, and less.
    */
   readonly rest?: RestOfRuns
 }
@@ -153,10 +154,23 @@ function broughtTo(graph: StartGraph, node: VideoStartGraphNode, wires: readonly
   })
 }
 
-/** The settings of the node that a list fills in, a value per row. One on a Settings node is the same for every run, and the price reads it there. */
+/** The value one of these wires fills a setting in with where it hands no row of a list (`valueOnWire` of the run): "" for none, undefined for one that only the run knows. */
+function valueSet({ edge, output, unset }: ListWire): string | undefined {
+  const taken = rowsHandedOn({ wire: edge, list: output.list(), unset })
+  const values = taken === "none" ? [] : taken === "shown" ? [output.one()] : isMadeRows(taken) ? [MADE_WORDS] : taken
+  const held = values.filter(hasText)
+  if (held.includes(MADE_WORDS)) return undefined
+  // Of several files the first, of several words all.
+  return (held.length > 0 && held.every(isFanOutUrlItem) ? held[0]! : held.join(", ")).trim()
+}
+
+/**
+ * The settings of the node that a wire fills in, a value per row: one entry for a
+ * wire that hands every run the same, "" where it leaves the node's own. A picker
+ * and a Settings node are read by the price itself (`withSettingsWired`).
+ */
 function settingsBy(graph: StartGraph, node: VideoStartGraphNode, byRow: boolean, read: (rows: Rows) => Rows): readonly Sets[] {
   const mappable = NODE_MAPPABLE_FIELDS[node.type ?? ""] ?? []
-  if (!byRow) return []
   const { fieldMappings } = (node.data ?? {}) as { readonly fieldMappings?: Readonly<Record<string, { readonly sourceNodeId?: unknown; readonly sourceHandle?: string | null } | null | undefined>> | null }
   const into = graph.wiresInto(node.id)
   return PRICED_SETTINGS.filter((field) => mappable.includes(field)).flatMap((field): Sets[] => {
@@ -168,12 +182,13 @@ function settingsBy(graph: StartGraph, node: VideoStartGraphNode, byRow: boolean
     const wire = from && listWireOf(graph, from)
     if (!wire) return []
     const { type } = wire.source
-    // The words of a Text that a list stands behind are put together in the run.
+    if (PARAMETER_NODE_TYPES.has(type ?? "")) return []
+    // The words of a Text that something is wired to are put together in the run.
     if (type === "text-prompt" && graph.wiresInto(wire.source.id).length > 0) return [{ field, rows: [undefined] }]
-    if (PARAMETER_NODE_TYPES.has(type ?? "") || !wire.each) return []
-    const rows = byRowOn(wire, read)?.rows
-    if (!rows || rowCount(rows) === 0) return []
-    return [{ field, rows: isMadeRows(rows) ? [undefined] : rows.map((value) => value.trim()) }]
+    graph.readBehind([{ source: wire.source.id, sourceHandle: wire.pip }])
+    const rows = byRow && wire.each ? byRowOn(wire, read)?.rows : undefined
+    if (!rows || rowCount(rows) === 0) return [{ field, rows: [valueSet(wire)] }]
+    return [{ field, rows: isMadeRows(rows) ? [undefined] : rows.map((value) => (value === MADE_WORDS ? undefined : value.trim())) }]
   })
 }
 
@@ -217,7 +232,12 @@ export function groupsOf(graph: StartGraph, node: VideoStartGraphNode, total: nu
 
   if (!byRow) {
     const brings = isVideo ? broughtTo(graph, node, wires, false, undefined, (rows) => rows) : []
-    return [{ runs: total, row: undefined, empty: new Set(), start: startOf(false, brings, ({ rows }) => rows[0]!), settings: {} }]
+    const set = settingsBy(graph, node, false, (rows) => rows).filter(({ rows }) => rows[0] !== "")
+    return [{
+      runs: total, row: undefined, empty: new Set(), start: startOf(false, brings, ({ rows }) => rows[0]!),
+      settings: Object.fromEntries(set.map(({ field, rows }) => [field, rows[0]])),
+      ...(set.some(({ rows }) => rows[0] === undefined) && { nodeType: node.type ?? undefined }),
+    }]
   }
 
   const isOpen = !lists.every(isMeasured)
@@ -239,7 +259,7 @@ export function groupsOf(graph: StartGraph, node: VideoStartGraphNode, total: nu
   const readings: Reading[] = isOpen ? [now, readingOf(asLastTime, lists.map((list) => ({ ...list, rows: asLastTime(list.rows) })))] : [now]
   // Or it holds no more than one item: then the node runs by itself.
   if (lists.every((list) => !isMeasured(list) && valueCount(list.rows) <= 1)) {
-    readings.push({ byRow: false, brings: broughtTo(graph, node, wires, false, undefined, (rows) => rows), sets: now.sets.map((one) => ({ ...one, rows: one.rows.slice(0, 1) })), rows: [0] })
+    readings.push({ byRow: false, brings: broughtTo(graph, node, wires, false, undefined, (rows) => rows), sets: settingsBy(graph, node, false, (rows) => rows), rows: [0] })
   }
   const copies = isOpen ? 0 : total / Math.max(1, now.count)
   const files = readings.map(({ brings }) => brings.map((one) => one.rows.some((landing) => FILES.has(landing))))

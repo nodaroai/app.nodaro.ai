@@ -1,6 +1,6 @@
 // @test-units-by-name it names no node unit
 import { describe, expect, it } from "vitest"
-import { creditsOfRuns, SETTINGS_TRIED_AT_MOST, shapesOf, type RunGroup } from "@nodaro/render-rules"
+import { creditsOfRuns, pricesOfRuns, SETTINGS_TRIED_AT_MOST, shapesOf, triesOfOneEstimate, type RunGroup } from "@nodaro/render-rules"
 import { getDurationsForModel, getModel } from "@nodaro/shared/model-catalog"
 import { settingsProviderModels } from "@nodaro/shared/nodes"
 import { STATIC_CREDIT_COSTS, getNodeModelIdentifier } from "../credits.js"
@@ -41,6 +41,51 @@ describe("settings of a list that are more than are tried one by one", () => {
   it("a video joined from clips counts at the longest that is asked for", () => {
     const shapes = shapesOf(rest({ duration: numbers(5_000) }, "generate-video-pro"), undefined)
     expect(shapes.map(({ settings }) => settings.duration)).toContain("5000")
+  })
+})
+
+describe("the nodes of one estimate", () => {
+  const lengths = getDurationsForModel("kling-3.0")!.map(String)
+  const ratios = numbers(Math.floor(SETTINGS_TRIED_AT_MOST / lengths.length) - 1)
+  it("share how many settings are tried one by one, and none is priced below its dearest", () => {
+    const [tries, own] = [triesOfOneEstimate(), priceOf("generate-video", { provider: "kling-3.0" })]
+    const dearest = Math.max(...lengths.map((duration) => own({ settings: { duration } })))
+    const asked = Array.from({ length: 100 }, () => {
+      let prices = 0
+      const [price] = pricesOfRuns([rest({ duration: lengths, aspectRatio: ratios })], "kling-3.0", (group) => (prices++, own(group)), tries)
+      expect(price).toBeGreaterThanOrEqual(dearest)
+      return prices
+    })
+    expect(asked[0]).toBe(lengths.length * ratios.length)
+    expect(asked.at(-1)).toBeLessThan(50)
+    expect(asked.reduce((sum, prices) => sum + prices, 0)).toBeLessThan(15_000)
+  })
+
+  it("cost, where the ratio is only known to the run, as much as any ratio of the model does", () => {
+    for (const type of ["generate-image", "generate-video"]) for (const model of settingsProviderModels(type)) {
+      const { aspectRatios = [], resolutions = [] } = getModel(model) ?? {}
+      for (const resolution of [undefined, ...resolutions]) {
+        const own = priceOf(type, { provider: model, resolution })
+        const shown = pricesOfRuns([rest({ aspectRatio: [undefined, ...numbers(100)] }, type)], model, own, { left: 0 })[0]
+        for (const aspectRatio of aspectRatios) expect(shown, `${type} ${model} ${resolution} ${aspectRatio}`).toBeGreaterThanOrEqual(own({ settings: { aspectRatio: String(aspectRatio) } }))
+      }
+    }
+  })
+
+  it("keep the exact price of a few settings when no more are tried", () => {
+    const own = priceOf("generate-video", { provider: "kling-3.0" })
+    expect(pricesOfRuns([{ runs: 1, row: 0, empty: new Set(), start: undefined, settings: { duration: lengths[0] } }], "kling-3.0", own, { left: 0 })).toEqual([own({ settings: { duration: lengths[0] } })])
+  })
+})
+
+describe("runs that cannot be told apart", () => {
+  it("cost what the dearer of them does, with what is wired to them or without it", () => {
+    const wired = { source: "a", target: "node" }
+    const blank: RunGroup = { runs: 2, row: undefined, empty: new Set([wired]), start: undefined, settings: {}, rest: { settings: {} } }
+    expect(creditsOfRuns([blank], undefined, ({ empty }) => (empty.size > 0 ? 70 : 100))).toBe(200)
+    expect(creditsOfRuns([blank], undefined, ({ empty }) => (empty.size > 0 ? 100 : 70))).toBe(200)
+    // A blank row that is known is priced as it is.
+    expect(creditsOfRuns([{ ...blank, rest: undefined }], undefined, ({ empty }) => (empty.size > 0 ? 70 : 100))).toBe(140)
   })
 })
 

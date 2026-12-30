@@ -12,13 +12,24 @@
  * one is priced at an upper bound of them (`boundOf`), never at the dearest of the
  * first ones.
  */
-import { getDurationsForModel, getModel } from "@nodaro/shared/model-catalog"
+import { getDurationsForModel, getModel, resolutionsAtAspectRatio } from "@nodaro/shared/model-catalog"
 import { canonicalVideoProvider } from "@nodaro/shared/models"
 import { settingsProviderModels } from "@nodaro/shared/nodes"
 import type { RunGroup } from "./run-groups"
 
 /** The most ways one group's settings are tried. */
 export const SETTINGS_TRIED_AT_MOST = 1_024
+
+/** The most that all nodes of one estimate are tried together, and what a group is tried still when they are used up. */
+const SETTINGS_TRIED_IN_ALL = 8_192
+const SETTINGS_TRIED_STILL = 32
+/** What is left of them to one estimate; past it every node is priced at its upper bound (`boundOf`). */
+export interface SettingsTries {
+  left: number
+}
+export const triesOfOneEstimate = (): SettingsTries => ({ left: SETTINGS_TRIED_IN_ALL })
+
+const NOTHING: RunGroup["empty"] = new Set()
 
 type Values = readonly (string | undefined)[]
 /** The values to try of each setting a list fills in, the model aside, on one model; "" stands for the node's own. */
@@ -49,6 +60,13 @@ const everyOf = (nodeType: string | undefined) => (model: unknown, field: string
   return [...new Set([...known, "", ...(field === "duration" && joinsClips(nodeType) ? [LONGEST] : valuesTaken(model, field))])]
 }
 
+/** One of each kind of ratio: a price asks of a ratio which sizes the model renders at it, and whether it is the model's own to choose. */
+function oneOfEachKind(model: unknown, ratios: readonly string[]): readonly string[] {
+  if (typeof model !== "string") return ratios
+  const byKind = new Map(ratios.map((ratio) => [`${ratio === "auto"} ${resolutionsAtAspectRatio(model, ratio)?.join() ?? ""}`, ratio]))
+  return [...byKind.values()]
+}
+
 /**
  * Of more values than are tried one by one, those of which one costs the most. A run
  * sends a value its model does not take as one that it does, or leaves it out, so what
@@ -62,16 +80,19 @@ const boundOf = (nodeType: string | undefined) => (model: unknown, field: string
   if (field === "duration" && joinsClips(nodeType)) return ["", ...(values.includes(undefined) ? [LONGEST] : longest(known))]
   if (field === "duration") return ["", ...longest(taken.length > 0 ? taken : known)]
   const isTaken = new Set(taken)
-  return ["", ...(!values.includes(undefined) && known.every((value) => isTaken.has(value)) ? known : taken)]
+  const dearest = !values.includes(undefined) && known.every((value) => isTaken.has(value)) ? known : taken
+  return ["", ...(field === "aspectRatio" ? oneOfEachKind(model, dearest) : dearest)]
 }
 
 /** The group once for every combination of settings its runs may have, each with values that are known. */
-export function shapesOf(group: RunGroup, model: unknown): readonly RunGroup[] {
+export function shapesOf(group: RunGroup, model: unknown, tries: SettingsTries = { left: SETTINGS_TRIED_AT_MOST }): readonly RunGroup[] {
   const ways = new Map<string, Values>([
     ...Object.entries(group.settings).map(([field, value]) => [field, [value]] as const),
     ...Object.entries(group.rest?.settings ?? {}).map(([field, values]) => [field, [...new Set(values)]] as const),
   ])
-  if (ways.size === 0) return [group]
+  // A run that cannot be told apart may have what is wired to it, or not (`RunGroup.rest`).
+  const wired = group.rest && group.empty.size > 0 ? [group, { ...group, empty: NOTHING }] : [group]
+  if (ways.size === 0) return wired
   const { nodeType } = group
   const accepted = settingsProviderModels(nodeType ?? "")
   const named = ways.get("provider") ?? [""]
@@ -83,23 +104,26 @@ export function shapesOf(group: RunGroup, model: unknown): readonly RunGroup[] {
   const triesOn = (names: readonly string[], read: typeof everyOf) =>
     names.map((name): readonly [name: string, tries: Tries] => [name, new Map([...ways].map(([field, values]) => [field, read(nodeType)(name || model, field, values)]))])
   const countOf = (all: ReturnType<typeof triesOn>) => all.reduce((sum, [, tries]) => sum + [...tries.values()].reduce((product, { length }) => product * length, 1), 0)
-  const every = models.length <= SETTINGS_TRIED_AT_MOST ? triesOn(models, everyOf) : undefined
-  const tried = every && countOf(every) <= SETTINGS_TRIED_AT_MOST ? every : triesOn(runnable.length > 0 ? runnable : [""], boundOf)
+  const most = Math.max(SETTINGS_TRIED_STILL, Math.min(SETTINGS_TRIED_AT_MOST, tries.left))
+  const every = models.length <= most ? triesOn(models, everyOf) : undefined
+  const tried = every && countOf(every) <= most ? every : triesOn(runnable.length > 0 ? runnable : [""], boundOf)
+  tries.left -= countOf(tried)
 
   return tried.flatMap(([name, tries]) => {
     let made: ReadonlyArray<Readonly<Record<string, string>>> = [name === "" ? {} : { provider: name }]
     for (const [field, values] of tries) made = made.flatMap((settings) => values.map((value) => (value === "" ? settings : { ...settings, [field]: value })))
-    return made.map((settings) => ({ ...group, settings }))
+    return wired.flatMap((one) => made.map((settings) => ({ ...one, settings })))
   })
 }
 
 /**
  * What each run of a group costs, group by group, for a node whose own model is
  * `model`. `priceOf` gives one run of a group: with the group's settings, without the
- * wires that bring it nothing (`empty`), and, of a video, from its `start`.
+ * wires that bring it nothing (`empty`), and, of a video, from its `start`. `tries`:
+ * what is left to the estimate that prices more nodes than this one.
  */
-export function pricesOfRuns(groups: readonly RunGroup[], model: unknown, priceOf: (group: RunGroup) => number): readonly number[] {
-  const prices = groups.map((group) => shapesOf(group, model).reduce((most, shape) => Math.max(most, priceOf(shape)), 0))
+export function pricesOfRuns(groups: readonly RunGroup[], model: unknown, priceOf: (group: RunGroup) => number, tries?: SettingsTries): readonly number[] {
+  const prices = groups.map((group) => shapesOf(group, model, tries).reduce((most, shape) => Math.max(most, priceOf(shape)), 0))
   const dearest = prices.reduce((most, price) => Math.max(most, price), 0)
   return groups.map(({ rest }, i) => (rest ? dearest : prices[i]!))
 }

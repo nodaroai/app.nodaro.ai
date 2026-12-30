@@ -13,7 +13,7 @@
  * (services/workflow-engine/video-reference-pictures.ts): the order they were put
  * in by hand, what the prompt, the characters, the places and the node itself
  * add, and the repeats left out. What its prompt may mention at most is
- * `knownPromptMentions`.
+ * `promptMentionsByRow`.
  *
  * That code tells pictures apart by their address. One that has none yet, made
  * by the run or added before it, goes by the output it comes from: wired twice,
@@ -21,7 +21,7 @@
  */
 import { isFanOutUrlItem, referenceModalityForHandle } from "@nodaro/shared/workflow"
 import { ENTITY_IMAGE_HANDLE_TYPES } from "@nodaro/shared/entities"
-import { drawnSourceId, knownPromptMentions, mostPicturesSent, promptWiresLeftOut, type FanOutGraphEdge, type RunCounter, type VideoRuns } from "@nodaro/render-rules"
+import { drawnSourceId, mostPicturesSent, promptMentionsByRow, promptWiresLeftOut, type FanOutGraphEdge, type PromptWalks, type RunCounter, type VideoRuns } from "@nodaro/render-rules"
 import { isSourceNode, runsInALevel } from "../../services/workflow-engine/execution-graph.js"
 import { heldOutputOf } from "../../services/workflow-engine/output-extractor.js"
 import { seededFromSavedData } from "../../services/workflow-engine/saved-data.js"
@@ -41,6 +41,8 @@ interface PricedRun extends StillToCome {
   readonly videoRunsIn: (nodes: ReadonlyArray<EstimateNode>, edges: ReadonlyArray<EstimateEdge>) => (nodeId: string | undefined) => VideoRuns | undefined
   /** What a wire gives a run on a row, how many items it gives one run, and how many runs it makes by itself (`RunCounter`). */
   readonly wires: Pick<RunCounter, "valueOnWire" | "itemsOnWire" | "runsOnWire">
+  /** How far this estimate still reads the prompts of its runs. */
+  readonly walks: PromptWalks
 }
 
 const sourcesOf = (wires: readonly VideoWire[]): SimpleNode[] => [...new Set(wires.map(({ source }) => source))]
@@ -219,6 +221,7 @@ function picturesSent(video: SimpleNode, graph: RunGraph, run: PricedRun): Pictu
 
   const addedBy = addedPictures(video, wires)
   const known = knownVideoRuns(video, graph, addedBy)
+  const saidOn: (row: number | undefined) => readonly string[] | undefined = views.length > 0 ? promptMentionsByRow(video, graph.nodes, graph.drawn, run.wires.valueOnWire, run.walks) : () => [""]
   let broughtTo: ReturnType<typeof wiredPictures> | undefined
   let mentionsLength = 0
   let picturesRead = 0
@@ -230,8 +233,8 @@ function picturesSent(video: SimpleNode, graph: RunGraph, run: PricedRun): Pictu
     picturesRead += most
     broughtTo ??= wiredPictures(video, wires, graph, run)
     const { references, ...frames } = broughtTo(row)
-    const { valueOnWire } = run.wires
-    const said = views.length > 0 ? knownPromptMentions(video, graph.nodes, graph.drawn, row === undefined ? undefined : (wire) => valueOnWire(wire, row)) : [""]
+    const said = saidOn(row)
+    if (!said) return atMost
     mentionsLength += said.reduce((sum, { length }) => sum + length, 0)
     const { references: sent } = mostPicturesSent(said.length > PROMPTS_COUNTED_AT_MOST ? [said.join("\n")] : said, views, addedBy)(withoutFrames(references), false)
     return { ...frames, pictures: sent?.length ?? 0 }

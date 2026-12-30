@@ -99,6 +99,7 @@ import { executeNode } from "../../../services/workflow-engine/node-executor.js"
 import { heldOutputOf } from "../../../services/workflow-engine/output-extractor.js"
 import { seededFromSavedData } from "../../../services/workflow-engine/saved-data.js"
 import type { NodeExecutionState, OrchestratorContext, SimpleEdge, SimpleNode } from "../../../services/workflow-engine/types.js"
+import review from "../../../services/workflow-engine/__tests__/fixtures/edit-plan-review.json"
 import { resolveFanOutIterationInputs } from "../../../workers/fan-out-inputs.js"
 import { CreditsService, getModelCreditCostFromDB, type EstimateEdge, type EstimateNode } from "../credits.js"
 
@@ -202,6 +203,72 @@ describe("a node that lists run is shown at the sum of what its runs hold", () =
     const [withOne, without] = [await shownFor([upload("U", A), grok], [wire("U.image", `${RUN}.startFrame`)]), await shownFor([grok], [])]
     expect(without).toBeGreaterThan(withOne)
     expect(await shownFor([pictures, grok], [row, start])).toBe(2 * withOne + 2 * without)
+  })
+
+  const lengths = table("L", { D: ["text", ["5", "10", "15"]], M: ["text", ["grok-i2v", "wan-2.7", "minimax-h3"]] })
+  const seedance = clip({ provider: "seedance-2-5", resolution: "720p", duration: 5 })
+  const ITEM_3 = { outputMode: "item", itemIndex: "3" }
+  const onDuration = `${RUN}.field-duration`
+  const wrote = (says: string) => node("writer", "llm-chat", { generatedText: says, generatedResults: [{ text: says }] })
+  it.each<readonly [string, Nodes, Wires, runs: number]>([
+    ["Item 3 of a List", [lengths, seedance], [wire("L.D", onDuration, ITEM_3)], 1],
+    ["a List of one row", [table("L", { D: ["text", ["15"]] }), seedance], [wire("L.D", onDuration)], 1],
+    ["a List of one row that a mapping alone names", [table("L", { D: ["text", ["15"]] }), clip({ provider: "seedance-2-5", resolution: "720p", duration: 5, fieldMappings: { duration: { sourceNodeId: "L", sourceHandle: "D" } } })], [], 1],
+    ["Item 3 of a List, beside a list that makes the runs", [lengths, WORDS, seedance], [words, wire("L.D", onDuration, ITEM_3)], 3],
+    ["what a List shows, beside a list that makes the runs", [lengths, WORDS, seedance], [words, wire("L.D", onDuration, "last")], 3],
+    ["what a Generate Text wrote", [wrote("15"), seedance], [wire("writer.text", onDuration)], 1],
+    ["what a Generate Text wrote, beside a list that makes the runs", [wrote("15"), WORDS, seedance], [words, wire("writer.text", onDuration)], 3],
+    ["what stands in a Text", [node("says", "text-prompt", { text: "15" }), seedance], [wire("says.prompt", onDuration)], 1],
+  ])("a length from %s is the length that is priced", async (_name, nodes, wires, runs) => {
+    const held = await heldBy(nodes, wires)
+    const atFifteen = await shownFor([clip({ provider: "seedance-2-5", resolution: "720p", duration: 15 })], [])
+    expect(atFifteen).toBeGreaterThan(await shownFor([seedance], []))
+    expect(held).toEqual(Array.from({ length: runs }, () => atFifteen))
+    expect(await shownFor(nodes, wires)).toBe(runs * atFifteen)
+  })
+
+  it("a model on Item 3 of a List is the model that is priced", async () => {
+    const [nodes, wires] = [[lengths, clip({ provider: "grok-i2v" })], [wire("L.M", `${RUN}.field-provider`, ITEM_3)]] as const
+    const held = await heldBy(nodes, wires)
+    expect(ids).toEqual([expect.stringMatching(/^minimax-h3/)])
+    expect(await shownFor(nodes, wires)).toBe(sumOf(held))
+  })
+
+  it("a length that a Generate Text of the same run is still to write counts as the longest there is", async () => {
+    const nodes = [node("writer", "llm-chat", { userInput: "how long?" }), seedance]
+    const wires = [wire("writer.text", onDuration)]
+    const both = await CreditsService.estimateWorkflowCredits(nodes as EstimateNode[], wires as unknown as EstimateEdge[], { runNodeIds: new Set(["writer", RUN]) })
+    const longest = await shownFor([clip({ provider: "seedance-2-5", resolution: "720p", duration: 15 })], [])
+    expect(both).toBeGreaterThanOrEqual(longest)
+  })
+
+  it("runs past those told apart, which name a model that is dearer with a picture, are shown at no less than they hold", async () => {
+    const cheap = ["nano-banana", "nano-banana-2"].flatMap((model) => ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "4:5", "5:4", "21:9", "1:4", "4:1", "1:8", "8:1", "auto", "2:1"].map((ratio) => [model, ratio] as const)).slice(0, 31)
+    const rows = [["nano-banana", "1:1", ""], ...cheap.map((one) => [...one, A]), ...Array.from({ length: 100 }, () => ["flux-2-max", "1:1", A])] as ReadonlyArray<readonly [string, string, string]>
+    const list = table("L", { W: ["text", rows.map((_, row) => `fox ${row}`)], M: ["text", rows.map(([model]) => model)], R: ["text", rows.map(([, ratio]) => ratio)], P: ["image-url", rows.map(([, , picture]) => picture)] })
+    const nodes = [list, node(RUN, "generate-image", { prompt: "a fox", provider: "nano-banana", resolution: "2 MP" })]
+    const wires = [row, wire("L.M", `${RUN}.field-provider`), wire("L.R", `${RUN}.field-aspectRatio`), wire("L.P", `${RUN}.references`)]
+    const held = await heldBy(nodes, wires)
+    expect(ids[131]).toMatch(/^flux-2-max/)
+    expect(await shownFor(nodes, wires), `${held.slice(-1)} (${ids.slice(-1)})`).toBeGreaterThanOrEqual(sumOf(held))
+  }, scaledTimeout(30_000))
+
+  it("the clips a reviewer dropped from a plan are neither run nor priced", async () => {
+    const { data } = review.cases.twoKept.plan
+    const cut = async (clips: readonly { readonly keep: boolean }[]) => {
+      const nodes = [node("plan", "edit-plan", { ...data, editedEdl: { ...data.editedEdl, clips } }), node(RUN, "apply-edl", {})]
+      const wires = [wire("plan.edl", `${RUN}.edl`)]
+      return { held: await heldBy(nodes, wires), shown: await shownFor(nodes, wires) }
+    }
+    const kept = (...rows: readonly number[]) => [0, 1, 2, 3].map((row) => ({ keep: rows.includes(row) }))
+    // Clips of 59, 58, 91 and 60 seconds: the third is the only one of two started minutes.
+    const [short, withLong] = [await cut(kept(0, 3)), await cut(kept(2, 3))]
+    expect(short.held).toHaveLength(2)
+    expect(short.shown).toBe(sumOf(short.held))
+    expect(withLong.held).toHaveLength(2)
+    expect(sumOf(withLong.held)).toBeGreaterThan(sumOf(short.held))
+    // Two clips of one plan are shown at the length of the longer one.
+    expect(withLong.shown).toBeGreaterThanOrEqual(sumOf(withLong.held))
   })
 
   /** Priced by the length of a wired file, which these estimates do not open: they take the longest there may be. */

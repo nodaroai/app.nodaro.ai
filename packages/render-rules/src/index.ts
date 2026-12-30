@@ -1064,7 +1064,7 @@ export { savedScenes, scenePicture, scenePicturesOnWire, scenesOnWire, scriptSce
 // The runs of a node, as both engines make them of the graph: how often its lists run it, what each gets, and what a Generate Video starts from.
 export { pickedFrames, type RestOfRuns, type RunGroup } from "./run-groups"
 // What those runs cost together: every estimate adds a node's groups up here.
-export { creditsOfRuns, pricesOfRuns, SETTINGS_TRIED_AT_MOST, shapesOf } from "./group-prices"
+export { creditsOfRuns, pricesOfRuns, SETTINGS_TRIED_AT_MOST, shapesOf, triesOfOneEstimate, type SettingsTries } from "./group-prices"
 export type { NodeRuns } from "./node-run-lists"
 export type { RunCounter } from "./run-counter"
 export { withSettingsWired } from "./wired-settings"
@@ -1476,7 +1476,7 @@ export type { WiredImageGraph } from "./wired-entity-pictures"
 export { ENTITY_PICTURE_TYPES, outputMedium } from "./output-medium"
 // What the prompt of an image or a video may mention, read off its graph before the run.
 export { oncePerGraph, wiresInto, withoutWires } from "./graph-index"
-export { bringsWords, knownPromptMentions, mentionsIn, type ValueInRun } from "./known-prompt-mentions"
+export { bringsWords, knownPromptMentions, mentionsIn, promptMentionsByRow, walksOfOneEstimate, type PromptWalks, type ValueInRun } from "./known-prompt-mentions"
 export { mostPicturesSent, withAddedPictures } from "./video-run-pictures"
 export type { CharacterView, RunPictures } from "./video-run-pictures"
 // The pictures of a Location: which variant stands for it and which reference photos a run sends.

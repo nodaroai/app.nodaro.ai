@@ -43,7 +43,7 @@ import { bypassTeleports, isTeleportNodeType, teleportOrigins, type TeleportOrig
 import type { UseCaseChain } from "./use-case-expand"
 import { usecaseResultIsText } from "./use-case-registry"
 import { CUTS_CLIPS, hasText, isCapped, isItemsPip, isMadeRows, isOpen, MADE_WORDS, modeOf, picked, pricedAtLeast, pricedCount, readable, rowCount, runsEachItem, valueAt, valueCount, withoutBlanks, type MadeRows, type Rows } from "./video-start-rows"
-import { namesOneValue, type OutputList } from "./wire-reading"
+import { isOneText, namesOneValue, type OutputList } from "./wire-reading"
 import { withSettingsWired } from "./wired-settings"
 
 /** A graph node as this rule reads it: a Group's members name it in `parentId`, the steps an estimate reads a use-case node as name that one in `partOf`. */
@@ -588,16 +588,18 @@ export function startGraphOf(
   /** What a wire brings a List's column: the rows of the list its source holds (`columnRows`), or its one value, split by the column's delimiter where the wire does not name that one. */
   const broughtBy = (wire: FanOutGraphEdge, columns: readonly ListColumn[] | undefined): Rows | undefined => {
     const output = outputOf(wire.source, wire.sourceHandle)
-    const taken = rowsIntoColumn({ wire, list: output.list() })
+    const list = output.list()
+    const single = list && !isMadeRows(list.rows) && isOneText({ ...list, rows: list.rows }, nodeOf(wire.source) ?? {}, wire.sourceHandle) ? list.rows[0] : undefined
+    const taken = single === undefined ? rowsIntoColumn({ wire, list }) : "shown"
     if (taken === "none") return undefined
     if (taken !== "shown") {
       // The pick keeps none of the fewest items there can be, and some of more.
       return rowCount(taken) === 0 && isOpen(taken) ? pricedAtLeast(oneAtLeast(valueAt(output.list()!.rows, 0) ?? MADE_WORDS), pricedCount(taken)) : taken
     }
-    const one = output.one()
+    const one = single ?? output.one()
     if (!hasText(one)) return undefined
     if (namesOneValue(pickOf(wire))) return [one]
-    if (splitsWritten(columns, output.written())) return oneAtLeast(MADE_WORDS)
+    if (splitsWritten(columns, single === MADE_WORDS ? "words" : output.written())) return oneAtLeast(MADE_WORDS)
     const parts = picked(splitByLoopDelimiter(one, columns), wire)
     return rowCount(parts) > 0 ? parts : undefined
   }

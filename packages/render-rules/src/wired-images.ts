@@ -23,7 +23,7 @@ import { countImageInputEdges, manualReferenceImages, parseGroupHandle, referenc
 import type { EstimateGraphNode } from "./apply-edl-estimate"
 import type { FanOutGraphEdge } from "./clip-fan-out"
 import { drivingLinkMedium } from "./driving-item"
-import { nodesOf, oncePerGraph, wiresInto } from "./graph-index"
+import { nodesOf, oncePerGraph, teleportOriginsOf, wiresInto } from "./graph-index"
 import { mentionsRead } from "./known-prompt-mentions"
 import { outputMedium } from "./output-medium"
 import { promptWiresLeftOut } from "./prompt-wires"
@@ -31,7 +31,6 @@ import { savedListRows } from "./saved-string-list"
 import { savedScenes, scenePicturesOnWire } from "./script-scenes"
 import { namesTooManyToWrite, selectedItemCount } from "./selected-count"
 import { UNIT_LIST_OUTPUTS } from "./unit-list-outputs.generated"
-import { teleportOrigins } from "./teleport-bypass"
 import { hasText, readable, runsEachItem } from "./video-start-rows"
 import { LISTS_WORDS } from "./wire-landing"
 import { entityPicturesOf, type WiredImageGraph } from "./wired-entity-pictures"
@@ -202,15 +201,10 @@ interface HandedBy {
   readonly source: EstimateGraphNode
   readonly pip: string | null | undefined
 }
-const behindPairs = oncePerGraph((_nodes: readonly unknown[]) => new WeakMap<object, ReturnType<typeof teleportOrigins>>())
 /** What a wire hands on: behind a Teleport that is left out of the run, which its graph still names, the output that enters the pair. */
 function handedBy(wire: FanOutGraphEdge, { nodes, edges }: WiredImageGraph): HandedBy | undefined {
-  const nodeOf = nodesOf(nodes)
-  const byEdges = behindPairs(nodes)
-  const originOf = byEdges.get(edges) ?? teleportOrigins((id) => nodeOf(id)?.type, edges)
-  byEdges.set(edges, originOf)
-  const origin = originOf(wire.source)
-  const source = nodeOf(origin?.nodeId ?? wire.source)
+  const origin = teleportOriginsOf(nodes, edges)(wire.source)
+  const source = nodesOf(nodes)(origin?.nodeId ?? wire.source)
   return source && { source, pip: origin ? origin.sourceHandle : wire.sourceHandle }
 }
 
@@ -266,8 +260,24 @@ const runsOnPictures = (wire: FanOutGraphEdge, { source, pip }: HandedBy, graph:
 /** What a wire the prompt leaves out still brings: the item of a list that runs the node, as its picture. */
 const itemOf = (wire: FanOutGraphEdge, by: HandedBy, graph: WiredImageGraph): Brought => (runsOnPictures(wire, by, graph) ? MAIN : NOTHING)
 
-/** The pictures behind the text steps wired to a node: what a Generate Image sends when it has none of its own. */
-function picturesBehindTexts(node: EstimateGraphNode, { nodes, edges, rerunIds }: WiredImageGraph): number {
+interface CountedBehind {
+  readonly nodes: WiredImageGraph["nodes"]
+  readonly rerunIds: WiredImageGraph["rerunIds"]
+  readonly pictures: number
+}
+const countedBehind = oncePerGraph((_edges: readonly FanOutGraphEdge[]) => new Map<string, CountedBehind>())
+/** The pictures behind the text steps wired to a node: what a Generate Image sends when it has none of its own. Counted once for the many settings a run of it may be priced at. */
+function picturesBehindTexts(node: EstimateGraphNode, graph: WiredImageGraph): number {
+  const { nodes, edges, rerunIds } = graph
+  const counted = countedBehind(edges)
+  const known = counted.get(node.id)
+  if (known && known.nodes === nodes && known.rerunIds === rerunIds) return known.pictures
+  const pictures = countBehindTexts(node, graph)
+  counted.set(node.id, { nodes, rerunIds, pictures })
+  return pictures
+}
+
+function countBehindTexts(node: EstimateGraphNode, { nodes, edges, rerunIds }: WiredImageGraph): number {
   const nodeOf = nodesOf(nodes)
   const into = wiresInto(edges)
   const wires: FanOutGraphEdge[] = []
@@ -397,8 +407,10 @@ export function picturesByRow(node: EstimateGraphNode, graph: WiredImageGraph, v
     const read = mentionsRead(graph.nodes, value, counted.size >= PROMPTS_COUNTED_AT_MOST ? 0 : SCANNED_AT_MOST - scanned)
     if (!read) return undefined
     scanned += read.scanned
-    const place = saying.get(read.mentions) ?? saying.size
-    saying.set(read.mentions, place)
+    // A text that names another node may mention what that one does.
+    const said = [read.mentions, ...read.names].join("\n")
+    const place = saying.get(said) ?? saying.size
+    saying.set(said, place)
     return String(place)
   }
   const alike = (row: number | undefined): string => {
