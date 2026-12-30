@@ -162,3 +162,9 @@ export function placePicturesSent({ data, slug, typed, handedOn }: WiredPlace, p
   const sent = mentioned.length > 0 ? mentioned : [standsForIt, ...placePhotos(data).map(({ url }) => url)]
   return handedOn && handedOn !== standsForIt ? [...sent, handedOn] : sent
 }
+
+/** The pictures a run may send of a place, whatever its prompt mentions. */
+export function mostPlacePictures(place: WiredPlace): string[] {
+  const variants = variantsOf(place.data, LOCATION_VARIANT_BUCKETS).map(({ url }) => url)
+  return [...placePicturesSent(place, "", false), ...(hasText(place.data.sourceImageUrl) ? variants : [])]
+}

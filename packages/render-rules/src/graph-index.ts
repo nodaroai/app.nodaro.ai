@@ -22,6 +22,21 @@ const NO_WIRES: readonly FanOutGraphEdge[] = []
 
 /** Of two nodes with one id, the first is meant. */
 const byId = oncePerGraph((nodes: readonly EstimateGraphNode[]): ReadonlyMap<string, EstimateGraphNode> => new Map(nodes.map((node) => [node.id, node] as const).reverse()))
+/** The nodes that stand in a Group, by the Group's id. */
+const byGroup = oncePerGraph((nodes: readonly EstimateGraphNode[]): ReadonlyMap<string, readonly string[]> => {
+  const members = new Map<string, string[]>()
+  for (const { id, parentId } of nodes as ReadonlyArray<EstimateGraphNode & { readonly parentId?: unknown }>) {
+    if (typeof parentId !== "string") continue
+    const into = members.get(parentId)
+    if (into) into.push(id)
+    else members.set(parentId, [id])
+  }
+  return members
+})
+const NO_MEMBERS: readonly string[] = []
+/** The ids of the nodes in a Group, in the graph's order. */
+export const membersOf = (nodes: readonly EstimateGraphNode[]) => (id: string): readonly string[] => byGroup(nodes).get(id) ?? NO_MEMBERS
+
 type WiresByTarget = Pick<ReadonlyMap<string, readonly FanOutGraphEdge[]>, "get">
 /** Graphs that lack some wires into one node: read as the graph they were made of, but for that node. */
 const shortened = new WeakMap<readonly FanOutGraphEdge[], () => WiresByTarget>()

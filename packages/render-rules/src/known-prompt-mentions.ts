@@ -19,7 +19,7 @@ import { readPromptAffixes } from "@nodaro/shared/nodes"
 import { extractReferencedLabels, fanOutTextFeedsPrompt, isFanOutUrlItem, liveRowColumn, referenceModalityForHandle, type SelectorFields } from "@nodaro/shared/workflow"
 import type { EstimateGraphNode } from "./apply-edl-estimate"
 import type { FanOutGraphEdge } from "./clip-fan-out"
-import { nodesOf, oncePerGraph, wiresInto } from "./graph-index"
+import { membersOf, nodesOf, oncePerGraph, wiresInto } from "./graph-index"
 import { outputMedium } from "./output-medium"
 import { placedByName, promptNameOf, promptWiresLeftOut } from "./prompt-wires"
 import { savedListRows } from "./saved-string-list"
@@ -149,14 +149,29 @@ export function bringsWords({ type: made, data }: Pick<EstimateGraphNode, "type"
 /** The inputs where words are not the prompt: the negative one, and those that take a picture, a clip or a sound. */
 const bringsNoPrompt = (input: string | null | undefined): boolean => input === "negative" || input === "image" || referenceModalityForHandle(input) !== null
 
+/** The most nodes, wires and names that are read for the prompts of one estimate's nodes, all their rows together. */
+const WALKED_AT_MOST = 3_000_000
+/** What is left of them to one estimate. */
+export interface PromptWalks {
+  left: number
+}
+export const walksOfOneEstimate = (): PromptWalks => ({ left: WALKED_AT_MOST })
+/** As many characters cost as much to go through as one wire. */
+const CHARACTERS_A_STEP = 256
+/** And as many that are put together to a prompt. */
+const WRITTEN_A_STEP = 32
+const stepsIn = ({ length }: string): number => Math.floor(length / CHARACTERS_A_STEP)
+
 /** The nodes a run of `node` can name in its prompt, by their name: all that lead to it, by any wire. */
-function ancestorsByName(node: EstimateGraphNode, nodes: readonly EstimateGraphNode[], edges: readonly FanOutGraphEdge[]): ReadonlyMap<string, readonly string[]> {
+function ancestorsByName(node: EstimateGraphNode, nodes: readonly EstimateGraphNode[], edges: readonly FanOutGraphEdge[], walks: PromptWalks): ReadonlyMap<string, readonly string[]> {
   const nodeOf = nodesOf(nodes)
   const into = wiresInto(edges)
   const byName = new Map<string, string[]>()
   const met = new Set([node.id])
   // The set grows while it is walked.
   for (const id of met) {
+    walks.left -= 1 + into(id).length
+    if (walks.left < 0) break
     const source = id === node.id ? undefined : nodeOf(id)
     const name = source ? promptNameOf(source) : ""
     const ofName = byName.get(name)
@@ -168,31 +183,52 @@ function ancestorsByName(node: EstimateGraphNode, nodes: readonly EstimateGraphN
 }
 
 /** Each prompt once. A run never sends more pictures than for all its node may mention in one prompt, or for none. */
-function promptsOf(groups: readonly Prompts[]): string[] {
+function promptsOf(groups: readonly Prompts[], spend: (steps: number) => unknown): string[] {
   const everything = () => ["", joined(groups.flatMap(({ always, columns }) => [...always, ...columns.map(({ all }) => all.mentions)]))]
   const made = new Set<string>()
   let length = 0
+  const finish = (prompts: string[]) => {
+    spend(length / WRITTEN_A_STEP)
+    return prompts
+  }
   for (const { always, columns } of groups) {
     const longest = columns.reduce((most, { rows }) => Math.max(most, rows.length), 1)
     const said = new Set<string>()
     for (let row = 0; row < longest; row++) {
       const cells = columns.map(({ rows }) => rows[row % rows.length] ?? "")
       length += cells.reduce((sum, cell) => sum + cell.length, 1 + cells.length)
-      if (length > MADE_AT_MOST) return everything()
+      if (length > MADE_AT_MOST) return finish(everything())
       said.add(joined(cells))
     }
     const alwaysLength = always.reduce((sum, text) => sum + text.length, 1)
     for (const rows of said) {
       length += alwaysLength + rows.length
-      if (length > MADE_AT_MOST) return everything()
+      if (length > MADE_AT_MOST) return finish(everything())
       made.add(joined([...always, rows]))
     }
   }
-  return [...made]
+  return finish([...made])
 }
 
 /** `inRun`: of the run on one row only, by what its wires give it. */
-export function knownPromptMentions(node: EstimateGraphNode, nodes: readonly EstimateGraphNode[], edges: readonly FanOutGraphEdge[], inRun?: ValueInRun): string[] {
+export const knownPromptMentions = (node: EstimateGraphNode, nodes: readonly EstimateGraphNode[], edges: readonly FanOutGraphEdge[], inRun?: ValueInRun): string[] =>
+  promptMentionsWithin(node, nodes, edges, inRun, { left: Infinity }) ?? []
+
+/** `knownPromptMentions` for a graph of any size: undefined once more was read than `walks` has left, for a run that may then mention anything. */
+export function promptMentionsWithin(
+  node: EstimateGraphNode,
+  nodes: readonly EstimateGraphNode[],
+  edges: readonly FanOutGraphEdge[],
+  inRun: ValueInRun | undefined,
+  walks: PromptWalks,
+): string[] | undefined {
+  /** Each step is counted before it is taken, whatever leads to it. */
+  const spend = (steps: number): boolean => {
+    walks.left -= steps
+    return walks.left >= 0
+  }
+  if (!spend(1 + wiresInto(edges)(node.id).length)) return undefined
+  const membersIn = membersOf(nodes)
   const nodeOf = nodesOf(nodes)
   const into = wiresInto(edges)
   const graph = readerOf(nodes)
@@ -210,7 +246,7 @@ export function knownPromptMentions(node: EstimateGraphNode, nodes: readonly Est
   }
   let byName: ReadonlyMap<string, readonly string[]> | undefined
   const named = (name: string): readonly string[] => {
-    byName ??= ancestorsByName(node, nodes, edges)
+    byName ??= ancestorsByName(node, nodes, edges, walks)
     // The browser tells two nodes of one name apart as `Story` and `Story (2)`.
     return [name, name.replace(/ \(\d+\)$/, "")].flatMap((one) => byName?.get(one) ?? [])
   }
@@ -220,30 +256,35 @@ export function knownPromptMentions(node: EstimateGraphNode, nodes: readonly Est
     const always: string[] = []
     const columns: Column[] = []
     // The list grows while it is walked.
-    const toRead: Pip[] = [...wires]
+    const toRead: Pip[] = []
+    const add = (pips: readonly Pip[]) => { if (spend(pips.length)) for (const pip of pips) toRead.push(pip) }
+    add(wires)
     const names = new Set<string>()
     const follow = (texts: Said) => {
       if (!behind) return
       for (const name of texts.names) {
         if (names.has(name)) continue
         names.add(name)
-        for (const source of named(name)) toRead.push({ source, data: { outputMode: "all" } })
+        // Two spellings of one name lead to the same nodes, and each is looked up.
+        add(spend(1) ? named(name).map((source) => ({ source, data: { outputMode: "all" } })) : [])
       }
     }
-    const say = (text: Said) => { always.push(text.mentions); follow(text) }
-    const sayRows = (column: Column) => { columns.push(column); follow(column.all) }
+    const say = (text: Said) => { spend(1 + text.names.length + stepsIn(text.mentions)); always.push(text.mentions); follow(text) }
+    const sayRows = (column: Column) => { spend(1 + column.all.names.length + stepsIn(column.all.mentions)); columns.push(column); follow(column.all) }
     own.forEach(say)
 
     let isKnown = false
     const met = new Set<string>()
     const metRows = new Set<string>()
     for (const wire of toRead) {
+      if (walks.left < 0) break
       const { source: id, sourceHandle, data } = wire
       const source = nodeOf(id)
       if (!source || !bringsWords(source, sourceHandle)) continue
       const isWhole = (data as { readonly outputMode?: unknown } | null | undefined)?.outputMode === "all"
       const column = isWhole ? graph.column(source, wire) : columnOn(source, wire)
       const pip = `${id} ${sourceHandle ?? ""} ${JSON.stringify(data ?? {})}`
+      spend(stepsIn(pip))
       if (column && !metRows.has(pip)) (isWhole ? say(column.all) : sayRows(column))
       metRows.add(pip)
       isKnown ||= column !== undefined
@@ -254,8 +295,8 @@ export function knownPromptMentions(node: EstimateGraphNode, nodes: readonly Est
       const written = handsOn ? [] : said(text, combinedText, generatedText)
       written.forEach(say)
       isKnown ||= written.length > 0
-      if (source.type === "group") for (const member of nodes) if ((member as { readonly parentId?: unknown }).parentId === id) toRead.push({ source: member.id })
-      if (handsOn || behind) for (const wire of into(id)) toRead.push(wire)
+      if (source.type === "group") add(membersIn(id).map((source) => ({ source })))
+      if (handsOn || behind) add(into(id))
     }
     return { always, columns, isKnown }
   }
@@ -290,6 +331,7 @@ export function knownPromptMentions(node: EstimateGraphNode, nodes: readonly Est
   })
   const edits = node.type === "modify-image"
   const draws = node.type === "generate-image"
+  const runners = wired.filter(runsNode)
   const words = wires.filter(({ wire, source }) => bringsWords(source, wire.sourceHandle))
   const brought = words.map(({ wire, source, isLeftOut }): { readonly prompts: readonly Prompts[]; readonly replaces: boolean; readonly isKnown: boolean; readonly isItem: boolean } => {
     const prompts = bothWays(affixes, [wire])
@@ -297,7 +339,7 @@ export function knownPromptMentions(node: EstimateGraphNode, nodes: readonly Est
     const { filled } = graph.column(source, wire) ?? { filled: Infinity }
     const own = columnOn(source, wire)
     // A row with a blank cell runs with what is typed, where another list has it run.
-    const isInEachRun = !own || own.filled >= own.rows.length || !wired.some((other) => other !== wire && runsNode(other))
+    const isInEachRun = !own || own.filled >= own.rows.length || !runners.some((other) => other !== wire)
     // A Modify Image reads a wired text in place of its own, a Generate Image only an item of a list it runs on.
     const isItem = (runsNode(wire) || isScenes(wire)) && filled > 1
     return { prompts: edits || (draws && isItem) ? prompts : [], replaces: !isLeftOut && !bringsNoPrompt(wire.targetHandle) && isInEachRun, isKnown: true, isItem: isItem && runsNode(wire) }
@@ -314,30 +356,8 @@ export function knownPromptMentions(node: EstimateGraphNode, nodes: readonly Est
   const [told, ...further] = brought.filter(({ isKnown }) => isKnown)
   const isItsPrompt = inRun !== undefined && draws && filling.length === 0 && further.length === 0 && told?.isItem === true && told.replaces
   const together = isItsPrompt || (edits && brought.some(({ replaces }) => replaces)) ? [] : standing.flatMap((texts) => beside.flatMap((wiredTo) => bothWays(texts, [...wiredTo, ...filling])))
-  return promptsOf([...brought.flatMap(({ prompts }) => prompts), ...together])
-}
-
-/** The most nodes and wires that are walked for the prompts of one estimate's nodes, all their rows together. */
-const WALKED_AT_MOST = 3_000_000
-/** What is left of them to one estimate. */
-export interface PromptWalks {
-  left: number
-}
-export const walksOfOneEstimate = (): PromptWalks => ({ left: WALKED_AT_MOST })
-
-/** How many nodes and wires `knownPromptMentions` goes through for one run of a node. */
-function walkOf(node: EstimateGraphNode, nodes: readonly EstimateGraphNode[], edges: readonly FanOutGraphEdge[]): number {
-  const [nodeOf, into] = [nodesOf(nodes), wiresInto(edges)]
-  const met = new Set([node.id])
-  let steps = 0
-  // The set grows while it is walked. The members of a Group are looked for among all nodes, and each may lead further.
-  for (const id of met) {
-    const wires = into(id)
-    steps += 1 + wires.length + (nodeOf(id)?.type === "group" ? 2 * nodes.length + edges.length : 0)
-    for (const { source } of wires) met.add(source)
-  }
-  // Each wire is read by itself and with the rest, with what stands behind it and without.
-  return steps * 2 * (into(node.id).length + 1)
+  if (walks.left < 0) return undefined
+  return promptsOf([...brought.flatMap(({ prompts }) => prompts), ...together], spend)
 }
 
 /**
@@ -353,13 +373,7 @@ export function promptMentionsByRow(
 ): (row: number | undefined) => readonly string[] | undefined {
   const { said } = readerOf(nodes)
   const saying = (value: string | undefined): unknown => (value === undefined ? null : hasText(value) ? said(value) : "")
-  let walk: number | undefined
-  const read = (inRun?: ValueInRun): readonly string[] | undefined => {
-    walk ??= walkOf(node, nodes, edges)
-    if (walks.left < walk) return undefined
-    walks.left -= walk
-    return knownPromptMentions(node, nodes, edges, inRun)
-  }
+  const read = (inRun?: ValueInRun) => promptMentionsWithin(node, nodes, edges, inRun, walks)
   // What a prompt mentions follows from what the wires that were asked about say.
   const asked = new Set<FanOutGraphEdge>()
   const bySaid = new Map<string, readonly string[]>()

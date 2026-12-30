@@ -4,7 +4,7 @@ import { isMissingFunctionError } from "../../lib/postgrest-errors.js"
 import { retryCreditTransaction } from "./credit-transaction-retry.js"
 import { BALANCE_FIGURE_COLUMNS, balanceFiguresOf } from "./balance-figures.js"
 import { pluginServicesLoaded } from "../../lib/private-plugins/services-registry.js"
-import { routableExtendSource, routedEstimateRun } from "./routed-estimate-inputs.js"
+import { routableExtendSource, routedEstimateRun, routedPriceOfAllItems } from "./routed-estimate-inputs.js"
 import { routedWorkflowVideoAddonBase } from "../../lib/loop-trim-addon.js"
 import {
   usdToCredits,
@@ -7677,7 +7677,7 @@ function pricedRuns(
 ): readonly PricedRuns[] {
   const { id } = node
   const startingFrom = (from: VideoRunStart | undefined): RunWireReaders["videoRuns"] => (asked) => (asked === id && from ? { ...wires.videoRuns(id)!, start: from } : wires.videoRuns(asked))
-  const pictures = id === undefined || !edges ? undefined : picturesByRow({ ...node, id }, imageGraphOf(id, nodes, edges, rerunIds, wires.itemsOnWire), wires.valueOnWire)
+  const pictures = id === undefined || !edges ? undefined : picturesByRow({ ...node, id }, { ...imageGraphOf(id, nodes, edges, rerunIds, wires.itemsOnWire), walks: wires.walks }, wires.valueOnWire)
   const sent = id === undefined || !edges || pictures ? undefined : h3PicturesOf(node, nodes, edges, prices, wires, rerunIds)
   const groups = id === undefined || !edges ? [] : wires.groups(id, pictures?.alike ?? (sent && ((row) => JSON.stringify(sent.on(row)))))
   if (id === undefined || !edges || groups.length === 0) {
@@ -8009,7 +8009,7 @@ function fanInClipGroups(
  */
 function aiAvatarAudioSecOf(node: EstimateNode, nodes: ReadonlyArray<EstimateNode>, edges: ReadonlyArray<EstimateEdge> | undefined, measuredSec: MeasuredWireSecOf): number | undefined {
   if (!aiAvatarPlaysAudio(node.data)) return undefined
-  const source = aiAvatarAudioSourceId(node, nodes, edges, "server")
+  const source = aiAvatarAudioSourceId(node, nodes, edges)
   return source === undefined ? undefined : measuredSec(source, "ai-avatar")
 }
 
@@ -8034,9 +8034,11 @@ export function imageNodeGraphFacts(
   priced: EstimateNode = node,
   /** What a wire gives the one run that is asked about; unset for the run with the most pictures. */
   inRun?: ValueInRun,
+  /** What the estimate may still read of its nodes' prompts. */
+  walks?: PromptWalks,
 ): { imageRefsWired?: number; imageInputGraph?: ImageRunGraph; sourceImage?: SourceImageSize; firstSentImage?: SourceImageSize; masked?: boolean } {
   // An image node and its graph: its pictures (Kling Image 4.0: its input items) are counted as its run sends them.
-  const imageGraph = edges && node.id ? { ...imageGraphOf(node.id, nodes, edges, rerunIds, itemsOnWire), inRun } : undefined
+  const imageGraph = edges && node.id ? { ...imageGraphOf(node.id, nodes, edges, rerunIds, itemsOnWire), inRun, walks } : undefined
   return {
     // Counted as the estimate counts them (`wiredImageCount`): the pictures of a wired character, place, group or bundle as the run sends them.
     imageRefsWired: imageGraph && wiredImageCount({ id: imageGraph.nodeId, type: node.type, data: priced.data }, imageGraph),
@@ -8236,7 +8238,7 @@ function estimateNodeCredits(
   if (prices.routedNode && routedRun) {
     const routedId = getNodeModelIdentifier({ ...priced, data: { ...priced.data, provider: routedRun.run.provider } }, {})
     routedListed = prices.routes?.(routedId) === true
-    const routedPrice = prices.routedNode({ ...routedRun, priceId: routedId })
+    const routedPrice = routedPriceOfAllItems(prices.routedNode, { ...routedRun, priceId: routedId }, node, edges, wires.itemsOnWire)
     // Some of the requests the run may send are declined by a route that falls back (lib/route-choices.ts):
     // the most of the route's quote and the default price, each as admission would hold it.
     if (routedPrice?.kind === "route" && routedPrice.alsoDefault && prices.unrouted) {
@@ -8285,7 +8287,7 @@ function estimateNodeCredits(
     videoToVideoSec: node.type === "video-to-video" ? videoToVideoClipSecOf(node, edges, measuredFor("video-to-video")) : undefined,
     rowCredits: (id) => prices.base(id),
     pitchTempoSec: node.type === "pitch-tempo" ? pitchTempoInputSecOf(node, edges, measuredFor("pitch-tempo")) : undefined,
-    // AI Avatar in audio mode: the audio its run plays (`aiAvatarAudioSourceId`, the server's engine) by the measured walk, with its slack.
+    // AI Avatar in audio mode: the audio its run plays (`aiAvatarAudioSourceId`) by the measured walk, with its slack.
     aiAvatarAudioSec: node.type === "ai-avatar" ? aiAvatarAudioSecOf(priced, nodes, edges, wires.measuredSec) : undefined,
     // Lip Sync on a model priced by a length bucket: its audio wire as OmniHuman 2.0's is read (graphPricingUnits), an AAC recording at its decoded length.
     lipSyncAudioSec: node.type === "lip-sync"
@@ -8305,7 +8307,7 @@ function estimateNodeCredits(
     // Audio-to-video (LTX 2.5 Fast): its first audio wire, read as Lip Sync's audio wire is read.
     ...drivingAudioWireOf(priced, edges, (sourceId) => wires.measuredSec(sourceId, "lip-sync", LIP_SYNC_AUDIO_WIRE_READ_OPTIONS)),
     // An image node's pictures, as its run sends them: how many, their graph, the wired photo's size, the first one sent, a mask.
-    ...imageNodeGraphFacts(node, nodes, edges, wires.itemsOnWire, rerunIds, priced, wires.inRun),
+    ...imageNodeGraphFacts(node, nodes, edges, wires.itemsOnWire, rerunIds, priced, wires.inRun, wires.walks),
     // A node unit priced by the inputs it is sent: which of its inputs carry a wire.
     wiredInputs: edges && node.id ? wiredInputIdsOf(edges, node.id) : undefined,
     // Grok Extend: the clip its source made, when the source does not make a new one in this run (else its setting).
@@ -8604,7 +8606,7 @@ function lipSyncAudioWireSecOf(
   edges: ReadonlyArray<EstimateEdge> | undefined,
   wireSec: WireSecOf,
 ): number | undefined {
-  const source = lipSyncAudioSourceId(node, nodes, edges, "server")
+  const source = lipSyncAudioSourceId(node, nodes, edges)
   return source === undefined ? undefined : wireSec(source)
 }
 
@@ -9519,7 +9521,7 @@ export function graphPricingUnits(
     const wired = withWiredSettings(node, nodes, edges ?? [])
     const rate = lipSyncAudioRateOf(wired.data?.provider, wired.data?.resolution)
     if (rate) {
-      const source = lipSyncAudioSourceId(node, nodes, edges, "server")
+      const source = lipSyncAudioSourceId(node, nodes, edges)
       const sec = source === undefined ? undefined : measuredSec(source, "lip-sync", rate.centiseconds ? { ...LIP_SYNC_AUDIO_WIRE_READ_OPTIONS, decodedAudioLength: "aac-frames" } : LIP_SYNC_AUDIO_WIRE_READ_OPTIONS)
       return lipSyncRateQuoteSeconds(rate, sec, source !== undefined, node.data)
     }

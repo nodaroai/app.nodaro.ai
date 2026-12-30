@@ -305,7 +305,7 @@ export { nodeReferenceRun, AUTO_EDIT_MARGIN_SEC, CONFIGURED_DURATION_VIDEO_TYPES
 export { AUDIO_LENGTH_RULES, CLIP_REMAKING_KEPT_LENGTH_TYPES, DYNAMIC_VIDEO_OUTPUT_TYPES, LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC, PASS_THROUGH_VIDEO_TYPES, SLIDESHOW_MAX_IMAGES, VIDEO_LENGTH_RULES, VIDEO_LENGTH_UNBOUNDED_REASONS, knownOutputLength, lengthRuleOf, longestCatalogVideoSec, longestClipOfVideoModels, motionTransferCeilingSec, seedanceEditChargedLength, usecaseLength, wireKindOf, type OutputLengthContext, type MeasuredFileReading, type OutputLengthNode, type OutputLengthRule, type OutputWireInput, type OutputWireKind, type OutputWireLength } from "./video-output-length"
 export { ENGINE_SKIPPED_NODE_TYPES } from "./engine-skipped-types"
 export { combineTargetFps, combineVideosRunFields, GRACED_VIDEO_UTILITY_TYPES, UNREADABLE_CLIP_FPS, trimVideoBranches, trimVideoCutsFixedWindow, trimVideoRunFields, videoUtilityPricedClipSec, videoUtilityUnitsOf, videoUtilityUnitsOfRuns, type TrimVideoBranch, type VideoUtilityClipRun } from "./video-utility-units"
-export { lipSyncAudioSourceId, lipSyncRateQuoteSeconds, lipSyncRateQuotedAudioSec, type LipSyncRunEngine } from "./lip-sync-audio-source"
+export { lipSyncAudioSourceId, lipSyncRateQuoteSeconds, lipSyncRateQuotedAudioSec } from "./lip-sync-audio-source"
 export { AAC_FRAME_SAMPLES, AAC_LOWEST_SAMPLE_RATE_HZ, recordingDecodeOverhangSec } from "./recorded-audio-decode"
 export { EXACT_QUOTE_PLANNED_CLIP_SLACK_SEC, GENERATED_VOICE_NODE_TYPES, LENGTH_DECIDING_MAPPABLE_FIELDS, MASK_COMPOSITE_PLANNED_CLIP_SLACK_SEC, MEASURED_INPUT_PLANNED_CLIP_SLACK_SEC, MEASURED_INPUT_READING, VIDEO_OVERLAY_READING, RECORDING_SOURCE_TYPES, LIP_SYNC_AUDIO_WIRE_READ_OPTIONS, mappedLengthFields, NEMOTRON_WIRE_READ_OPTIONS, recordedTakeSec, VIDEO_OVERLAY_PLANNED_CLIP_SLACK_SEC, VIDEO_UTILITY_PLANNED_CLIP_SLACK_SEC, VIDEO_UTILITY_PRICE_GRACE_SEC, VIDEO_UTILITY_READING, measuredWireLengthSec, plannedVideoLengthSec, recordingLengthSec, type MeasuredInputStepType, type MeasuredWireKnownOnlyRead, type MeasuredWireLengthOptions, type MeasuredWirePlanningRead, type MeasuredWireReadOptions, type PlannedVideoLengthOptions, type VideoUtilityStepType } from "./measured-wire-length"
 // Every measuring step's allowances past a planned length, declared together (the overshoot guard holds them to the made clip's overshoot).
@@ -1476,7 +1476,7 @@ export type { WiredImageGraph } from "./wired-entity-pictures"
 export { ENTITY_PICTURE_TYPES, outputMedium } from "./output-medium"
 // What the prompt of an image or a video may mention, read off its graph before the run.
 export { oncePerGraph, wiresInto, withoutWires } from "./graph-index"
-export { bringsWords, knownPromptMentions, mentionsIn, promptMentionsByRow, walksOfOneEstimate, type PromptWalks, type ValueInRun } from "./known-prompt-mentions"
+export { bringsWords, knownPromptMentions, mentionsIn, promptMentionsByRow, promptMentionsWithin, walksOfOneEstimate, type PromptWalks, type ValueInRun } from "./known-prompt-mentions"
 export { mostPicturesSent, withAddedPictures } from "./video-run-pictures"
 export type { CharacterView, RunPictures } from "./video-run-pictures"
 // The pictures of a Location: which variant stands for it and which reference photos a run sends.

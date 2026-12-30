@@ -16,8 +16,8 @@ import {
 import type { EstimateGraphNode } from "./apply-edl-estimate"
 import type { FanOutGraphEdge } from "./clip-fan-out"
 import { nodesOf, wiresInto } from "./graph-index"
-import { knownPromptMentions, type ValueInRun } from "./known-prompt-mentions"
-import { placePicturesSent } from "./place-pictures"
+import { promptMentionsWithin, walksOfOneEstimate, type PromptWalks, type ValueInRun } from "./known-prompt-mentions"
+import { mostPlacePictures, placePicturesSent } from "./place-pictures"
 import { hasText } from "./video-start-rows"
 
 /** The graph around an image node. */
@@ -30,6 +30,8 @@ export interface WiredImageGraph {
   readonly itemsOnWire: (wire: FanOutGraphEdge) => number
   /** Set where one run is asked about, not the one with the most pictures. */
   readonly inRun?: ValueInRun
+  /** What this estimate may still read of its nodes' prompts. */
+  readonly walks?: PromptWalks
 }
 
 type NodeData = Readonly<Record<string, unknown>>
@@ -54,7 +56,7 @@ const objectPictures = (data: NodeData): number =>
  */
 export function entityPicturesOf(
   node: EstimateGraphNode,
-  { nodes, edges, rerunIds, inRun }: Omit<WiredImageGraph, "itemsOnWire">,
+  { nodes, edges, rerunIds, inRun, walks = walksOfOneEstimate() }: Omit<WiredImageGraph, "itemsOnWire">,
 ): (wire: FanOutGraphEdge, source: EstimateGraphNode) => { readonly pictures: number; readonly isCharacter: boolean } | undefined {
   if (node.type === "reference-board") return () => undefined
   const { prompt: typed, extraRefs } = dataOf(node)
@@ -63,21 +65,32 @@ export function entityPicturesOf(
   const wires = wiresInto(edges)(node.id)
   const names = wiredCharacterNamesOf(node.id, wires.flatMap(({ source }) => nodeOf(source) ?? []), wires)
 
-  let read: ReadonlyArray<{ readonly whole: string; readonly parts: readonly string[] }> | undefined
-  /** What each prompt mentions, for a node with an entity wired to it only: the whole mentions, and those made of two texts (`@maya:1:{Mood}`). */
-  const prompts = () => (read ??= knownPromptMentions(node, nodes, edges, inRun).map((said) => {
+  let read: ReadonlyArray<{ readonly whole: string; readonly parts: readonly string[] }> | "anything" | undefined
+  /**
+   * What each prompt mentions, for a node with an entity wired to it only: the whole mentions, and those made of two texts
+   * (`@maya:1:{Mood}`). "anything" where the graph is too large to tell.
+   */
+  const prompts = () => (read ??= promptMentionsWithin(node, nodes, edges, inRun, walks)?.map((said) => {
     const mentions = aliasRetiredCharacterMentions(said, names).split("\n")
     return { whole: mentions.filter((mention) => !mention.includes("{")).join("\n"), parts: mentions.filter((mention) => mention.includes("{")) }
-  }))
-  /** The most of any run, each with a prompt of its own; a mention in parts is a picture more. An entity is never sent as no picture. */
-  const mostOf = (slug: string, sent: (prompt: string) => readonly string[]) =>
-    prompts().reduce((most, { whole, parts }) => Math.max(most, new Set([...sent(whole), ...parts.filter((part) => mayName(part, slug))]).size), 1)
+  }) ?? "anything")
+  /**
+   * The most of any run, each with a prompt of its own; a mention in parts is a picture more. An entity is never sent as no
+   * picture. `all`: those that any prompt may have it send.
+   */
+  const mostOf = (slug: string, all: () => readonly string[], sent: (prompt: string) => readonly string[]) => {
+    const said = prompts()
+    return said === "anything" ? Math.max(1, new Set(all()).size) : said.reduce((most, { whole, parts }) => Math.max(most, new Set([...sent(whole), ...parts.filter((part) => mayName(part, slug))]).size), 1)
+  }
 
   const places = wires.flatMap(({ source: id, sourceHandle }) => {
     const source = nodeOf(id)
     return source && resolveEffectiveSourceType(source.type, sourceHandle) === "location" ? [placeSlug(dataOf(source))] : []
   })
-  const mentionsMoreThanPlaces = () => prompts().some(({ whole, parts }) => [...whole.split("\n"), ...parts].some((mention) => mention !== "" && !places.includes(nameIn(mention))))
+  const mentionsMoreThanPlaces = () => {
+    const said = prompts()
+    return said === "anything" || said.some(({ whole, parts }) => [...whole.split("\n"), ...parts].some((mention) => mention !== "" && !places.includes(nameIn(mention))))
+  }
   /**
    * Whether the run takes an entity apart: any that comes with a character or an
    * added reference; on a Modify Image a place, and what comes with one; on a
@@ -90,7 +103,7 @@ export function entityPicturesOf(
     const views = new Map(Object.values(characterMentionableAssetArrays(dataOf(character))).flatMap((items) => items.map(({ name, url }) => [characterMentionSlug(name), url] as const)))
     const portrait = entityImageUrl(character.data) ?? ""
     const slug = names.get(character.id)?.slug ?? ""
-    return mostOf(slug, (prompt) => findCharacterMentionTokens(prompt, [slug]).flatMap(({ variantSlug }) => {
+    return mostOf(slug, () => [portrait, ...views.values()], (prompt) => findCharacterMentionTokens(prompt, [slug]).flatMap(({ variantSlug }) => {
       const view = variantSlug ? views.get(variantSlug) : undefined
       // A Modify Image reads no roles: there a third part that names no view is no mention.
       return view ? [view] : edits && variantSlug ? [] : [portrait]
@@ -102,7 +115,7 @@ export function entityPicturesOf(
     // A Generate Image's own Run, in the browser, leaves the reference photos out.
     const photos = edits || rerunIds ? data.referencePhotos : undefined
     const wired = { data: { ...data, referencePhotos: photos }, slug: placeSlug(data), typed: hasText(typed) ? typed : undefined, handedOn: isSource ? undefined : entityImageUrl(data) }
-    return mostOf(wired.slug, (prompt) => placePicturesSent(wired, prompt, !edits))
+    return mostOf(wired.slug, () => mostPlacePictures(wired), (prompt) => placePicturesSent(wired, prompt, !edits))
   }
 
   // The first wire on Image brings what a Modify Image works on.
@@ -115,7 +128,7 @@ export function entityPicturesOf(
         return takesApart() ? { pictures: placeSent(source, edits && wire === firstOnImage), isCharacter: false } : undefined
       case "object":
       case "creature":
-        return takesApart() ? { pictures: objectPictures(dataOf(source)), isCharacter: false } : undefined
+        return takesApart() ? { pictures: read === "anything" ? Math.max(1, objectPictures(dataOf(source))) : objectPictures(dataOf(source)), isCharacter: false } : undefined
       default:
         return undefined
     }
