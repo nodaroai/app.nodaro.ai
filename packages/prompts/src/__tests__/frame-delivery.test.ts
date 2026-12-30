@@ -1,4 +1,6 @@
 import { describe, it, expect } from "vitest"
+import { VIDEO_REF_LIMITS_BY_PROVIDER, requestSendsFramesWithReferences, videoProviderTakesReferenceDelivery } from "@nodaro/shared/models"
+import type { FrameDelivery } from "@nodaro/shared/video"
 import { planFrameDelivery } from "../frame-delivery.js"
 
 const START = "https://cdn.example/start.png"
@@ -105,5 +107,30 @@ describe("planFrameDelivery", () => {
     expect(preview.delivery).toBe(real.delivery)
     expect(preview.promptSuffix).toBe(real.promptSuffix)
     expect(preview.referenceImageUrls).toHaveLength(real.referenceImageUrls.length)
+  })
+
+  // Kling 3 Omni prices a run that sends its frames together with reference
+  // images apart. The price asks `requestSendsFramesWithReferences`, the request
+  // is built from this plan: for every picture count they must say the same.
+  it("a Kling 3 Omni run is priced as one with frames and references exactly when the plan sends both", () => {
+    const provider = "kling-3-omni"
+    const limit = VIDEO_REF_LIMITS_BY_PROVIDER[provider]!.images!
+    const deliveries: readonly (FrameDelivery | undefined)[] = [undefined, "auto", "frame", "reference"]
+    let checked = 0
+    for (const requested of deliveries) {
+      for (const [startFrameUrl, endFrameUrl] of [[undefined, undefined], [START, undefined], [undefined, END], [START, END]] as const) {
+        for (let count = 0; count <= limit + 1; count++) {
+          const userReferenceUrls = Array.from({ length: count }, (_, i) => `https://cdn.example/ref-${i}.png`)
+          const plan = planFrameDelivery({
+            provider, requested, supportsReferenceImages: videoProviderTakesReferenceDelivery(provider), startFrameUrl, endFrameUrl, userReferenceUrls,
+          })
+          const framesLeft = plan.delivery === "frame" && (startFrameUrl !== undefined || endFrameUrl !== undefined)
+          const priced = requestSendsFramesWithReferences({ provider, imageUrl: startFrameUrl, endFrameUrl, referenceImageUrls: userReferenceUrls, frameDelivery: requested })
+          expect(priced, `${requested} / ${startFrameUrl ? "start" : "-"} ${endFrameUrl ? "end" : "-"} / ${count}`).toBe(framesLeft && plan.referenceImageUrls.length > 0)
+          checked++
+        }
+      }
+    }
+    expect(checked).toBe(4 * 4 * (limit + 2))
   })
 })

@@ -530,6 +530,23 @@ describe("buildPayload", () => {
       expect(result.payload.promptExtend).toBe(true)
     })
 
+    it("wan-videoedit names, before its clip is read, the row of the longest clip it can deliver at the size it renders", () => {
+      const inputs: ResolvedInputs = { videoUrl: "https://v.mp4", prompt: "edit this" }
+      const idOf = (data: Record<string, unknown>) => buildPayload(node("n1", "video-to-video", { provider: "wan-videoedit", ...data }), jobId, inputs).modelIdentifier
+      expect(idOf({})).toBe("wan-videoedit:10s:1080p")
+      expect(idOf({ v2vResolution: "720p" })).toBe("wan-videoedit:10s:720p")
+      expect(idOf({ v2vResolution: "720p", videoEditDuration: "5" })).toBe("wan-videoedit:5s:720p")
+    })
+
+    it.each([
+      ["5", "5"], [" 5", "5"], [7, "7"], [10, "10"],
+      ["0", "0"], ["0.5", "0"], ["1", "0"], ["abc", "0"], [null, undefined], [-5, "0"], [1e9, "0"], [10.4, "0"], [true, "0"],
+    ])("wan-videoedit with a saved length of %j sends %j and names the row of that length", (videoEditDuration, sent) => {
+      const result = buildPayload(node("n1", "video-to-video", { provider: "wan-videoedit", videoEditDuration }), jobId, { videoUrl: "https://v.mp4", prompt: "edit this" })
+      expect(result.payload.videoEditDuration).toBe(sent)
+      expect(result.modelIdentifier).toBe(`wan-videoedit:${Number(sent ?? 0) || 10}s:1080p`)
+    })
+
     // Seedance has no v2v endpoint — it EDITS a reference video. The node's
     // Seedance lane is therefore a text-to-video job in edit shape, so it rides
     // the one Seedance reference-video lane (bounds, reservation, settlement).

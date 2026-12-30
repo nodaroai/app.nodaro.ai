@@ -1014,6 +1014,33 @@ describe("preview↔run parity — over the model's limit", () => {
     })
   }
 
+  it("Kling 3 Omni with a start frame and a reference image keeps the longer prompt of such a run, in run and preview alike", async () => {
+    const prose = PROSE.repeat(20).slice(0, 3067).trim()
+    const reference = workflowNode("ref-1", "upload-image", { label: "Ref", imageUrl: "http://ref.png" })
+    const genVidNode = makeNode("generate-video", { provider: "kling-3-omni", prompt: prose, direction: { cameraMotion: "dolly-in" }, negativePrompt: "blurry, low quality" })
+    const frameNode = workflowNode("frame-1", "upload-image", { label: "Frame", imageUrl: "http://frame.png" })
+    mockNodes = [frameNode, reference, genVidNode]
+    mockEdges = [
+      { id: "e-frame", source: "frame-1", target: "n1", targetHandle: "startFrame" },
+      { id: "e-ref", source: "ref-1", target: "n1", targetHandle: "imageReferences" },
+    ]
+    mockRunVideoGeneration.mockResolvedValue(undefined)
+    const run = async (inputs: Record<string, unknown>) => {
+      mockRunVideoGeneration.mockClear()
+      mockResolveNodeInputs.mockReturnValue(inputs)
+      await executeNode(genVidNode, makeCtx())
+      return mockRunVideoGeneration.mock.calls[0][8] as string
+    }
+    const preview = (framesWithReferences: boolean) => assembleVideoPrompt("generate-video", { ...assemblerArgs(genVidNode), negativePrompt: "blurry, low quality", framesWithReferences })
+    const together = await run({ startFrameUrl: "http://frame.png", referenceImageUrls: ["http://ref.png"] })
+    expect(together.length).toBeGreaterThan(3072)
+    expect(together).toContain(getCameraMotionTerm("dolly-in"))
+    expect(preview(true)).toBe(together)
+    const alone = await run({ startFrameUrl: "http://frame.png" })
+    expect(alone.length).toBeLessThanOrEqual(3072)
+    expect(preview(false)).toBe(alone)
+  })
+
   it("a folded negative takes its room from the limit, in run and preview alike", async () => {
     const negativePrompt = "blurry, low quality, watermark"
     const { runPrompt, runProvider } = await runWithFrame("kling", [], [], { negativePrompt })

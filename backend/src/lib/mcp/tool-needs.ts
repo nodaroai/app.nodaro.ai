@@ -203,6 +203,7 @@ export const TOOL_NEEDS: Readonly<Record<string, ToolNeed>> = Object.freeze({
   save_post: none(OWN_WRITE),
   list_saved_posts: none(READ),
   list_social_accounts: none(READ),
+  recommend_social_times: none(READ),
   list_social_posts: none(READ),
   save_social_post: none(OWN_WRITE),
   update_social_post: none(OWN_WRITE),

@@ -42,6 +42,12 @@ async function failedResponse(res: Response, label: MessageKey): Promise<never> 
   throw new Error(`${res.status}: ${text}`)
 }
 
+/**
+ * What a screen starts a film with. Lip sync is charged for each spoken line and
+ * runs only in a film that turns it on: every screen says which.
+ */
+export type StartFilmInput = PipelineInput & { config: { lipsync_enabled: boolean } }
+
 /** The headline of a refusal of a request that starts a film (a new run, a branch of one); in English the reason alone. */
 const START_LABEL: MessageKey = "pipe.failedStart"
 
@@ -186,7 +192,7 @@ export type ApproveDescriptionBody =
     }
 
 export const pipelinesApi = {
-  create: (body: PipelineInput) => postJson<{ id: string }>("/v1/pipelines", body, START_LABEL),
+  create: (body: StartFilmInput) => postJson<{ id: string }>("/v1/pipelines", body, START_LABEL),
   get: (id: string) => getJson<PipelineRecord>(`/v1/pipelines/${id}`),
   list: () => getJson<PipelineRecord[]>("/v1/pipelines"),
   /** Phase 0 studio — entities of a type, for the curate-before-generate gate. */

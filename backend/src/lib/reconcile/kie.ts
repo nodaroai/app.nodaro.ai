@@ -1,4 +1,5 @@
 import { variantJobId } from "@nodaro/shared/workflow"
+import { isKling3OmniProvider } from "@nodaro/shared/models"
 import { isDraftFinalizeProvider, isSeedanceDraftCapable } from "@nodaro/shared/model-catalog"
 import { supabase } from "../supabase.js"
 import type { ProviderCostBasis } from "../job-cost-basis.js"
@@ -92,7 +93,8 @@ export interface ReconcileOpts {
    *  burning one probe and parking the row for the cron's staleness threshold
    *  (incident 2026-07-15: 15–20 min user-visible stalls). Honored by the
    *  kinds whose pollers take an attempt budget (kie-standard, kie-lip-sync,
-   *  kie-kontext, kie-luma); the rest keep their existing one-shot semantics. */
+   *  kie-kontext, kie-luma, and kie-kling3 for a Kling 3 Omni run); the rest
+   *  keep their existing one-shot semantics. */
   pollAttempts?: number
 }
 
@@ -207,6 +209,15 @@ function autoQualityCreditsOf(row: KieJobRow, kieCredits: number | undefined): n
 const RECORD_INFO_KINDS: ReadonlySet<string> = new Set(["kie-standard", "kie-seedance-draft", "kie-lip-sync", "kie-long-video"])
 
 /**
+ * A Kling 3 Omni run saved as `kie-kling3` (why: `providerKindForVideoModel`).
+ * Its task is an ordinary record-info one, so it is read as one: a single probe
+ * from the cron, and the failure words of its own runner.
+ */
+function isKling3OmniTask(row: KieJobRow): boolean {
+  return row.provider_kind === "kie-kling3" && isKling3OmniProvider(row.input_data?.provider as string | undefined)
+}
+
+/**
  * One read of a record-info task (Kling avatar / InfiniTalk use it too): its
  * whole parsed `resultJson`, and what it took and cost. Throws, as the poll
  * does, while the task is still running or when it failed upstream. The job's
@@ -219,9 +230,20 @@ async function readRecordInfoTask(row: KieJobRow, pollAttempts: number): Promise
   kieCredits?: number
 }> {
   if (!row.provider_task_id) throw new Error("no provider_task_id")
-  if (!RECORD_INFO_KINDS.has(row.provider_kind ?? "")) throw new Error(`not a record-info task: ${row.provider_kind}`)
+  if (!RECORD_INFO_KINDS.has(row.provider_kind ?? "") && !isKling3OmniTask(row)) throw new Error(`not a record-info task: ${row.provider_kind}`)
   const r = await pollKieTask(row.provider_task_id, pollAttempts, undefined, { requestedAspectRatio: requestedAspectRatioOf(row.input_data) })
   return { result: r.resultJson, providerMs: r.providerMs, kieCredits: kieTaskCreditsConsumed(r.rawRecordInfo) }
+}
+
+/** A finished record-info task as {@link singlePoll} answers it: its file(s), and what it took and cost. */
+function deliveredFiles({ result, providerMs, kieCredits }: Awaited<ReturnType<typeof readRecordInfoTask>>) {
+  const urls = result.resultUrls ?? (
+    result.videoUrl ? [result.videoUrl]
+    : result.audioUrl ? [result.audioUrl]
+    : []
+  )
+  if (!urls[0]) throw new Error("KIE success but no result URL")
+  return { url: urls[0], extraUrls: urls.slice(1), providerMs, kieCredits }
 }
 
 /** Single-attempt poll dispatcher. Returns the recovered URL(s) on success;
@@ -243,14 +265,7 @@ async function singlePoll(row: KieJobRow, pollAttempts = 1): Promise<{
     case "kie-seedance-draft":
     case "kie-lip-sync":
     case "kie-long-video": {
-      const r = await readRecordInfoTask(row, pollAttempts)
-      const urls = r.result.resultUrls ?? (
-        r.result.videoUrl ? [r.result.videoUrl]
-        : r.result.audioUrl ? [r.result.audioUrl]
-        : []
-      )
-      if (!urls[0]) throw new Error("KIE success but no result URL")
-      return { url: urls[0]!, extraUrls: urls.slice(1), providerMs: r.providerMs, kieCredits: r.kieCredits }
+      return deliveredFiles(await readRecordInfoTask(row, pollAttempts))
     }
     case "kie-veo": {
       const r = await pollVeoTask(id, "VEO")
@@ -268,6 +283,7 @@ async function singlePoll(row: KieJobRow, pollAttempts = 1): Promise<{
       return { url: r.url, extraUrls: [] }
     }
     case "kie-kling3": {
+      if (isKling3OmniTask(row)) return deliveredFiles(await readRecordInfoTask(row, pollAttempts))
       const r = await pollKling3TaskRecord(id)
       return { url: r.videoUrl, extraUrls: [], kieCredits: kieTaskCreditsConsumed(r.rawRecordInfo) }
     }

@@ -2106,9 +2106,12 @@ export interface PluginJobsToolkit {
    * video-analysis handler heartbeats `"pre-task"` every 60s so the reconcile
    * sync-sweep never races a live 300s LLM window. `kind` is the reconcile
    * `ProviderKind` (kept as `string` here — structural, no import), never
-   * `anthropic-sync-heartbeat`: that kind is written only by the stream
-   * heartbeat, and a stamp asked for it writes nothing (and the CAS form below
-   * answers `error`).
+   * `anthropic-sync-heartbeat`: that kind is written only by the heartbeat of a
+   * text call, and a stamp asked for it writes nothing (and the CAS form below
+   * answers `error`). A route that stamps `anthropic-sync` and then calls a
+   * model through the toolkit's structured calls has them watched like core's
+   * own (`lib/live-stream-heartbeat.ts`); calls it makes to a supplier itself
+   * are not.
    */
   markProviderCallStart(jobId: string, kind: string): Promise<void>
   /**

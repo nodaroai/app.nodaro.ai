@@ -1,4 +1,6 @@
 import { BadBodyError } from "../providers/types.js"
+import { FIRST_COMMENT_ACTION } from "../actions.js"
+import { X_MAX_PHOTOS } from "../post-rules.js"
 import type { PlatformPublisher, PublishRequest, PublishResult } from "./index.js"
 import { publishSteps, UPLOAD_TIMEOUT_MS, type PublishMedia, type PublishSteps, type UploadState } from "./publish-steps.js"
 import { X_PHOTO_MAX_BYTES } from "../photo-limits.js"
@@ -17,6 +19,7 @@ const VIDEO_MAX_BYTES = 500_000_000
 /** X takes up to 8 MB in one part. */
 const PART_BYTES = 4 * 1024 * 1024
 const DEFAULT_WAIT_SECONDS = 5
+const SEVERAL = `A post on X can have up to ${X_MAX_PHOTOS} pictures, or one GIF or video.`
 const UPLOAD_CALL = {
   timeoutMs: UPLOAD_TIMEOUT_MS,
   forbiddenHint: "If this X account was connected before media posting was added, reconnect it in Integrations.",
@@ -85,6 +88,13 @@ async function uploadInParts(steps: PublishSteps, auth: Record<string, string>, 
   return id
 }
 
+/** One picture of several: X takes no video or GIF beside them. */
+async function uploadOneOfSeveral(steps: PublishSteps, auth: Record<string, string>, url: string): Promise<string> {
+  const media = await steps.download(url, X_PHOTO_MAX_BYTES)
+  if (!media.contentType.startsWith("image/") || media.contentType === "image/gif") throw new BadBodyError(SEVERAL)
+  return uploadPicture(steps, auth, media)
+}
+
 async function uploadMedia(steps: PublishSteps, auth: Record<string, string>, url: string): Promise<string> {
   const media = await steps.download(url, VIDEO_MAX_BYTES)
   if (media.contentType.startsWith("video/")) return uploadInParts(steps, auth, media)
@@ -98,31 +108,62 @@ async function uploadMedia(steps: PublishSteps, auth: Record<string, string>, ur
   return isGif ? uploadInParts(steps, auth, media) : uploadPicture(steps, auth, media)
 }
 
+async function uploadAll(steps: PublishSteps, auth: Record<string, string>, urls: readonly string[]): Promise<string[]> {
+  if (urls.length <= 1) return Promise.all(urls.map((url) => uploadMedia(steps, auth, url)))
+  const ids: string[] = []
+  for (const url of urls) ids.push(await uploadOneOfSeveral(steps, auth, url))
+  return ids
+}
+
+/** Created: an unreadable answer must not look like a post that failed. */
+async function createdPost(res: Response): Promise<PublishResult> {
+  const created = (await res.json().catch(() => ({}))) as { data?: { id?: string } }
+  const postId = created.data?.id
+  return {
+    success: true,
+    ...(postId ? { platformPostId: postId, platformPostUrl: `https://x.com/i/status/${postId}` } : {}),
+  }
+}
+
 export const xPublisher: PlatformPublisher = {
   async publish(accessToken: string, request: PublishRequest, metadata: Record<string, unknown>): Promise<PublishResult> {
     const items = request.mediaItems ?? []
-    if (items.length > 1) throw new BadBodyError("A post on X can have one picture or video here. Choose one of them.")
-    const mediaUrl = request.mediaUrl ?? items[0]?.url
+    // A comment is sent only by `comment`, under its post.
+    if (request.action === FIRST_COMMENT_ACTION) throw new BadBodyError("A first comment cannot be posted by itself.")
+    if (items.length > 1 && (items.length > X_MAX_PHOTOS || items.some((item) => item.type !== "photo"))) throw new BadBodyError(SEVERAL)
+    const oneUrl = request.mediaUrl ?? items[0]?.url
+    const urls = items.length > 1 ? items.map((item) => item.url) : oneUrl ? [oneUrl] : []
     const text = request.caption?.trim() ?? ""
-    if (!text && !mediaUrl) throw new BadBodyError("A post on X needs text, a picture or a video.")
+    if (!text && urls.length === 0) throw new BadBodyError("A post on X needs text, a picture or a video.")
 
     const steps = publishSteps(NETWORK, metadata)
     const auth = { Authorization: `Bearer ${accessToken}` }
-    const mediaId = mediaUrl ? await uploadMedia(steps, auth, mediaUrl) : undefined
+    const mediaIds = await uploadAll(steps, auth, urls)
+    const { replySettings } = request
     const res = await steps.callToPost(`${API}/tweets`, {
       method: "POST",
       headers: { ...auth, "Content-Type": "application/json" },
       body: JSON.stringify({
         ...(text ? { text } : {}),
-        ...(mediaId ? { media: { media_ids: [mediaId] }, made_with_ai: request.aiGenerated !== false } : {}),
+        ...(mediaIds.length > 0 ? { media: { media_ids: mediaIds }, made_with_ai: request.aiGenerated !== false } : {}),
+        ...(request.paidPromotion === true ? { paid_partnership: true } : {}),
+        ...(replySettings && replySettings !== "everyone" ? { reply_settings: replySettings } : {}),
       }),
     })
-    // Created: an unreadable answer must not look like a post that failed.
-    const created = (await res.json().catch(() => ({}))) as { data?: { id?: string } }
-    const postId = created.data?.id
-    return {
-      success: true,
-      ...(postId ? { platformPostId: postId, platformPostUrl: `https://x.com/i/status/${postId}` } : {}),
-    }
+    return createdPost(res)
+  },
+
+  /** On X a comment is a post that replies to another. */
+  async comment(accessToken, { postId, text }, metadata) {
+    const res = await publishSteps(NETWORK, metadata).callToPost(
+      `${API}/tweets`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ text, reply: { in_reply_to_tweet_id: postId } }),
+      },
+      { what: "comment" },
+    )
+    return createdPost(res)
   },
 }

@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest"
 import {
   applyVideoNegativePrompt,
+  getMaxVideoPromptChars,
   videoNegativeSuffix,
   NATIVE_NEGATIVE_VIDEO_PROVIDERS,
 } from "../model-constants.js"
@@ -86,8 +87,27 @@ describe("applyVideoNegativePrompt", () => {
   })
 
   it("includes the Kling family in the native set", () => {
-    for (const p of ["kling", "kling-turbo", "kling-master", "kling-3.0", "kling-3-omni"]) {
+    for (const p of ["kling", "kling-turbo", "kling-master", "kling-3.0"]) {
       expect(NATIVE_NEGATIVE_VIDEO_PROVIDERS.has(p)).toBe(true)
+    }
+  })
+
+  it("Kling 3 Omni has no negative prompt of its own: what to avoid is said in the prompt", () => {
+    expect(NATIVE_NEGATIVE_VIDEO_PROVIDERS.has("kling-3-omni")).toBe(false)
+    expect(applyVideoNegativePrompt("a cat", "blurry", "kling-3-omni")).toEqual({ prompt: "a cat\nAvoid: blurry", nativeNegativePrompt: undefined })
+  })
+
+  it("a Kling 3 Omni run that sends frames together with reference images has a limit and a negative prompt of its own", () => {
+    const long = "a".repeat(7000)
+    expect(applyVideoNegativePrompt(long, "blurry", "kling-3-omni", true)).toEqual({ prompt: long, nativeNegativePrompt: "blurry" })
+    expect(applyVideoNegativePrompt(long, undefined, "kling-3-omni").prompt).toHaveLength(3072)
+    expect([getMaxVideoPromptChars("kling-3-omni"), getMaxVideoPromptChars("kling-3-omni", true)]).toEqual([3072, 8000])
+  })
+
+  it("no other model's limit or negative prompt goes by the pictures of the run", () => {
+    for (const provider of ["kling", "minimax", "veo3", "seedance-2", "kling-4", "not-a-model"]) {
+      expect(getMaxVideoPromptChars(provider, true), provider).toBe(getMaxVideoPromptChars(provider))
+      expect(applyVideoNegativePrompt("a cat", "blurry", provider, true), provider).toEqual(applyVideoNegativePrompt("a cat", "blurry", provider))
     }
   })
 

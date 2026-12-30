@@ -64,32 +64,38 @@ The bridge always renders at the largest resolution tier the selected provider s
 
 ## Credit pricing
 
-The Run strip quotes the selected model and span against the connected source. When the deployment routes this model for Edit Video Pro, the reservation includes the quoted bridge segments and the edit fee. A delivered segment settles at its actual charge. The following examples use the standard price schedule.
+The Run strip quotes the selected model and span against the connected source. A run holds a flat fee of **110** credits<!-- credits: edit-video-pro -->, charged once for the probe, the bridge and the stitch, plus the price of the bridge. Two lengths decide that price:
+
+- **bridgeSeconds** — the actual generated length: the replace span, plus 0.3 seconds per kept edge (head and/or tail) to cover the stitch overlap, rounded to whole seconds via the same segment-split rule Generate Video Pro uses (single generation call up to 15s; longer bridges split into multiple chained segments).
+- **referenceSeconds** — 2 seconds per bracketing reference clip actually used (head and/or tail, per [How replace mode works](#how-replace-mode-works)) plus 2 seconds per internal chain join, for bridges that split into multiple segments. (Two seconds is the minimum reference length the Seedance 2 family accepts.)
+
+**On Seedance 2 and Seedance 2 Fast** every segment of the bridge is priced as a run of its own, its reference clips counted, so it can cost more or less than a plain clip of its length does in Generate Video's [Seedance 2 pricing table](./generate-video.md#credit-pricing). The worked examples below are whole runs. A delivered segment settles at its actual charge.
+
+**On Seedance 2 Mini and Seedance 2.5** the whole run is one charge by the second:
 
 ```
 credits ≈ 110 + refRate(resolution) × (bridgeSeconds + referenceSeconds)   (one charge, rounded up)
 ```
 
-- **110**<!-- credits-rate: edit-video-pro --> — flat fee covering the probe/bridge/stitch overhead, charged once per run.
-- **refRate(resolution)** — the per-second reference rate for the source-derived resolution tier (the same "-ref" rate [Generate Video Pro](./generate-video-pro.md#credit-pricing)'s continuation segments use). At 720p this is **68.75**<!-- credits-rate: seedance-2:8s:720p-ref@0.125 --> credits/sec; see Generate Video Pro's pricing section for the 480p / 1080p / 4K rates.
-- **bridgeSeconds** — the actual generated length: the replace span, plus 0.3 seconds per kept edge (head and/or tail) to cover the stitch overlap, rounded to whole seconds via the same segment-split rule Generate Video Pro uses (single generation call up to 15s; longer bridges split into multiple chained segments).
-- **referenceSeconds** — 2 seconds per bracketing reference clip actually used (head and/or tail, per [How replace mode works](#how-replace-mode-works)) plus 2 seconds per internal chain join, for bridges that split into multiple segments. (Two seconds is the minimum reference length the Seedance 2 family accepts.)
+**refRate(resolution)** is the model's per-second reference rate for the source-derived resolution tier (the same "-ref" rate [Generate Video Pro](./generate-video-pro.md#credit-pricing)'s continuation segments use): **104.5**<!-- credits-rate: seedance-2-5:8s:720p-ref@0.125 --> credits/sec on Seedance 2.5 at 720p. A deployment that runs Seedance 2 or Seedance 2 Fast on the default provider prices them by this formula too, and one that runs a model on its [alternate route](../../features/video-route.md) prices it by the segment.
 
-The resolution tier is derived from the **source** video, never requested directly — the server reads the source's actual dimensions when reserving credits (see [Providers](#providers)). If that read fails for any reason, the reservation worst-cases at the top tier the selected provider supports, so the reservation can only ever be too high, never too low — any difference between a worst-case reservation and the real cost is refunded once the run completes. When the read succeeds, which is the common case, the reservation already matches the final charge exactly.
+The resolution tier is derived from the **source** video, never requested directly — the server reads the source's actual dimensions when reserving credits (see [Providers](#providers)). If that read fails for any reason, the reservation worst-cases at the top tier the selected provider supports, so the reservation can only ever be too high, never too low — any difference between a worst-case reservation and the real cost is refunded once the run completes. When the read succeeds, which is the common case, the reservation of a run priced by the second already matches the final charge exactly.
 
-A workflow's estimate (`POST /v1/credits/estimate-workflow`, MCP, the listed price of a published app or template) prices the node by the same formula and reads the source the same way. A source that is not there yet, because another node makes it in the same run or the app's user brings it, is estimated at that worst case.
+A workflow's estimate (`POST /v1/credits/estimate-workflow`, MCP, the listed price of a published app or template) prices the node the same way and reads the source the same way. A source that is not there yet, because another node makes it in the same run or the app's user brings it, is estimated at that worst case.
 
-### Worked examples (720p, `seedance-2`)
+### Worked examples (720p)
 
-| Scenario | Span | Source length | Bridge length | Segments | Reserved credits |
-|---|---:|---:|---:|---:|---:|
-| Minimum span, mid-video | 4s | 20s | 5s | 1 | 730<!-- credits: (edit-video-pro + seedance-2:8s:720p-ref@1.125) --> |
-| Mid-video span | 10s | 20s | 11s | 1 | 1142<!-- credits: (edit-video-pro + seedance-2:8s:720p-ref@1.875) --> |
-| Span starting at 0:00 | 10s | 20s | 10s | 1 | 935<!-- credits: (edit-video-pro + seedance-2:8s:720p-ref@1.5) --> |
-| Span ending at the video's end | 10s | 20s | 10s | 1 | 935<!-- credits: (edit-video-pro + seedance-2:8s:720p-ref@1.5) --> |
-| Longer mid-video span | 20s | 40s | 22s | 2 | 2035<!-- credits: (edit-video-pro + seedance-2:8s:720p-ref@3.5) --> |
+What the run reserves, in credits:
 
-The two 10-second spans on the same 20-second source land on different totals depending on position: a mid-video span keeps both a head and a tail reference (**1142**<!-- credits: (edit-video-pro + seedance-2:8s:720p-ref@1.875) --> credits), while a span flush against either end of the source loses one of those two references and reserves less (**935**<!-- credits: (edit-video-pro + seedance-2:8s:720p-ref@1.5) --> credits either way — starting at `0:00` or ending at the source's own end cost the same). The 20-second span is long enough that its bridge, plus the stitch buffer, exceeds a single generation call's cap, so it chains across 2 segments — the extra chain-join seconds are part of why it isn't simply double the 10-second mid-video row.
+| Scenario | Span | Source length | Bridge length | Segments | `seedance-2` | `seedance-2-fast` | `seedance-2-mini` | `seedance-2-5` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Short span, mid-video | 5s | 20s | 6s | 1 | 622<!-- credits: edit-video-pro + seedance-2:5s:720p-ref --> | 507<!-- credits: edit-video-pro + seedance-2-fast:5s:720p-ref --> | 248<!-- credits: (edit-video-pro + seedance-2-mini:720p-ref:per-2000s@0.005) --> | 1155<!-- credits: (edit-video-pro + seedance-2-5:8s:720p-ref@1.25) --> |
+| Mid-video span | 11s | 20s | 12s | 1 | 1134<!-- credits: edit-video-pro + seedance-2:10s:720p-ref --> | 891<!-- credits: edit-video-pro + seedance-2-fast:10s:720p-ref --> | 330<!-- credits: (edit-video-pro + seedance-2-mini:720p-ref:per-2000s@0.008) --> | 1782<!-- credits: (edit-video-pro + seedance-2-5:8s:720p-ref@2) --> |
+| Span starting at 0:00 | 12s | 20s | 12s | 1 | 1134<!-- credits: edit-video-pro + seedance-2:10s:720p-ref --> | 891<!-- credits: edit-video-pro + seedance-2-fast:10s:720p-ref --> | 303<!-- credits: (edit-video-pro + seedance-2-mini:720p-ref:per-2000s@0.007) --> | 1573<!-- credits: (edit-video-pro + seedance-2-5:8s:720p-ref@1.75) --> |
+| Span ending at the video's end | 12s | 20s | 12s | 1 | 1134<!-- credits: edit-video-pro + seedance-2:10s:720p-ref --> | 891<!-- credits: edit-video-pro + seedance-2-fast:10s:720p-ref --> | 303<!-- credits: (edit-video-pro + seedance-2-mini:720p-ref:per-2000s@0.007) --> | 1573<!-- credits: (edit-video-pro + seedance-2-5:8s:720p-ref@1.75) --> |
+| Longer mid-video span | 23s | 45s | 25s | 2 | 2261<!-- credits: edit-video-pro + seedance-2:11s:720p-ref + seedance-2:10s:720p-ref --> | 1749<!-- credits: edit-video-pro + seedance-2-fast:11s:720p-ref + seedance-2-fast:10s:720p-ref --> | 537<!-- credits: (edit-video-pro + seedance-2-mini:720p-ref:per-2000s@0.0155) --> | 3350<!-- credits: (edit-video-pro + seedance-2-5:8s:720p-ref@3.875) --> |
+
+The second and third rows generate a bridge of the same length: a mid-video span keeps both a head and a tail reference, while a span flush against either end of the source loses one of the two, which reserves less on the models priced by the second (on Seedance 2.5, **1573**<!-- credits: (edit-video-pro + seedance-2-5:8s:720p-ref@1.75) --> credits instead of **1782**<!-- credits: (edit-video-pro + seedance-2-5:8s:720p-ref@2) -->; starting at `0:00` or ending at the source's own end cost the same). The 23-second span is long enough that its bridge, plus the stitch buffer, exceeds a single generation call's cap, so it chains across 2 segments, the second one continuing from the end of the first.
 
 ## Honesty
 

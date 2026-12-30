@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import { buildVideoCreditModelIdentifier } from "@nodaro/shared/credits"
+import { buildVideoCreditModelIdentifier, videoToVideoBilledSeconds } from "@nodaro/shared/credits"
 import { WAN_27_VIDEO_PROVIDERS } from "@nodaro/shared/models"
 
 const { runKieTask } = vi.hoisted(() => ({ runKieTask: vi.fn() }))
@@ -58,6 +58,15 @@ it("Wan 2.7 VideoEdit asks for 720p only when the run does, else 1080p", async (
     await provider.videoToVideo("https://x.example/v.mp4", "p", "wan-videoedit", { resolution: asked })
     expect(sentInput().resolution).toBe(sent)
   }
+})
+
+it.each([
+  [undefined, 0], ["0", 0], ["5", 5], ["10", 10], [" 5", 5], [7, 7],
+  ["0.5", 0], ["1", 0], ["abc", 0], [null, 0], [-5, 0], [1e9, 0], [10.4, 0], [true, 0], [["1"], 0],
+])("Wan 2.7 VideoEdit set to a length of %j sends %d, the length it is priced at (0: the whole clip)", async (videoEditDuration, sent) => {
+  await provider.videoToVideo("https://x.example/v.mp4", "p", "wan-videoedit", { videoEditDuration: videoEditDuration as string })
+  expect(sentInput().duration).toBe(sent)
+  expect(videoToVideoBilledSeconds("wan-videoedit", 10, videoEditDuration)).toBe(sent || 10)
 })
 
 it("Wan 2.7 VideoEdit with no bill in its record: the seconds it is priced for, at the size sent", async () => {

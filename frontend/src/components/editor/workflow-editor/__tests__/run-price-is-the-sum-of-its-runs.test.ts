@@ -37,7 +37,23 @@ const NAMED_PER_ROW = ["gpt-image-2-6-sunburst", "nano-banana"].map((provider) =
   node: "run",
   refused: undefined,
 }))
-const cases = [...LIST_RUN_CASES.filter(({ nodes, node }) => PRICED.has(nodes.find(({ id }) => id === node)!.type)), ...NAMED_PER_ROW]
+/** A start frame, and in two of three rows a picture to refer to: a model that charges the two together apart has two prices for these runs. */
+const FRAME_AND_REFERENCE = {
+  name: "a picture to refer to beside a start frame, in some of the rows",
+  nodes: [
+    { id: "L", type: "list", data: { columns: [{ id: "W", handleId: "W", name: "Words", type: "text" }, { id: "P", handleId: "P", name: "Picture", type: "image-url" }], rows: [["w", "https://cdn.example/a.png"], ["x", ""], ["y", "https://cdn.example/c.png"]] } },
+    { id: "start", type: "upload-image", data: { url: "https://cdn.example/start.png" } },
+    { id: "run", type: "generate-video", data: { provider: "kling-3-omni", duration: 5, resolution: "720p" } },
+  ],
+  edges: [
+    { id: "a", source: "L", sourceHandle: "W", target: "run", targetHandle: "prompt" },
+    { id: "b", source: "L", sourceHandle: "P", target: "run", targetHandle: "imageReferences" },
+    { id: "c", source: "start", sourceHandle: "image", target: "run", targetHandle: "startFrame" },
+  ],
+  node: "run",
+  refused: undefined,
+}
+const cases = [...LIST_RUN_CASES.filter(({ nodes, node }) => PRICED.has(nodes.find(({ id }) => id === node)!.type)), ...NAMED_PER_ROW, FRAME_AND_REFERENCE]
 
 /** The canvas of one request: its node alone, with everything the request names wired in from uploads. */
 function canvasOf(body: Record<string, unknown>, path: string, node: WorkflowNode): { node: WorkflowNode; nodes: WorkflowNode[]; edges: WorkflowEdge[] } {

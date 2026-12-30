@@ -82,6 +82,10 @@ describe("requestWords", () => {
     expect(requestWords(setting({ seconds: 8, resolution: "720p" }), { kind: "result" }, "he")).toBe("8 שניות, 720p")
     expect(requestWords(setting({ seconds: 8, resolution: "720p" }), { kind: "result" }, "en")).toBe("8 s, 720p")
     expect(requestWords(setting({ seconds: 8, resolution: "720p", withAudio: true }), { kind: "result" }, "en")).toBe("8 s, 720p, with sound")
+    expect(requestWords(setting({ seconds: 5, withReference: true }), { kind: "result" }, "en")).toBe("5 s, with a reference")
+    // Kling 3 Omni: its run from reference images alone is not charged this one.
+    expect(requestWords(setting({ seconds: 5, withReference: true, framesWithReferences: true }), { kind: "result" }, "en")).toBe("5 s, with a start or end frame and reference images")
+    expect(requestWords(setting({ seconds: 5, withReference: true, framesWithReferences: true }), { kind: "result" }, "he")).toBe("5 שניות, עם פריים התחלה או סיום ותמונות רפרנס")
     expect(requestWords(setting({ quality: "high", resolution: "2K" }), { kind: "result" }, "en")).toBe("2K, high quality")
     expect(requestWords(setting(), { kind: "characters", per: 100 }, "en")).toBe("per 100 characters")
   })

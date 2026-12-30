@@ -225,6 +225,12 @@ const ALLOWED_PATHS = [
   // (legacy-baselined).
   /^src\/routes\/social-creator-info\.ts$/,
 
+  // Invitations to a shared Instagram post: reads the caller's own connection
+  // (user_id = req.userId AND id) for its encrypted tokens, which are used here
+  // and never returned, and saves that same row's auto-accept list. No
+  // cross-user reads or writes. Same shape as social-creator-info.ts.
+  /^src\/routes\/social-collab-invites\.ts$/,
+
   // Assemble Narrated Video: FFmpeg job-creation route, same shape as
   // Image Collage above. Derives `userId = req.userId` (401 if absent) and
   // INSERTs the job with `user_id: userId`. Service-role required to insert

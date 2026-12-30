@@ -268,7 +268,11 @@ node offers, a Suno model) is held to that list: a value outside it returns
 [Model and quick-setting fields](./embed-app-guide.md#model-and-quick-setting-fields)). A `null` in
 `inputOverrides` CLEARS that field of the node for the run, so the node's own
 default applies; a `null` flat input is dropped, so the saved value applies
-(see [Clearing a field](./embed-app-guide.md#clearing-a-field)). A `resolution`
+(see [Clearing a field](./embed-app-guide.md#clearing-a-field)). An input you
+leave out runs at its saved value too, unless that is a length, a size or an
+aspect ratio the app does not offer: it then runs at one the app does, as on the
+app's page (a few settings keep their saved value; see
+[A saved length, size or aspect ratio the app does not offer](./embed-app-guide.md#a-saved-length-size-or-aspect-ratio-the-app-does-not-offer)). A `resolution`
 set on a Kling 3.0 node is the size that runs: it replaces the quality the node
 was saved with (`mode`), which the run would otherwise read first. Send `mode`
 to name the quality yourself.
@@ -311,7 +315,8 @@ Instagram Scrape, RSS Feed, Telegram Channel Feed, and the Video URL node). On
 those nodes an override may not touch any `*Url` field, `target` / `targets` /
 `query` / `channel` / `chatId` / `connectionId` / `credentialId` / `platform` /
 `webhook` / `endpoint` / `host` / `privacy`, a post's declarations (`tiktok`,
-`aiGenerated`, `madeForKids`), or the `actor` / `mode` selectors
+`aiGenerated`, `paidPromotion`, `madeForKids`, `collaborators`, `replySettings`, `firstComment`,
+`firstCommentDelayMinutes`), or the `actor` / `mode` selectors
 that decide which destination field a fetcher reads — nested inside an object
 or a `fieldMappings` entry included, and whether the value is a new address or
 an empty one (blanking a destination makes the node read its upstream text
@@ -471,13 +476,17 @@ its own. Each run renders them fresh. Every other node keeps
 its results, as in any app. The listed price is the price of what ships, which
 is what its runners run: with Keep off, a UGC video's script and creator are in
 it, at the length setting. The listed price is a range: the price at the saved settings
-(`estimatedCredits`, with `perMinuteCredits` / `perItemCredits`) is "from", and
+(`estimatedCredits`, with `perMinuteCredits` / `perItemCredits`; a saved length, size or
+aspect ratio an app does not offer counts as the one its runs are made at) is "from", and
 `maxEstimatedCredits` / `maxPerMinuteCredits` / `maxPerItemCredits` (a template:
 `maxEstimatedCredits` / `maxEstimatedPerMinuteCredits`) are "up to" — the most a
 run can cost over the choices its user has: every exposed field, at the
 publisher's restricted values (`allowedValues`) where set, each model's own
-options, and a reference clip the user supplies at its longest. A UGC video is
-priced again for each combination, so a script length or language the user can
+options, and a reference clip the user supplies at its longest. `perItemCredits`
+is what one item more than the creator saved adds, in a List the app's user fills,
+or one line more in a text of theirs that fills a column of a List (each line is a
+row, and each row a run of its own): the dearest of them where an app has several.
+A UGC video is priced again for each combination, so a script length or language the user can
 choose counts at its priciest. A node whose list of results is as long as a
 setting that decides the count, when the user types that setting freely (the
 object names of a
@@ -2793,6 +2802,11 @@ Cancelling a running **metered LLM job** (an LLM call priced per model — see
 - A job stopped before its call starts is refunded, whichever way it was
   cancelled. The exception is what an earlier attempt of the same job already
   used (a retry after a billed attempt): that is charged.
+- A job whose text call had already stopped responding when it was cancelled,
+  with no cost recorded, is refunded in full, whichever way it was cancelled
+  ([when this applies](#model-catalog)). `POST /v1/jobs/:id/cancel` then answers
+  `cancelled: 1`, and the job's `error_message` says that the credits it held
+  were returned.
 
 `GET /v1/jobs`, `GET /v1/jobs/:id`, `GET /v1/jobs/:id/status`, and
 `GET /v1/jobs/status` also carry `credit_status: "reserved" | "committed" |
@@ -3801,6 +3815,17 @@ sent. It answers `409 job_cancelled`. If the server cannot record that the
 call is starting, it answers `503 job_start_failed`; retry that one. Neither
 charges anything: the hold is refunded.
 
+A deployment can return the credits of such requests when they are interrupted
+(its administrator's switch: Admin → Settings → Interrupted text runs). While it
+does, a request whose server stopped before its cost was recorded is refunded in
+full, not charged whole, even when the model had already answered: the job
+fails, and its `error_message` says so. The same holds for one that is cancelled
+after it had already stopped responding, which means that the job showed no sign
+of life for 40 minutes and recorded no cost. A job whose cost was recorded is
+charged that cost. Text jobs that run in the background, such as Generate Script
+(`POST /v1/generate-script`), are not covered: the switch changes nothing for
+them.
+
 | Query param | Values | Purpose |
 |---|---|---|
 | `kind` | `image` / `video` / `audio` | Filter to one media kind. |
@@ -4363,12 +4388,12 @@ so a value the model doesn't support is ignored, never a 400:
   1 unit, a source video 2). More images than that, or a second source video, is
   a `400 too_many_references` before anything is held; images beside a start
   frame, and `connectedReferences` without a source video, are cut to fit
-  instead. It is the faster SKU of the pair. Both edit up to
-  10 s of a source video (`videoTrimStart` / `videoTrimEnd` pick the stretch,
-  otherwise its first 10 s). On `gemini-omni-video` the edit is charged for the
-  seconds of that stretch, rounded up; on `gemini-omni-flash` it is one price.
-  On every Gemini Omni model a trim that starts where the clip has already ended
-  is a `400 validation_error` before anything is held.
+  instead. It is the faster SKU of the pair, and a clip costs the same on both.
+  Both edit up to 10 s of a source video (`videoTrimStart` / `videoTrimEnd` pick
+  the stretch, otherwise its first 10 s), and the edit is charged for the
+  seconds of that stretch, rounded up. On every Gemini Omni model a trim that
+  starts where the clip has already ended is a `400 validation_error` before
+  anything is held.
 - **`gemini-omni-flash-1-2`** is the newest Omni Flash, priced per second: any
   whole-second `duration` from 3 to 15, `360p` / `720p` / `1080p` / `4k`,
   `aspectRatio` `16:9` / `9:16` / `auto`, and up to 6 reference images (5 beside
@@ -4390,6 +4415,8 @@ so a value the model doesn't support is ignored, never a 400:
   `-ref` rate (see the [Generate Video node](nodes/ai-video/generate-video.md)
   for the live per-resolution rates) by the input-video duration plus the
   output duration, so longer source clips reserve proportionally more credits.
+  `seedance-2` and `seedance-2-fast` have one price for the whole run instead,
+  which counts both (see [Credit pricing](nodes/ai-video/generate-video.md#credit-pricing)).
   `kling-4` and `kling-4-flash` count the input differently: they bill output +
   max(output, total reference-video seconds), so a clip shorter than the output
   counts as the output's length.
@@ -4592,6 +4619,17 @@ orchestrator already use):
   an end frame sent beside reference pictures with no start frame is not used:
   the pictures alone are sent, and the run is otherwise unchanged
   (`videoReferenceRunIgnoresLoneEndFrame(provider)` in `@nodaro/shared/models`).
+- **Kling 3 Omni: frames and reference images together.** A `kling-3-omni`
+  request that sends an `imageUrl` or an `endFrameUrl` beside at least one
+  reference image keeps the frames as frames and is charged under price ids
+  of its own, `kling-3-omni:frame-refs:<N>s:<720p|1080p>[:audio]` (see
+  [Kling 3 Omni pricing](nodes/ai-video/generate-video.md#kling-3-omni-pricing)).
+  Pictures attached through `connectedReferences` count as reference images.
+  With `frameDelivery: "reference"` the frames join the reference images, as
+  long as they are 7 pictures at most together, and the request costs what one
+  from reference images alone costs. `requestSendsFramesWithReferences(request)`
+  in `@nodaro/shared/models` answers it from a request's own fields, and
+  `POST /v1/quote` prices the request either way.
 - **`image_required` vs `validation_error` on a missing start frame.** When
   `POST /v1/generate-video` gets no `imageUrl`, no `REFERENCE_2_VIDEO`
   `generationType` and no reference kind the provider can carry, the response
@@ -7342,7 +7380,8 @@ values. The shape, with placeholders:
             "resultKind": "image" | "video" | "audio" | null,   (only where "kind" is "other")
             "name": <text>, "note": <text>,
             "setting": { "seconds": <n> | null, "resolution": "<size>" | null, "quality": "<level>" | null,
-                         "withReference": <boolean>, "withAudio": <boolean>, "isDefault": <boolean>,
+                         "withReference": <boolean>, "framesWithReferences": true,   (only on a price for a start or end frame together with reference images)
+                         "withAudio": <boolean>, "isDefault": <boolean>,
                          "from": "text" | "image" },   ("from" only where its own row says so)
             "unit": { "kind": "result" } | { "kind": "characters" | "seconds" | "minutes", "per": <n> }
                     | { "kind": "minutes", "per": 1, "estimate": { "from": "characters", "charactersPerMinute": 1000 } },   (voice by length)
@@ -7585,18 +7624,24 @@ it. It reads prices only: no job is created and nothing is held.
 |---|---|
 | `appSlug` | The component's slug (required). |
 | `pinnedVersion` | The version to price; the latest without it. |
-| `exposedSettings` | Your values for its settings, keyed `"<nodeId>:<field>"`; the creator's saved values without them. |
-| `emptyInputs` | The picture inputs your run leaves empty, by `id` (the component's `componentMetadata.inputs`); all of them without it. |
+| `exposedSettings` | Your values for its settings, keyed `"<nodeId>:<field>"`; the creator's saved values without them. A text you already know goes here too, keyed `"<id>:<fieldKey>"` as its input has them in the component's `componentMetadata.inputs`. |
+| `emptyInputs` | The inputs your run leaves empty, by `id` (`componentMetadata.inputs`); without it, all of them that `exposedSettings` does not fill. |
 
-`estimatedCredits` is the price of a run that is given every picture the component
-asks for. Some video models charge more for a video made from text: when a run
-without the pictures named in `emptyInputs` costs more, the answer also carries
-that price as `estimatedCreditsWithoutPictures`. An input the creator saved a sample
-picture in keeps that picture when your run leaves it out, so it changes nothing.
+`estimatedCredits` is the price of a run that is given everything the component
+asks for: the texts in `exposedSettings` as they are, and every other input with a
+picture or a line of text that is not known yet. A text that fills a List inside the
+component makes a run of each of its lines, so a component is priced for the lines you
+send. Some video models charge more for a video made from text, and a List whose text
+is left out runs the rows its creator saved: when a run without the inputs named in
+`emptyInputs` costs more, the answer also carries that price as
+`estimatedCreditsWithoutPictures`. An input the creator saved a sample in keeps that
+sample when your run leaves it out, so it changes nothing.
 `estimatedCreditsIsEstimate: true` marks a price that holds a text model charged by
-its use. The creator's fee is in neither price. When your run pays one, the answer
-carries it as `creatorFee: { flatFee, percent }`: `flatFee` credits plus `percent` %
-of the run's credits, rounded up, on top of the price.
+its use, and `estimatedCreditsGrowWithLength: true` one that grows with the length of
+a recording you give the component: that length is not known here, and the component's
+listing says what each minute adds (`perMinuteCredits`). The creator's fee is in neither
+price. When your run pays one, the answer carries it as `creatorFee: { flatFee, percent }`:
+`flatFee` credits plus `percent` % of the run's credits, rounded up, on top of the price.
 
 ### How long a component run may take
 
@@ -7688,7 +7733,7 @@ Send `{}` (no draft) for the lowest price to finalize a Seedance 2.5 draft, retu
 
 ### Seedance reference-video estimates
 
-`POST /v1/credits/seedance-ref-estimate` returns the credits a Seedance 2, Kling 4.0, Wan 3.0, HappyWan or MiniMax H3 generation with reference video(s) reserves (`seedance-2`, `seedance-2-fast`, `seedance-2-mini`, `seedance-2-5`, `kling-4`, `kling-4-flash`, `wan-3`, `wan-3-prime`, `happywan`, `happywan-prime`, `minimax-h3`) — Generate Video with reference videos wired, or Video to Video's Seedance 2.5 Edit lane, whose source clip is reference video 1. Such a run is billed for the reference clips' seconds plus the output seconds (on `kling-4` and `kling-4-flash`, the output plus the longer of the output and the clips; on `wan-3` and `wan-3-prime`, the ladder row of the output plus the clips rounded up to a whole second, at most 30; on `happywan` and `happywan-prime`, the output's row plus a row of the clips' seconds rounded up, at most 45; on `minimax-h3`, the output plus the clips, at most 15 seconds of them, at its size's price of a second — the request names no images, so MiniMax H3's charge for each input image past the fifth is not in the answer, and [a run quote](#run-quotes) counts it), so the price depends on the clips' real lengths: the server measures them and prices them exactly as the run's reservation does. A video edit on `gemini-omni-video` or `gemini-omni-flash-1-2` is priced on the seconds of its source clip alone, after any trim. It also prices `magi-2` with reference video(s), though a MAGI-2 run is priced per second of output video on either route and its reference videos do not change the price: the answer is the price of its output length. It reads prices without creating a job or reserving credits. Cloud only; requires authentication; rate-limited to 60 requests a minute.
+`POST /v1/credits/seedance-ref-estimate` returns the credits a Seedance 2, Kling 4.0, Wan 3.0, HappyWan or MiniMax H3 generation with reference video(s) reserves (`seedance-2`, `seedance-2-fast`, `seedance-2-mini`, `seedance-2-5`, `kling-4`, `kling-4-flash`, `wan-3`, `wan-3-prime`, `happywan`, `happywan-prime`, `minimax-h3`) — Generate Video with reference videos wired, or Video to Video's Seedance 2.5 Edit lane, whose source clip is reference video 1. Such a run is billed for the reference clips' seconds plus the output seconds (on `seedance-2` and `seedance-2-fast`, one price for the whole run that counts both, see [Generate Video → Credit pricing](nodes/ai-video/generate-video.md#credit-pricing); on `kling-4` and `kling-4-flash`, the output plus the longer of the output and the clips; on `wan-3` and `wan-3-prime`, the ladder row of the output plus the clips rounded up to a whole second, at most 30; on `happywan` and `happywan-prime`, the output's row plus a row of the clips' seconds rounded up, at most 45; on `minimax-h3`, the output plus the clips, at most 15 seconds of them, at its size's price of a second — the request names no images, so MiniMax H3's charge for each input image past the fifth is not in the answer, and [a run quote](#run-quotes) counts it), so the price depends on the clips' real lengths: the server measures them and prices them exactly as the run's reservation does. A video edit on `gemini-omni-video`, `gemini-omni-flash` or `gemini-omni-flash-1-2` is priced on the seconds of its source clip alone, after any trim. It also prices `magi-2` with reference video(s), though a MAGI-2 run is priced per second of output video on either route and its reference videos do not change the price: the answer is the price of its output length. It reads prices without creating a job or reserving credits. Cloud only; requires authentication; rate-limited to 60 requests a minute.
 
 ```json
 {"provider":"seedance-2-5","resolution":"720p","duration":8,"referenceVideoUrls":["https://…/clip.mp4"]}
@@ -7696,14 +7741,14 @@ Send `{}` (no draft) for the lowest price to finalize a Seedance 2.5 draft, retu
 
 | Field | Type | Meaning |
 |---|---|---|
-| `provider` | string | A Seedance 2 model, `kling-4`, `kling-4-flash`, `gemini-omni-video`, `gemini-omni-flash-1-2`, `minimax-h3`, `magi-2` or `muse-video-2`. Any other model is a `400 validation_error` whose message names the models this estimate prices. |
+| `provider` | string | A Seedance 2 model, `kling-4`, `kling-4-flash`, `gemini-omni-video`, `gemini-omni-flash`, `gemini-omni-flash-1-2`, `minimax-h3`, `magi-2` or `muse-video-2`. Any other model is a `400 validation_error` whose message names the models this estimate prices. |
 | `resolution` | string? | As the run sends it; omitted = the model's default, the one a run request that names none renders and is charged at (720p on every Seedance 2 model). |
 | `duration` | number? | Output seconds; `-1` = Auto, priced as the run reserves it: the longest clip's length rounded up to a whole second plus one second (never above the model's longest clip), or the model's longest clip while a clip is unmeasured or unknown, or when `referenceTaskType` is `reference`. Omitted = the model's default. |
 | `draft` | boolean? | Seedance 2.5 Draft: priced at 480p. |
 | `referenceTaskType` | string? | Seedance 2.5: the [reference task type](#seedance-25-reference-task-type) the run will send — `auto` (the default), `reference`, `edit` or `extend` — decided as the run decides it. `reference` with an Auto `duration` is priced at the model's longest output; `edit` and `extend` at the length they run at: an `edit` whose clips are all 4–30 s runs at Auto, and an `extend` at Auto runs at the model's default length. HappyWan and Prime take `edit` for ONE clip (2–45 s), priced as their edit is held; with two or more clips (counting `unknownReferenceVideos`) the estimate refuses it as the run and `POST /v1/quote` do (`400 too_many_references`). A clip not produced yet counts as the model's longest clip. A draft is quoted as the same request at 480p without `draft`. Ignored by other models; an unknown value is ignored, not refused. |
 | `referenceVideoUrls` | string[] | The reference clips the run will send, in order. |
 | `unknownReferenceVideos` | number? | Wired clips whose file does not exist yet (their upstream node has not produced them). |
-| `videoTrimStart`, `videoTrimEnd` | number? | `gemini-omni-video` and `gemini-omni-flash-1-2`: the stretch of the source clip to edit, in whole seconds. Its length is what is priced. A stretch that starts where the clip has already ended is refused, as the run is (`400 validation_error`). |
+| `videoTrimStart`, `videoTrimEnd` | number? | `gemini-omni-video`, `gemini-omni-flash` and `gemini-omni-flash-1-2`: the stretch of the source clip to edit, in whole seconds. Its length is what is priced. A stretch that starts where the clip has already ended is refused, as the run is (`400 validation_error`). |
 
 The response is `{ "data": { "credits": …, "min": …, "exact": true } }`. With every clip named, `credits` is exactly what the run reserves — the same measurement, the same billable seconds (see [Generate Video → Reference videos bill input + output duration](nodes/ai-video/generate-video.md)), the same rounding — and `min` equals it. A clip that cannot be measured counts as the model's longest accepted clip, as the run counts it. With `unknownReferenceVideos`, `exact` is `false`: `credits` prices each unknown clip at the longest clip the model accepts (never below what the run can reserve), and `min` is the least the run can reserve, whatever length the unknown clips turn out to be (with a `referenceTaskType`, a longer clip can make a cheaper run, and `min` accounts for it). Both figures are reservations: a run whose length the model decides (Duration Auto, an `edit`, or `reference` with an Auto `duration`) is charged what it makes, which can be below `min`. A clip the run would refuse is refused here with the run's own `400 video_too_long`, and nothing is charged.
 
@@ -7724,7 +7769,7 @@ The response is `{ "data": { identifier, reserve, expected?, adjustments, warnin
 |---|---|
 | `identifier` | The credit id the run is charged under. |
 | `reserve` | Credits the run holds when it starts. |
-| `expected` | Credits the run should actually cost, when that can be worked out from the measured inputs. A Seedance reference-video run is reserved at its worst case (input seconds plus the longer of the requested length and the longest clip, since Seedance can treat the run as an edit; for an Auto-duration run with every clip measured, input seconds plus the longest clip's length rounded up to a whole second plus one second, unless it declares `referenceTaskType: "reference"`, which is reserved at the model's longest output); `expected` is input plus the length it will most likely render — the source clip's length (`{video:1}`, the first clip) for an Auto-duration run, the requested seconds otherwise. A HappyWan edit, whose length follows its clip, prices its output and its clip on their own rows: `expected` is the charge of a result as long as the clip, its seconds rounded up as the run's charge rounds them (an overhang under a quarter second ignored), plus the clip's seconds rounded up. `expected` is priced from the same prices as `reserve`. Never above `reserve`. |
+| `expected` | Credits the run should actually cost, when that can be worked out from the measured inputs. A Seedance reference-video run is reserved at its worst case (input seconds plus the longer of the requested length and the longest clip, since Seedance can treat the run as an edit; for an Auto-duration run with every clip measured, input seconds plus the longest clip's length rounded up to a whole second plus one second, unless it declares `referenceTaskType: "reference"`, which is reserved at the model's longest output); `expected` is input plus the length it will most likely render — the source clip's length (`{video:1}`, the first clip) for an Auto-duration run, the requested seconds otherwise. On `seedance-2` and `seedance-2-fast` a run that asks for a length holds the price of that length with its clips, and its quote names no `expected` (see [Generate Video → Credit pricing](nodes/ai-video/generate-video.md#credit-pricing)). A HappyWan edit, whose length follows its clip, prices its output and its clip on their own rows: `expected` is the charge of a result as long as the clip, its seconds rounded up as the run's charge rounds them (an overhang under a quarter second ignored), plus the clip's seconds rounded up. `expected` is priced from the same prices as `reserve`. Never above `reserve`. |
 | `adjustments` | `{ code, message, credits? }` — why the price is what it is: `model_retired` (the body names a retired video model, or on `extend-video` a retired VEO Extend tier, quoted as what it runs as; listed first, its `message` naming both, e.g. "VEO 3.1 Fast is retired. It runs as VEO 3.1 Lite, at VEO 3.1 Lite's price." or "VEO Extend Fast is retired. It runs as VEO Extend, at VEO Extend's price." — see [4d](#on-the-video-routes)), `ref_video_length` (priced by the clips' lengths), `extra_reference_images` (MiniMax Hailuo 3 images past the first 5), `auto_duration`, `loop_trim_addon` / `voiced_audio_addon` (with their credits), `params_adjusted` (a resolution or ratio snapped to one the model offers), `output_size` (an image upscale priced by the size of the picture it makes), `max_images` (Split into Layers: priced as the most images the run can return). |
 | `warnings` | `{ code, message }` — `settles_to_actual` (`reserve` is the most the run can cost: it is charged for what it delivers and the rest of `reserve` is refunded), `ref_video_unmeasured` (a clip could not be measured and is priced as the longest the model accepts), `image_size_unmeasured` (a picture's size could not be read before the run), `end_frame_not_sent` (a `generate-video` run with dialogue, on a model that cannot take the end frame it was given: the clip is made and priced without it). |
 
@@ -10443,6 +10488,26 @@ in to the app (`/v1/admin/complaints/:id/infringement`,
 
 Story-to-Video pipelines orchestrate multi-stage AI production: script → characters
 → objects → locations → shot list → scene images → animate + audio + edit → post merge.
+
+### Lip sync
+
+`POST /v1/pipelines` starts a film without lip sync unless its `config` turns it
+on, because each spoken line it is used on is charged:
+
+```json
+{
+  "root_node_id": "film",
+  "story_prompt": "A lighthouse keeper finds a letter.",
+  "target_duration_seconds": 30,
+  "format": "short_film",
+  "config": { "lipsync_enabled": true }
+}
+```
+
+A `config` that leaves `lipsync_enabled` out is the same as `false`. A client
+that relies on lip sync has to send `true`. Which shots are lip-synced, and the
+price of a line, are on the
+[Generative Pipeline page](./nodes/generative/generative-pipeline.md#lip-sync).
 
 ### Availability
 
@@ -13500,11 +13565,16 @@ Connect flows are popup-based and meant for the web app; publishing is available
 | `GET` | `/v1/social/connections` | List the caller's connected accounts. |
 | `DELETE` | `/v1/social/connections/:id` | Disconnect an account. Its published posts stay in the list with the account's name; its scheduled posts become drafts, and return to the account if you connect it again. |
 | `PUT` | `/v1/social/connections/:id/posting-hours` | Save the account's usual hours (`{ postingHours: [{ days: [0-6], time: "HH:MM" }] }`, 0 = Sunday, in your own local time; an empty list clears them). They are a suggestion for whoever schedules: nothing is published because of them. |
+| `GET` | `/v1/social/audience-countries` | Every country a time can be recommended for: `{ countries: [{ code, timeZone }] }`. A country with several time zones is read in one main zone (New York for the United States). The states and provinces of the United States, Canada, Australia and Brazil are listed too, as `US-TX`, each with its own zone. |
+| `GET` | `/v1/social/connections/:id/recommended-time?country=&action=&postId=` | A recommended time for the account's next post: `{ recommendation: { scheduledAt, timeZone, withinHorizon, days, tableVersion } \| null }`. `days` holds the best time on each day of the coming week that has one; save another day's with `timeChoice: "recommended_week"`. The hour is the same local hour in every country, read in the country's own time zone, within 48 hours when one is free (`withinHorizon`), and at least 4 hours from the account's other scheduled posts. `postId` names a saved post being changed. It is a starting point from published studies, not a promise of results. Nothing is saved. |
+| `GET` | `/v1/social/connections/:id/collab-invites` | Invitations to share someone else's Instagram post that wait for this account's answer: `{ invites: [{ id, from }] }`, where `from` is the username that sent it. Only for an Instagram account connected through Facebook. The post's text and file are not returned. |
+| `POST` | `/v1/social/connections/:id/collab-invites/:inviteId` | Answer one (`{ accept: true \| false }`). Accepted, the post shows on this account's profile too. Instagram allows 50 answers per account per day. |
+| `PUT` | `/v1/social/connections/:id/collab-auto-accept` | Whose invitations are accepted without asking (`{ usernames: [...] }`, up to 50; an empty list stops it). Checked about every half hour, so not at once. |
 | `GET` | `/v1/social/connections/:id/creator-info` | What a connected TikTok account may post right now: `{ creatorInfo: { nickname, username, avatarUrl?, privacyOptions[], commentDisabled, duetDisabled, stitchDisabled, maxVideoDurationSec? } }`. `400 cannot_post` or `400 reconnect_needed` says why it cannot post, `503 network_busy` is safe to retry, and `400 not_supported` answers for other networks. |
 | `POST` | `/v1/social/telegram/connect` | Connect Telegram by pasting a bot token (`{ botToken }`). |
 | `POST` | `/v1/social/connect/custom` | Connect a `custom_fields` network (`{ platform, fields }`) — Bluesky, Dev.to, Hashnode, Medium, WordPress, Lemmy. Field specs come from `GET /v1/social/providers` (`customFields`); the credential is validated against the network before saving. |
-| `POST` | `/v1/social/publish` | Publish now (`{ platform, action, connectionId?, caption?, mediaUrl? \| mediaItems?, … }`) → job. 11 credits<!-- credits: social-publish -->. Retry semantics differ by failure: `503 publish_retryable` means nothing was posted and the identical request is safe to re-send, under the same `Idempotency-Key` or none, while `500 publish_failed` means the outcome is unknown — re-sending it can duplicate the post (under the same key it posts nothing: it is answered with the failed job). `400 publish_failed` carries the network's own error, or names what the post lacks: look at the account before you send it again, under a new key. A TikTok post needs `tiktok: { privacy, allowComment?, allowDuet?, allowStitch?, discloseContent?, yourBrand?, brandedContent?, aiGenerated? }`, where `privacy` is `public`, `friends`, `followers` or `private` (one of the account's `privacyOptions`); the rest is off unless sent, except `aiGenerated`, which is on unless `false`. On Nodaro Cloud a TikTok post needs a paid plan, and a video made on the free plan (it carries a Nodaro mark) is refused with `400 publish_failed`. A YouTube or X post takes `aiGenerated` (on unless `false`; on X only with a picture or a video), and a YouTube one also `madeForKids` (off unless `true`) and `categoryId` (YouTube's number, `22` unless sent). `processing: true` in the answer means TikTok took the video and is still processing it: do not send it again. |
-| `POST` | `/v1/social/scheduled-posts` | Schedule a publish (`{ connectionId, action, scheduledAt, caption?, media?: [{type, r2Key \| url}], … }`). Media must be assets hosted on this deployment (stable refs — resolved to fresh URLs at publish time; foreign URLs are rejected). 11 credits<!-- credits: social-publish -->, charged at publish. `status: "draft"` saves it without publishing: a draft may leave out `scheduledAt`, the media and a network's required choices, and never goes out by itself. A file must be your own. |
+| `POST` | `/v1/social/publish` | Publish now (`{ platform, action, connectionId?, caption?, mediaUrl? \| mediaItems?, … }`) → job. 11 credits<!-- credits: social-publish -->. Retry semantics differ by failure: `503 publish_retryable` means nothing was posted and the identical request is safe to re-send, under the same `Idempotency-Key` or none, while `500 publish_failed` means the outcome is unknown — re-sending it can duplicate the post (under the same key it posts nothing: it is answered with the failed job). `400 publish_failed` carries the network's own error, or names what the post lacks: look at the account before you send it again, under a new key. A TikTok post needs `tiktok: { privacy, allowComment?, allowDuet?, allowStitch?, discloseContent?, yourBrand?, brandedContent?, aiGenerated? }`, where `privacy` is `public`, `friends`, `followers` or `private` (one of the account's `privacyOptions`); the rest is off unless sent, except `aiGenerated`, which is on unless `false`. On Nodaro Cloud a TikTok post needs a paid plan, and a video made on the free plan (it carries a Nodaro mark) is refused with `400 publish_failed`. A YouTube or X post takes `aiGenerated` (on unless `false`; on X only with a picture or a video), and a YouTube one also `madeForKids` (off unless `true`) and `categoryId` (YouTube's number, `22` unless sent), and `thumbnailUrl` (a picture; not for a Short). When YouTube refuses the thumbnail, usually because the channel's phone number is not verified, the video is still published and the answer carries a `warning`. A YouTube video over 500 MB is refused here: schedule it. An X post takes up to 4 pictures in `mediaItems` (never with a video or a GIF) and `replySettings` (`everyone` unless sent, `following`, `mentionedUsers`, `verified`, `subscribers`). A LinkedIn `post-image` takes up to 20 pictures, and a `post-text` takes `linkUrl`: the post shows a card with that page's title, description and picture. A TikTok `post-image` takes 1 to 35 pictures, the first of them the cover, with `tiktok.title` (up to 90 characters) and `tiktok.description` (up to 4,000; the caption unless sent); a TikTok video takes `tiktok.coverMs`, the moment its cover shows. **First comment** (X and LinkedIn): `firstComment` (up to 1,250 characters; X itself takes 280) is added under the post `firstCommentDelayMinutes` whole minutes (0 to 43200, default 0) after the post went out. It waits on the calendar as an entry of its own with the action `first-comment`, which cannot be sent in a request or edited, only cancelled. On X it is charged as another post when it goes out; on LinkedIn it is free. When it cannot be put on the calendar the post stays published and the answer carries a `warning`. `processing: true` in the answer means TikTok took the video and is still processing it: do not send it again. |
+| `POST` | `/v1/social/scheduled-posts` | Schedule a publish (`{ connectionId, action, scheduledAt, caption?, media?: [{type, r2Key \| url}], … }`). Media must be assets hosted on this deployment (stable refs — resolved to fresh URLs at publish time; foreign URLs are rejected). 11 credits<!-- credits: social-publish -->, charged at publish. `status: "draft"` saves it without publishing: a draft may leave out `scheduledAt`, the media and a network's required choices, and never goes out by itself. A file must be your own, `thumbnailUrl` (YouTube) included; `null` takes a saved thumbnail off. A YouTube video may be up to 5 GB. `firstComment`, `replySettings`, `linkUrl` (`null` takes a saved one off) and the TikTok picture fields work as in `POST /v1/social/publish`; up to 35 files. A `published` post whose `last_error` is not null went out, and that text says what the network did not take. `timeChoice` (`now`, `usual`, `manual` or `recommended_48h`) and `audienceCountry` are kept with the post. A `recommended_48h` time is checked again on saving (`409 time_taken` when it passed or was taken), and its country becomes the account's `audience_country`. |
 | `POST` | `/v1/social/scheduled-posts/batch` | Save up to 30 posts together, one per account (`{ posts: [...] }`, each as above) → `{ groupId, scheduledPosts }`. All are saved or none; an error names the post by its `index`. |
 | `GET` | `/v1/social/scheduled-posts?from=&to=&status=&undated=&limit=` | List the caller's scheduled posts (calendar range; `limit` up to 1000, default 200). `undated=true` lists only the drafts without a date. |
 | `PATCH` | `/v1/social/scheduled-posts/:id` | Edit while still `queued`/`draft` (`409 not_editable` once publishing). `status: "queued"` schedules a draft and checks it in full; `status: "draft"` holds a scheduled post back; `scheduledAt: null` clears a draft's date. |

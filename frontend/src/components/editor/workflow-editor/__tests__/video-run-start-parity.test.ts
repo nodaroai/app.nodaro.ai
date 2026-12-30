@@ -17,14 +17,17 @@ vi.mock("../poll-job", async (importOriginal) => ({
   pollJobWithNodeUpdate: async (_nodeId: string, send: () => Promise<unknown>) => (await send(), "https://cdn.example/clip.mp4"),
 }))
 
+import { requestSendsFramesWithReferences } from "@nodaro/shared/models"
 import { IMAGE_PRODUCER_TYPES } from "@nodaro/shared/nodes"
 import { planFanOut } from "@nodaro/shared/workflow"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { getModelIdentifier } from "@/components/editor/config-panels/helpers"
-import { RUN_WAITS_FOR_INPUT, videoRuns, videoRunStart } from "@/components/editor/workflow-editor/video-run-start"
+import { isQuotedForFramesWithReferences, RUN_WAITS_FOR_INPUT, videoRuns, videoRunStart } from "@/components/editor/workflow-editor/video-run-start"
 import { parseSeedanceRefQuoteKey, seedanceRefQuoteKeyFor, seedanceRefQuoteRequest } from "@/lib/seedance-ref-quote"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import chargedApartOnServer from "../../../../../../backend/src/services/workflow-engine/__tests__/fixtures/video-frames-with-references-server-answers.json"
 import serverAnswers from "../../../../../../backend/src/services/workflow-engine/__tests__/fixtures/video-start-server-answers.json"
+import { FRAMES_WITH_REFERENCES_CASES } from "../../../../../../packages/render-rules/fixtures/video-frames-with-references-cases"
 import { START_CASES } from "../../../../../../packages/render-rules/fixtures/video-start-cases"
 import {
   answerOf,
@@ -183,6 +186,51 @@ describe("a node's own Run is quoted for the runs the browser makes, from what t
       apart.push(`seed ${seed}: ${quoted.count} from ${quoted.start} quoted, ${sent.count} from ${sent.start} sent`)
     }
     expect(apart).toEqual([])
+  })
+})
+
+describe("a video of a model that charges a run with frames and reference images together apart is quoted for one when a run of it is", () => {
+  beforeEach(() => useWorkflowStore.setState({ nodes: [], edges: [] }))
+
+  const PROVIDER = "kling-3-omni"
+  function isQuotedApart(graph: StartGraph, rerunIds?: ReadonlySet<string>): boolean {
+    const { nodes, edges } = draw(graph, PROVIDER)
+    return isQuotedForFramesWithReferences(PROVIDER, nodes.find((n) => n.id === VIDEO_ID)!, nodes, edges, rerunIds)
+  }
+  /** Whether one of the requests of its own Run is charged apart; undefined when none is charged: this model makes nothing from text, and the text endpoint refuses it. */
+  async function isSentApart(graph: StartGraph): Promise<boolean | undefined> {
+    await requestsOf(graph, PROVIDER)
+    const requests = given.filter((_, i) => sent[i] === "image-to-video").map((request) => (JSON.parse(request) as [Record<string, unknown>])[0])
+    return requests.length > 0
+      ? requests.some(({ startFrameUrl, endFrameUrl, referenceImageUrls, frameDelivery }) => requestSendsFramesWithReferences({ provider: PROVIDER, imageUrl: startFrameUrl, endFrameUrl, referenceImageUrls, frameDelivery }))
+      : undefined
+  }
+
+  it.each(FRAMES_WITH_REFERENCES_CASES)("$name", async ({ both, ...graph }) => {
+    expect({ quoted: isQuotedApart(graph), sent: await isSentApart(graph) }).toEqual({ quoted: both.own, sent: both.own })
+    // A server run is quoted here as the server's own tests hold it to what it sends.
+    expect({ alone: isQuotedApart(graph, SERVER_RUNS.alone()), whole: isQuotedApart(graph, SERVER_RUNS.whole(graph)) }).toEqual({ alone: both.alone, whole: both.whole })
+  })
+
+  it.each([1, 2, 3])(`over ${GRAPHS} random graphs, and for no other run: part %i of 3`, async (part) => {
+    const apart: string[] = []
+    const met = new Set<boolean | undefined>()
+    for (let seed = part; seed <= GRAPHS; seed += 3) {
+      const graph = randomStartGraph(seed)
+      const sent = await isSentApart(graph)
+      met.add(sent)
+      if (sent !== undefined && isQuotedApart(graph) !== sent) apart.push(`seed ${seed}: ${sent ? "sent, not quoted" : "quoted, not sent"}`)
+    }
+    expect(apart).toEqual([])
+    expect(met.has(true) && met.has(false)).toBe(true)
+  })
+
+  it.each(["alone", "whole"] as const)(`as the server quotes its run of the video %s, over ${GRAPHS} random graphs`, (run) => {
+    const quoted = Array.from({ length: GRAPHS }, (_, i) => i + 1).filter((seed) => {
+      const graph = randomStartGraph(seed)
+      return isQuotedApart(graph, SERVER_RUNS[run](graph))
+    })
+    expect(quoted.join(" ")).toBe(chargedApartOnServer[run])
   })
 })
 

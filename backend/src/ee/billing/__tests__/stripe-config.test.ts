@@ -153,11 +153,11 @@ describe("stripe-config", () => {
       }
     })
 
-    it("blocks a Gemini Omni Video 4K edit at every length of its clip, and none below 4K", () => {
+    it.each(["gemini-omni-video", "gemini-omni-flash"])("blocks a %s 4K edit at every length of its clip, and none below 4K", (model) => {
       for (let sec = 1; sec <= 10; sec++) {
-        expect(FREE_TIER_RESTRICTIONS.blockedModels).toContain(geminiOmniEditCreditId("gemini-omni-video", sec, "4k"))
+        expect(FREE_TIER_RESTRICTIONS.blockedModels).toContain(geminiOmniEditCreditId(model, sec, "4k"))
         for (const resolution of ["720p", "1080p"]) {
-          expect(FREE_TIER_RESTRICTIONS.blockedModels).not.toContain(geminiOmniEditCreditId("gemini-omni-video", sec, resolution))
+          expect(FREE_TIER_RESTRICTIONS.blockedModels).not.toContain(geminiOmniEditCreditId(model, sec, resolution))
         }
       }
     })

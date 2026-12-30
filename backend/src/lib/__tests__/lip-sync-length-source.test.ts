@@ -3,13 +3,16 @@
  * Every Lip Sync model priced by the length of its audio is held and charged
  * on a length the SERVER measured (decided 2026-11-13), never on one a request
  * or a node carries. The rules that turn a length into a price — the bucket
- * (`buildLipSyncCreditId`, `pickLipSyncPricedLength`) and the whole seconds of a
- * per-second rate (`lipSyncBilledSeconds`) — are therefore applied, outside
- * an estimate, only where the length was measured:
+ * (`buildLipSyncCreditId`, `pickLipSyncPricedLength`), the whole seconds of a
+ * per-second rate (`lipSyncBilledSeconds`) and the one that picks between them
+ * (`lipSyncHeldSecondsOf`) — are therefore applied, outside an estimate, only
+ * where the length was measured:
  *   - lib/lip-sync-inputs.ts: the decoded length the price check (the route,
  *     a workflow run) and the worker measure;
- *   - ee/pipelines/services/pipeline-lip-sync.ts: a pipeline step's speech,
- *     which the pipeline generated itself and the server probed.
+ *   - ee/pipelines/shot-lip-sync-price.ts: a film shot's line, which its step
+ *     (services/pipeline-lip-sync.ts) measures by that same price check, and
+ *     its clip. The film's estimate asks it too, with the length its text
+ *     gives, and holds nothing.
  *   - providers/kie/lip-sync-audio.ts: the provider's own whole seconds of the
  *     audio the worker measured (`lipSyncBilledSeconds`), recorded as the run's
  *     provider cost, never charged to the user.
@@ -41,8 +44,9 @@ function sources(dir = BACKEND_SRC): string[] {
 
 /** The rules that turn an audio length into a lip-sync price, and where each may be applied. */
 const LENGTH_PRICE_RULES: Readonly<Record<string, readonly string[]>> = {
-  buildLipSyncCreditId: ["lib/lip-sync-inputs.ts", "ee/pipelines/services/pipeline-lip-sync.ts", "ee/billing/credits.ts"],
+  buildLipSyncCreditId: ["lib/lip-sync-inputs.ts", "ee/billing/credits.ts"],
   pickLipSyncPricedLength: ["lib/lip-sync-inputs.ts"],
+  lipSyncHeldSecondsOf: ["lib/lip-sync-inputs.ts", "providers/kie/lip-sync-audio.ts", "ee/pipelines/shot-lip-sync-price.ts"],
   // The run holds a rate model through `lipSyncHeldSeconds` (its charge grace); the quote through `lipSyncEstimateSeconds`.
   lipSyncHeldSeconds: ["lib/lip-sync-inputs.ts"],
   // The provider's own rounding of the audio the worker measured, recorded as the run's provider cost — never

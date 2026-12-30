@@ -16,7 +16,7 @@ vi.mock("../../../lib/config.js", async (importOriginal) => ({
 
 import type { ComponentHandle } from "@nodaro/shared/apps"
 
-import { componentListInputIds, componentPictureInputIds } from "../../../lib/component-picture-inputs.js"
+import { componentListInputIds, componentPictureInputIds, componentRunOf } from "../../../lib/component-picture-inputs.js"
 import { exposedListNodeIds, exposedMediaNodeIds } from "../../../lib/exposed-text-caps.js"
 import { computeEmptyInputSkipIds } from "../../../services/workflow-engine/empty-input-skips.js"
 import { computeGatedIds } from "../../../services/workflow-engine/execution-graph.js"
@@ -113,7 +113,8 @@ async function listed(...asked: Parameters<typeof rangeOf>) {
 /** A component's price as its node asks for it, `empty` of its picture inputs left empty. */
 function estimated(nodes: SimpleNode[], wires: readonly DrawnWire[], pictures: readonly string[], empty: readonly string[]) {
   const inputs = pictures.map((id) => ({ id, name: id, type: "image", required: true, fieldKey: "url" }) as ComponentHandle)
-  return CreditsService.estimateWorkflowBaseCredits(nodes as EstimateNode[], wires as EstimateEdge[], { pictureInputNodeIds: componentPictureInputIds({ inputs }, empty) })
+  const run = componentRunOf(nodes, { inputs }, {}, empty)
+  return CreditsService.estimateWorkflowBaseCredits(run.nodes, wires as EstimateEdge[], { givenInputIds: run.given })
 }
 
 describe.each(MODELS)("%s", (provider, settings) => {

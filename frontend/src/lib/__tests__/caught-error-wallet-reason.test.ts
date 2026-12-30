@@ -179,6 +179,12 @@ const EXEMPT: readonly Exemption[] = [
     reason: "uploading a reference recording stores a file: no credits are reserved, so no wallet declines it",
   },
   {
+    file: "components/editor/config-panels/youtube-thumbnail-field.tsx",
+    call: 'setError(uploadRefusalText(err) ?? t("pipe.uploadFailed"))',
+    count: 1,
+    reason: "uploading a thumbnail picture stores a file: no credits are reserved, so no wallet declines it",
+  },
+  {
     file: "components/editor/config-panels/suno-midi-field.tsx",
     call: 'setError(uploadRefusalText(err) ?? t("pipe.uploadFailed"))',
     count: 1,

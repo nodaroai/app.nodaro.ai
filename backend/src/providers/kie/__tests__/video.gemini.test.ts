@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest"
+import { afterEach, describe, it, expect, vi, beforeEach } from "vitest"
 
 // ---------------------------------------------------------------------------
 // Hoisted mocks — must be defined before vi.mock() calls
@@ -110,6 +110,7 @@ vi.mock("../../../lib/job-scratch.js", async (importOriginal) => ({
 import { buildVideoCreditModelIdentifier, geminiOmniEditCreditId } from "@nodaro/shared/credits"
 import { VIDEO_DURATION_AUTO } from "@nodaro/shared/model-catalog"
 import { videoRefBilledDurations } from "../../../lib/gemini-omni-12-source.js"
+import { config } from "../../../lib/config.js"
 import { KieVideoProvider } from "../video.js"
 
 // ---------------------------------------------------------------------------
@@ -117,11 +118,15 @@ import { KieVideoProvider } from "../video.js"
 // ---------------------------------------------------------------------------
 
 let provider: KieVideoProvider
+const STORAGE_BASE = config.R2_PUBLIC_URL
+afterEach(() => { config.R2_PUBLIC_URL = STORAGE_BASE })
 /** Where the stretch cut out of a source clip is uploaded. */
 const CUT_URL = "https://scratch.test/cut.mp4"
 
 beforeEach(() => {
   vi.clearAllMocks()
+  // Storage the provider can fetch from; an install without one says so in its own test.
+  config.R2_PUBLIC_URL = "https://media.nodaro.test"
   Object.assign(mocks.sharpMeta, { format: "jpeg", width: 1024, height: 1024 })
   mocks.mockUploadBufferToR2.mockResolvedValue(
     "https://cdn.nodaro.ai/images/provider-converted-test.jpg",
@@ -277,78 +282,6 @@ describe("KieVideoProvider — gemini-omni-video imageToVideo", () => {
     const capturedInput = mocks.mockRunKieTask.mock.calls[0][1] as Record<string, unknown>
     expect(capturedInput.image_urls).toEqual(["https://x/start.png"])
     expect(capturedInput.prompt).toBe("a prompt")
-  })
-
-  // ---------------------------------------------------------------------------
-  // V2V: an edit is priced by the seconds of the clip it sends, so the stretch
-  // to edit is cut out of the source and that whole clip is edited.
-  // ---------------------------------------------------------------------------
-  describe("V2V", () => {
-    /** One edit of a source clip of `clipSec` seconds, and what it sent. */
-    const editClip = async (clipSec: number | Error, trim: { videoTrimStart?: number; videoTrimEnd?: number } = {}, resolution = "1080p", referenceVideoDurationsSec?: number[]) => {
-      if (clipSec instanceof Error) mocks.mockProbeMediaDuration.mockRejectedValue(clipSec)
-      else mocks.mockProbeMediaDuration.mockResolvedValue(clipSec)
-      await provider.imageToVideo("https://x/start.png", "a prompt", "gemini-omni-video", 8, undefined, {
-        resolution, referenceVideoUrls: ["https://x/v.mp4"], ...(referenceVideoDurationsSec ? { referenceVideoDurationsSec } : {}), ...trim,
-      })
-      return mocks.mockRunKieTask.mock.calls.at(-1)![1] as Record<string, unknown> & { video_list: Array<{ url: string; start: number; ends: number }> }
-    }
-
-    it("sends the trimmed stretch as a clip of its own, and no duration", async () => {
-      const sent = await editClip(30, { videoTrimStart: 2, videoTrimEnd: 9 })
-      expect(mocks.mockTrimVideo).toHaveBeenCalledWith({ videoUrl: "https://x/v.mp4", startTime: 2, endTime: 9, crf: 18 })
-      expect(mocks.mockUploadJobScratchFile).toHaveBeenCalledWith("/work/cut/output.mp4", expect.any(String), "mp4", "video/mp4")
-      expect(sent.video_list).toEqual([{ url: CUT_URL, start: 0, ends: 7 }])
-      expect(sent.duration).toBeUndefined()
-      expect(mocks.mockCleanupWorkDir).toHaveBeenCalledWith("/work/cut")
-    })
-
-    it("sends a clip that fits as it is, edited to its end", async () => {
-      expect((await editClip(6.4)).video_list).toEqual([{ url: "https://x/v.mp4", start: 0, ends: 7 }])
-      expect((await editClip(10.04)).video_list).toEqual([{ url: "https://x/v.mp4", start: 0, ends: 10 }])
-      expect(mocks.mockTrimVideo).not.toHaveBeenCalled()
-    })
-
-    it.each([
-      ["the first 10 s of a longer clip", {}, 0, 10, 10],
-      ["a trim wider than 10 s, held to 10 s from its start", { videoTrimStart: 2, videoTrimEnd: 50 }, 2, 12, 10],
-      ["a trim of an end alone, held to 10 s", { videoTrimStart: 0, videoTrimEnd: 100 }, 0, 10, 10],
-      ["a trim that runs past the clip, to the clip's end", { videoTrimStart: 27, videoTrimEnd: 35 }, 27, 30, 3],
-    ])("cuts %s", async (_what, trim, startTime, endTime, ends) => {
-      const sent = await editClip(30, trim)
-      expect(mocks.mockTrimVideo).toHaveBeenCalledWith(expect.objectContaining({ startTime, endTime }))
-      expect(sent.video_list).toEqual([{ url: CUT_URL, start: 0, ends }])
-    })
-
-    it("a clip whose length nobody can read is cut to the widest window, the length it is held at", async () => {
-      expect((await editClip(new Error("ffprobe failed"))).video_list).toEqual([{ url: CUT_URL, start: 0, ends: 10 }])
-      expect(mocks.mockTrimVideo).toHaveBeenCalledWith(expect.objectContaining({ startTime: 0, endTime: 10 }))
-    })
-
-    it("a clip that reads longer than when it was priced is cut to the seconds that were paid for", async () => {
-      const sent = await editClip(9, {}, "4k", [4])
-      expect(mocks.mockTrimVideo).toHaveBeenCalledWith(expect.objectContaining({ startTime: 0, endTime: 4 }))
-      expect(sent.video_list).toEqual([{ url: CUT_URL, start: 0, ends: 4 }])
-    })
-
-    it("a trim past the clip's end, or a cut that fails, is refused before a task is created", async () => {
-      await expect(editClip(5, { videoTrimStart: 9 })).rejects.toThrow(/The trim starts at 9 s, but the source clip is 5 s long/)
-      mocks.mockTrimVideo.mockRejectedValue(new Error("ffmpeg failed"))
-      await expect(editClip(30)).rejects.toThrow(/Could not cut the source video/)
-      expect(mocks.mockRunKieTask).not.toHaveBeenCalled()
-    })
-
-    it("the seconds sent are the ones in the credit id, whatever the clip and the trim", async () => {
-      for (const clipSec of [0.6, 1, 3.2, 8.04, 10, 10.04, 10.6, 30, Number.NaN]) {
-        for (const [start, end] of [[undefined, undefined], [undefined, 5], [0, 4], [0, 10], [0, 25]] as const) {
-          const sent = await editClip(clipSec, { videoTrimStart: start, videoTrimEnd: end }, "4k")
-          const [pricedSec] = videoRefBilledDurations("gemini-omni-video", [clipSec], { start, end })
-          const { start: from, ends } = sent.video_list[0]!
-          expect(geminiOmniEditCreditId("gemini-omni-video", pricedSec!, "4k"), `${clipSec} s, trim ${start}-${end}`)
-            .toBe(`gemini-omni-video:4k:vref:${ends - from}s`)
-        }
-      }
-    })
   })
 
   it("Quota: a video eats two slots — trailing refs drop to fit, start frame and video kept", async () => {
@@ -566,17 +499,104 @@ describe("KieVideoProvider — gemini-omni-video imageToVideo", () => {
   })
 })
 
-// Gemini Omni Video — the listed cost of the run, recorded when the task's own record states no bill:
-// what the provider lists per second at the resolution sent, times the seconds made (or edited).
-describe("KieVideoProvider — gemini-omni-video listed cost", () => {
+// ---------------------------------------------------------------------------
+// Gemini Omni Video and Flash 1.1 — V2V: an edit is priced by the seconds of the
+// clip it sends, so the stretch to edit is cut out of the source and that whole
+// clip is edited.
+// ---------------------------------------------------------------------------
+
+describe.each(["gemini-omni-video", "gemini-omni-flash"])("KieVideoProvider — %s V2V", (model) => {
+  /** One edit of a source clip of `clipSec` seconds, and what it sent. */
+  const editClip = async (clipSec: number | Error, trim: { videoTrimStart?: number; videoTrimEnd?: number } = {}, resolution = "1080p", referenceVideoDurationsSec?: number[]) => {
+    if (clipSec instanceof Error) mocks.mockProbeMediaDuration.mockRejectedValue(clipSec)
+    else mocks.mockProbeMediaDuration.mockResolvedValue(clipSec)
+    await provider.imageToVideo("https://x/start.png", "a prompt", model, 8, undefined, {
+      resolution, referenceVideoUrls: ["https://x/v.mp4"], ...(referenceVideoDurationsSec ? { referenceVideoDurationsSec } : {}), ...trim,
+    })
+    return mocks.mockRunKieTask.mock.calls.at(-1)![1] as Record<string, unknown> & { video_list: Array<{ url: string; start: number; ends: number }> }
+  }
+
+  it("sends the trimmed stretch as a clip of its own", async () => {
+    const sent = await editClip(30, { videoTrimStart: 2, videoTrimEnd: 9 })
+    expect(mocks.mockTrimVideo).toHaveBeenCalledWith({ videoUrl: "https://x/v.mp4", startTime: 2, endTime: 9, crf: 18 })
+    expect(mocks.mockUploadJobScratchFile).toHaveBeenCalledWith("/work/cut/output.mp4", expect.any(String), "mp4", "video/mp4")
+    expect(sent.video_list).toEqual([{ url: CUT_URL, start: 0, ends: 7 }])
+    // Beside a source clip only Flash's schema still asks for the length on the node.
+    expect(sent.duration).toBe(model === "gemini-omni-flash" ? "8" : undefined)
+    expect(mocks.mockCleanupWorkDir).toHaveBeenCalledWith("/work/cut")
+  })
+
+  it("sends a clip that fits as it is, edited to its end", async () => {
+    expect((await editClip(6.4)).video_list).toEqual([{ url: "https://x/v.mp4", start: 0, ends: 7 }])
+    expect((await editClip(10.04)).video_list).toEqual([{ url: "https://x/v.mp4", start: 0, ends: 10 }])
+    expect(mocks.mockTrimVideo).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["the first 10 s of a longer clip", {}, 0, 10, 10],
+    ["a trim wider than 10 s, held to 10 s from its start", { videoTrimStart: 2, videoTrimEnd: 50 }, 2, 12, 10],
+    ["a trim of an end alone, held to 10 s", { videoTrimStart: 0, videoTrimEnd: 100 }, 0, 10, 10],
+    ["a trim that runs past the clip, to the clip's end", { videoTrimStart: 27, videoTrimEnd: 35 }, 27, 30, 3],
+  ])("cuts %s", async (_what, trim, startTime, endTime, ends) => {
+    const sent = await editClip(30, trim)
+    expect(mocks.mockTrimVideo).toHaveBeenCalledWith(expect.objectContaining({ startTime, endTime }))
+    expect(sent.video_list).toEqual([{ url: CUT_URL, start: 0, ends }])
+  })
+
+  it("a clip whose length nobody can read is cut to the widest window, the length it is held at", async () => {
+    expect((await editClip(new Error("ffprobe failed"))).video_list).toEqual([{ url: CUT_URL, start: 0, ends: 10 }])
+    expect(mocks.mockTrimVideo).toHaveBeenCalledWith(expect.objectContaining({ startTime: 0, endTime: 10 }))
+  })
+
+  it.each([
+    ["the first 10 s of a longer clip", 12, {}, { start: 0, ends: 10 }],
+    ["the trimmed stretch of a clip that fits", 8, { videoTrimStart: 2, videoTrimEnd: 5 }, { start: 2, ends: 5 }],
+    ["the end of a clip, to its last started second", 8.4, { videoTrimStart: 6 }, { start: 6, ends: 9 }],
+    ["the widest window of a clip nobody can read", new Error("ffprobe failed"), {}, { start: 0, ends: 10 }],
+  ])("where the provider cannot fetch this install's files, names %s on the clip's own link", async (_what, clipSec, trim, window) => {
+    config.R2_PUBLIC_URL = "http://localhost:9000/media"
+    expect((await editClip(clipSec, trim)).video_list).toEqual([{ url: "https://x/v.mp4", ...window }])
+    expect(mocks.mockTrimVideo).not.toHaveBeenCalled()
+    expect(mocks.mockUploadJobScratchFile).not.toHaveBeenCalled()
+  })
+
+  it("a clip that reads longer than when it was priced is cut to the seconds that were paid for", async () => {
+    const sent = await editClip(9, {}, "4k", [4])
+    expect(mocks.mockTrimVideo).toHaveBeenCalledWith(expect.objectContaining({ startTime: 0, endTime: 4 }))
+    expect(sent.video_list).toEqual([{ url: CUT_URL, start: 0, ends: 4 }])
+  })
+
+  it("a trim past the clip's end, or a cut that fails, is refused before a task is created", async () => {
+    await expect(editClip(5, { videoTrimStart: 9 })).rejects.toThrow(/The trim starts at 9 s, but the source clip is 5 s long/)
+    mocks.mockTrimVideo.mockRejectedValue(new Error("ffmpeg failed"))
+    await expect(editClip(30)).rejects.toThrow(/Could not cut the source video/)
+    expect(mocks.mockRunKieTask).not.toHaveBeenCalled()
+  })
+
+  it("the seconds sent are the ones in the credit id, whatever the clip and the trim", async () => {
+    for (const clipSec of [0.6, 1, 3.2, 8.04, 10, 10.04, 10.6, 30, Number.NaN]) {
+      for (const [start, end] of [[undefined, undefined], [undefined, 5], [0, 4], [0, 10], [0, 25]] as const) {
+        const sent = await editClip(clipSec, { videoTrimStart: start, videoTrimEnd: end }, "4k")
+        const [pricedSec] = videoRefBilledDurations(model, [clipSec], { start, end })
+        const { start: from, ends } = sent.video_list[0]!
+        expect(geminiOmniEditCreditId(model, pricedSec!, "4k"), `${clipSec} s, trim ${start}-${end}`)
+          .toBe(`${model}:4k:vref:${ends - from}s`)
+      }
+    }
+  })
+})
+
+// Gemini Omni Video and Flash 1.1 — the listed cost of the run, recorded when the task's own record states no
+// bill: what the provider lists per second at the resolution sent, times the seconds made (or edited).
+describe.each(["gemini-omni-video", "gemini-omni-flash"])("KieVideoProvider — %s listed cost", (model) => {
   const edit = async (options: Record<string, unknown>) => {
-    const run = await provider.imageToVideo("https://x/s.png", "p", "gemini-omni-video", 8, undefined, { referenceVideoUrls: ["https://x/v.mp4"], ...options })
+    const run = await provider.imageToVideo("https://x/s.png", "p", model, 8, undefined, { referenceVideoUrls: ["https://x/v.mp4"], ...options })
     return run.cost
   }
 
   it("follows the length and the resolution: 720p, 1080p and 4K each at their own rate", async () => {
     const cost = async (resolution: string, seconds: number) =>
-      (await provider.textToVideo("p", "gemini-omni-video", seconds, "16:9", { resolution })).cost
+      (await provider.textToVideo("p", model, seconds, "16:9", { resolution })).cost
     expect(await cost("720p", 8)).toBeCloseTo(0.36, 6)
     expect(await cost("1080p", 10)).toBeCloseTo(0.5, 6)
     expect(await cost("4k", 4)).toBeCloseTo(0.44, 6)
@@ -593,16 +613,16 @@ describe("KieVideoProvider — gemini-omni-video listed cost", () => {
   })
 
   it("an off-tier length snaps before the cost is read (5 s runs, and costs, 4 s)", async () => {
-    const r = await provider.imageToVideo("https://x/s.png", "p", "gemini-omni-video", 5, undefined, { resolution: "720p" })
+    const r = await provider.imageToVideo("https://x/s.png", "p", model, 5, undefined, { resolution: "720p" })
     expect(r.cost).toBeCloseTo(0.18, 6)
   })
 
   it("sends the resolution the credit id is built from, a lever left out or off the list being 720p", async () => {
     for (const asked of [undefined, "720p", "1080p", "4k", "4K", "2k", "480p"]) {
-      await provider.textToVideo("p", "gemini-omni-video", 8, "16:9", asked ? { resolution: asked } : {})
+      await provider.textToVideo("p", model, 8, "16:9", asked ? { resolution: asked } : {})
       const sent = (mocks.mockRunKieTask.mock.calls.at(-1)![1] as { resolution: string }).resolution
-      const id = buildVideoCreditModelIdentifier("gemini-omni-video", 8, undefined, "text-to-video", undefined, asked)
-      expect(id, `${asked}`).toBe(sent === "720p" ? "gemini-omni-video:8" : `gemini-omni-video:${sent}:8`)
+      const id = buildVideoCreditModelIdentifier(model, 8, undefined, "text-to-video", undefined, asked)
+      expect(id, `${asked}`).toBe(sent === "720p" ? `${model}:8` : `${model}:${sent}:8`)
     }
   })
 
@@ -610,7 +630,7 @@ describe("KieVideoProvider — gemini-omni-video listed cost", () => {
     mocks.mockRunKieTask.mockResolvedValueOnce({
       resultJson: { resultUrls: ["https://x/out.mp4"] }, taskId: "t1", providerMs: 1, rawRecordInfo: { data: { creditsConsumed: 40 } },
     })
-    const r = await provider.textToVideo("p", "gemini-omni-video", 8, "16:9", { resolution: "720p" })
+    const r = await provider.textToVideo("p", model, 8, "16:9", { resolution: "720p" })
     expect(r).toMatchObject({ cost: 0.2, costBasis: "provider_bill" })
   })
 })
@@ -650,9 +670,9 @@ describe.each(["gemini-omni-video", "gemini-omni-flash"])("KieVideoProvider — 
 
 // ---------------------------------------------------------------------------
 // Gemini Omni Flash 1.1 — the sibling SKU served by the SAME runGeminiOmni.
-// Every assertion above keeps exercising the pro model; these pin the four
-// things that must differ per SKU (KIE id, resolution list, tier cost, the
-// required `duration`) and the two family behaviours flash must inherit.
+// What the two share is asserted above for both; these pin the two things that
+// differ (the KIE id, the required `duration`), the resolutions it offers and
+// the family behaviours flash must inherit.
 // ---------------------------------------------------------------------------
 
 describe("KieVideoProvider — gemini-omni-flash", () => {
@@ -682,44 +702,9 @@ describe("KieVideoProvider — gemini-omni-flash", () => {
     expect(capturedInput.duration).toBe("8")
   })
 
-  it.each([[2, 9, 9], [0, 100, 10], [2, 50, 12]])("V2V sends the whole source clip and its window, %i to %i ending at %i: its edit has one price", async (start, end, ends) => {
-    await provider.imageToVideo("https://x/start.png", "a prompt", "gemini-omni-flash", 8, undefined, {
-      referenceVideoUrls: ["https://x/v.mp4"], videoTrimStart: start, videoTrimEnd: end,
-    })
-
-    const capturedInput = mocks.mockRunKieTask.mock.calls[0][1] as Record<string, unknown>
-    expect(capturedInput.video_list).toEqual([{ url: "https://x/v.mp4", start, ends }])
-    expect(mocks.mockProbeMediaDuration).not.toHaveBeenCalled()
-    expect(mocks.mockTrimVideo).not.toHaveBeenCalled()
-  })
-
-  it.each([
-    [4, undefined, undefined, 0, 4],
-    [6.4, undefined, undefined, 0, 7],
-    [4, 2, undefined, 2, 4],
-    [4, 1, 9, 1, 4],
-    [30, 3, undefined, 3, 13],
-    [null, 3, undefined, 3, 13],
-  ])("a V2V edit of a clip measured at %s s before the hold, trimmed %s to %s, edits %i to %i", async (measured, videoTrimStart, videoTrimEnd, start, ends) => {
-    await provider.imageToVideo("https://x/start.png", "a prompt", "gemini-omni-flash", 8, undefined, {
-      referenceVideoUrls: ["https://x/v.mp4"], referenceVideoDurationsSec: [measured], videoTrimStart, videoTrimEnd,
-    })
-
-    const capturedInput = mocks.mockRunKieTask.mock.calls[0][1] as Record<string, unknown>
-    expect(capturedInput.video_list).toEqual([{ url: "https://x/v.mp4", start, ends }])
-  })
-
-  it("a V2V trim that starts where the measured clip has ended never reaches the supplier", async () => {
-    await expect(provider.imageToVideo("https://x/start.png", "a prompt", "gemini-omni-flash", 8, undefined, {
-      referenceVideoUrls: ["https://x/v.mp4"], referenceVideoDurationsSec: [4], videoTrimStart: 4,
-    })).rejects.toThrow(/The trim starts at 4 s, but the source clip is 4 s long/)
-    expect(mocks.mockRunKieTask).not.toHaveBeenCalled()
-  })
-
   it("360p is NOT exposed on flash — an off-catalog tier collapses to 720p", async () => {
-    // The KIE schema lists 360p, but it shares the 720p/1080p credit band, so
-    // the catalog deliberately stops at 720p and the runtime allowlist (which is
-    // derived from that catalog) must agree.
+    // The KIE schema lists 360p; the catalog stops at 720p, and the runtime
+    // allowlist (which is derived from that catalog) must agree.
     await provider.textToVideo("a prompt", "gemini-omni-flash", 8, "16:9", { resolution: "360p" })
 
     const capturedInput = mocks.mockRunKieTask.mock.calls[0][1] as Record<string, unknown>
@@ -731,23 +716,6 @@ describe("KieVideoProvider — gemini-omni-flash", () => {
 
     const capturedInput = mocks.mockRunKieTask.mock.calls[0][1] as Record<string, unknown>
     expect(capturedInput.resolution).toBe("4k")
-  })
-
-  it("reports the FLASH tier cost, never the pro model's", async () => {
-    const r4 = await provider.textToVideo("p", "gemini-omni-flash", 4, "16:9", { resolution: "720p" })
-    expect(r4.cost).toBeCloseTo(0.315, 6) // gemini-omni-video lists 0.18 here
-    const r10 = await provider.imageToVideo("https://x/s.png", "p", "gemini-omni-flash", 10, undefined, { resolution: "4k" })
-    expect(r10.cost).toBeCloseTo(1.05, 6) // gemini-omni-video: 1.1
-    const vref = await provider.imageToVideo("https://x/s.png", "p", "gemini-omni-flash", 8, undefined, {
-      resolution: "1080p",
-      referenceVideoUrls: ["https://x/v.mp4"],
-    })
-    expect(vref.cost).toBeCloseTo(0.84, 6) // gemini-omni-video: 0.05 a second
-    const vref4k = await provider.imageToVideo("https://x/s.png", "p", "gemini-omni-flash", 8, undefined, {
-      resolution: "4k",
-      referenceVideoUrls: ["https://x/v.mp4"],
-    })
-    expect(vref4k.cost).toBeCloseTo(1.26, 6) // gemini-omni-video: 0.11 a second
   })
 
   it("inherits the family rejects: >1 source video and the 7-unit input quota", async () => {

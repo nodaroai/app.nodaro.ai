@@ -6,23 +6,24 @@ import type Anthropic from "@anthropic-ai/sdk"
 import type { LlmModelDef } from "@nodaro/shared/llm-models"
 import { llmCostOrZero } from "../pricing/llm-cost.js"
 import { getAnthropicClient } from "../anthropic.js"
-import { LlmStreamResponseError, guardLaneAccount } from "../llm-errors.js"
+import { LlmStreamResponseError } from "../llm-errors.js"
 import { deriveParams, effectiveTimeout } from "./params.js"
 import { anthropicStructuredTool, buildAnthropicMessages } from "./message-builders.js"
 import { requestChars } from "./kie-cost.js"
 import { buildResponse } from "./response.js"
 import { asStoppedStream } from "./stream-abort.js"
+import { laneCall } from "./lane-call.js"
 import type { LlmRequest, LlmResponse } from "./types.js"
 
 // Guarded entry points (see the lane-guard note in ./router.ts).
 export function callAnthropicDirect(model: LlmModelDef, req: LlmRequest): Promise<LlmResponse> {
-  return guardLaneAccount({ lane: "direct", provider: "anthropic", modelId: model.id }, () => callAnthropicDirectUnguarded(model, req))
+  return laneCall({ lane: "direct", provider: "anthropic", modelId: model.id }, () => callAnthropicDirectUnguarded(model, req))
 }
 
 export function streamAnthropicDirect(
   model: LlmModelDef, req: LlmRequest, onToken: (chunk: string) => void, signal?: AbortSignal,
 ): Promise<LlmResponse> {
-  return guardLaneAccount(
+  return laneCall(
     { lane: "direct", provider: "anthropic", modelId: model.id },
     () => streamAnthropicDirectUnguarded(model, req, onToken, signal),
   )
@@ -35,7 +36,7 @@ export function streamAnthropicStructured(
   onToolJson: (partialJson: string, jsonSnapshot: unknown) => void,
   signal?: AbortSignal,
 ): Promise<LlmResponse> {
-  return guardLaneAccount(
+  return laneCall(
     { lane: "direct", provider: "anthropic", modelId: model.id },
     () => streamAnthropicStructuredUnguarded(model, req, jsonSchema, onToolJson, signal),
   )

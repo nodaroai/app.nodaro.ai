@@ -45,7 +45,7 @@ vi.mock("../../lib/supabase.js", () => ({
 vi.mock("../../lib/key-ownership.js", () => ({
   keysProvablyOwnedBy: async (_user: string, keys: string[]) => new Set(keys.filter((key) => !key.includes("someone-else"))),
 }))
-vi.mock("../../lib/storage.js", () => ({ r2Url: (key: string) => `https://media.test/${key}`, r2KeyFromOurUrl: () => null }))
+vi.mock("../../lib/storage.js", () => ({ r2Url: (key: string) => `https://media.test/${key}`, r2KeyFromOurUrl: (url: string) => (url.startsWith("https://media.test/") ? url.slice(19) : null) }))
 vi.mock("../../services/social/tiktok-plan.js", () => ({ tiktokPlanProblem: async () => null }))
 vi.mock("../../services/social/providers/registry.js", () => ({ getProvider: () => ({}) }))
 
@@ -117,6 +117,33 @@ describe("a draft", () => {
   })
 })
 
+describe("a YouTube thumbnail", () => {
+  const mine = "https://media.test/images/t.png"
+
+  it.each([["someone else's file", "https://media.test/someone-else/t.png"], ["an outside link", "https://outside.test/t.png"]])("that is %s is refused, new or changed", async (_what, thumbnailUrl) => {
+    existing = row()
+    for (const res of [
+      await send("POST", "", { connectionId: MINE, action: "upload-video", status: "draft", thumbnailUrl }),
+      await send("POST", "/batch", { posts: [{ connectionId: MINE, action: "upload-video", status: "draft", thumbnailUrl }] }),
+      await send("PATCH", "/sp-1", { thumbnailUrl }),
+    ]) {
+      expect(res.statusCode).toBe(400)
+      expect(res.json().error.message).toContain("thumbnailUrl")
+    }
+    expect([inserted, updated]).toEqual([undefined, undefined])
+  })
+
+  it("is saved, kept by a change that does not name it, and taken off by null", async () => {
+    await send("POST", "", { connectionId: MINE, action: "upload-video", status: "draft", thumbnailUrl: mine })
+    expect(inserted).toMatchObject({ payload: { thumbnailUrl: mine } })
+    existing = row({ payload: { caption: "Hi", thumbnailUrl: mine } })
+    await send("PATCH", "/sp-1", { caption: "New" })
+    expect(updated).toMatchObject({ payload: { thumbnailUrl: mine } })
+    await send("PATCH", "/sp-1", { thumbnailUrl: null })
+    expect(updated).toMatchObject({ payload: { caption: "Hi", thumbnailUrl: null } })
+  })
+})
+
 describe("a post that will publish", () => {
   it("needs a date", async () => {
     expect((await send("POST", "", { connectionId: MINE, action: "post-text" })).statusCode).toBe(400)
@@ -169,5 +196,34 @@ describe("a batch", () => {
     expect(res.statusCode).toBe(400)
     expect(res.json().error.index).toBe(1)
     expect(inserted).toBeUndefined()
+  })
+})
+
+describe("a first comment", () => {
+  const post = (over: Row = {}) => send("POST", "", { connectionId: MINE, action: "post-tweet", scheduledAt: soon(), caption: "Hi", ...over })
+
+  it("is saved with its post, and its delay is whole minutes up to 30 days", async () => {
+    expect((await post({ firstComment: "more", firstCommentDelayMinutes: 43_200 })).statusCode).toBe(201)
+    expect(inserted).toMatchObject({ payload: { firstComment: "more", firstCommentDelayMinutes: 43_200 } })
+    for (const firstCommentDelayMinutes of [-1, 1.5, 43_201]) {
+      expect((await post({ firstComment: "more", firstCommentDelayMinutes })).statusCode).toBe(400)
+    }
+  })
+
+  it("is refused on a network that takes none", async () => {
+    const res = await post({ connectionId: MINE_TOO, action: "post-reel", media: [{ type: "video", r2Key: "videos/a.mp4" }], firstComment: "more" })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().error.message).toMatch(/X and LinkedIn only/)
+  })
+
+  it("cannot be created or edited by a request, only cancelled", async () => {
+    expect((await post({ action: "first-comment" })).statusCode).toBe(400)
+    expect((await send("PATCH", "/sp-1", { action: "first-comment" })).statusCode).toBe(400)
+    existing = row({ connection_id: MINE, platform: "x", action: "first-comment", payload: { commentText: "more", targetPostId: "1" }, status: "queued", scheduled_at: soon() })
+    const res = await send("PATCH", "/sp-1", { caption: "other", action: "post-tweet" })
+    expect(res.statusCode).toBe(409)
+    expect(updated).toBeUndefined()
+    expect((await app.inject({ method: "DELETE", url: "/v1/social/scheduled-posts/sp-1" })).statusCode).toBe(200)
+    expect(updated).toMatchObject({ status: "canceled" })
   })
 })

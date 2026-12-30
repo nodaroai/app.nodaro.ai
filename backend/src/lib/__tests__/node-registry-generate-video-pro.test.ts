@@ -57,8 +57,8 @@ describe("generate-video-pro node registry", () => {
       "pixverse-v7",
       "pixverse-v6-max",
     ])
-    // kling-3-omni is deliberately absent: it passes every capability check
-    // but has no working dispatch path (VIDEO_PROVIDERS_WITHOUT_DISPATCH).
+    // kling-3-omni is deliberately absent: it passes every capability check,
+    // and the node's own model menu leaves it out (VIDEO_PROVIDERS_WITHOUT_DISPATCH).
     expect(d?.providers).not.toContain("kling-3-omni")
     expect(d?.providers).not.toContain("magi-2")
     // `veo3` (VEO 3.1 Quality) left on 2026-09-15 (KIE serves reference-to-

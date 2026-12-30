@@ -20,10 +20,10 @@ vi.mock("../../../lib/config.js", async (importOriginal) => ({
 }))
 
 import { exposedListNodeIds, exposedMediaNodeIds } from "../../../lib/exposed-text-caps.js"
-import { serverVideoRunsOf } from "../../../services/workflow-engine/video-run-start.js"
+import { serverRunsOf, serverVideoRunsOf } from "../../../services/workflow-engine/video-run-start.js"
 import { VIDEO_ID } from "../../../../../packages/render-rules/fixtures/video-start-graphs.js"
 import { layersIntoVideo, WAYS_TO_A_VIDEO, type WayToAVideo } from "../../../../../packages/render-rules/fixtures/video-start-layers.js"
-import { CreditsService, estimateWorkflowListingRange, type EstimateEdge, type EstimateNode } from "../credits.js"
+import { CreditsService, estimateWorkflowListingRange, STATIC_CREDIT_COSTS, type EstimateEdge, type EstimateNode } from "../credits.js"
 
 /** Bounded in time: the lists used to be written out, which took seconds and gigabytes at four splits and failed at five. */
 const AT_ONCE_MS = 5_000
@@ -57,6 +57,15 @@ describe.each(Object.keys(WAYS_TO_A_VIDEO) as WayToAVideo[])("the layers of chai
     for (const publishType of ["template", "app", "component"] as const) {
       expect(await timed(() => ofTheVideo((all) => CreditsService.estimateWorkflowBaseListing(all, edges, publishType).preview, nodes)), publishType).toBe(clips * oneClip)
     }
+  })
+
+  it("five splits, on a model that charges frames with reference images apart: what its runs send is known at once", async () => {
+    const { nodes, edges, clips } = graphOf(way, 5)
+    const video = nodes.map((n) => (n.id === VIDEO_ID ? { ...n, data: { ...n.data, provider: "kling-3-omni" } } : n))
+    const ids = new Set(video.map((n) => n.id))
+    expect(await timed(() => serverRunsOf(video, edges, ids).picturesSent(VIDEO_ID))).toEqual([{ frames: 1, referenceImages: 0 }])
+    const run = await timed(() => ofTheVideo((all) => CreditsService.estimateWorkflowBaseCredits(all, edges, { runNodeIds: ids }), video))
+    expect(run).toBe(clips * STATIC_CREDIT_COSTS["kling-3-omni:5s:720p:audio"]!)
   })
 
   it.each(["app", "component"] as const)("an %s that asks its user for the pictures, and for a List of prompts beside them, is listed at once", async (publishType) => {

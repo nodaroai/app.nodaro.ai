@@ -7,7 +7,7 @@
  * keeps its hold to the cap, never refunded; everything else is refunded
  * exactly as before.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const LOG = "22222222-2222-4222-8222-222222222222"
 const JOB = "11111111-1111-4111-8111-111111111111"
@@ -135,6 +135,14 @@ beforeEach(() => {
   // Off, its default: the first describe below is today's sweep, unchanged.
   h.state.settingOn = false
   invalidateSettingsCache()
+})
+
+// Whatever the sweep reports, it reports under its own name: the one an admin looks for it by
+// (an overrun nothing could collect is the commit's record, under the commit's name).
+afterEach(() => {
+  for (const { kind, node } of h.state.reports) {
+    expect({ kind, node }).toEqual({ kind, node: kind === "metered-uncollected-overrun" ? "llm-billing" : "llm-billing-sweep" })
+  }
 })
 
 // With `metered_sweep_return_unknown_cost` OFF (its default, set in the beforeEach

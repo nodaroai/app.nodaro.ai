@@ -100,16 +100,19 @@ export async function sweepStaleSyncJob(
   //
   // `liveSweep` asks for those cap rules (the return, the actual first at the
   // cap, a report for every whole hold); the cancelled-hold sweep never does.
-  // They run only for a row of HEARTBEAT_SYNC_KIND — a call the stream
-  // heartbeat watched, a kind only heartbeat-capable code writes
-  // (`lib/live-stream-heartbeat.ts`) — and only while the app setting
-  // `metered_sweep_return_unknown_cost` is on: one row every process sweeping
-  // this database reads, so they all flip together. Every other row (a
-  // non-streaming call, a stream served by a process without the heartbeat, a
-  // worker or a plugin job), and every row while the setting is off (the
-  // default, and on any read that fails), keeps the rule as it was. Switch it
-  // on only after every process that sweeps this database runs this code, so
-  // no older sweep charges whole a hold this one returns.
+  // They run only for a row of HEARTBEAT_SYNC_KIND — the job of a text call,
+  // streamed or not, that the heartbeat watched: only the heartbeat writes that
+  // kind (`lib/live-stream-heartbeat.ts`, which lists what is not watched) — and
+  // only while the app setting `metered_sweep_return_unknown_cost` is on: one
+  // row every process sweeping this database reads, so they all flip together.
+  // Whether one of the job's calls had answered plays no part: a cost on record
+  // is charged, and with none the hold is returned. Every other row keeps the
+  // rule as it was: a job whose call started while the setting was off or in a
+  // process without the heartbeat, a job whose calls are not made in the request
+  // that stamped it (a worker's, a plugin's to a supplier of its own), and every
+  // row while the setting is off (the default, and on any read that fails).
+  // Switch it on only after every process that sweeps this database runs this
+  // code, so no older sweep charges whole a hold this one returns.
   const liveSweep = !opts.noReturn && job.provider_kind === HEARTBEAT_SYNC_KIND && (await meteredSweepReturnsUnknownCost())
   const metered = await settleSweptMeteredLlmJob(job, liveSweep ? { liveSweep: true } : {})
   if (metered === "retry") {

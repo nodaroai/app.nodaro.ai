@@ -235,6 +235,19 @@ describe("start_pipeline tool — success", () => {
   })
 })
 
+describe("start_pipeline tool: lip sync", () => {
+  it.each([
+    ["is off when the call does not ask for it", {}, false],
+    ["is on when it does", { lipsync_enabled: true }, true],
+  ])("%s", async (_name, asked, on) => {
+    mockCreatePipeline.mockResolvedValueOnce({ ok: true, pipelineId: NEW_PIPELINE_ID })
+    const server = buildServer()
+    registerPipelineTools({ server, session: pipelineSession(["pipelines:execute"] as Scope[]) })
+    await callTool(server, "start_pipeline", { story_prompt: "A lighthouse keeper at dawn", ...asked })
+    expect(mockCreatePipeline.mock.lastCall![0].input.config.lipsync_enabled).toBe(on)
+  })
+})
+
 describe("start_pipeline tool — failure", () => {
   it("returns isError=true with the service error code", async () => {
     mockCreatePipeline.mockResolvedValueOnce({

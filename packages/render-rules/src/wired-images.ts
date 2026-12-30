@@ -190,7 +190,7 @@ function sheetPanels(sheet: EstimateGraphNode, { nodes, edges, rerunIds }: Wired
 }
 
 /** How many of the characters, objects and places a scene names stand on the canvas: each is sent beside its own picture. */
-function sceneAssets(scene: EstimateGraphNode, nodes: readonly EstimateGraphNode[]): number {
+export function sceneAssets(scene: EstimateGraphNode, nodes: readonly EstimateGraphNode[]): number {
   const { characters, objects, locations } = dataOf(scene)
   const nodeOf = nodesOf(nodes)
   return [characters, objects, locations].flatMap(listOf).filter((asset) => nodeOf(String((asset as { readonly assetId?: unknown } | null)?.assetId))).length

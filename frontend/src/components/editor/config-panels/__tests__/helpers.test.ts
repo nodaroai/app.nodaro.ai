@@ -1061,8 +1061,8 @@ describe("getModelIdentifier: a price read from the run's own settings", () => {
   })
 
   it("Lip Sync on InfiniTalk: the resolution it runs at, 720p when none is set", () => {
-    expect(quoted("lip-sync", { provider: "infinitalk" })).toBe("infinitalk:720p")
-    expect(quoted("lip-sync", { provider: "infinitalk", resolution: "480p", audioDurationSec: 42 })).toBe("infinitalk:480p")
+    expect(quoted("lip-sync", { provider: "infinitalk" })).toBe("infinitalk:720p:15s")
+    expect(quoted("lip-sync", { provider: "infinitalk", resolution: "480p", audioDurationSec: 4 })).toBe("infinitalk:480p:15s")
   })
 })
 

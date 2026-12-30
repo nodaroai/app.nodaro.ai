@@ -3,7 +3,7 @@
  * rules, and so does a price asked before the run: a model may charge for each
  * (MiniMax H3, past its fifth).
  */
-import { isMinimaxH3Provider, isSeedance2Provider } from "@nodaro/shared/models"
+import { isMinimaxH3Provider, isSeedance2Provider, pricesFramesWithReferencesApart, requestSendsFramesWithReferences } from "@nodaro/shared/models"
 
 /** The pictures of one video run: its start frame and its references. */
 export interface RunPictures {
@@ -43,6 +43,22 @@ export interface BesideAddedPictures {
  */
 export function addedPicturesStayReferences(provider: string, { remainingMentionCount, baseRefCount, refVideoCount, refAudioCount }: BesideAddedPictures): boolean {
   return (isSeedance2Provider(provider) || isMinimaxH3Provider(provider)) && (remainingMentionCount > 1 || baseRefCount > 0 || refVideoCount > 0 || refAudioCount > 0)
+}
+
+/**
+ * Whether a run sends its frames together with reference images on a model that
+ * makes such a run apart (`requestSendsFramesWithReferences`, @nodaro/shared):
+ * asked before its prompt is put together, whose limit goes by it. `added` gives
+ * the pictures the prompt adds, and is asked on such a model only.
+ */
+export function willSendFramesWithReferences(
+  provider: string | undefined,
+  { endFrame, frameDelivery, ...wired }: RunPictures & { readonly endFrame?: string; readonly frameDelivery?: unknown },
+  added: () => readonly string[],
+): boolean {
+  if (!pricesFramesWithReferencesApart(provider)) return false
+  const { startFrame, references } = withAddedPictures(wired, added(), true)
+  return requestSendsFramesWithReferences({ provider, imageUrl: startFrame, endFrameUrl: endFrame, referenceImageUrls: references, frameDelivery })
 }
 
 /** A picture of a wired character that a prompt can call for. */

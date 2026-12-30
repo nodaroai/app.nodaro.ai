@@ -189,6 +189,9 @@ describe("a node that lists run is shown at the sum of what its runs hold", () =
     ["a model of its own in each row", [table("L", { M: ["text", ["grok-i2v", "minimax-h3", "wan-2.7"]], W: ["text", ["x", "y", "z"]] }), clip({ provider: "grok-i2v" })], [row, wire("L.M", `${RUN}.field-provider`)]],
     ["Repeat beside a blank cell", [PICTURES, clip({ provider: "grok-i2v", repeatCount: 2 })], [row, start]],
     ["pictures beside more than a model takes for free", [PICTURES, ...six, clip({ provider: "minimax-h3", duration: 6, resolution: "768P" })], [row, ...onReferences, wire("L.P", `${RUN}.imageReferences`)]],
+    ["a picture to refer to beside a start frame, in some of the rows", [PICTURES, upload("U", B), clip({ provider: "kling-3-omni", duration: 5, resolution: "720p" })], [row, wire("U.image", `${RUN}.startFrame`), wire("L.P", `${RUN}.imageReferences`)]],
+    ["the same, on a model that one row names", [table("L", { P: ["image-url", [A, "", C]], W: ["text", ["w", "x", "y"]], M: ["text", ["kling-3-omni", "kling-3-omni", "grok-i2v"]] }), upload("U", B), clip({ provider: "grok-i2v", duration: 5 })],
+      [row, wire("U.image", `${RUN}.startFrame`), wire("L.P", `${RUN}.imageReferences`), wire("L.M", `${RUN}.field-provider`)]],
     ["several models on an image", [WORDS, node(RUN, "generate-image", { prompt: "a fox", provider: "nano-banana", providers: ["nano-banana", "flux-2-pro"] })], [words]],
     ["references that an image is priced by", [PICTURES, upload("U", B), node(RUN, "generate-image", { prompt: "a fox", provider: "gpt-image-2-6-flare" })], [row, wire("U.image", `${RUN}.references`), wire("L.P", `${RUN}.references`)]],
   ])("%s", async (_name, nodes, wires) => {
@@ -294,6 +297,8 @@ describe("on any graph", () => {
     ["Seedance 2.5", { provider: "seedance-2-5", duration: 5, resolution: "720p" }, []],
     ["Wan 2.2", { provider: "wan-i2v", resolution: "1080p" }, []],
     ["MiniMax H3", { provider: "minimax-h3", duration: 6, resolution: "768P" }, FOUR],
+    ["Kling 3 Omni, beside a reference picture", { provider: "kling-3-omni", duration: 5, resolution: "720p" }, FOUR.slice(0, 1)],
+    ["Kling 3 Omni", { provider: "kling-3-omni", duration: 5, resolution: "720p" }, []],
     ["no model named", {}, []],
   ]
   it.each(FAMILIES)("%s is never shown below what its runs hold, and at it where every run holds something", async (_name, settings, beside) => {

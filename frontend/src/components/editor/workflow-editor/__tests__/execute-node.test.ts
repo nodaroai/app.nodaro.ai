@@ -1670,6 +1670,7 @@ describe("video-to-video", () => {
     ["Wan 2.6: a length it does not list", { provider: "wan", v2vDuration: "15", v2vResolution: "4k" }, { duration: "10", resolution: "1080p" }],
     ["Wan 2.6 Flash with sound", { provider: "wan-flash", v2vDuration: 5, audio: true }, { duration: "5", resolution: "1080p", audio: true }],
     ["Wan 2.7 VideoEdit", { provider: "wan-videoedit", v2vDuration: 10, v2vResolution: "480p", videoEditDuration: 5 }, { duration: undefined, resolution: "1080p", videoEditDuration: "5" }],
+    ["Wan 2.7 VideoEdit: a saved length it does not take is the whole clip", { provider: "wan-videoedit", videoEditDuration: "0.5" }, { videoEditDuration: "0" }],
     ["HappyHorse Edit", { provider: "happyhorse-edit", v2vDuration: "15", v2vResolution: "480p" }, { duration: undefined, resolution: "720p" }],
     ["Runway Aleph, which takes neither", { provider: "runway-aleph", v2vDuration: 10, v2vResolution: "480p" }, { duration: undefined, resolution: undefined }],
   ] as const)("sends what the run is priced at — %s", async (_name, data, sent) => {

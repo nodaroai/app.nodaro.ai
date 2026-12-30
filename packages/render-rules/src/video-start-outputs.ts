@@ -70,6 +70,8 @@ export interface VideoStartReaders {
   readonly clearsCells?: (list: VideoStartGraphNode) => boolean
   /** What an Edit Plan that does not run hands on, where its cut says how long a clip is: the one saved in it when this is left out. */
   readonly planOutputOf?: EditPlanOutputReader
+  /** Whether the run sends the characters, places and objects that a Scene names beside what it hands on, as the server does. */
+  readonly sendsSceneCast?: boolean
 }
 
 /** What the one value of an output is that the run writes. */
@@ -87,6 +89,8 @@ export interface HandedOn {
 
 /** The graph as the rule reads it, indexed once for every video node in it. */
 export interface StartGraph {
+  /** The wires of the graph, a live Teleport pair as the wire behind it. */
+  readonly edges: readonly FanOutGraphEdge[]
   readonly nodeOf: (nodeId: string) => VideoStartGraphNode | undefined
   /** The wires into a node. A live Teleport pair is the wire behind it, so one that still leaves a Teleport leaves a frozen pair. */
   readonly wiresInto: (nodeId: string) => readonly FanOutGraphEdge[]
@@ -640,6 +644,7 @@ export function startGraphOf(
   }, new Set())
 
   const graph: StartGraph = {
+    edges,
     nodeOf,
     wiresInto,
     wireOf: (drawn) => leavingNode(behindDrawn().get(drawn) ?? drawn),

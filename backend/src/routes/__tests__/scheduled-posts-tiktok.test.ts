@@ -118,7 +118,7 @@ describe("scheduling a TikTok post", () => {
 describe("scheduling a YouTube or an X post", () => {
   it("saves what the person said about the video", async () => {
     platform = "youtube"
-    const said = { aiGenerated: false, madeForKids: true, categoryId: "27" }
+    const said = { aiGenerated: false, paidPromotion: true, madeForKids: true, categoryId: "27" }
     expect((await create({ action: "upload-video", ...said })).statusCode).toBe(201)
     expect(saved?.payload).toEqual(said)
   })

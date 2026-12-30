@@ -42,6 +42,7 @@ import { canonicalVideoProvider, runningAllowedValues } from "@nodaro/shared/mod
 import { executeAppRun, failUnstartedExecution, findStartedAppRun } from "../services/app-execution.js"
 import { insertWithIdempotencyKey } from "../lib/idempotent-insert.js"
 import { refuseIfLeftOutChoice } from "../lib/app-left-out-choice-refusal.js"
+import { withAppRunSettings } from "../lib/app-setting-corrections.js"
 import { refuseIfHiddenRouteChoice } from "../lib/route-choice-refusal.js"
 import { appRunStamp } from "../lib/app-run-stamp.js"
 import { appRunCreditsUsed } from "../lib/app-run-credits.js"
@@ -426,7 +427,8 @@ export async function appRunnerRoutes(app: FastifyInstance) {
       runEstimatedCredits: runPrice.fixed,
       runPerMinuteCredits: runPrice.perMinute,
       // Per item beyond the saved count of a List the app user fills (decided
-      // 2026-10-07): the listed figure and the run's part of it; 0 when none.
+      // 2026-10-07), or per line of a text of theirs that fills one: the listed
+      // figure and the run's part of it; 0 when none.
       perItemCredits: perMinuteOf(appRow, "per_item_credits"),
       runPerItemCredits: runPrice.perItem,
       // "Up to" (decided 2026-10-14): present only when a choice the app's user has can cost more.
@@ -543,14 +545,14 @@ export async function appRunnerRoutes(app: FastifyInstance) {
           }).keyMap,
         )
       : undefined
-    const inputOverrides = mergeInputOverrides(flatOverrides, nestedOverrides)
+    const sentOverrides = mergeInputOverrides(flatOverrides, nestedOverrides)
 
     // A stranger runs the creator's snapshot here, and the override map is the
     // stranger's: it may not re-point a Webhook Output, a publisher or a
     // scraper (issue #1555). The orchestrator's merge refuses too.
     const lockedOverrides = findLockedOverrides(
       (appRow.snapshot_nodes as ReadonlyArray<{ id: string; type?: string }> | null) ?? [],
-      inputOverrides,
+      sentOverrides,
       // Only a Video URL node the app exposes may be pointed at the caller's link.
       exposedVideoLinkNodeIds(
         appRow.snapshot_settings as Record<string, unknown> | null,
@@ -566,18 +568,12 @@ export async function appRunnerRoutes(app: FastifyInstance) {
     // Validate the exposed fields' values (allowedValues, maxLength)
     const inputRefusal = validateExposedInputs(
       (appRow.snapshot_settings ?? {}) as Record<string, unknown>,
-      inputOverrides,
+      sentOverrides,
       appRow.snapshot_nodes as ReadonlyArray<{ id: string; type?: string; data?: Record<string, unknown> }> | null,
     )
     if (inputRefusal) {
       return reply.status(400).send({ error: inputRefusal })
     }
-    // A choice this version left out at publish (its route refused it; the listed "up to" does not count
-    // it): refused with the route's refusal, before anything is written (lib/app-left-out-choice-refusal.ts).
-    if (refuseIfLeftOutChoice(reply, appRow, inputOverrides, "POST /v1/app/:slug/run")) return reply
-    // A choice its model is not offered right now (the route that runs it exclusively cannot serve it,
-    // lib/route-choice-refusal.ts): refused the same way, before anything is written or held.
-    if (await refuseIfHiddenRouteChoice(reply, appRow, inputOverrides, "POST /v1/app/:slug/run")) return reply
 
     // Compute nodeIds if baked presentation settings target a specific route
     let nodeIds: string[] | undefined
@@ -593,6 +589,23 @@ export async function appRunnerRoutes(app: FastifyInstance) {
       }
       // If empty (stale routeId in snapshot), fall through → runs entire workflow
     }
+
+    // A length, a size or a shape the app was saved with and does not offer moves to one it does, as on the
+    // app's own page (lib/app-setting-corrections.ts), before the run is checked, held and made. What the
+    // caller sent was answered above and never moves. A component has no such page.
+    const inputOverrides = appRow.publish_type === "component"
+      ? sentOverrides
+      : await withAppRunSettings(
+          { nodes: appRow.snapshot_nodes ?? [], wires: appRow.snapshot_edges ?? [], settings: appRow.snapshot_settings, runNodeIds: nodeIds },
+          sentOverrides,
+        )
+
+    // A choice this version left out at publish (its route refused it; the listed "up to" does not count
+    // it): refused with the route's refusal, before anything is written (lib/app-left-out-choice-refusal.ts).
+    if (refuseIfLeftOutChoice(reply, appRow, inputOverrides, "POST /v1/app/:slug/run")) return reply
+    // A choice its model is not offered right now (the route that runs it exclusively cannot serve it,
+    // lib/route-choice-refusal.ts): refused the same way, before anything is written or held.
+    if (await refuseIfHiddenRouteChoice(reply, appRow, inputOverrides, "POST /v1/app/:slug/run")) return reply
 
     let cloneCheck: CloneRunCheck = { recordings: [] }
     // A UGC Creator set to "My photo" that the run gives no photo: refused before anything is written,
@@ -845,7 +858,8 @@ export async function appRunnerRoutes(app: FastifyInstance) {
         .update({
           execution_id: execution.id,
           status: "running",
-          input_values: inputOverrides ?? undefined,
+          // A request with no values leaves the ones the draft holds as they are.
+          input_values: sentOverrides ? inputOverrides : undefined,
           // The version this execution runs: the run names the version its
           // current execution ran, so what continues it (a Retry, a Render
           // final) reads the same snapshot (run-continuation.ts appVersionId).

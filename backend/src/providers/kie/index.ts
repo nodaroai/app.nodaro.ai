@@ -5,6 +5,7 @@
  * with the central ProviderRegistry.
  */
 
+import { requestSendsFramesWithReferences } from "@nodaro/shared/models"
 import { providerRegistry } from "../registry.js"
 import type { ProviderInfo } from "../provider.interface.js"
 import { KieImageProvider } from "./image.js"
@@ -87,6 +88,10 @@ export const KIE_PROVIDER_INFO: ProviderInfo = {
     // the capability key stays — the Record is exhaustive over ProviderCapability.
     "dialogue": [],
   },
+  // Kling 3 Omni: KIE has one endpoint for a run's frames and one for its
+  // reference images, and none that takes both, so a run with both goes on to
+  // the next provider that lists the model (Replicate).
+  takesRun: (_capability, model, run) => !requestSendsFramesWithReferences({ ...run, provider: model }),
 }
 
 export function registerKieProviders(): void {

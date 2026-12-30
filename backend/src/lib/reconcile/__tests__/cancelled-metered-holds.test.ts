@@ -7,7 +7,8 @@
  * charged, nothing billed refunded), the row never flipped; an unconfirmed
  * settle retries with the attempts counter advancing ON the cancelled row; at
  * the D10 cap the live sweep's cap rule charges a billed hold whole. A tier
- * hold never reaches it.
+ * hold never reaches it. A hold whose cancel found the run already dead is
+ * returned here when that cancel could not finish.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
@@ -54,6 +55,9 @@ vi.mock("../metered-sweep-attempts.js", async (importOriginal) => ({
   bumpMeteredSweepAttempts: h.bump,
 }))
 vi.mock("../../../ee/billing/credits.js", () => ({ CreditsService: { refundCredits: h.refund } }))
+// A run its cancel found dead: the return that cancel began (lib/__tests__/cancel-dead-text-call.test.ts).
+const dead = vi.hoisted(() => ({ finishDeadTextCallReturn: vi.fn(async (_job: string, _attempts: number) => {}) }))
+vi.mock("../../cancel-dead-text-call.js", () => dead)
 // The scrapes' fixed + calls hold (its own pass): the cancel's ledger rule, the refund, the report.
 const ledgerHold = vi.hoisted(() => ({
   settle: vi.fn(async (_job: string, _opts?: unknown) => "settled" as "settled" | "not-metered" | "retry"),
@@ -148,7 +152,14 @@ describe("N1 for the scrapes: a fixed + calls hold left on a cancelled row", () 
     await sweepCancelledMeteredHolds(result())
     expect(ledgerHold.refundJob).not.toHaveBeenCalled()
     expect(h.bump).toHaveBeenCalledWith("scrape-job", METERED_SWEEP_MAX_ATTEMPTS, expect.any(String), false, ["cancelled"])
-    expect(ledgerHold.report).toHaveBeenCalledWith(expect.objectContaining({ kind: "metered-ledger-hold-unsettled-at-cap", severity: "error" }))
+    expect(ledgerHold.report).toHaveBeenCalledWith(expect.objectContaining({ node: "llm-billing-sweep", kind: "metered-ledger-hold-unsettled-at-cap", severity: "error" }))
+  })
+
+  it("counting such a pass never writes over a cancel's dead-at-cancel mark", async () => {
+    ledgerHold.settle.mockResolvedValue("retry")
+    h.rows = [log({ ...SCRAPE, job: { reconcile_last_error: "metered_settle_retry:dead-at-cancel: why" } })]
+    await sweepCancelledMeteredHolds(result())
+    expect(h.bump).toHaveBeenCalledWith("scrape-job", 1, expect.any(String), "dead-at-cancel", ["cancelled"])
   })
 })
 
@@ -306,6 +317,29 @@ describe("R38: the cancelled-hold sweep", () => {
     await sweepCancelledMeteredHolds(result())
     expect(h.sweptRule).toHaveBeenCalledWith(expect.objectContaining({ id: "job-1" }), { statuses: ["cancelled"] })
     expect(h.refund).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["on the first pass", 1],
+    ["at the attempt cap", METERED_SWEEP_MAX_ATTEMPTS],
+    ["past it", METERED_SWEEP_MAX_ATTEMPTS + 7],
+  ])("a run its cancel found dead, its hold still reserved (%s): the return is finished by that decision — never judged again, charged or marked otherwise", async (_name, attempt) => {
+    h.rows = [log({ job: { provider_kind: "anthropic-sync-heartbeat", reconcile_attempts: attempt - 1, reconcile_last_error: "metered_settle_retry:dead-at-cancel: why" } })]
+    const r = result()
+    await sweepCancelledMeteredHolds(r)
+    expect(dead.finishDeadTextCallReturn.mock.calls).toEqual([["job-1", attempt]])
+    for (const other of [h.fromRow, h.callStart, h.settle, h.sweptRule, h.refund, h.bump]) expect(other).not.toHaveBeenCalled()
+    expect(r).toMatchObject({ swept: 1, errors: 0 })
+  })
+
+  it("a cancelled run with no such decision is never returned here, however old its stamp", async () => {
+    h.rows = [log({ job: { provider_kind: "anthropic-sync-heartbeat", provider_call_started_at: ago(300 * MIN) } })]
+    h.fromRow.mockResolvedValue({ spend: { billedAnything: false }, modelId: "m", fromRow: false, readFailed: false })
+    h.callStart.mockResolvedValue("started")
+    await sweepCancelledMeteredHolds(result())
+    expect(dead.finishDeadTextCallReturn).not.toHaveBeenCalled()
+    expect(h.refund).not.toHaveBeenCalled()
+    expect(h.bump).toHaveBeenCalledWith("job-1", 1, expect.stringContaining("call started"), true, ["cancelled"])
   })
 
   it("within the grace (a call that may still be running) nothing is touched", async () => {

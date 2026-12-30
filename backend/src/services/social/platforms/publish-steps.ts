@@ -1,6 +1,7 @@
 import { sniffInputType } from "../../../lib/media-sniff.js"
 import { safeFetch } from "../../../lib/safe-fetch.js"
 import { BadBodyError, NotPublishedError, RefreshTokenError } from "../providers/types.js"
+import type { SubmissionHooks } from "./index.js"
 
 /**
  * The steps X, LinkedIn and YouTube share: download the media, call the
@@ -17,7 +18,7 @@ import { BadBodyError, NotPublishedError, RefreshTokenError } from "../providers
 const CALL_TIMEOUT_MS = 30_000
 /** One upload request: a picture, or one part of a video. */
 export const UPLOAD_TIMEOUT_MS = 2 * 60_000
-/** The whole publish, below the per-connection publish lock (10 minutes, connection-lock.ts). */
+/** The whole publish, unless a network asks for longer (a video of several GB). The publish lock is renewed meanwhile (connection-lock.ts). */
 const PUBLISH_BUDGET_MS = 9 * 60_000
 /** Kept for the call that creates the post. */
 const LAST_CALL_RESERVE_MS = 15_000
@@ -37,11 +38,17 @@ export interface CallOptions {
   alsoOk?: number
   /** Added to a refusal for a missing permission (HTTP 403). */
   forbiddenHint?: string
+  /** Said instead of the network's own words for a missing permission. */
+  forbidden?: string
+  /** What is being sent, in a refusal. A post unless said otherwise. */
+  what?: string
 }
 
 export interface PublishSteps {
+  /** The time a step before the post may take, at most `stepMs`. Throws once none is left. */
+  timeFor(stepMs: number): number
   /** The media's bytes, at most `maxBytes`. */
-  download(url: string | undefined, maxBytes: number): Promise<PublishMedia>
+  download(url: string | undefined, maxBytes: number, maxMs?: number): Promise<PublishMedia>
   /** A call made before the post exists: every failure means nothing was posted. */
   callBefore(url: string, init: RequestInit, opts?: CallOptions): Promise<Response>
   /** The same, returning the JSON answer. */
@@ -81,7 +88,7 @@ function reasonFrom(raw: string): string {
 }
 
 /** A refusal, typed for the retry rules. Only for a call that posted nothing. */
-async function refusal(res: Response, network: string, forbiddenHint = ""): Promise<Error> {
+async function refusal(res: Response, network: string, { forbiddenHint = "", forbidden, what = "post" }: CallOptions): Promise<Error> {
   const reason = reasonFrom(await res.text().catch(() => ""))
   if (res.status === 401) {
     return Object.assign(
@@ -92,8 +99,9 @@ async function refusal(res: Response, network: string, forbiddenHint = ""): Prom
   if (res.status === 429 || res.status >= 500) {
     return new NotPublishedError(`${network} is busy right now. Nothing was posted. Try again in a few minutes.`)
   }
+  if (res.status === 403 && forbidden) return new BadBodyError(forbidden)
   const hint = res.status === 403 && forbiddenHint ? ` ${forbiddenHint}` : ""
-  return new BadBodyError(`${network} refused the post: ${reason || `HTTP ${res.status}`}.${hint}`)
+  return new BadBodyError(`${network} refused the ${what}: ${reason || `HTTP ${res.status}`}.${hint}`)
 }
 
 /** The body, given up on as soon as it passes `maxBytes`; null when it does. */
@@ -119,8 +127,8 @@ function typeOf(bytes: Buffer, declared: string | null): string {
 }
 
 /** The steps of one publish. `publishDeadlineMs` is set by a caller that holds a request open. */
-export function publishSteps(network: string, metadata: Record<string, unknown>): PublishSteps {
-  const own = Date.now() + PUBLISH_BUDGET_MS
+export function publishSteps(network: string, metadata: Record<string, unknown>, budgetMs = PUBLISH_BUDGET_MS): PublishSteps {
+  const own = Date.now() + budgetMs
   const callers = metadata.publishDeadlineMs
   const deadline = typeof callers === "number" && callers > 0 ? Math.min(own, callers) : own
 
@@ -134,9 +142,11 @@ export function publishSteps(network: string, metadata: Record<string, unknown>)
   }
 
   const steps: PublishSteps = {
-    async download(url, maxBytes) {
+    timeFor,
+
+    async download(url, maxBytes, maxMs = PUBLISH_BUDGET_MS) {
       if (!url) throw new BadBodyError(`This ${network} post needs a picture or a video.`)
-      const timeoutMs = timeFor(PUBLISH_BUDGET_MS)
+      const timeoutMs = timeFor(maxMs)
       let bytes: Buffer | null
       let declared: string | null
       try {
@@ -161,7 +171,7 @@ export function publishSteps(network: string, metadata: Record<string, unknown>)
       } catch {
         throw new NotPublishedError(`Could not reach ${network}. Nothing was posted. Try again in a few minutes.`)
       }
-      if (!res.ok && res.status !== opts.alsoOk) throw await refusal(res, network, opts.forbiddenHint)
+      if (!res.ok && res.status !== opts.alsoOk) throw await refusal(res, network, opts)
       return res
     },
 
@@ -190,11 +200,15 @@ export function publishSteps(network: string, metadata: Record<string, unknown>)
     },
 
     async callToPost(url, init, opts = {}) {
+      // Recorded first, so a run cut off from here on is never sent again.
+      await (metadata as SubmissionHooks).onSending?.().catch(() => {
+        throw new NotPublishedError(`Could not prepare the post to ${network}. Nothing was posted. Try again in a few minutes.`)
+      })
       timeFor(1) // Not started without its reserve.
       const signal = AbortSignal.timeout(Math.min(opts.timeoutMs ?? CALL_TIMEOUT_MS, deadline - Date.now()))
       const res = await fetch(url, { ...init, signal })
-      if (res.status >= 500) throw new Error(`${network} failed while creating the post (HTTP ${res.status}).`)
-      if (!res.ok && res.status !== opts.alsoOk) throw await refusal(res, network, opts.forbiddenHint)
+      if (res.status >= 500) throw new Error(`${network} failed while creating the ${opts.what ?? "post"} (HTTP ${res.status}).`)
+      if (!res.ok && res.status !== opts.alsoOk) throw await refusal(res, network, opts)
       return res
     },
   }

@@ -190,10 +190,10 @@ describe("gemini-omni-video: a video edit is priced on the seconds of its clip i
     }
   })
 
-  it("an edit whose clip could not be read settles on the clip delivered", async () => {
+  it.each(["gemini-omni-video", "gemini-omni-flash"])("a %s edit whose clip could not be read settles on the clip delivered", async (provider) => {
     probe.durations.set("out", 4.04)
     const run = {
-      provider: "gemini-omni-video", resolution: "720p", outputUrl: "out", referenceVideoUrls: ["clip"], durationsSec: [Number.NaN],
+      provider, resolution: "720p", outputUrl: "out", referenceVideoUrls: ["clip"], durationsSec: [Number.NaN],
       requestedDuration: 8, referenceTaskType: undefined,
     }
     const seconds = await seedance2RefVideoActualSeconds(run)

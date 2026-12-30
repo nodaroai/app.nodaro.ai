@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { MODEL_CATALOG } from "../model-catalog.js"
 import {
   checkVideoToVideoClipLength,
   isClipPricedV2vProvider,
@@ -8,26 +9,45 @@ import {
   videoToVideoClipRateOf,
   videoToVideoEstimatePrice,
   videoToVideoSentResolution,
+  WAN_VIDEOEDIT_MAX_SEC,
+  WAN_VIDEOEDIT_MIN_SEC,
+  wanVideoEditAskedSeconds,
+  wanVideoEditCreditId,
   wanVideoEditRateFromSeconds,
 } from "../video-to-video-pricing.js"
 
-/** The rows as seeded (STATIC_CREDIT_COSTS / migration 671), base credits. */
+/** Wan 2.7 VideoEdit's rows: one per second of the clip it delivers, at the size it renders. */
+const WAN_PER_SECOND = { "720p": 40, "1080p": 60 } as const
+const WAN_SECONDS = Array.from({ length: WAN_VIDEOEDIT_MAX_SEC - WAN_VIDEOEDIT_MIN_SEC + 1 }, (_, i) => WAN_VIDEOEDIT_MIN_SEC + i)
+const WAN_SIZES = ["720p", "1080p"] as const
+
+/** The rows as seeded (STATIC_CREDIT_COSTS), base credits. */
 const ROWS: Readonly<Record<string, number>> = {
-  "wan-videoedit": 320,
-  "wan-videoedit:720p:per-4s": 160,
-  "wan-videoedit:1080p:per-4s": 240,
   "happyhorse-edit:720p:per-4s": 560,
   "happyhorse-edit:1080p:per-4s": 960,
+  ...Object.fromEntries(WAN_SECONDS.flatMap((sec) => WAN_SIZES.map((size) => [`wan-videoedit:${sec}s:${size}`, WAN_PER_SECOND[size] * sec]))),
 }
-const rowOf = (id: string) => ROWS[id]
-/** The base a price stands for, as every lane charges it: a rate × units rounded up once, else the flat row. */
+/** The base a price stands for, as every lane charges it: a rate × units rounded up once, else the row itself. */
 const base = (p: { creditId: string; units?: number }) => (p.units === undefined ? ROWS[p.creditId]! : Math.ceil(ROWS[p.creditId]! * p.units))
 
 const priceOf = (provider: "happyhorse-edit" | "wan-videoedit", resolution: unknown, clipSec: number, videoEditDuration?: unknown) => {
   const check = checkVideoToVideoClipLength(provider, clipSec, videoEditDuration)
   if (!check.ok) throw new Error(check.message)
-  return videoToVideoClipPrice(provider, resolution, check.billedSeconds, rowOf)
+  return videoToVideoClipPrice(provider, resolution, check.billedSeconds)
 }
+
+describe("the output length Wan 2.7 VideoEdit is asked for", () => {
+  it.each([
+    ["5", 5], ["10", 10], [" 5", 5], [7, 7], ["2", 2],
+    // Everything that is not a whole number from 2 to 10 is the whole clip.
+    ["0", 0], ["0.5", 0], ["1", 0], [1, 0], [3.5, 0], ["abc", 0], ["", 0], [null, 0], [undefined, 0], [-5, 0], [1e9, 0], [10.4, 0], [11, 0], [NaN, 0], [true, 0], [["5"], 0], [{}, 0],
+  ])("%j is %d", (value, seconds) => {
+    expect(wanVideoEditAskedSeconds(value)).toBe(seconds)
+    // The price reads it the same way: those seconds of a 10 s clip, else all of it.
+    expect(videoToVideoBilledSeconds("wan-videoedit", 10, value)).toBe(seconds || 10)
+    expect(videoToVideoEstimatePrice("wan-videoedit", "1080p", value, undefined).creditId).toBe(`wan-videoedit:${seconds || 10}s:1080p`)
+  })
+})
 
 describe("Video to Video priced by the clip's length", () => {
   it("only HappyHorse Edit and Wan 2.7 VideoEdit are priced by their clip", () => {
@@ -37,7 +57,9 @@ describe("Video to Video priced by the clip's length", () => {
       expect(isClipPricedV2vProvider(other)).toBe(false)
       expect(videoToVideoClipRateOf(other, "720p")).toBeUndefined()
     }
-    expect(V2V_CLIP_RATE_IDS).toEqual(["happyhorse-edit:720p:per-4s", "happyhorse-edit:1080p:per-4s", "wan-videoedit:720p:per-4s", "wan-videoedit:1080p:per-4s"])
+    // HappyHorse Edit alone is charged a multiple of a rate: Wan 2.7 VideoEdit has a row for every second.
+    expect(V2V_CLIP_RATE_IDS).toEqual(["happyhorse-edit:720p:per-4s", "happyhorse-edit:1080p:per-4s"])
+    for (const size of WAN_SIZES) expect(videoToVideoClipRateOf("wan-videoedit", size)).toBeUndefined()
   })
 
   describe("HappyHorse Edit", () => {
@@ -94,47 +116,54 @@ describe("Video to Video priced by the clip's length", () => {
       expect(videoToVideoBilledSeconds("wan-videoedit", 10.04, "10")).toBe(10)
     })
 
-    it("is charged the larger of its flat row and its rate: 3 s stays 320, 5 s 320, 6 s 360, 10 s 600 (base)", () => {
-      expect(priceOf("wan-videoedit", "1080p", 3)).toEqual({ creditId: "wan-videoedit" })
-      expect(base(priceOf("wan-videoedit", "1080p", 3))).toBe(320)
-      expect(base(priceOf("wan-videoedit", "1080p", 5))).toBe(320)
-      expect(priceOf("wan-videoedit", "1080p", 6)).toEqual({ creditId: "wan-videoedit:1080p:per-4s", units: 1.5 })
-      expect(base(priceOf("wan-videoedit", "1080p", 6))).toBe(360)
-      expect(base(priceOf("wan-videoedit", undefined, 10))).toBe(600)
-      // Asked for 5 s of a 10 s clip: 5 billed seconds, the flat row.
-      expect(base(priceOf("wan-videoedit", "1080p", 10, "5"))).toBe(320)
-    })
-
-    it("never costs less than the flat row, at any length it takes", () => {
+    it.each(WAN_SIZES)("%s: every second it delivers has its own row, with no minimum above the shortest clip", (size) => {
+      for (const sec of WAN_SECONDS) {
+        const price = priceOf("wan-videoedit", size, sec)
+        expect(price).toEqual({ creditId: `wan-videoedit:${sec}s:${size}` })
+        expect(base(price)).toBe(WAN_PER_SECOND[size] * sec)
+      }
+      // A clip between two whole seconds pays for the second it started.
       for (let tenths = 20; tenths <= 100; tenths++) {
-        const p = priceOf("wan-videoedit", "1080p", tenths / 10)
-        expect(base(p)).toBeGreaterThanOrEqual(320)
-        expect(base(p)).toBe(Math.max(320, Math.ceil((240 * videoToVideoBilledSeconds("wan-videoedit", tenths / 10)) / 4)))
+        expect(base(priceOf("wan-videoedit", size, tenths / 10))).toBe(WAN_PER_SECOND[size] * Math.ceil(tenths / 10))
       }
     })
 
-    it("follows the live rows: a repriced row moves where the rate takes over", () => {
-      expect(wanVideoEditRateFromSeconds("1080p", rowOf)).toBe(6)
-      expect(wanVideoEditRateFromSeconds("1080p", (id) => (id === "wan-videoedit" ? 100 : ROWS[id]))).toBe(2)
-      expect(wanVideoEditRateFromSeconds("1080p", (id) => (id === "wan-videoedit" ? 10_000 : ROWS[id]))).toBeUndefined()
-      // A rate the table does not price never wins.
-      expect(videoToVideoClipPrice("wan-videoedit", "1080p", 10, (id) => (id === "wan-videoedit" ? 320 : undefined))).toEqual({ creditId: "wan-videoedit" })
+    it("worked examples (base): 2 s 80 at 720p and 120 at 1080p, 5 s 200 and 300, 10 s 400 and 600", () => {
+      expect([2, 5, 10].map((sec) => base(priceOf("wan-videoedit", "720p", sec)))).toEqual([80, 200, 400])
+      expect([2, 5, 10].map((sec) => base(priceOf("wan-videoedit", "1080p", sec)))).toEqual([120, 300, 600])
     })
 
-    it("720p is charged at its own rate, never below the flat row", () => {
-      expect(videoToVideoClipRateOf("wan-videoedit", "720p")?.rateId).toBe("wan-videoedit:720p:per-4s")
-      for (let tenths = 20; tenths <= 100; tenths++) {
-        const seconds = videoToVideoBilledSeconds("wan-videoedit", tenths / 10)
-        expect(base(priceOf("wan-videoedit", "720p", tenths / 10))).toBe(Math.max(320, 40 * seconds))
-      }
-      expect(wanVideoEditRateFromSeconds("720p", rowOf)).toBe(9)
+    it("asked for a shorter clip than its source, it pays for the clip it delivers", () => {
+      expect(priceOf("wan-videoedit", "1080p", 10, "5")).toEqual({ creditId: "wan-videoedit:5s:1080p" })
+      expect(priceOf("wan-videoedit", "720p", 3, "5")).toEqual({ creditId: "wan-videoedit:3s:720p" })
+      expect(priceOf("wan-videoedit", "720p", 7.4, "0")).toEqual({ creditId: "wan-videoedit:8s:720p" })
     })
 
-    it("any size but 720p, or none, is charged at the 1080p rate: the size the run sends", () => {
+    it("any size but 720p, or none, is priced at 1080p: the size the run sends", () => {
       for (const resolution of [undefined, "", "1080p", "1080P", "4k"]) {
-        expect(videoToVideoClipRateOf("wan-videoedit", resolution)?.rateId).toBe("wan-videoedit:1080p:per-4s")
+        expect(priceOf("wan-videoedit", resolution, 4)).toEqual({ creditId: "wan-videoedit:4s:1080p" })
       }
-      expect(videoToVideoClipRateOf("wan-videoedit", "720P")?.rateId).toBe("wan-videoedit:720p:per-4s")
+      expect(priceOf("wan-videoedit", "720P", 4)).toEqual({ creditId: "wan-videoedit:4s:720p" })
+    })
+
+    it("names a row it has for any length: the shortest clip below it, the longest above it", () => {
+      expect(wanVideoEditCreditId(1, "720p")).toBe("wan-videoedit:2s:720p")
+      expect(wanVideoEditCreditId(5.2, "720p")).toBe("wan-videoedit:6s:720p")
+      expect(wanVideoEditCreditId(14, undefined)).toBe("wan-videoedit:10s:1080p")
+      expect(videoToVideoBilledSeconds("wan-videoedit", 1.2)).toBe(2)
+    })
+
+    it("the catalog lists the default size's five seconds, the cheapest and the dearest, each at its price per second", () => {
+      const rows = MODEL_CATALOG["wan-videoedit"]!.pricing
+      expect(rows.map((r) => r.identifier)).toEqual(["wan-videoedit", ...["5s:1080p", "5s:720p", "2s:720p", "10s:1080p"].map((v) => `wan-videoedit:${v}`)])
+      for (const { identifier, credits } of rows) expect(credits, identifier).toBe(ROWS[identifier === "wan-videoedit" ? "wan-videoedit:5s:1080p" : identifier])
+    })
+
+    it("a caller that still passes the rows it used to compare is answered the same", () => {
+      const rowOf = (id: string) => (id === "wan-videoedit" ? 10_000 : ROWS[id])
+      expect(videoToVideoClipPrice("wan-videoedit", "1080p", 3, rowOf)).toEqual({ creditId: "wan-videoedit:3s:1080p" })
+      expect(videoToVideoEstimatePrice("wan-videoedit", "1080p", "0", 3, rowOf)).toEqual({ creditId: "wan-videoedit:3s:1080p", lengthKnown: true })
+      expect(wanVideoEditRateFromSeconds("1080p", rowOf)).toBeUndefined()
     })
 
     it("refuses a clip shorter than 2 s or past 10 s by more than 0.05 s (a clip within it is billed at 10 s)", () => {
@@ -147,15 +176,19 @@ describe("Video to Video priced by the clip's length", () => {
 
   describe("estimates", () => {
     it("quote the known length as a run bills it", () => {
-      expect(videoToVideoEstimatePrice("happyhorse-edit", "720p", undefined, 10.04, rowOf)).toEqual({ creditId: "happyhorse-edit:720p:per-4s", units: 2.625, lengthKnown: true })
-      expect(videoToVideoEstimatePrice("wan-videoedit", "1080p", "0", 4, rowOf)).toEqual({ creditId: "wan-videoedit", lengthKnown: true })
+      expect(videoToVideoEstimatePrice("happyhorse-edit", "720p", undefined, 10.04)).toEqual({ creditId: "happyhorse-edit:720p:per-4s", units: 2.625, lengthKnown: true })
+      for (const size of WAN_SIZES) {
+        for (const sec of WAN_SECONDS) expect(videoToVideoEstimatePrice("wan-videoedit", size, "0", sec)).toEqual({ ...priceOf("wan-videoedit", size, sec), lengthKnown: true })
+      }
+      expect(videoToVideoEstimatePrice("wan-videoedit", "720p", "5", 9)).toEqual({ creditId: "wan-videoedit:5s:720p", lengthKnown: true })
     })
 
     it("quote the longest clip the model takes when the length is not known — never below the hold", () => {
-      const hh = videoToVideoEstimatePrice("happyhorse-edit", "720p", undefined, undefined, rowOf)
+      const hh = videoToVideoEstimatePrice("happyhorse-edit", "720p", undefined, undefined)
       expect(hh).toEqual({ creditId: "happyhorse-edit:720p:per-4s", units: 15, lengthKnown: false })
-      const wan = videoToVideoEstimatePrice("wan-videoedit", "1080p", "0", null, rowOf)
-      expect(wan).toEqual({ creditId: "wan-videoedit:1080p:per-4s", units: 2.5, lengthKnown: false })
+      const wan = videoToVideoEstimatePrice("wan-videoedit", "1080p", "0", null)
+      expect(wan).toEqual({ creditId: "wan-videoedit:10s:1080p", lengthKnown: false })
+      expect(videoToVideoEstimatePrice("wan-videoedit", "720p", "5", null)).toEqual({ creditId: "wan-videoedit:5s:720p", lengthKnown: false })
       for (let tenths = 30; tenths <= 600; tenths += 7) expect(base(hh)).toBeGreaterThanOrEqual(base(priceOf("happyhorse-edit", "720p", tenths / 10)))
       for (let tenths = 20; tenths <= 100; tenths++) expect(base(wan)).toBeGreaterThanOrEqual(base(priceOf("wan-videoedit", "1080p", tenths / 10)))
     })

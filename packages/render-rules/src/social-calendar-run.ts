@@ -5,6 +5,7 @@
  * out are decided by the worker, which can measure the files and read the
  * accounts.
  */
+import { instagramCollaborators } from "./instagram-collaborators"
 import type { UnitInputValue } from "./unit-input-lanes"
 
 /** When an account's post goes out: its next usual hour, the next one on a later day, or as soon as it is ready. */
@@ -23,7 +24,11 @@ export const SOCIAL_CALENDAR_MAX_ACCOUNTS = 30
 export const SOCIAL_CALENDAR_MAX_VIDEOS = 10
 export const SOCIAL_CALENDAR_MAX_TEXT = 63_206
 
-/** What a post says about itself (the AI label, and YouTube's own choices), kept from a publishing step that was moved to the calendar. */
+/** Who can reply to a post on X. */
+export const X_REPLY_SETTINGS = ["everyone", "following", "mentionedUsers", "verified", "subscribers"] as const
+export type XReplySettings = (typeof X_REPLY_SETTINGS)[number]
+
+/** What a post says about itself (the AI label, a paid promotion, who an Instagram post invites, who can reply on X, a LinkedIn link card, a first comment, and YouTube's own choices), kept from a publishing step that was moved to the calendar. */
 export interface SocialCalendarPostSettings {
   readonly title?: string
   readonly description?: string
@@ -31,7 +36,14 @@ export interface SocialCalendarPostSettings {
   readonly privacy?: "private" | "unlisted" | "public"
   readonly madeForKids?: boolean
   readonly aiGenerated?: boolean
+  readonly paidPromotion?: boolean
   readonly categoryId?: string
+  readonly thumbnailUrl?: string
+  readonly collaborators?: readonly string[]
+  readonly replySettings?: XReplySettings
+  readonly linkUrl?: string
+  readonly firstComment?: string
+  readonly firstCommentDelayMinutes?: number
 }
 
 export interface SocialCalendarAccount {
@@ -64,11 +76,17 @@ export function socialCalendarPostSettings(raw: unknown): SocialCalendarPostSett
   const flag = (key: string) => (typeof from[key] === "boolean" ? { [key]: from[key] } : {})
   const tags = Array.isArray(from.tags) ? from.tags.filter((tag): tag is string => typeof tag === "string") : []
   const privacy = oneOf(PRIVACY, from.privacy)
+  const collaborators = instagramCollaborators(from.collaborators)
+  const replySettings = oneOf(X_REPLY_SETTINGS, from.replySettings)
+  const delay = from.firstCommentDelayMinutes
   const settings: SocialCalendarPostSettings = {
-    ...text("title"), ...text("description"), ...text("categoryId"),
-    ...flag("madeForKids"), ...flag("aiGenerated"),
+    ...text("title"), ...text("description"), ...text("categoryId"), ...text("thumbnailUrl"), ...text("linkUrl"), ...text("firstComment"),
+    ...flag("madeForKids"), ...flag("aiGenerated"), ...flag("paidPromotion"),
     ...(tags.length > 0 ? { tags } : {}),
     ...(privacy ? { privacy } : {}),
+    ...(collaborators.length > 0 ? { collaborators } : {}),
+    ...(replySettings ? { replySettings } : {}),
+    ...(Number.isInteger(delay) && (delay as number) >= 0 ? { firstCommentDelayMinutes: delay as number } : {}),
   }
   return Object.keys(settings).length > 0 ? settings : undefined
 }

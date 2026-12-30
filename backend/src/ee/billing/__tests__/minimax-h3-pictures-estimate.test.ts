@@ -14,6 +14,7 @@ vi.mock("../../../lib/config.js", async (importOriginal) => ({
 }))
 
 import { scaledTimeout } from "../../../../../tools/vitest/ci-limits.mjs"
+import { componentRunOf } from "../../../lib/component-picture-inputs.js"
 import { exposedListNodeIds, exposedMediaNodeIds } from "../../../lib/exposed-text-caps.js"
 import type { SimpleNode } from "../../../services/workflow-engine/types.js"
 import { CreditsService, estimateWorkflowListingRange, STATIC_CREDIT_COSTS, type EstimateEdge, type EstimateNode } from "../credits.js"
@@ -37,8 +38,8 @@ const shots = (id: string, rows: number): SimpleNode => ({
   },
 })
 
-const estimated = (nodes: SimpleNode[], wires: readonly DrawnWire[]) => CreditsService.estimateWorkflowCreditsAt(
-  { base: (id) => STATIC_CREDIT_COSTS[id], charge: (_id, base) => base }, nodes as EstimateNode[], wires as EstimateEdge[], { runNodeIds: new Set(["v"]) },
+const estimated = (nodes: SimpleNode[], wires: readonly DrawnWire[], givenInputIds?: ReadonlySet<string>) => CreditsService.estimateWorkflowCreditsAt(
+  { base: (id) => STATIC_CREDIT_COSTS[id], charge: (_id, base) => base }, nodes as EstimateNode[], wires as EstimateEdge[], { runNodeIds: new Set(["v"]), givenInputIds },
 )
 
 /** What an app is listed at, its user's inputs as empty as the page shows them, or as its creator left them. */
@@ -347,6 +348,24 @@ describe("MiniMax H3 with more pictures than it takes for free", () => {
       // Of nobody who is wired.
       expect(ofRun([...withKira, writer(), video({ prompt: "@noa:1:{Writer} waves" })], [...kirasWires, wire("writer", "text", "negative")])).toBe(130)
     })
+  })
+
+  it("a component's picture ports count one each, and the words of its text port mention what they say", () => {
+    const ports = [...count(5).map((i) => ({ id: `a${i}`, mediaType: "image" as const })), { id: "c", mediaType: "text" as const }]
+    const inputs = ports.map(({ id, mediaType }) => ({ id: `in::${id}`, name: id, type: mediaType, required: true, fieldKey: id }))
+    const nodes = (values?: Record<string, string>): SimpleNode[] => [{ id: "in", type: "sub-workflow-input", data: { ports, ...(values && { __injectedPortValues: values }) } }, kira, video()]
+    const wires = [...count(5).map((i) => wire("in", `a${i}`)), wire("kira", "characterRef"), wire("in", "c", "prompt")]
+    const priced = (words?: string, empty: string[] = []) => {
+      const run = componentRunOf(nodes(), { inputs }, words === undefined ? {} : { "in::c:c": words }, empty)
+      return estimated(run.nodes as SimpleNode[], wires, run.given)
+    }
+    const held = (words: string, pictures: number) => sum(reservedForVideo(nodes({ ...Object.fromEntries(count(pictures).map((i) => [`a${i}`, link(`a${i}`)])), c: words }), wires, "v"))
+    for (const words of ["a hare", "@kira:1:smile waves", "@kira:1:smile, then @kira:1:angry"]) expect(priced(words), words).toBe(held(words, 5))
+    expect(priced("@kira:1:smile waves")).toBeGreaterThan(priced("a hare"))
+    // Not known: what they say cannot add to it, and the pictures still do.
+    expect(priced()).toBe(held("a hare", 5))
+    // A port left empty reads the first picture that is given, which is one picture still.
+    expect(priced("a hare", ["in::a3", "in::a4"])).toBeLessThanOrEqual(priced("a hare"))
   })
 
   it("a prompt that is filled in from another node may mention what that node says", () => {

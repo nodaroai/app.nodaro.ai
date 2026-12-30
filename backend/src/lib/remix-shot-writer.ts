@@ -5,6 +5,7 @@ import { isRemixShotChild } from "./job-submission-context.js"
 import { getPluginServices } from "./private-plugins/services-registry.js"
 import { throwIfJobCancelled } from "./job-cancellation.js"
 import { restrictedInputKey } from "./content-restriction-gate.js"
+import { watchSyncLlmCall } from "./sync-call-watch.js"
 
 export class RemixRefusal extends LlmContentRefusalError {}
 
@@ -20,8 +21,9 @@ export async function readRemixShots(input: { system: string; text: string; imag
   const refs = await Promise.all(input.imageUrls.map(url => prefetchAsBase64(url)))
   if (!refs.every(ref => ref.type === "image_base64")) return null
   await throwIfJobCancelled()
-  return read({ model, system: input.system, text: input.text, maxTokens: 16384,
-    images: refs.map(ref => `data:${ref.mediaType};base64,${ref.data}`) })
+  // Watched as the text client's own calls are: this one goes to a supplier around it, for the same job.
+  return watchSyncLlmCall(() => read({ model, system: input.system, text: input.text, maxTokens: 16384,
+    images: refs.map(ref => `data:${ref.mediaType};base64,${ref.data}`) }))
 }
 
 export async function completeRemixShots(

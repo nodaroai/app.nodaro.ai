@@ -15,6 +15,8 @@ import { SOCIAL_POST_NODE_TYPES } from "@nodaro/shared/social"
 export interface PublishedPost {
   readonly platformPostId?: unknown
   readonly platformPostUrl?: unknown
+  /** The post is out, but not all that was asked for (a thumbnail YouTube refused). */
+  readonly warning?: unknown
 }
 
 function nonEmptyText(value: unknown): string | undefined {
@@ -43,15 +45,16 @@ export function isSocialPostNodeType(nodeType: string | undefined): nodeType is 
 }
 
 /**
- * The post's link and id for a social post node, both written (a run whose
- * post has no link clears an earlier run's); nothing for any other node, or
+ * The post's link, id and warning for a social post node, all written (a run whose
+ * post has none clears an earlier run's); nothing for any other node, or
  * when `post` is not an object (a node state whose `json` holds no post).
  */
 export function socialPostRunFields(nodeType: string | undefined, post: unknown): Record<string, unknown> {
   if (!isSocialPostNodeType(nodeType) || !post || typeof post !== "object") return {}
-  const { platformPostId, platformPostUrl } = post as PublishedPost
+  const { platformPostId, platformPostUrl, warning } = post as PublishedPost
   return {
     platformPostId: nonEmptyText(platformPostId),
     platformPostUrl: webLink(platformPostUrl),
+    platformPostWarning: nonEmptyText(warning),
   }
 }

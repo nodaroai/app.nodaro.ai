@@ -1,0 +1,5 @@
+---
+"@nodaro/shared": minor
+---
+
+Wan 2.7 VideoEdit is priced for every second of the clip it delivers, with no minimum above its shortest clip. New export from `@nodaro/shared/credits`: `wanVideoEditCreditId(billedSeconds, resolution)`, the id such a run reserves, `wan-videoedit:<N>s:<720p|1080p>` (2–10 s, one id per second; 1080p unless the run asks for 720p). Also new: `wanVideoEditAskedSeconds(videoEditDuration)`, the output length such a run asks for: a whole number from 2 to 10 is that many seconds, everything else is 0, the whole clip. `videoToVideoClipPrice` and `videoToVideoEstimatePrice` return that id for this model, with no `units`, and no longer read the `rowOf` they are given. `V2V_CLIP_RATES` and `V2V_CLIP_RATE_IDS` hold HappyHorse Edit's rates only. The bare id `wan-videoedit` stays, as the price of 5 s at 1080p, and so do the two `:per-4s` ids, as the price of four seconds. Deprecated, still exported: `WAN_VIDEOEDIT_FLOOR_CREDIT_ID` (no run is charged that id) and `wanVideoEditRateFromSeconds` (always `undefined`).

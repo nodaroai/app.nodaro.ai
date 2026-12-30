@@ -5,7 +5,7 @@ import {
   applyVideoNegativePrompt,
   videoNegativeSuffix,
 } from "@nodaro/shared/models"
-import { effectiveVideoPromptCeiling } from "../video-prompt-ceiling.js"
+import { appendToVideoPrompt, effectiveVideoPromptCeiling } from "../video-prompt-ceiling.js"
 import { videoPromptCeilingFor } from "@nodaro/prompts/assembly"
 
 /**
@@ -77,6 +77,39 @@ describe("effectiveVideoPromptCeiling", () => {
   })
 })
 
+describe("appendToVideoPrompt — a text the run cannot do without is never what the limit cuts", () => {
+  const LINE = 'Spoken dialogue: "good morning"'
+  /** What the provider runner makes of it. */
+  const sent = (prompt: string, provider: string, negative?: string) => applyVideoNegativePrompt(prompt, negative, provider).prompt!
+
+  it("joins a prompt that fits as it is", () => {
+    expect(appendToVideoPrompt("  she waves ", "\n\n", LINE, { provider: "minimax" })).toBe(`she waves\n\n${LINE}`)
+    expect(appendToVideoPrompt(undefined, "\n\n", LINE, { provider: "minimax" })).toBe(LINE)
+  })
+
+  it.each([["minimax", undefined], ["minimax", "blurry"], ["kling-3-omni", undefined], ["kling-3-omni", "blurry"], ["kling", "blurry"]])("%s, negative %s: the prompt before it gives the room", (provider, negativePrompt) => {
+    const max = getMaxVideoPromptChars(provider)
+    const out = sent(appendToVideoPrompt("a".repeat(max), "\n\n", LINE, { provider, negativePrompt }), provider, negativePrompt)
+    expect(out).toContain(`a\n\n${LINE}`)
+    expect(out.length).toBeLessThanOrEqual(max)
+    expect(out.length).toBeGreaterThan(max - 5)
+  })
+
+  it("a run with a shorter limit beside its reference images keeps the text within that one", () => {
+    const provider = "kling-4-5-preview"
+    const out = appendToVideoPrompt("a".repeat(25_000), "\n\n", LINE, { provider, referenceImages: 2 })
+    expect(out.endsWith(`a\n\n${LINE}`)).toBe(true)
+    expect(out).toHaveLength(effectiveVideoPromptCeiling(provider, undefined, { referenceImages: 2 }))
+    expect(appendToVideoPrompt("a".repeat(25_000), "\n\n", LINE, { provider })).toHaveLength(25_002 + LINE.length)
+  })
+
+  it("leaves a run made apart whole, and a text with no room of its own to the limit", () => {
+    const long = "a".repeat(9000)
+    expect(appendToVideoPrompt(long, "\n", LINE, { provider: "kling-3-omni", framesWithReferences: true })).toBe(`${long}\n${LINE}`)
+    expect(appendToVideoPrompt("a cat", "\n", long, { provider: "minimax" })).toBe(`a cat\n${long}`)
+  })
+})
+
 describe("the ceiling of the run that will be sent", () => {
   const MODEL = "kling-4-5-preview"
   it("a run with reference pictures is sized to its own request, less the widest frame sentence", () => {
@@ -90,6 +123,11 @@ describe("the ceiling of the run that will be sent", () => {
     // No picture: the model's own cap; the run is the same as no run.
     expect(effectiveVideoPromptCeiling(MODEL, undefined, { referenceImages: 0 })).toBe(own)
     expect(videoPromptCeilingFor(MODEL, undefined, { referenceImages: 2 })).toBe(run)
+  })
+  it("a run made apart keeps the limit and the negative field of its own, however many pictures it sends", () => {
+    const apart = { referenceImages: 2, framesWithReferences: true }
+    expect(effectiveVideoPromptCeiling("kling-3-omni", "blurry", apart)).toBe(getMaxVideoPromptChars("kling-3-omni", true))
+    expect(effectiveVideoPromptCeiling("kling-3-omni", undefined, { referenceImages: 2 })).toBe(getMaxVideoPromptChars("kling-3-omni"))
   })
   it("a model whose limit does not follow its pictures answers as before", () => {
     expect(effectiveVideoPromptCeiling("seedance-2", undefined, { referenceImages: 4 })).toBe(effectiveVideoPromptCeiling("seedance-2", undefined))

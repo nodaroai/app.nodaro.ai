@@ -607,13 +607,13 @@ function NodeTypeConfig({ node, nodeData, configProps: base, updateNodeData, onE
     case "webhook-output": return <WebhookOutputConfig {...base} data={node.data} />
     case "instagram-post": return <InstagramPostConfig {...base} data={node.data} />
     case "tiktok-post": return <TiktokPostConfig {...base} data={node.data} />
-    case "youtube-upload": return <YoutubeUploadConfig {...base} data={node.data} />
+    case "youtube-upload": return <YoutubeUploadConfig {...base} data={node.data} nodeId={selectedNodeId} />
     case "linkedin-post": return <LinkedinPostConfig {...base} data={node.data} />
     case "x-post": return <XPostConfig {...base} data={node.data} />
     case "facebook-post": return <FacebookPostConfig {...base} data={node.data} />
     case "telegram-post": return <TelegramPostConfig {...base} data={node.data} />
     case "telegram-account-send": return <TelegramAccountSendConfig {...base} data={node.data} />
-    case "publish-social": return <PublishSocialConfig {...base} data={node.data} />
+    case "publish-social": return <PublishSocialConfig {...base} data={node.data} nodeId={selectedNodeId} />
     case "telegram-trigger": return <TelegramTriggerConfig {...base} data={node.data} />
     // Keyed by node: a draft typed for one trigger never lands on another.
     case "telegram-account-trigger": return <TelegramAccountTriggerConfig key={selectedNodeId ?? ""} {...base} data={node.data} onUpdate={updateAccountTrigger} />
@@ -922,7 +922,7 @@ export function ConfigPanel() {
   // A use-case node (any type): its chain on its real source plus its fee —
   // the node's own pill figure — never the bare fee its credit id names.
   const _usecaseCredits = useUseCaseCredits(isUseCaseNodeType(_earlyType) && displayNode ? displayNode.id : "")
-  // A Component: its stored price, or a run's without the pictures its inputs are not given.
+  // A Component: its stored price, or that of the run its inputs make.
   const _componentCredits = useComponentCredits(displayNode?.id ?? "", nodeOf(displayNode, "component")?.data)
   // A per-unit node (minutes of a render, seconds of a retake, …): its model
   // cost is a RATE, so the Run button prices every unit it will reserve — as

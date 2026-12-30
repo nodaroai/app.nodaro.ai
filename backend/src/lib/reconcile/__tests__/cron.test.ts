@@ -285,6 +285,23 @@ describe("reconcileInflightJobs", () => {
     expect(result.recovered).toBe(1)
   })
 
+  it("a stale Kling 3 Omni run saved as kie-standard is read as the Replicate prediction it is; one saved as kie-kling3 is KIE's", async () => {
+    const stale = new Date(Date.now() - 40 * 60 * 1000).toISOString()
+    const input_data = { provider: "kling-3-omni", duration: 5, resolution: "720p" }
+    const row = { status: "processing", provider_call_started_at: stale, reconcile_attempts: 0, job_type: "image-to-video", input_data }
+    mocks.rows.push(
+      { ...row, id: "j-omni-before", provider_kind: "kie-standard", provider_task_id: "prediction-1" },
+      { ...row, id: "j-omni", provider_kind: "kie-kling3", provider_task_id: "kie-task-1" },
+    )
+    const result = await reconcileInflightJobs()
+    expect(reconcileReplicateJob).toHaveBeenCalledTimes(1)
+    expect(reconcileReplicateJob).toHaveBeenCalledWith(expect.objectContaining({ id: "j-omni-before", provider_kind: "replicate-prediction", provider_task_id: "prediction-1", input_data }))
+    expect(reconcileKieJob).toHaveBeenCalledTimes(1)
+    expect(reconcileKieJob).toHaveBeenCalledWith(expect.objectContaining({ id: "j-omni", provider_kind: "kie-kling3", provider_task_id: "kie-task-1" }))
+    expect(sweepStaleSyncJob).not.toHaveBeenCalled()
+    expect(result.recovered).toBe(2)
+  })
+
   it("dispatches kie-aleph and kie-veo-1080p to reconcileKieJob (not the sync sweep)", async () => {
     // Reconcile blind-spot regression: both kinds were absent from KIE_KINDS,
     // so a stuck Aleph or VEO 1080p row was force-failed via sync-sweep

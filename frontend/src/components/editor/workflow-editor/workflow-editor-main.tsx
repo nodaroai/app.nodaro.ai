@@ -441,12 +441,13 @@ export function WorkflowEditor({ projectId, workflowId }: WorkflowEditorProps) {
   // per UGC video, the confirm and the balance check read too. The badge never
   // waits for them: until they land, or when one cannot be had or checked, it
   // shows its figure marked as an estimate. The Copilot is handed the same
-  // published figure. A Component left without a picture is priced by the
-  // server too, and the badge read again when that price lands.
+  // published figure. A Component that takes a text, or is left without an
+  // input, is priced by the server too, and the badge read again when that
+  // price lands.
   // ---------------------------------------------------------------------------
   const wholeRunNodes = useMemo(() => wholeRunExecutable(storeNodes), [storeNodes]);
   const ugcAnswers = useUgcRunAnswers(wholeRunNodes, storeNodes, storeEdges);
-  const componentPrices = useComponentPrices(wholeRunNodes, storeEdges, !isReadOnly);
+  const componentPrices = useComponentPrices(wholeRunNodes, storeNodes, storeEdges, !isReadOnly);
   // What this install runs prices some nodes (Nodaro Video Upscale with no mode): re-price once its answer lands.
   const surfaceAvailability = useSurfaceAvailability();
   useEffect(() => {

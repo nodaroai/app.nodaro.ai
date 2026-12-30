@@ -31,7 +31,7 @@
  * functions are INJECTED rather than imported (the `estimate-run-credits.ts`
  * pattern) — the already-allowlisted callers pass them in.
  */
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { EDIT_PLAN_MAX_MINUTES } from "@nodaro/shared/edl"
 import { getInputNodes, mergeExposedSettings, mergeNodeInputOverrides, parseHandleId } from "@nodaro/shared/apps"
 import { resolveVideoLinkOutput } from "@nodaro/shared/video"
@@ -47,7 +47,7 @@ import { isQuoteKey } from "@/hooks/use-model-credit-cost"
 import { useEditPlanModes } from "@/lib/edit-plan-modes"
 import { useSurfaceAvailability } from "@/lib/surface-availability"
 import type { ComponentNodeData, WorkflowNode, WorkflowEdge } from "@/types/nodes"
-import { withNodeData } from "@/lib/workflow-node"
+import { isNodeOf, withNodeData } from "@/lib/workflow-node"
 
 export interface LiveRunEstimateDeps {
   /** The cached live price for a model identifier, or undefined when not yet fetched. */
@@ -66,9 +66,9 @@ export interface LiveRunEstimateArgs {
   /** False on editions without credits — nothing is computed and 0 is returned. */
   readonly enabled: boolean
   /**
-   * False for a visitor who is not signed in: the server prices a component (a
-   * Component node left without a picture) and quotes a whole run (a Generate
-   * Video Pro video) for a signed-in person only.
+   * False for a visitor who is not signed in: the server prices a component's
+   * run (`lib/component-credits.ts`) and quotes a whole run (a Generate Video Pro
+   * video) for a signed-in person only.
    */
   readonly signedIn?: boolean
   /**
@@ -186,6 +186,12 @@ export function componentRunGraphOf(
   return wholeRunGraph(markedAsFilled(nodes, new Set(given)), published.edges)
 }
 
+/** The nodes as the estimate prices them: with the user's values, and the inputs still to fill marked. */
+const pricedNodesOf = (args: Pick<LiveRunEstimateArgs, "nodes" | "edges" | "inputValues" | "mediaLengths">): WorkflowNode[] =>
+  withAwaitedInputs(applyRunInputValues(args.nodes, args.inputValues, args.mediaLengths), args)
+
+const NO_NODES: WorkflowNode[] = []
+
 /**
  * One synchronous pass over the graph with whatever prices are cached: the
  * run-time inputs merged in, then the editor's own whole-run estimate
@@ -198,8 +204,7 @@ export function computeLiveRunEstimate(
   getCachedCredits: LiveRunEstimateDeps["getCachedCredits"],
   isModelUnpriced: NonNullable<LiveRunEstimateDeps["isModelUnpriced"]> = () => false,
 ): { total: number; estimate: boolean; uncachedModelIds: string[] } {
-  const effectiveNodes = withAwaitedInputs(applyRunInputValues(args.nodes, args.inputValues, args.mediaLengths), args)
-  return estimateWholeRun(effectiveNodes, args.edges, getCachedCredits, isModelUnpriced)
+  return estimateWholeRun(pricedNodesOf(args), args.edges, getCachedCredits, isModelUnpriced)
 }
 
 /** The live figure, and whether it holds a metered LLM call's ESTIMATE (shown `≈`). */
@@ -230,8 +235,10 @@ export function useLiveRunFigure(args: LiveRunEstimateArgs, deps: LiveRunEstimat
   // nodes too, and decides the mode a node with none is priced in (Nodaro
   // Video Upscale: Sharp where Transparent cannot run): recompute when it does.
   const availabilityVersion = useSurfaceAvailability()
-  // So does the price of a component the app leaves without a picture.
-  const componentPrices = useComponentPrices(nodes, edges, enabled && signedIn !== false)
+  // So does the price of a component's own run, with the words the app's user gives it.
+  const asksComponents = enabled && signedIn !== false && nodes.some((n) => isNodeOf(n, "component"))
+  const componentNodes = useMemo(() => (asksComponents ? pricedNodesOf({ nodes, edges, inputValues, mediaLengths }) : NO_NODES), [asksComponents, nodes, edges, inputValues, mediaLengths])
+  const componentPrices = useComponentPrices(componentNodes, componentNodes, edges)
   const firstRunRef = useRef(true)
   // Read through a ref so a caller passing fresh function identities each
   // render does not re-trigger the effect (only the graph and inputs should).

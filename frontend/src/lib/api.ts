@@ -10433,11 +10433,18 @@ export async function socialPublishApi(params: {
   privacy?: string
   tiktok?: import("@/lib/tiktok-post").TiktokPostSettings
   aiGenerated?: boolean
+  paidPromotion?: boolean
   madeForKids?: boolean
   categoryId?: string
+  thumbnailUrl?: string
+  collaborators?: readonly string[]
+  replySettings?: string
+  linkUrl?: string
+  firstComment?: string
+  firstCommentDelayMinutes?: number
   chatId?: string
   parseMode?: string
-}): Promise<{ jobId: string; success: boolean; platformPostId?: string; platformPostUrl?: string }> {
+}): Promise<{ jobId: string; success: boolean; platformPostId?: string; platformPostUrl?: string; warning?: string }> {
   const body: Record<string, unknown> = { platform: params.platform, action: params.action }
   if (params.connectionId) body.connectionId = params.connectionId
   if (params.mediaUrl) body.mediaUrl = params.mediaUrl
@@ -10449,8 +10456,15 @@ export async function socialPublishApi(params: {
   if (params.privacy) body.privacy = params.privacy
   if (params.tiktok) body.tiktok = params.tiktok
   if (params.aiGenerated !== undefined) body.aiGenerated = params.aiGenerated
+  if (params.paidPromotion) body.paidPromotion = true
   if (params.madeForKids !== undefined) body.madeForKids = params.madeForKids
   if (params.categoryId) body.categoryId = params.categoryId
+  if (params.thumbnailUrl) body.thumbnailUrl = params.thumbnailUrl
+  if (params.collaborators?.length) body.collaborators = params.collaborators
+  if (params.replySettings) body.replySettings = params.replySettings
+  if (params.linkUrl) body.linkUrl = params.linkUrl
+  if (params.firstComment) body.firstComment = params.firstComment
+  if (params.firstCommentDelayMinutes) body.firstCommentDelayMinutes = params.firstCommentDelayMinutes
   if (params.chatId) body.chatId = params.chatId
   if (params.parseMode) body.parseMode = params.parseMode
 
@@ -10644,7 +10658,7 @@ export interface PublishedApp {
    *  Plan the way the run reserves it. Absent (an older server): the steps. */
   editPlanPerMinute?: boolean
   /** Credits per item beyond the saved count of a List the app user fills
-   *  (decided 2026-10-07); 0 or absent: none. */
+   *  (decided 2026-10-07), or per line of a text that fills one; 0 or absent: none. */
   perItemCredits?: number
   /** "Up to" (decided 2026-10-14): the most a run can cost over the choices the app's user has; present only when above the "from" figures. */
   maxEstimatedCredits?: number
@@ -10691,7 +10705,7 @@ export interface AppBrowseCard {
   estimatedCreditsIsEstimate?: boolean
   /** Credits per minute of the recording the app is given; 0 or absent: none. */
   perMinuteCredits?: number
-  /** Credits per item beyond the saved count of a List the app user fills; 0 or absent: none. */
+  /** Credits per item beyond the saved count of a List the app user fills, or per line of a text that fills one; 0 or absent: none. */
   perItemCredits?: number
   /** "Up to" (decided 2026-10-14): the most a run can cost over the choices the app's user has; present only when above the "from" figures. */
   maxEstimatedCredits?: number
@@ -11138,11 +11152,13 @@ export async function getMyLanes(opts: { workflowId?: string; signal?: AbortSign
 
 /** What a component's run costs at the given settings. */
 export interface ComponentEstimate {
-  /** With each of its picture inputs given. */
+  /** With each of its inputs given: the texts in `exposedSettings` as they are, any other as one line. */
   estimatedCredits: number
   /** With `emptyInputs` left empty; present only when that costs more. */
   estimatedCreditsWithoutPictures?: number
   estimatedCreditsIsEstimate?: boolean
+  /** The price grows with the length of a recording the run is given, which neither figure knows. */
+  estimatedCreditsGrowWithLength?: boolean
   /** What this caller's run pays the creator on top, in neither figure; absent when it pays nothing. */
   creatorFee?: { flatFee: number; percent: number }
 }
@@ -11152,8 +11168,9 @@ export async function estimateComponentCredits(
   params: {
     appSlug: string
     pinnedVersion?: number
+    /** What is set on its nodes, and the texts its inputs are known to be given. */
     exposedSettings?: Record<string, unknown>
-    /** The picture inputs the run leaves empty, by id; absent, all of them. */
+    /** The inputs the run leaves empty, by id; absent, all of them that no setting fills. */
     emptyInputs?: string[]
   },
   opts: { readonly signal?: AbortSignal } = {},
@@ -12296,7 +12313,7 @@ export interface SeedanceRefEstimateRequest {
   readonly soundtrackAudioUrl?: string
   /** A soundtrack clip whose audio is not produced yet. */
   readonly unknownSoundtrack?: boolean
-  /** Gemini Omni Video and Gemini Omni Flash 1.2: the node's trim of its source clip, in seconds. */
+  /** The Gemini Omni models: the node's trim of its source clip, in seconds. */
   readonly videoTrimStart?: number
   readonly videoTrimEnd?: number
   /** Kling 4.0: "hdr" adds the HDR add-on on the output seconds. */

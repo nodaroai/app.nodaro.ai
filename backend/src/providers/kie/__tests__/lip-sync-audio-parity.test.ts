@@ -66,7 +66,7 @@ import { LIP_SYNC_INPUT_RULES, audioReadStoppedMessage, checkLipSyncInputs, lipS
 import { DECODED_AUDIO_RATE_HZ } from "../../video/decoded-audio-length.js"
 import { damageCluster, restateFlac } from "../../video/__tests__/fixtures/media-edits.js"
 import { probeMediaFormatAndDuration } from "../../video/ffmpeg-utils.js"
-import { LIP_SYNC_PAD_MARGIN_SEC, LIP_SYNC_TRIM_MARGIN_SEC, prepareLipSyncAudio, prepareRateLipSyncAudio, type PreparedLipSyncAudio } from "../lip-sync-audio.js"
+import { LIP_SYNC_PAD_MARGIN_SEC, LIP_SYNC_TRIM_MARGIN_SEC, prepareLipSyncAudio, prepareRateLipSyncAudio, wholeMp3Samples, type PreparedLipSyncAudio } from "../lip-sync-audio.js"
 
 const rate = LIP_SYNC_AUDIO_RATES["omnihuman-2-0"]!
 const rule = LIP_SYNC_INPUT_RULES["omnihuman-2-0"]!
@@ -489,6 +489,37 @@ describe.skipIf(!hasFfmpeg)("a bucketed model: the bucket held is the bucket sen
     const { held, prepared } = await priceThenRunBucketed("heygen-lipsync-precision", serve(f))
     expect(held).toEqual({ ok: true, audioSec: 3.2, billedSeconds: 15 })
     expect(prepared).toMatchObject({ sentSamples: Math.round(3.2 * DECODED_AUDIO_RATE_HZ), padded: false })
+  }, REAL_MEDIA_TIMEOUT_MS)
+
+  // The lengths video models render: 121 frames at 24 a second, 153 at 30, and a whole second.
+  it.each([121 / 24, 153 / 30, 8])("a 2.3 s line laid on a clip of %s s is sent as the line, then silence to the clip's end", async (clipSec) => {
+    const f = join(dir, "line.mp3")
+    ffmpeg("-f", "lavfi", "-i", "sine=f=440:r=44100", "-t", "2.3", "-ac", "1", "-c:a", "libmp3lame", "-b:a", "128k", f)
+    const prepared = await prepareLipSyncAudio(serve(f), lipSyncAudioPricingOf("volcengine-lipsync")!, "Volcengine", 15, clipSec)
+    expect(prepared.measuredSec).toBeLessThan(2.4)
+    // 121 frames at 24 a second is a length ffmpeg writes too long an MP3 for: one sample less is sent.
+    const clipSamples = Math.floor(clipSec * DECODED_AUDIO_RATE_HZ)
+    expect(prepared).toMatchObject({ padded: true, trimmed: false, sentSamples: clipSec === 121 / 24 ? clipSamples - 1 : clipSamples })
+    expect(world.uploads).toBe(1)
+  }, REAL_MEDIA_TIMEOUT_MS)
+
+  // One sample past a whole second starts the next one.
+  it.each([3, 5, 7, 14, 21, 25, 57])("a line of exactly %i s, held at that, is sent without a sample past it", async (sec) => {
+    const f = join(dir, `whole-${sec}.wav`)
+    ffmpeg("-f", "lavfi", "-i", "sine=f=440:r=44100", "-t", String(sec), "-ac", "1", f)
+    const { held, prepared } = await priceThenRunBucketed("volcengine-lipsync", serve(f))
+    expect(held).toEqual({ ok: true, audioSec: sec, billedSeconds: sec })
+    const heldLength = sec * DECODED_AUDIO_RATE_HZ
+    expect(prepared.sentSamples).toBe(wholeMp3Samples(heldLength))
+    expect(prepared.sentSamples).toBeLessThanOrEqual(heldLength)
+    expect(prepared).toMatchObject({ padded: false, trimmed: false })
+  }, REAL_MEDIA_TIMEOUT_MS)
+
+  it("a short line laid on a clip of exactly 25 s plays no sample past it", async () => {
+    const f = join(dir, "on-25.wav")
+    ffmpeg("-f", "lavfi", "-i", "sine=f=440:r=44100", "-t", "2.3", "-ac", "1", f)
+    const prepared = await prepareLipSyncAudio(serve(f), lipSyncAudioPricingOf("volcengine-lipsync")!, "Volcengine", 25, 25)
+    expect(prepared).toMatchObject({ padded: true, billedSeconds: 25, sentSamples: 25 * DECODED_AUDIO_RATE_HZ - 36 })
   }, REAL_MEDIA_TIMEOUT_MS)
 
   it("OmniHuman 1.5 audio past its 60 s maximum is held at the 60 s bucket and sent cut to exactly 59.5 s", async () => {

@@ -4757,8 +4757,15 @@ export type SocialPostData = {
   privacy?: string
   tiktok?: { privacy?: "public" | "friends" | "followers" | "private"; allowComment?: boolean; allowDuet?: boolean; allowStitch?: boolean; discloseContent?: boolean; yourBrand?: boolean; brandedContent?: boolean; aiGenerated?: boolean } // TikTok only
   aiGenerated?: boolean  // YouTube, X, Instagram, Facebook reels; on unless false
+  paidPromotion?: boolean // YouTube and X: disclosed only when true
   madeForKids?: boolean  // YouTube only
   categoryId?: string    // YouTube only
+  youtubeThumbnailUrl?: string // YouTube only, not a Short. Its own name: `thumbnailUrl` is a run result, cleared with one
+  collaborators?: string[] // Instagram only: usernames invited to share the post
+  replySettings?: "everyone" | "following" | "mentionedUsers" | "verified" | "subscribers" // X only: who can reply
+  linkUrl?: string       // LinkedIn only, a text post: the page it shows a card of
+  firstComment?: string  // X and LinkedIn: sent under the post once it is out
+  firstCommentDelayMinutes?: number // counted from the moment the post went out
   chatId?: string        // Telegram only
   parseMode?: string     // Telegram only
   movedAccountId?: string   // the account a move put on the Calendar step
@@ -4769,6 +4776,7 @@ export type SocialPostData = {
   errorMessage?: string
   platformPostId?: string
   platformPostUrl?: string
+  platformPostWarning?: string
   currentJobId?: string
   generatedResults?: readonly GeneratedResult[]
 }
@@ -7766,6 +7774,8 @@ export interface GenerativePipelineNodeData {
    * motion-glitch detection. Defaults to "first_last" (2 frames per shot).
    */
   video_critic_frame_count?: VideoCriticFrameMode
+  /** Lip-sync the film's spoken lines, each charged. Off unless true. */
+  lipsync_enabled?: boolean
   // User-pinned models (forwarded to `pipelines.config` at create time so the
   // backend resolver — `resolvePipelineModel` in @nodaro/shared — picks them
   // up). All optional — leaving any of these blank reverts to "auto" (LLM

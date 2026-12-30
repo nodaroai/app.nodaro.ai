@@ -1,10 +1,10 @@
 // @test-units-by-name it prices one Component node, which is no unit
 /**
  * A run's total counts a Component node at the figure the node itself shows. While
- * the node leaves a picture out, that figure is the server's answer, so a total
- * asks for it too and is read again when it lands, whether or not the node is on
- * screen: Run from here, Run up to here and the Execute badge on the canvas, and
- * the Run price of an app's page.
+ * the node leaves a picture out, or its component takes a text, that figure is the
+ * server's answer, so a total asks for it too and is read again when it lands,
+ * whether or not the node is on screen: Run from here, Run up to here and the
+ * Execute badge on the canvas, and the Run price of an app's page.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, renderHook } from "@testing-library/react"
@@ -37,6 +37,12 @@ const NODES = [nodeOf("photo", "upload-image", { label: "Photo", url: "https://c
 const RUN = [NODES[1]!]
 const UNWIRED: WorkflowEdge[] = []
 const WIRED = [workflowEdge("photo", "c", { targetHandle: "in_in::a" })]
+/** One that takes words, wired from a Text node. */
+const speaking: ComponentNodeData = { ...data, estimatedCredits: 429, componentMetadata: { ...data.componentMetadata, inputs: [{ id: "in::b", name: "Words", type: "text", required: true, fieldKey: "b" }] } }
+const SPOKEN = [nodeOf("text", "text-prompt", { label: "Text", text: "a fox\na hen" }), nodeOf("c", "component", speaking)]
+const TOLD = [workflowEdge("text", "c", { targetHandle: "in_in::b" })]
+/** What the server is asked for, of each question: the words given, and the inputs left empty. */
+const asked = () => estimate.mock.calls.map(([request]) => [request.exposedSettings, request.emptyInputs])
 const figures = (credits: number) => expect.objectContaining({ credits, hold: credits })
 const cost = () => undefined
 const deps = { getCachedCredits: cost, prefetchModelCredits: async () => {} }
@@ -74,6 +80,16 @@ describe("a run's total on the canvas", () => {
     expect(estimateRunCredits(RUN, NODES, UNWIRED, cost)).toBe(66)
   })
 
+  it("words wired in: the node and the total show the price of a run with those words, asked for once", async () => {
+    estimate.mockResolvedValue({ estimatedCredits: 286 })
+    useWorkflowStore.setState({ nodes: SPOKEN, edges: TOLD })
+    const { result } = renderHook(() => ({ node: useComponentCredits("c", speaking), total: useRunSetPrice([SPOKEN[1]!], SPOKEN, TOLD) }))
+    expect(result.current).toEqual({ node: 429, total: figures(429) })
+    await pass(1_000)
+    expect(result.current).toEqual({ node: 286, total: figures(286) })
+    expect(asked()).toEqual([[{ "in::b:b": "a fox\na hen" }, []]])
+  })
+
   it("the picture unwired: the total follows, and back once it is wired again", async () => {
     const { result, rerender } = renderHook(({ edges }) => useRunSetPrice(RUN, NODES, edges), { initialProps: { edges: WIRED } })
     await pass(1_000)
@@ -96,6 +112,20 @@ describe("the Run price of an app's page", () => {
     expect(result.current.total).toBe(66)
     await pass(2_000)
     expect(result.current.total).toBe(143)
+  })
+
+  it("a component given a text of the app: asked for with the words its user types, not with those the app was saved with", async () => {
+    estimate.mockImplementation(async ({ exposedSettings, emptyInputs }) => ({ estimatedCredits: emptyInputs.length > 0 ? 143 : 143 * String(exposedSettings["in::b:b"]).split("\n").length }))
+    const { result, rerender } = renderHook(
+      ({ text }) => useLiveRunFigure({ nodes: SPOKEN, edges: TOLD, inputValues: { text: { text } }, enabled: true, signedIn: true }, deps),
+      { initialProps: { text: "a cat" } },
+    )
+    await pass(2_000)
+    expect(result.current.total).toBe(143)
+    rerender({ text: "a cat\na dog\na cow" })
+    await pass(2_000)
+    expect(result.current.total).toBe(429)
+    expect(asked()).toEqual([[{ "in::b:b": "a cat" }, []], [{ "in::b:b": "a cat\na dog\na cow" }, []]])
   })
 
   it("with its picture wired, and for a visitor who is not signed in, the server is not asked", async () => {

@@ -16,7 +16,7 @@
     "e-commerce"
   ],
   "complexity": "simple",
-  "estimatedCredits": 230,
+  "estimatedCredits": 261,
   "estimatedCreditsIsEstimate": true,
   "nodeTypesUsed": [
     "upload-image",

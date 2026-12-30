@@ -414,6 +414,19 @@ describe("useFinalPromptSegments — video-aware negative routing (videoProvider
     expect(result.current.copyText).toBe("a knight riding\nAvoid: blurry, low quality")
   })
 
+  it("Kling 3 Omni: the negative is worded into the prompt, and goes out on its own beside frames and reference images", () => {
+    const at = { x: 0, y: 0 }
+    const clip = { id: "n1", type: "generate-video", position: at, data: { label: "Clip", provider: "kling-3-omni", prompt: "a knight riding", negativePrompt: "blurry" } }
+    const upload = (id: string) => ({ id, type: "upload-image", position: at, data: { label: id, url: `https://cdn.example/${id}.png` } })
+    const wire = (source: string, targetHandle: string) => ({ id: source, source, target: "n1", sourceHandle: "image", targetHandle })
+    const shown = (edges: unknown[]) => renderHook(() => useFinalPromptSegments({
+      userPrompt: "a knight riding", negativePrompt: "blurry", consumerNodeId: "n1",
+      nodes: [upload("start"), upload("ref"), clip] as never[], edges: edges as never[], videoProvider: "kling-3-omni",
+    })).result.current
+    expect(shown([wire("start", "startFrame")])).toMatchObject({ negativeRouting: "appended", promptText: "a knight riding\nAvoid: blurry" })
+    expect(shown([wire("start", "startFrame"), wire("ref", "imageReferences")])).toMatchObject({ negativeRouting: "native", promptText: "a knight riding" })
+  })
+
   it("a model that takes no negative prompt (LTX 2.5): no routing, no Avoid tail, no negative segment", () => {
     const { result } = renderHook(() =>
       useFinalPromptSegments({

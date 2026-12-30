@@ -26,6 +26,12 @@
  * billed mark, and reads the live sweep's cost-unknown mark (left on a row
  * before its cancel) exactly like it. Nothing is left reserved silently.
  *
+ * The one hold it does return is not its own decision: a run whose text call
+ * had already stopped responding when it was cancelled had its hold returned
+ * by that cancel, which says so on the row (`METERED_DEAD_AT_CANCEL_MARKER`,
+ * `lib/cancel-dead-text-call.ts`). Such a hold still reserved here is a return
+ * the cancel did not finish: it is finished, and the run is not judged again.
+ *
  * Driven from the reserved usage logs (not the cancelled jobs): the set of
  * reserved holds on cancelled rows is small and drains as they settle, where
  * a scan of cancelled jobs would return the same oldest rows forever.
@@ -36,7 +42,7 @@ import { llmMeteredSchemaReady } from "../llm-metered-schema-gate.js"
 import { declaredJobBudgetMs } from "../job-budget.js"
 import { NODE_TIMEOUT_MS } from "../../services/workflow-engine/types.js"
 import { STALE_THRESHOLD_MS, MIN_STALE_THRESHOLD_MS, type ProviderKind } from "./types.js"
-import { METERED_SWEEP_MAX_ATTEMPTS, bumpMeteredSweepAttempts, meteredHoldKept } from "./metered-sweep-attempts.js"
+import { METERED_SWEEP_MAX_ATTEMPTS, bumpMeteredSweepAttempts, deadAtCancel, meteredHoldKept } from "./metered-sweep-attempts.js"
 
 /** Per-tick cap, as the main scan's. */
 const BATCH_LIMIT = 500
@@ -272,7 +278,7 @@ async function settleCancelledLedgerHold(jobId: string, job: CancelledJobRow): P
     return
   }
   // Not confirmed (a read or a commit failed): never refunded on a guess.
-  await bumpMeteredSweepAttempts(jobId, attempt, "cancelled fixed + calls hold: its settle was not confirmed", meteredHoldKept(lastError), CANCELLED)
+  await bumpMeteredSweepAttempts(jobId, attempt, "cancelled fixed + calls hold: its settle was not confirmed", deadAtCancel(lastError) ? "dead-at-cancel" : meteredHoldKept(lastError), CANCELLED)
   if (attempt >= METERED_SWEEP_MAX_ATTEMPTS) {
     const { insertAppReport } = await import("../app-reports.js")
     await insertAppReport({
@@ -300,12 +306,19 @@ async function settleCancelledJobHolds(
   const lastError = typeof job.reconcile_last_error === "string" ? job.reconcile_last_error : null
   const attempt = reconcileAttempts + 1
 
+  // Dead before its cancel, which decided to return this hold and did not
+  // finish: finished here whatever the count of passes, never charged.
+  if (deadAtCancel(lastError)) {
+    const { finishDeadTextCallReturn } = await import("../cancel-dead-text-call.js")
+    return finishDeadTextCallReturn(jobId, attempt)
+  }
+
   if (attempt >= METERED_SWEEP_MAX_ATTEMPTS) {
     // D10 at the cap — the shared rule, on the cancelled row, without the live
-    // sweep's option (never `liveSweep`: a hold is never returned on a run its
-    // owner cancelled): a billed or billed-unknown hold is charged whole; one
-    // never confirmed billed answers `not-metered` and is refunded here. The
-    // row stays cancelled.
+    // sweep's option (never `liveSweep`: the hold of a call that may have been
+    // alive when its owner cancelled it is never returned): a billed or
+    // billed-unknown hold is charged whole; one never confirmed billed answers
+    // `not-metered` and is refunded here. The row stays cancelled.
     const { settleSweptMeteredLlmJob } = await import("../llm-billing.js")
     const verdict = await settleSweptMeteredLlmJob({ id: jobId, reconcile_attempts: reconcileAttempts, reconcile_last_error: lastError }, { statuses: CANCELLED })
     if (verdict === "not-metered") {

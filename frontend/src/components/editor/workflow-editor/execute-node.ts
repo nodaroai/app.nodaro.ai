@@ -146,7 +146,7 @@ import { useWorkflowStore } from "@/hooks/use-workflow-store";
 import { UNIT_EXECUTORS } from "@/nodes/_generated/executors";
 import { createUnitExecKit } from "./unit-exec-kit";
 import { runGraph } from "./run-graph";
-import { EXTEND_VIDEO_DEFAULT_PROVIDER, cameraSwitchSpeakerMapProblem, cameraSwitchSpeakerMapProblemText, addedPicturesStayReferences, carriedNodeSettings, modifyImageSources, SCENE3D_BRIEF_MAX_CHARS, GENERATE_VIDEO_PRO_DEFAULT_DURATION_SEC, editPlanSourceKind, isUseCaseNodeType, loopVideoRunFields, nodaroVideoUpscaleModeTierOf, ownTaskInputOf, pickSunoSeparateSource, runOutputTaskFields, savedStringList, seedanceFinalizeResolutionOfNode, topazTargetFpsOf, trimVideoRunFields, videoEditRunSize, videoProSeconds, withAddedPictures, movedToCalendar, type WirePick } from "@nodaro/render-rules";
+import { EXTEND_VIDEO_DEFAULT_PROVIDER, cameraSwitchSpeakerMapProblem, cameraSwitchSpeakerMapProblemText, addedPicturesStayReferences, carriedNodeSettings, modifyImageSources, SCENE3D_BRIEF_MAX_CHARS, GENERATE_VIDEO_PRO_DEFAULT_DURATION_SEC, editPlanSourceKind, isUseCaseNodeType, loopVideoRunFields, nodaroVideoUpscaleModeTierOf, ownTaskInputOf, pickSunoSeparateSource, runOutputTaskFields, savedStringList, seedanceFinalizeResolutionOfNode, topazTargetFpsOf, trimVideoRunFields, videoEditRunSize, videoProSeconds, withAddedPictures, movedToCalendar, type WirePick, willSendFramesWithReferences } from "@nodaro/render-rules";
 import { videoSelectionSent } from "@/lib/video-selection-sent";
 import { overlayCompositionKey } from "@/lib/image-overlay-platform";
 import { AUDIO_SYNC_MAX_SOURCES, AUDIO_SYNC_MIN_SOURCES, effectiveAudioSyncReference, orderAudioSyncSources } from "@/lib/audio-sync";
@@ -314,7 +314,8 @@ import {
   ltxExtendDurationSec,
   catalogExtendResolution,
   grokExtendSeconds,
-  speechToVideoRun
+  speechToVideoRun,
+  wanVideoEditAskedSeconds
 } from "@nodaro/shared/credits";
 import {
   ttsSupportsStitching,
@@ -2854,9 +2855,15 @@ function executeNodeCore(
     // The one video fold the orchestrator runs too, against the model's limit
     // measured on the prompt the mention step hands the route: over it, motion
     // shortens to its bare term before any clause is dropped.
+    const i2vPromptAsTyped = prompt;
+    const i2vFramesWithReferences = willSendFramesWithReferences(
+      nodeProvider,
+      { startFrame: startFrameUrl, endFrame: endFrameUrl, references: referenceImageUrls, frameDelivery: i2vData.frameDelivery },
+      () => resolveI2vMentions(i2vPromptAsTyped).additionalUrls,
+    );
     // The run's own limit: a model that takes a shorter prompt beside reference pictures is sized to it. The pictures the run
     // resolved (an asset made earlier in this run included), or those its wiring carries, whichever is more.
-    const i2vCap = videoPromptCeilingFor(nodeProvider || undefined, i2vNegativePrompt, { referenceImages: Math.max(referenceImageUrls?.length ?? 0, countVideoReferencePictureWires(nodeProvider || undefined, edges, node.id, nodes)) });
+    const i2vCap = videoPromptCeilingFor(nodeProvider || undefined, i2vNegativePrompt, { referenceImages: Math.max(referenceImageUrls?.length ?? 0, countVideoReferencePictureWires(nodeProvider || undefined, edges, node.id, nodes)), framesWithReferences: i2vFramesWithReferences });
     prompt = foldVideoPrompt({
       prompt,
       hints: i2vHints,
@@ -3252,7 +3259,7 @@ function executeNodeCore(
         referenceImageUrl: v2vReferenceImageUrl,
         // Wan video edit (wan-videoedit) params
         negativePrompt: v2vNegativePrompt,
-        videoEditDuration: v2vData.videoEditDuration == null ? undefined : String(v2vData.videoEditDuration),
+        videoEditDuration: v2vData.videoEditDuration == null ? undefined : String(wanVideoEditAskedSeconds(v2vData.videoEditDuration)),
         audioSetting: v2vData.audioSetting,
         promptExtend: v2vData.promptExtend,
       },
@@ -10840,8 +10847,16 @@ function executeNodeCore(
         privacy: d.privacy,
         tiktok: isTiktokPost(runType, d.platform) ? d.tiktok : undefined,
         aiGenerated: d.aiGenerated,
+        paidPromotion: d.platform === "youtube" || d.platform === "x" ? d.paidPromotion : undefined,
         madeForKids: d.madeForKids,
         categoryId: d.categoryId,
+        thumbnailUrl: d.platform === "youtube" && action !== "upload-short" ? d.youtubeThumbnailUrl : undefined,
+        collaborators: d.platform === "instagram" && action !== "post-story" ? d.collaborators : undefined,
+        replySettings: d.platform === "x" ? d.replySettings : undefined,
+        linkUrl: d.platform === "linkedin" && action === "post-text" ? d.linkUrl : undefined,
+        ...((d.platform === "x" || d.platform === "linkedin") && d.firstComment
+          ? { firstComment: d.firstComment, firstCommentDelayMinutes: d.firstCommentDelayMinutes }
+          : {}),
         chatId: d.chatId,
       }).then(
         (result) => {

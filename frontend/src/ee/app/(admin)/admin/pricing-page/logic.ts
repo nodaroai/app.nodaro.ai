@@ -88,9 +88,9 @@ export function firstUnderMore(rows: readonly ContentRow[], places: ReadonlyMap<
 
 const SECONDS: Record<Lang, (n: number) => string> = { en: (n) => `${n} s`, he: (n) => `${n} שניות` }
 const QUALITY: Record<Lang, (q: string) => string> = { en: (q) => `${q} quality`, he: (q) => `איכות ${q}` }
-const FLAGS: Record<Lang, { reference: string; audio: string; default: string; text: string; image: string }> = {
-  en: { reference: "with a reference", audio: "with sound", default: "default settings", text: "from text", image: "from an image" },
-  he: { reference: "עם רפרנס", audio: "עם סאונד", default: "הגדרות ברירת המחדל", text: "מטקסט", image: "מתמונה" },
+const FLAGS: Record<Lang, { reference: string; framesWithReferences: string; audio: string; default: string; text: string; image: string }> = {
+  en: { reference: "with a reference", framesWithReferences: "with a start or end frame and reference images", audio: "with sound", default: "default settings", text: "from text", image: "from an image" },
+  he: { reference: "עם רפרנס", framesWithReferences: "עם פריים התחלה או סיום ותמונות רפרנס", audio: "עם סאונד", default: "הגדרות ברירת המחדל", text: "מטקסט", image: "מתמונה" },
 }
 const ONE_SONG: Words = { en: "one song", he: "שיר אחד" }
 /** A voice model priced by length, shown per minute (a minute estimated from characters): as drawing 10 writes it. */
@@ -112,7 +112,7 @@ export function requestWords(setting: PricingPageSetting, unit: PricingPageUnit,
     ...(setting.seconds !== null ? [SECONDS[lang](setting.seconds)] : []),
     ...(setting.resolution !== null ? [setting.resolution] : []),
     ...(setting.quality !== null ? [QUALITY[lang](setting.quality)] : []),
-    ...(setting.withReference ? [FLAGS[lang].reference] : []),
+    ...(setting.withReference ? [setting.framesWithReferences ? FLAGS[lang].framesWithReferences : FLAGS[lang].reference] : []),
     ...(setting.withAudio ? [FLAGS[lang].audio] : []),
     ...(setting.from === "text" || setting.from === "image" ? [FLAGS[lang][setting.from]] : []),
   ]

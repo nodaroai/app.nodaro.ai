@@ -9,16 +9,22 @@ export type {
   // Social accounts and the calendar (`client.social`).
   SocialPostAction,
   ScheduledPostStatus,
+  CollabInvite,
   PostingHour,
   SocialConnection,
   SocialNetwork,
   ScheduledMediaInput,
   TiktokPostSettings,
+  FirstCommentContent,
   ScheduledPostContent,
   SaveScheduledPostInput,
   UpdateScheduledPostInput,
   ScheduledPost,
   ListScheduledPostsParams,
+  PostTimeChoice,
+  AudienceCountry,
+  RecommendedTimeInput,
+  RecommendedTime,
 } from "../resources/social.js"
 
 export { SocialResource } from "../resources/social.js"

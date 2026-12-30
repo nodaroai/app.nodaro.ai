@@ -25,6 +25,7 @@ vi.mock("../../lib/supabase.js", () => ({ supabase: { from: vi.fn() } }))
 vi.mock("../../lib/insert-job.js", () => ({ insertInternalJob: vi.fn() }))
 vi.mock("../../services/social/connection-lock.js", () => ({
   acquireConnectionLock: vi.fn(),
+  keepConnectionLock: vi.fn(() => () => {}),
   releaseConnectionLock: vi.fn(),
 }))
 

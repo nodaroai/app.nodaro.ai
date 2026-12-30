@@ -35,12 +35,16 @@
  * than the graph says. A step that finds its items may find words or links to
  * files, which nothing says before it ran: the dearer start is given.
  */
+import type { VideoRunPictureCounts } from "@nodaro/shared/models"
 import type { FanOutGraphEdge } from "./clip-fan-out"
-import { listsRunning, nodeRunsBy, type NodeRuns } from "./node-run-lists"
+import { walksOfOneEstimate } from "./known-prompt-mentions"
+import { listsRunning, listWiresOf, nodeRunsBy, type NodeRuns } from "./node-run-lists"
 import { NO_WIRES_COUNTED, pricedRuns, runCounterOf, type RunCounter } from "./run-counter"
 import { dearestStartOf, groupsOf } from "./run-groups"
+import { picturesByRun } from "./video-pictures-wired"
 import { startGraphOf, type OutputPip, type StartGraph, type VideoStartGraphNode, type VideoStartReaders } from "./video-start-outputs"
 import type { VideoRunStart } from "./video-start-place"
+import { framesWithReferencesBy, mayPriceFramesWithReferences } from "./video-quote-lane"
 
 export type { VideoRunStart } from "./video-start-place"
 export type { VideoStartGraphNode, VideoStartReaders } from "./video-start-outputs"
@@ -51,10 +55,18 @@ export interface VideoRuns extends NodeRuns {
   readonly start: VideoRunStart
 }
 
+/** The videos that start from a frame and take reference images beside it. */
+const VIDEOS_WITH_FRAMES: ReadonlySet<string> = new Set(["generate-video", "image-to-video"])
+
 /** What a price reads of the runs in one graph. */
 export interface GraphRuns extends RunCounter {
   /** The runs of a Generate Video node. Undefined when the wires, or the node, are not known. */
   readonly videoRuns: (nodeId: string | undefined) => VideoRuns | undefined
+  /**
+   * The most pictures that the run of a video node on `row` sends (`RunGroup.row`), one entry for each run it may be;
+   * without a row, those of every different run of the node (`picturesByRun`).
+   */
+  readonly picturesSent: (nodeId: string | undefined, row?: number) => readonly VideoRunPictureCounts[] | undefined
 }
 
 /**
@@ -68,12 +80,27 @@ export function graphRunsOf(
   rerunIds: ReadonlySet<string>,
   readers: VideoStartReaders,
 ): GraphRuns {
-  if (!drawnEdges) return { ...NO_WIRES_COUNTED, videoRuns: () => undefined }
+  if (!drawnEdges) return { ...NO_WIRES_COUNTED, videoRuns: () => undefined, picturesSent: () => undefined }
   let built: StartGraph | undefined
   const graphOf = () => (built ??= startGraphOf(nodes, drawnEdges, rerunIds, readers))
   const counter = runCounterOf(graphOf)
+  const pictures = new Map<string, ReturnType<typeof picturesByRun>>()
+  // What the prompts of all its videos mention is read on one budget.
+  const walks = walksOfOneEstimate()
+  const picturesOf = (video: VideoStartGraphNode): ReturnType<typeof picturesByRun> => {
+    const sentBy = pictures.get(video.id) ?? picturesByRun(video, listWiresOf(graphOf(), video.id), graphOf(), { nodes, rerunIds, walks, sendsSceneCast: readers.sendsSceneCast ?? false })
+    pictures.set(video.id, sentBy)
+    return sentBy
+  }
   return {
     ...counter,
+    groups: (nodeId, alike) => {
+      const node = graphOf().nodeOf(nodeId)
+      if (!node || !VIDEOS_WITH_FRAMES.has(node.type ?? "") || !mayPriceFramesWithReferences(node, graphOf().wiresInto(nodeId))) return counter.groups(nodeId, alike)
+      const sent = picturesOf(node)
+      const bySent = framesWithReferencesBy(node, sent)
+      return counter.groups(nodeId, (row) => `${bySent(row)} ${alike?.(row) ?? ""}`).map((group) => ({ ...group, sent: sent(group.row) }))
+    },
     videoRuns: (nodeId) => {
       if (nodeId === undefined) return undefined
       const known = counter.nodeRuns(nodeId)
@@ -82,6 +109,10 @@ export function graphRunsOf(
       const video = { id: nodeId, type: "generate-video" }
       const runs = nodeRunsBy(listsRunning(graphOf(), video), video)
       return { start: dearestStartOf(groupsOf(graphOf(), video, runs.count)) ?? "text", ...pricedRuns(runs) }
+    },
+    picturesSent: (nodeId, row) => {
+      const video = nodeId === undefined ? undefined : graphOf().nodeOf(nodeId)
+      return video && picturesOf(video)(row)
     },
   }
 }

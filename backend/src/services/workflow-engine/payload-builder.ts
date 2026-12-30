@@ -67,7 +67,7 @@ import {
   asEditPlanTier,
   transcriptDurationSec
 } from "@nodaro/shared/edl"
-import { addedPicturesStayReferences, drivingLinkMedium, fileAddress, framesOfVideoRun, LOCATION_VARIANT_BUCKETS, pickSmartVariant, placePhotos, cameraSwitchSpeakerMapProblem, SCENE3D_BRIEF_MAX_CHARS, cameraSwitchSpeakerMapProblemText, editPlanSourceKind, EXTEND_VIDEO_DEFAULT_PROVIDER, geminiOmniExtendAddedCreditId, isGeminiOmniExtendProvider, isSeedanceExtendPricedBySecondsSent, loopVideoRunFields, nodaroVideoUpscaleModeCreditId, nodaroVideoUpscaleModeTierOf, ownTaskInputOf, picturesFurtherUp, pickSunoSeparateSource, seedanceExtendRateCreditId, switchXMaxResolutionOf, TOPAZ_VIDEO_UNIT_CREDIT_ID, topazTargetFpsOf, trimVideoRunFields, withAddedPictures, type UpstreamTaskGraph } from "@nodaro/render-rules"
+import { addedPicturesStayReferences, drivingLinkMedium, fileAddress, framesOfVideoRun, LOCATION_VARIANT_BUCKETS, placePhotos, cameraSwitchSpeakerMapProblem, SCENE3D_BRIEF_MAX_CHARS, cameraSwitchSpeakerMapProblemText, editPlanSourceKind, EXTEND_VIDEO_DEFAULT_PROVIDER, geminiOmniExtendAddedCreditId, isGeminiOmniExtendProvider, isSeedanceExtendPricedBySecondsSent, loopVideoRunFields, nodaroVideoUpscaleModeCreditId, nodaroVideoUpscaleModeTierOf, ownTaskInputOf, picturesFurtherUp, pickSunoSeparateSource, seedanceExtendRateCreditId, switchXMaxResolutionOf, TOPAZ_VIDEO_UNIT_CREDIT_ID, topazTargetFpsOf, trimVideoRunFields, withAddedPictures, type UpstreamTaskGraph, namedInPrompt, pictureOfPlace, willSendFramesWithReferences } from "@nodaro/render-rules"
 import {
   assembleVideoOverlayRequest,
   formatVideoOverlayError,
@@ -136,7 +136,7 @@ import {
   VOICE_CHANGER_RATE_ID,
   motionTransferResolution,
   isClipPricedV2vProvider,
-  videoToVideoClipRateOf,
+  videoToVideoEstimatePrice,
   videoToVideoSentResolution,
   lipSyncAudioRateOf,
   referenceAudioLipSyncCreditId,
@@ -165,8 +165,8 @@ import {
   sunoMashupCreditId,
   sunoMaxCreditId,
   sunoMaxProblem,
-  infinitalkCreditId,
   speechToVideoRun,
+  wanVideoEditAskedSeconds,
 } from "@nodaro/shared/credits"
 import {
   TELEGRAM_ACCOUNT_SEND_NODE_TYPE,
@@ -197,6 +197,7 @@ import {
   videoProviderRequiresImage,
   videoRunDeclaresReferenceMode,
   VIDEO_REFERENCE_FRAME_DELIVERY,
+  requestSendsFramesWithReferences,
   isSeedanceVideoEditProvider,
   videoToVideoProviderOf,
   isTailExtendProvider,
@@ -1103,8 +1104,8 @@ function buildConnectedRefsForGenerate(
 ): ConnectedReference[] {
   const out: ConnectedReference[] = []
   const seenUrls = new Set<string>()
+  // As listed: a picture stands there twice only for a mention to find it.
   for (const r of wiredLocRefs) {
-    if (!r.url || seenUrls.has(r.url)) continue
     seenUrls.add(r.url)
     out.push(r)
   }
@@ -1196,8 +1197,8 @@ function buildConnectedRefsFromUrls(
 ): ConnectedReference[] {
   const out: ConnectedReference[] = []
   const seenUrls = new Set<string>()
+  // As listed: a picture stands there twice only for a mention to find it.
   for (const r of wiredLocRefs) {
-    if (!r.url || seenUrls.has(r.url)) continue
     seenUrls.add(r.url)
     out.push(r)
   }
@@ -1293,12 +1294,17 @@ export function videoAuditAnalysisWired(
  * `@oldlibrary:1:weather/rain` mention resolution by giving the resolver
  * pre-indexed entries to match against.
  *
+ * `sent`: the prompt the run sends, and whether it reads roles in a mention. A
+ * picture is listed once, and once more as the place or the variant that prompt
+ * names, for the mention to find.
+ *
  * Returns an empty list when no wired-location upstream OR upstream has no
  * `sourceImageUrl` — caller falls through to the existing wired-image flow.
  */
 export function expandWiredLocationRefs(
   consumerNodeId: string,
   buildCtx: PayloadBuildContext | undefined,
+  sent?: { readonly prompt: string; readonly readsRoles: boolean },
 ): ConnectedReference[] {
   if (!buildCtx?.nodes || !buildCtx.edges) return []
   const out: ConnectedReference[] = []
@@ -1309,12 +1315,18 @@ export function expandWiredLocationRefs(
     (consumer?.data?.prompt as string | undefined) ??
     (consumer?.data?.motionPrompt as string | undefined) ??
     undefined
+  const prompt = sent?.prompt ?? consumerPrompt ?? ""
+  const readsRoles = sent?.readsRoles ?? false
+  const listed = new Set<string>()
+  const list = (ref: ConnectedReference, isNamed = false): void => {
+    if (listed.has(ref.url) && !isNamed) return
+    listed.add(ref.url)
+    out.push(ref)
+  }
   for (const e of incoming) {
     const upstream = nodeById.get(e.source)
     if (!upstream || resolveEffectiveSourceType(upstream.type, e.sourceHandle) !== "location") continue
     const locData = upstream.data
-    let sourceUrl = locData.sourceImageUrl as string | undefined
-    if (!sourceUrl) continue
     const locName =
       (locData.locationName as string | undefined) ??
       (locData.label as string | undefined) ??
@@ -1324,15 +1336,14 @@ export function expandWiredLocationRefs(
     const canonicalDescription =
       (locData.canonicalDescription as string | null | undefined) ?? null
 
-    // Smart variant selection — only fires when the user hasn't explicitly
-    // pinned a variant via `selectedVariant` (app-input override path).
-    if (!(locData.selectedVariant as string | undefined)) {
-      const smart = pickSmartVariant(consumerPrompt, locData)
-      if (smart) sourceUrl = smart.url
-    }
+    // The main image, or the variant that the consumer's prompt describes when
+    // none was pinned (`selectedVariant`, the app-input override path) or named.
+    const sourceUrl = pictureOfPlace({ data: locData, slug: locationSlug ?? "", typed: consumerPrompt }, prompt, readsRoles)
+    if (!sourceUrl) continue
+    const isNamed = namedInPrompt(locationSlug ?? "", prompt, readsRoles)
 
     // Canonical entry — the main image URL.
-    out.push({
+    list({
       id: upstream.id,
       defaultName: locName,
       source: "wired-location",
@@ -1340,7 +1351,7 @@ export function expandWiredLocationRefs(
       url: sourceUrl,
       locationCanonicalDescription: canonicalDescription,
       locationSlug,
-    })
+    }, isNamed())
 
     // Per-variant entries. Each bucket holds `{name, url}[]`; the variant
     // slug used by the mention resolver is `locationMentionSlug(name)` so
@@ -1354,7 +1365,7 @@ export function expandWiredLocationRefs(
         if (!variantName || !variantUrl) continue
         const variantSlug = characterMentionSlug(variantName)
         if (!variantSlug) continue
-        out.push({
+        list({
           id: `${upstream.id}_${bucket}_${variantSlug}`,
           defaultName: `${locName} / ${variantName}`,
           source: "wired-location",
@@ -1365,7 +1376,7 @@ export function expandWiredLocationRefs(
           locationVariantBucket: bucket,
           locationVariantSlug: variantSlug,
           locationVariantDisplayName: variantName,
-        })
+        }, isNamed({ bucket, name: variantName }))
       }
     }
 
@@ -1373,7 +1384,7 @@ export function expandWiredLocationRefs(
     // These auto-attach (unlike per-variant entries which are mention-only) and
     // carry their `kind` so the prompt-builder can annotate the subject line.
     for (const { kind, url, index } of placePhotos(locData)) {
-      out.push({
+      list({
         id: `${upstream.id}_refphoto_${kind}_${index}`,
         defaultName: `${locName} (${locationReferencePhotoKindLabel(kind)})`,
         source: "wired-location",
@@ -1475,23 +1486,27 @@ export interface PayloadResult {
 
 /**
  * The result of a general video lane (Generate Video, Image to Video, Text to
- * Video): its credit id is built from `creditArgs` (`videoCreditIdOf`, the
- * builder the executor re-prices with), and a reference task type the node
- * requests rides the payload — REQUESTED, never resolved here: the builder
- * cannot measure the reference clips (lib/seedance-task-type-stamp.ts resolves
- * it in the executor). Only a value the lane's model lists is requested
- * (`listedSeedanceTaskType`, judged on the model the payload is sent to, which
- * is `creditArgs.provider`); with it come the price arguments. Anything else —
+ * Video): its credit id is built from `settings` and the pictures its payload
+ * sends (`videoCreditIdOf`, the builder the executor re-prices with), and a
+ * reference task type the node requests rides the payload — REQUESTED, never
+ * resolved here: the builder cannot measure the reference clips
+ * (lib/seedance-task-type-stamp.ts resolves it in the executor). Only a value
+ * the lane's model lists is requested (`listedSeedanceTaskType`, judged on the
+ * model the payload is sent to, which is `settings.provider`); with it come the
+ * price arguments. Anything else —
  * no setting, `auto`, a value the model does not list, a model that takes none —
  * builds exactly the result the lane built before the setting existed.
  */
 function videoGenerationResult(
   jobName: "image-to-video" | "text-to-video",
-  creditArgs: VideoCreditIdArgs,
+  settings: VideoCreditIdArgs,
   payload: Record<string, unknown>,
   requestedTaskType: unknown,
 ): PayloadResult {
-  const taskType = listedSeedanceTaskType(creditArgs.provider, requestedTaskType)
+  const { provider } = settings
+  // Read off the payload itself, so the row and what is sent cannot differ.
+  const creditArgs = requestSendsFramesWithReferences({ ...payload, provider }) ? { ...settings, framesWithReferences: true } : settings
+  const taskType = listedSeedanceTaskType(provider, requestedTaskType)
   return {
     jobName,
     queueName: "video-generation",
@@ -2569,7 +2584,7 @@ function buildPayloadOf(
       // <canonical>)" bullets. URL-dedupe in the connected-refs builder
       // keeps a Location's main image URL from appearing twice if it also
       // arrived via the chainRefs path.
-      const wiredLocRefs = expandWiredLocationRefs(node.id, buildCtx)
+      const wiredLocRefs = expandWiredLocationRefs(node.id, buildCtx, { prompt: rawPrompt, readsRoles: backendHybridRoles() })
       const wiredObjCreatureRefs = expandWiredObjectCreatureRefs(node.id, buildCtx)
       const extraRefEntries = expandExtraRefsToConnectedReferences(
         readExtraRefs(data),
@@ -3030,7 +3045,7 @@ function buildPayloadOf(
       // character exists so the per-character contract (mentioned → variant
       // only / unmentioned → canonical fallback) applies in both paths.
       const modWiredCharRefs = expandWiredCharacterRefs(node.id, buildCtx)
-      const modWiredLocRefs = expandWiredLocationRefs(node.id, buildCtx)  // Phase 2 #1
+      const modWiredLocRefs = expandWiredLocationRefs(node.id, buildCtx, { prompt: rawPrompt, readsRoles: false })  // Phase 2 #1
       const modWiredObjCreatureRefs = expandWiredObjectCreatureRefs(node.id, buildCtx)
       const modExtraRefEntries = expandExtraRefsToConnectedReferences(
         readExtraRefs(data),
@@ -3280,6 +3295,11 @@ function buildPayloadOf(
         videoRefCount: i2vSupportsRefs ? countRefModality(node.id, "video", buildCtx, resolvedInputs) : 0,
         audioRefCount: i2vSupportsRefs ? countRefModality(node.id, "audio", buildCtx, resolvedInputs) : 0,
       })
+      const i2vFramesWithReferences = willSendFramesWithReferences(
+        provider,
+        { startFrame: i2vBaseImage, endFrame: resolvedInputs.endFrameUrl, references: i2vBaseRefs, frameDelivery: data.frameDelivery },
+        () => resolveI2vMentions(i2vRawPrompt).additionalUrls,
+      )
       const i2vComposed = composeVideoPrompt({
         rawPrompt: i2vRawPrompt,
         nodeId: node.id,
@@ -3294,7 +3314,7 @@ function buildPayloadOf(
         hasStartFrame: Boolean(i2vBaseImage),
         // The model's limit, measured on the prompt the mention step below
         // hands the worker.
-        cap: videoPromptCeilingFor(provider, data.negativePrompt, { referenceImages: i2vBaseRefs?.length ?? 0 }),
+        cap: videoPromptCeilingFor(provider, data.negativePrompt, { referenceImages: i2vBaseRefs?.length ?? 0, framesWithReferences: i2vFramesWithReferences }),
         frame: (body) => appendScene3DStillScopingLines(resolveI2vMentions(body).prompt, i2vScene3D),
       })
       const i2vMention = resolveI2vMentions(i2vComposed)
@@ -3796,6 +3816,11 @@ function buildPayloadOf(
           audioRefCount: gvSupportsRefs ? countRefModality(node.id, "audio", buildCtx, resolvedInputs) : 0,
         },
       )
+      const gvFramesWithReferences = willSendFramesWithReferences(
+        resolvedProvider,
+        { startFrame: startFrameUrl, endFrame: endFrameUrl, references: gvBaseRefs, frameDelivery: data.frameDelivery },
+        () => resolveGvMentions(rawPrompt).additionalUrls,
+      )
       const gvComposed = composeVideoPrompt({
         rawPrompt,
         motionHint,
@@ -3804,7 +3829,7 @@ function buildPayloadOf(
         ...gvDirectionLevers,
         hasStartFrame: hasStart,
         // The model's limit, measured on the prompt the mention step hands the worker.
-        cap: videoPromptCeilingFor(resolvedProvider, composeNegative(resolveRefs(data.negativePrompt as string | undefined, refMap), resolvedInputs.negativePrompt) || undefined, { referenceImages: gvBaseRefs?.length ?? 0 }),
+        cap: videoPromptCeilingFor(resolvedProvider, composeNegative(resolveRefs(data.negativePrompt as string | undefined, refMap), resolvedInputs.negativePrompt) || undefined, { referenceImages: gvBaseRefs?.length ?? 0, framesWithReferences: gvFramesWithReferences }),
         frame: (body) => appendScene3DStillScopingLines(resolveGvMentions(body).prompt, gvScene3D),
       })
       const mentionResult = resolveGvMentions(gvComposed)
@@ -4628,13 +4653,13 @@ function buildPayloadOf(
       // HappyHorse Edit and Wan 2.7 VideoEdit are priced by the length of their
       // clip (decided 2026-11-18): the run reads the clip before it reserves
       // (`stampVideoToVideoClipInput`, node-executor) and reserves the row that
-      // length chose. Until then the id is the model's rate row.
+      // length chose. Until then the id is the longest clip's, as an estimate reads it.
       // HappyHorse Edit sends the size it is priced at: 720p unless 1080p is named.
       const v2vResolution = videoToVideoSentResolution(v2vProvider, data.v2vResolution)
       // Wan 2.6 and Wan 2.6 Flash are priced by the length, resolution and audio they are sent with.
       const v2vWan = wanRun(v2vProvider, "video-to-video", { duration: data.v2vDuration, resolution: v2vResolution, audio: data.audio })
       const v2vModelId = isClipPricedV2vProvider(v2vProvider)
-        ? videoToVideoClipRateOf(v2vProvider, v2vResolution)!.rateId
+        ? videoToVideoEstimatePrice(v2vProvider, v2vResolution, data.videoEditDuration, undefined).creditId
         : v2vWan?.creditId ?? v2vProvider
       return {
         jobName: "video-to-video",
@@ -4653,7 +4678,7 @@ function buildPayloadOf(
           seed: data.seed as number | undefined,
           referenceImageUrl: v2vReferenceImageUrl,
           negativePrompt: v2vNegative,
-          videoEditDuration: data.videoEditDuration as string | undefined,
+          videoEditDuration: data.videoEditDuration == null ? undefined : String(wanVideoEditAskedSeconds(data.videoEditDuration)),
           audioSetting: data.audioSetting as string | undefined,
           promptExtend: data.promptExtend as boolean | undefined,
           usageLogId,
@@ -4857,20 +4882,19 @@ function buildPayloadOf(
           },
         }
       }
-      // infinitalk is tier-priced by resolution. A model priced by a length
-      // BUCKET (kling-avatar(-pro), omnihuman-1-5, the dubbing models) reserves
-      // the bucket of the audio the run measures before the hold
-      // (`stampLipSyncInputs`, then `lipSyncBucketReserveId` — the route's own
-      // row for that audio), never a length the node carries (decided
-      // 2026-11-13: a browser's reading, or none — the bare row then held
-      // ~14 s of Kling AI Avatar whatever the audio's length). The node's
-      // length rides the payload as before, read for no price: the stamp
-      // replaces it with the measured one for a bucketed model.
+      // A model priced by a length BUCKET (kling-avatar(-pro), infinitalk at its
+      // resolution, omnihuman-1-5, the dubbing models) reserves the bucket of
+      // the audio the run measures before the hold (`stampLipSyncInputs`, then
+      // `lipSyncBucketReserveId` — the route's own row for that audio), never a
+      // length the node carries (decided 2026-11-13: a browser's reading, or
+      // none — the bare row then held ~14 s of Kling AI Avatar whatever the
+      // audio's length). The node's length rides the payload as before, read for
+      // no price: the stamp replaces it with the measured one for a bucketed
+      // model.
       // The Seedance 2 family: its plain 8-second row at the resolution the run
       // sends (decided 2026-11-16; `seedanceLipSyncCreditId`, the route's own).
       // MiniMax Hailuo 3 holds `minimax-h3:8s`, the route's row (decided 2026-11-16).
-      const lipSyncIdentifier = referenceAudioLipSyncCreditId(provider, data.resolution)
-        ?? (provider === "infinitalk" ? infinitalkCreditId(data.resolution) : provider)
+      const lipSyncIdentifier = referenceAudioLipSyncCreditId(provider, data.resolution) ?? provider
       return {
         jobName: "lip-sync",
         queueName: "video-generation",

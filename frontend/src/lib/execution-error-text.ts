@@ -23,6 +23,8 @@ import {
   UGC_PICK_FIRST_MESSAGE,
 } from "@nodaro/shared/ugc"
 import {
+  DEAD_RUN_CANCELLED_MESSAGE,
+  DEAD_RUN_RETURNED_MESSAGE,
   USE_CASE_LIST_DRIVEN,
   USE_CASE_NODE_TYPES,
   USE_CASE_REVIEW_LIST_DRIVEN,
@@ -48,6 +50,12 @@ import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
 const RENDER_FINAL_NOT_PREVIEW = "render_final_not_preview"
 /** The continue route's code for a continuation (here: a Render final) already under way. */
 const RENDER_FINAL_ALREADY_RUNNING = "already_running"
+
+/** A run that had already stopped responding when it was cancelled, and what became of its credits, as the server words it. */
+const DEAD_RUN_TEXT: Readonly<Record<string, MessageKey>> = {
+  [DEAD_RUN_CANCELLED_MESSAGE]: "exec.deadRunCancelled",
+  [DEAD_RUN_RETURNED_MESSAGE]: "exec.deadRunReturned",
+}
 
 const CODE_TEXT: Readonly<Record<string, MessageKey>> = {
   // (A preview refusal's codes are read by `previewRefusalOfCode` below:
@@ -81,6 +89,7 @@ const CODE_TEXT: Readonly<Record<string, MessageKey>> = {
   // server's English sentence for it, word for word the editor's own).
   [USE_CASE_REVIEW_LIST_DRIVEN]: "nodeRun.tightenReviewListDriven",
   [USE_CASE_REVIEW_LIST_DRIVEN_MESSAGE]: "nodeRun.tightenReviewListDriven",
+  ...DEAD_RUN_TEXT,
 }
 
 /**
@@ -130,6 +139,16 @@ export function executionErrorText(message: string | null | undefined): string |
   const refusal = previewRefusalOfCode(message)
   if (refusal) return previewRefusalText(refusal.family, refusal.kind)
   return knownText(message) ?? nodeFailuresText(message) ?? message
+}
+
+/**
+ * How a cancelled run ended, in the reader's language: only for one that had
+ * already stopped responding. Null for any other, whose text can be words the
+ * server keeps for itself (an attempt a resumed run replaced).
+ */
+export function cancelledRunText(message: string | null | undefined): string | null {
+  const key = message ? DEAD_RUN_TEXT[message] : undefined
+  return key ? tx(key) : null
 }
 
 /** How the server's engine words a run that stopped on failed nodes: `Node execution failed: <id>: <error>; …`. */

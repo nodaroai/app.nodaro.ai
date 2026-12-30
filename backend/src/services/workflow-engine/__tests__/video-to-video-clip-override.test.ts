@@ -2,17 +2,16 @@
  * Video to Video on HappyHorse Edit / Wan 2.7 VideoEdit — the workflow run's
  * reservation (decided 2026-11-18). The run stamps the clip's length
  * (`stampVideoToVideoClipInput`) before anything is held and reserves the row
- * that length chose; a rate is charged by `computeVideoToVideoClipCreditOverride`
- * (row × units, rounded up once, marked up once) — exactly what the route's
- * guard holds for the same clip, on both sides of Wan 2.7 VideoEdit's
- * break-even. The size priced is the size sent.
+ * that length chose; HappyHorse Edit's rate is charged by
+ * `computeVideoToVideoClipCreditOverride` (row × units, rounded up once, marked
+ * up once), Wan 2.7 VideoEdit's row is the whole price — exactly what the
+ * route's guard holds for the same clip. The size priced is the size sent.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const { ROWS } = vi.hoisted(() => ({ ROWS: {
-  "wan-videoedit": 320,
-  "wan-videoedit:720p:per-4s": 160,
-  "wan-videoedit:1080p:per-4s": 240,
+  // Wan 2.7 VideoEdit: a row for every second it delivers, at each size.
+  ...Object.fromEntries(Array.from({ length: 9 }, (_, i) => i + 2).flatMap((sec) => [[`wan-videoedit:${sec}s:720p`, 40 * sec], [`wan-videoedit:${sec}s:1080p`, 60 * sec]])),
   "happyhorse-edit:720p:per-4s": 560,
   "happyhorse-edit:1080p:per-4s": 960,
 } as Record<string, number> }))
@@ -90,11 +89,14 @@ describe("the workflow run holds what the route holds for the same clip", () => 
     ["HappyHorse Edit 720p, 3.00 s", { provider: "happyhorse-edit" }, 3, "happyhorse-edit:720p:per-4s", 420],
     ["HappyHorse Edit 720p, 10.04 s", { provider: "happyhorse-edit", resolution: "720p" }, 10.04, "happyhorse-edit:720p:per-4s", 1470],
     ["HappyHorse Edit 1080p, 3.00 s", { provider: "happyhorse-edit", resolution: "1080p" }, 3, "happyhorse-edit:1080p:per-4s", 720],
-    ["Wan 2.7 VideoEdit, 5 s (below break-even: the flat row)", { provider: "wan-videoedit" }, 5, "wan-videoedit", 320],
-    ["Wan 2.7 VideoEdit, 6 s (past break-even: the rate)", { provider: "wan-videoedit" }, 6, "wan-videoedit:1080p:per-4s", 360],
-    ["Wan 2.7 VideoEdit, 8 s at 720p (the flat row)", { provider: "wan-videoedit", resolution: "720p" }, 8, "wan-videoedit", 320],
-    ["Wan 2.7 VideoEdit, 10 s at 720p (its own rate)", { provider: "wan-videoedit", resolution: "720p" }, 10, "wan-videoedit:720p:per-4s", 400],
-    ["Wan 2.7 VideoEdit, 10 s at 1080p", { provider: "wan-videoedit", resolution: "1080p" }, 10, "wan-videoedit:1080p:per-4s", 600],
+    ["Wan 2.7 VideoEdit, 2 s: its two seconds", { provider: "wan-videoedit" }, 2, "wan-videoedit:2s:1080p", 120],
+    ["Wan 2.7 VideoEdit, 5.04 s: five seconds, the hair forgiven", { provider: "wan-videoedit" }, 5.04, "wan-videoedit:5s:1080p", 300],
+    ["Wan 2.7 VideoEdit, 5.2 s: six started seconds", { provider: "wan-videoedit" }, 5.2, "wan-videoedit:6s:1080p", 360],
+    ["Wan 2.7 VideoEdit, 2 s at 720p", { provider: "wan-videoedit", resolution: "720p" }, 2, "wan-videoedit:2s:720p", 80],
+    ["Wan 2.7 VideoEdit, 8 s at 720p", { provider: "wan-videoedit", resolution: "720p" }, 8, "wan-videoedit:8s:720p", 320],
+    ["Wan 2.7 VideoEdit, 10 s at 720p", { provider: "wan-videoedit", resolution: "720p" }, 10, "wan-videoedit:10s:720p", 400],
+    ["Wan 2.7 VideoEdit, 10 s at 1080p", { provider: "wan-videoedit", resolution: "1080p" }, 10, "wan-videoedit:10s:1080p", 600],
+    ["Wan 2.7 VideoEdit, 5 s asked of a 9 s clip", { provider: "wan-videoedit", videoEditDuration: "5" }, 9, "wan-videoedit:5s:1080p", 300],
   ])("%s", async (_label, over, sec, id, base) => {
     clip.sec = sec
     const route = await routeHold({ videoUrl: "https://cdn.test/clip.mp4", ...over })
@@ -104,6 +106,15 @@ describe("the workflow run holds what the route holds for the same clip", () => 
     expect(route.credits).toBe(applyServiceMarkup(base, SETTINGS as never, id))
     expect(run.credits).toBe(route.credits)
     expect(run.payload).toMatchObject({ videoDuration: sec })
+  })
+
+  // The route refuses any length but 0, 5 and 10; a saved or imported workflow reaches the run with whatever it carries.
+  it.each([
+    ["0.5", 10], ["1", 10], [" 5", 5], [7, 7], ["abc", 10], [null, 10], [-5, 10], [1e9, 10], [10.4, 10],
+  ])("Wan 2.7 VideoEdit, a saved length of %j on a 10 s clip holds %d seconds", async (videoEditDuration, seconds) => {
+    const run = await runHold({ videoUrl: "https://cdn.test/clip.mp4", provider: "wan-videoedit", videoEditDuration })
+    expect(run.id).toBe(`wan-videoedit:${seconds}s:1080p`)
+    expect(run.payload.videoToVideoBilledSeconds).toBe(seconds)
   })
 
   it("HappyHorse Edit: a size left on the node by another model is sent as 720p unless it is 1080p", async () => {

@@ -5,6 +5,7 @@ import {
   FILM_BASE_CREDITS,
   FILM_KEYFRAME_CREDIT_ID,
   filmClipCost,
+  filmLipSyncLineCost,
   KEYFRAME_CREDITS_PER_SHOT,
   VIDEO_CLIP_CREDITS,
   VIDEO_CRITIC_CREDITS_PER_SHOT,
@@ -88,6 +89,31 @@ describe("estimateFilmCredits", () => {
     const clip = VIDEO_CLIP_CREDITS["kling-turbo"]!
     const est = estimateFilmCredits(10, "kling-turbo", (id) => (id === clip.creditId ? 1000 : undefined))
     expect(est.variableCredits).toBe(2 * (1000 + KEYFRAME_CREDITS_PER_SHOT + VIDEO_CRITIC_CREDITS_PER_SHOT))
+  })
+
+  it("adds a lip-synced line to every shot when lip sync is on, at its charged price where it is known", () => {
+    const off = estimateFilmCredits(60, "kling-turbo")
+    const line = filmLipSyncLineCost("kling-turbo")
+    expect(line).toMatchObject({ seconds: 5, creditId: "volcengine-lipsync:5s", lines: "all" })
+    expect(line.credits).toBe(5 * listed("volcengine-lipsync", "volcengine-lipsync:1s")!)
+    expect(estimateFilmCredits(60, "kling-turbo", undefined, { lipSync: false })).toEqual(off)
+    const on = estimateFilmCredits(60, "kling-turbo", undefined, { lipSync: true })
+    expect(on.totalCredits).toBe(off.totalCredits + 12 * line.credits)
+    expect(on.creditsPerSecond).toBeGreaterThan(off.creditsPerSecond)
+    const charged = estimateFilmCredits(60, "kling-turbo", (id) => (id === line.creditId ? 7 : undefined), { lipSync: true })
+    expect(charged.totalCredits).toBe(off.totalCredits + 12 * 7)
+    expect(estimateFilmCredits(60, undefined, undefined, { lipSync: true }).totalCredits).toBe(on.totalCredits)
+  })
+
+  it.each([
+    ["veo3_lite", "none"],
+    ["kling-3.0", "none"],
+    ["kling", "none"],
+    ["seedance-2", "unvoiced"],
+    ["seedance-2-5-flash", "unvoiced"],
+  ])("%s moves the lips itself (%s of its lines need a lip sync), so lip sync adds nothing", (model, lines) => {
+    expect(filmLipSyncLineCost(model).lines).toBe(lines)
+    expect(estimateFilmCredits(60, model, undefined, { lipSync: true })).toEqual(estimateFilmCredits(60, model))
   })
 
   it("reports a credits-per-second figure", () => {

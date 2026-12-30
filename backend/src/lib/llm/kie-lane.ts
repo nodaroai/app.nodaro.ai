@@ -5,7 +5,7 @@
 
 import { llmNoLongerServedMessage, type LlmModelDef, type LlmVendor } from "@nodaro/shared/llm-models"
 import { config } from "../config.js"
-import { LlmLaneError, LlmStreamResponseError, guardLaneAccount } from "../llm-errors.js"
+import { LlmLaneError, LlmStreamResponseError } from "../llm-errors.js"
 import { KIE_API_BASE } from "../../providers/kie/client.js"
 import { inlineImagesForKie } from "../kie-inline-image.js"
 import { extractKieToolCallInput } from "../json-utils.js"
@@ -30,6 +30,7 @@ import { llmLaneStopEstimateAddedInputTokens } from "../pricing/llm-cost.js"
 import { CHAT_COMPLETIONS_USAGE_KEYS, MESSAGES_USAGE_KEYS, kieReportedUsage } from "./kie-usage.js"
 import { parseSseStream } from "./sse.js"
 import { asStoppedStream, type StreamAbortContext } from "./stream-abort.js"
+import { laneCall } from "./lane-call.js"
 import { withTransportRetry } from "./transport-retry.js"
 import type { LlmRequest, LlmResponse } from "./types.js"
 
@@ -88,14 +89,14 @@ export function assertKieServable(model: LlmModelDef): void {
  */
 export function callKie(model: LlmModelDef, req: LlmRequest, signal?: AbortSignal): Promise<LlmResponse> {
   assertKieServable(model)
-  return guardLaneAccount({ lane: "kie", provider: "kie", modelId: model.id }, () => callKieUnguarded(model, req, signal))
+  return laneCall({ lane: "kie", provider: "kie", modelId: model.id }, () => callKieUnguarded(model, req, signal))
 }
 
 export function streamKie(
   model: LlmModelDef, req: LlmRequest, onToken: (chunk: string) => void, signal?: AbortSignal,
 ): Promise<LlmResponse> {
   assertKieServable(model)
-  return guardLaneAccount({ lane: "kie", provider: "kie", modelId: model.id }, () => streamKieUnguarded(model, req, onToken, signal))
+  return laneCall({ lane: "kie", provider: "kie", modelId: model.id }, () => streamKieUnguarded(model, req, onToken, signal))
 }
 
 export function streamKieMessages(
@@ -105,7 +106,7 @@ export function streamKieMessages(
   abort?: StreamAbortContext,
 ): Promise<LlmResponse> {
   assertKieServable(model)
-  return guardLaneAccount(
+  return laneCall(
     { lane: "kie", provider: "kie", modelId: model.id },
     () => streamKieMessagesUnguarded(model, req, onToken, signal, onToolJson, abort),
   )

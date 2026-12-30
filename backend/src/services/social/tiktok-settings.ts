@@ -1,5 +1,8 @@
 import { z } from "zod"
 
+export const TIKTOK_PHOTO_TITLE_MAX = 90
+export const TIKTOK_PHOTO_DESCRIPTION_MAX = 4000
+
 /**
  * What a person decides about ONE TikTok post. One schema and one check
  * (`tiktokChoiceProblem`) for the publish route, the scheduled-posts route and
@@ -24,6 +27,11 @@ export const tiktokSettingsSchema = z.object({
   yourBrand: z.boolean().optional(),
   brandedContent: z.boolean().optional(),
   aiGenerated: z.boolean().optional(),
+  /** A video's cover: the moment of the video it shows. */
+  coverMs: z.number().int().min(0).max(3_600_000).optional(),
+  /** A picture post's own title and description. Without a description, the post's text. */
+  title: z.string().max(TIKTOK_PHOTO_TITLE_MAX).optional(),
+  description: z.string().max(TIKTOK_PHOTO_DESCRIPTION_MAX).optional(),
 })
 
 export type TiktokSettings = z.infer<typeof tiktokSettingsSchema>

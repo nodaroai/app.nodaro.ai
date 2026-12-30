@@ -314,7 +314,7 @@ describe("what a whole-run quote id accepts", () => {
       expect(chargedCredits(table, rateId), rateId).toBeDefined()
       settings.current = { cost_markup_percent: 15, service_margin_percent: { [rateId]: 37 } }
       invalidateModelPricingCache()
-      // 7 units, or the most a run of the rate can have when that is fewer (Wan 2.7 VideoEdit's 10 s: 2.5).
+      // 7 units, or the most a run of the rate can have when that is fewer.
       const units = Math.min(7, UNIT_QUOTE_RATES.get(rateId)!.maxUnits)
       const base = Math.ceil(STATIC_CREDIT_COSTS[rateId]! * units)
       expect(chargedCredits(await getChargedPriceTable(), `${rateId}:${units}u`), rateId).toBe(applyServiceMarkup(base, settings.current as never, rateId))

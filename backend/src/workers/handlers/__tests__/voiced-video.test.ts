@@ -110,7 +110,7 @@ vi.mock("../../shared.js", async (importOriginal) => {
 // Module under test (after mocks)
 // ---------------------------------------------------------------------------
 
-import { getMaxTtsChars, videoAudioPricedOn } from "@nodaro/shared/models"
+import { applyVideoNegativePrompt, getMaxTtsChars, videoAudioPricedOn } from "@nodaro/shared/models"
 import { videoAIHandlers } from "../video-ai.js"
 import { planVoicedDialogue, voicesTheVoicedVideoSends } from "../../../lib/voiced-dialogue-lines.js"
 import { config } from "../../../lib/config.js"
@@ -592,6 +592,24 @@ describe("voiced-video handler — native_speech (VEO)", () => {
     const [, prov, bakedPrompt] = mocks.mockImageToVideo.mock.calls[0]
     expect(prov).toBe("veo3_lite")
     expect(bakedPrompt).toContain("hello there")
+  })
+
+  it.each([
+    ["a prompt as long as the model takes", {}, 3072],
+    ["a negative prompt too", { negativePrompt: "blurry, low quality" }, 3072],
+  ])("%s still carries the line the clip is asked to speak", async (_name, more, limit) => {
+    const LINE = 'Spoken dialogue: "good morning"'
+    const VOICED = { imageUrl: "https://x.png", prompt: "a".repeat(limit), provider: "kling-3-omni", duration: 8, characterVoices: [{ voiceId: "anna-voice", speaker: "Anna" }], dialogue: [{ speaker: "Anna", line: "good morning" }], voicedAudioAddon: 4, ...more }
+    await handler(makeJob(VOICED) as never, ctx)
+    const [, provider, baked, , , options] = mocks.mockImageToVideo.mock.calls[0]
+    // As the provider runner cuts it, with the negative prompt worded in.
+    const sent = applyVideoNegativePrompt(baked, options.negativePrompt, provider).prompt!
+    expect(sent).toContain(`a\n\n${LINE}`)
+    expect(sent.length).toBeLessThanOrEqual(limit)
+
+    // Beside reference images the run is made apart, and is sent whole.
+    await handler(makeJob({ ...VOICED, referenceImageUrls: ["https://ref.png"] }) as never, ctx)
+    expect(mocks.mockImageToVideo.mock.calls[1]![2]).toBe(`${"a".repeat(limit)}\n\n${LINE}`)
   })
 
   it("bakes the line into the prompt, then revoices the clip to the primary voice", async () => {

@@ -178,7 +178,8 @@ type ReplayChain = Record<string, (...args: unknown[]) => ReplayChain>
  * A jobs UPDATE as the database runs it: every filter chained after update()
  * (eq, in, and the stop rule's is / or) is REPLAYED over `table()` — the rows
  * as they stand when the flip lands — so a row whose paid call went out, or
- * that is no longer live, is not flipped. `answer` gets the ids that passed.
+ * that is no longer live, is not flipped. The columns asked back are the
+ * route's own. `answer` gets the ids that passed; a refused write, its error.
  */
 function replayedUpdate(
   table: () => Array<Record<string, unknown>>,
@@ -194,11 +195,11 @@ function replayedUpdate(
         return chain
       }
     }
-    chain.select = async () => {
+    chain.select = async (columns: unknown) => {
       let replay = (memorySupabase({ tables: { jobs: table().map((r) => ({ ...r })) } }).from("jobs") as unknown as ReplayChain).update!(patch)
       for (const [method, args] of calls) replay = replay[method]!(...args)
-      const { data } = await (replay.select!("id") as unknown as PromiseLike<{ data: Array<{ id: string }> | null }>)
-      return answer((data ?? []).map((r) => r.id), patch)
+      const { data, error } = await (replay.select!(columns) as unknown as PromiseLike<{ data: Array<{ id: string }> | null; error: unknown }>)
+      return error ? { data: null, error } : answer((data ?? []).map((r) => r.id), patch)
     }
     return chain
   }

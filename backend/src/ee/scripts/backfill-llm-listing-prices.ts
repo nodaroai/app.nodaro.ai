@@ -2,7 +2,8 @@
 /**
  * Recompute the stored listing of every published app, component and template
  * whose graph makes a metered LLM call — for metered LLM pricing (plan v2
- * Task 12, run after each release: Task 17).
+ * Task 12, run after each release: Task 17) — or, with `--every-listing`, of
+ * every one of them.
  *
  * WHY. A listing's price is computed ONCE, at publish. A version published
  * while LLM calls billed in tiers advertises its LLM nodes at their tier rows;
@@ -49,6 +50,13 @@
  * graph names a metered model with no price (R49) is reported as skipped and
  * left as it is. Rows are read and priced a page at a time.
  *
+ * EVERY LISTING. `--every-listing` takes every row, whatever its graph holds:
+ * after a release that moved prices no metered call has a part in (a video
+ * model's), or changed how a listing counts. A stored listing is what the
+ * gallery shows and what a runner's balance is checked against before a run
+ * with a creator's fee (`appRunFeeCover`), and nothing else brings it up to
+ * date before the app's next publish. Everything above holds for it unchanged.
+ *
  * LEFT-OUT CHOICES. An app's choice its model's video route refuses is left out
  * of the "up to" and stored in the version's `snapshot_settings`
  * (`leftOutChoices`), exactly as a publish does (`@nodaro/render-rules`
@@ -65,6 +73,7 @@
  * Usage (dry run is the DEFAULT):
  *   cd backend && npm run backfill:llm-listing-prices -- --report ./llm-listing.json
  *   … -- --include-templates          # workflow_templates too
+ *   … -- --every-listing              # every row, not only those with a metered LLM call
  *   … -- --apply                      # write the differing columns
  *   … -- --allow-rollback             # rollback: restore the tier figures (LLM_TIER_PRICING_ROLLBACK set)
  */
@@ -183,6 +192,8 @@ export function planRowWrite(
 export interface LlmListingBackfillOptions {
   readonly apply: boolean
   readonly includeTemplates: boolean
+  /** Every row, whatever its graph holds; otherwise only those {@link hasMeteredLlmNode} names. */
+  readonly everyListing: boolean
   readonly allowRollback: boolean
   readonly report: string
 }
@@ -207,6 +218,7 @@ export function parseLlmListingArgs(argv: ReadonlyArray<string>): LlmListingBack
   return {
     apply: argv.includes("--apply"),
     includeTemplates: argv.includes("--include-templates"),
+    everyListing: argv.includes("--every-listing"),
     allowRollback: argv.includes("--allow-rollback"),
     report: reportIdx !== -1 && argv[reportIdx + 1] ? argv[reportIdx + 1]! : `./llm-listing-backfill-${day}.json`,
   }
@@ -309,9 +321,11 @@ export async function runLlmListingBackfill(
     console.error("Refusing: the deployment's availability (Admin → Availability) could not be read. Without it a node hidden from users reads as released, and a listing would be priced as their run is not.")
     return refused
   }
-  console.log(`[llm-listing-backfill] mode=${opts.apply ? "APPLY" : "dry run"} pricing=${metered ? "metered" : "tier (rollback)"} templates=${opts.includeTemplates ? "yes" : "no"}`)
+  console.log(`[llm-listing-backfill] mode=${opts.apply ? "APPLY" : "dry run"} pricing=${metered ? "metered" : "tier (rollback)"} templates=${opts.includeTemplates ? "yes" : "no"} rows=${opts.everyListing ? "every listing" : "with a metered LLM call"}`)
   const report: Array<{ table: string; slug: string; before: Record<string, unknown>; after?: Columns; changed: boolean; skipped?: string; leftOutChoices?: number }> = []
   let written = 0
+
+  const isCandidate = (row: ListingRow): boolean => opts.everyListing || hasMeteredLlmNode(row.snapshot_nodes, row.snapshot_edges)
 
   /** `price` gives the row's columns and, for an app, the choices its listing left out (stored in its settings). */
   const visit = async (table: "published_apps" | "workflow_templates", row: ListingRow, columns: readonly string[], price: () => Promise<{ after: Columns; leftOut?: LeftOutChoices | null }>) => {
@@ -346,7 +360,7 @@ export async function runLlmListingBackfill(
     `id, slug, creator_id, publish_type, component_metadata, snapshot_nodes, snapshot_edges, snapshot_settings, monetization_enabled, monetization_flat_fee, monetization_percent, ${APP_LISTING_COLUMNS.join(", ")}`,
     true,
     async (page) => {
-      for (const row of page.filter((r) => hasMeteredLlmNode(r.snapshot_nodes, r.snapshot_edges))) {
+      for (const row of page.filter(isCandidate)) {
         const publishType: ListingPublishType = row.publish_type === "component" ? "component" : "app"
         await visit("published_apps", row, APP_LISTING_COLUMNS, async () => {
           const listing = await listingOf(row, publishType)
@@ -367,7 +381,7 @@ export async function runLlmListingBackfill(
       `id, slug, creator_id, snapshot_nodes, snapshot_edges, snapshot_settings, ${TEMPLATE_LISTING_COLUMNS.join(", ")}`,
       false,
       async (page) => {
-        for (const row of page.filter((r) => !system.has(r.creator_id) && hasMeteredLlmNode(r.snapshot_nodes, r.snapshot_edges))) {
+        for (const row of page.filter((r) => !system.has(r.creator_id) && isCandidate(r))) {
           await visit("workflow_templates", row, TEMPLATE_LISTING_COLUMNS, async () => ({ after: templateListingColumns(await listingOf(row, "template")) }))
         }
       },

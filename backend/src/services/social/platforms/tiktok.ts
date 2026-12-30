@@ -1,6 +1,7 @@
 import { probeMediaDuration } from "../../../providers/video/ffmpeg-utils.js"
 import { BadBodyError } from "../providers/types.js"
-import { TIKTOK_PRIVACY_LEVELS, tiktokChoiceProblem } from "../tiktok-settings.js"
+import { isTiktokPhotoPost } from "../tiktok-photos.js"
+import { TIKTOK_PHOTO_DESCRIPTION_MAX, TIKTOK_PHOTO_TITLE_MAX, TIKTOK_PRIVACY_LEVELS, tiktokChoiceProblem } from "../tiktok-settings.js"
 import type { PlatformPublisher, PublishRequest, PublishResult, SubmissionHooks } from "./index.js"
 import {
   callTiktok,
@@ -31,8 +32,8 @@ const ATTENDED_BUDGET_MS = 75_000
 const MAX_CONSECUTIVE_POLL_FAILURES = 3
 const LENGTH_CHECK_TIMEOUT_MS = 20_000
 
-/** The person's choices, checked against TikTok's rules and this account's limits. */
-export function tiktokPostInfo(request: PublishRequest, creator: TiktokCreatorInfo): Record<string, unknown> {
+/** The choices a video and pictures share, checked against TikTok's rules and this account's limits. */
+function sharedPostInfo(request: PublishRequest, creator: TiktokCreatorInfo): Record<string, unknown> {
   const { tiktok = {} } = request
   const problem = tiktokChoiceProblem(tiktok)
   if (problem) throw new BadBodyError(problem)
@@ -42,19 +43,49 @@ export function tiktokPostInfo(request: PublishRequest, creator: TiktokCreatorIn
     throw new BadBodyError(tiktokReason("privacy_level_option_mismatch"))
   }
 
-  const yourBrand = tiktok.discloseContent === true && tiktok.yourBrand === true
-  const brandedContent = tiktok.discloseContent === true && tiktok.brandedContent === true
-
-  const caption = request.caption?.trim()
   return {
-    ...(caption ? { title: caption.slice(0, CAPTION_MAX) } : {}),
     privacy_level: level,
     disable_comment: creator.commentDisabled || tiktok.allowComment !== true,
+    brand_organic_toggle: tiktok.discloseContent === true && tiktok.yourBrand === true,
+    brand_content_toggle: tiktok.discloseContent === true && tiktok.brandedContent === true,
+  }
+}
+
+/** A video's `post_info`. */
+export function tiktokPostInfo(request: PublishRequest, creator: TiktokCreatorInfo): Record<string, unknown> {
+  const { tiktok = {} } = request
+  const caption = request.caption?.trim()
+  return {
+    ...sharedPostInfo(request, creator),
+    ...(caption ? { title: caption.slice(0, CAPTION_MAX) } : {}),
     disable_duet: creator.duetDisabled || tiktok.allowDuet !== true,
     disable_stitch: creator.stitchDisabled || tiktok.allowStitch !== true,
-    brand_organic_toggle: yourBrand,
-    brand_content_toggle: brandedContent,
     is_aigc: tiktok.aiGenerated !== false,
+    ...(tiktok.coverMs === undefined ? {} : { video_cover_timestamp_ms: tiktok.coverMs }),
+  }
+}
+
+/** A whole picture post. TikTok has no duet or stitch for one, and takes the AI label outside `post_info`. */
+export function tiktokPhotoPost(request: PublishRequest, creator: TiktokCreatorInfo): Record<string, unknown> {
+  const { tiktok = {} } = request
+  const title = tiktok.title?.trim()
+  const description = tiktok.description?.trim() || request.caption?.trim()
+  return {
+    media_type: "PHOTO",
+    post_mode: "DIRECT_POST",
+    is_aigc: tiktok.aiGenerated !== false,
+    post_info: {
+      ...sharedPostInfo(request, creator),
+      ...(title ? { title: title.slice(0, TIKTOK_PHOTO_TITLE_MAX) } : {}),
+      ...(description ? { description: description.slice(0, TIKTOK_PHOTO_DESCRIPTION_MAX) } : {}),
+      // Music nobody asked for is never added.
+      auto_add_music: false,
+    },
+    source_info: {
+      source: "PULL_FROM_URL",
+      photo_cover_index: 0,
+      photo_images: (request.mediaItems ?? []).map((item) => item.url),
+    },
   }
 }
 
@@ -88,7 +119,7 @@ function followDeadline(metadata: Record<string, unknown>, startedAt: number): n
 type FollowResult = { processing: true } | { processing: false; postId?: string }
 
 /** Follow the post until TikTok says how it ended, or the time is up. */
-async function followPost(accessToken: string, publishId: string, deadline: number): Promise<FollowResult> {
+async function followPost(accessToken: string, publishId: string, deadline: number, photos: boolean): Promise<FollowResult> {
   let failures = 0
   while (Date.now() + POLL_INTERVAL_MS < deadline && failures < MAX_CONSECUTIVE_POLL_FAILURES) {
     await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS))
@@ -100,23 +131,29 @@ async function followPost(accessToken: string, publishId: string, deadline: numb
     failures = 0
     if (reply.data.status === "PUBLISH_COMPLETE") return { processing: false, postId: publicPostId(reply.raw) }
     if (reply.data.status === "FAILED") {
-      throw new BadBodyError(tiktokReason(String(reply.data.fail_reason ?? "unknown")))
+      throw new BadBodyError(tiktokReason(String(reply.data.fail_reason ?? "unknown"), "", photos))
     }
   }
   return { processing: true }
 }
 
-/** Check the post and hand it to TikTok. Returns the publish id. */
-async function sendPost(accessToken: string, request: PublishRequest, creator: TiktokCreatorInfo): Promise<string> {
+/** The call that sends a video, or pictures: its path and body. */
+async function initCall(request: PublishRequest, creator: TiktokCreatorInfo): Promise<readonly [path: string, body: unknown]> {
+  if (isTiktokPhotoPost(request)) {
+    if (!request.mediaItems?.length) throw new BadBodyError("A TikTok post needs a video or pictures.")
+    return ["/content/init/", tiktokPhotoPost(request, creator)]
+  }
   if (!request.mediaUrl) throw new BadBodyError("A TikTok post needs a video.")
   const postInfo = tiktokPostInfo(request, creator)
   await assertLengthAllowed(request.mediaUrl, creator.maxVideoDurationSec)
+  return ["/video/init/", { post_info: postInfo, source_info: { source: "PULL_FROM_URL", video_url: request.mediaUrl } }]
+}
 
+/** Check the post and hand it to TikTok. Returns the publish id. */
+async function sendPost(accessToken: string, request: PublishRequest, creator: TiktokCreatorInfo): Promise<string> {
+  const [path, body] = await initCall(request, creator)
   // A dropped or unreadable answer here is left untyped: TikTok may have taken the post.
-  const init = await callTiktok(accessToken, "/video/init/", {
-    post_info: postInfo,
-    source_info: { source: "PULL_FROM_URL", video_url: request.mediaUrl },
-  })
+  const init = await callTiktok(accessToken, path, body)
   if (init.status >= 500 || init.code === "unreadable") throw new Error("TikTok failed while accepting the post.")
   if (init.code !== "ok") throw tiktokRefusal(init)
   const publishId = init.data.publish_id
@@ -129,6 +166,7 @@ export const tiktokPublisher: PlatformPublisher = {
     const deadline = followDeadline(metadata, Date.now())
     const { submittedPostId, onSubmitted } = metadata as SubmissionHooks
 
+    const photos = isTiktokPhotoPost(request)
     let publishId: string
     let username = ""
     if (submittedPostId) {
@@ -144,14 +182,14 @@ export const tiktokPublisher: PlatformPublisher = {
       })
     }
 
-    const outcome = await followPost(accessToken, publishId, deadline)
+    const outcome = await followPost(accessToken, publishId, deadline, photos)
     if (outcome.processing) return { success: true, platformPostId: publishId, processing: true }
     const { postId } = outcome
     return {
       success: true,
       platformPostId: postId ?? publishId,
       ...(postId && username
-        ? { platformPostUrl: `https://www.tiktok.com/@${encodeURIComponent(username)}/video/${postId}` }
+        ? { platformPostUrl: `https://www.tiktok.com/@${encodeURIComponent(username)}/${photos ? "photo" : "video"}/${postId}` }
         : {}),
     }
   },

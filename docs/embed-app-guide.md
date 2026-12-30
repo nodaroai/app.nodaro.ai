@@ -72,7 +72,8 @@ The response is JSON. The fields you care about (others omitted for brevity):
   "estimatedCredits": 5,               // the listed price: a run (with any Render final after it)
   "perMinuteCredits": 0,               // credits per minute of the recording the app is given; 0 when the price does not depend on it
                                        // (with it, the price is estimatedCredits + perMinuteCredits × minutes)
-  "perItemCredits": 0,                 // credits per item beyond the creator's saved items of a list input the user fills; 0 when none
+  "perItemCredits": 0,                 // credits per item beyond the creator's saved items of a list input the user fills, or per
+                                       // line of a text of theirs that fills a list (each line is a run of its own); 0 when none
   "maxEstimatedCredits": 9,            // "up to": the most a run can cost over the choices the app's user has (with
   "maxPerMinuteCredits": 0,            // maxPerMinuteCredits / maxPerItemCredits); present only when it differs from the
   "maxPerItemCredits": 0,              // "from" figures above (the saved settings) — show "from 5 – up to 9"
@@ -153,7 +154,7 @@ Two cards start away from the declared default, because a node saved without the
 - Generate Music **Instrumental** starts off (a new node gets on): such a node runs with vocals.
 - Text to Audio **Duration** starts at the slider's minimum (`1`) (a new node gets `10`): such a node runs at the sound-effect model's automatic length, which a slider cannot show.
 
-The starting value is only what the card shows. A run sends a card's value only after the viewer changes it; until then the run uses the node's own saved value, or the node's run-time default when it has none. To mirror a card in your own UI, pre-fill your control from `snapshotNodes[i].data[field]` when it is set, and send the field only when your viewer changes it.
+The starting value is only what the card shows. A run sends a card's value only after the viewer changes it; until then the run uses the node's own saved value, or the node's run-time default when it has none (a saved length, size or aspect ratio the app does not offer [moves to one it does](#a-saved-length-size-or-aspect-ratio-the-app-does-not-offer)). To mirror a card in your own UI, pre-fill your control from `snapshotNodes[i].data[field]` when it is set, and send the field only when your viewer changes it.
 
 For the Text to Speech voice settings (`stability`, `similarityBoost`, `style`, `speed`), a number or a numeric string is accepted (`0.4` or `"0.4"`), in `inputOverrides` and in MCP or SDK flat inputs alike. A value outside the setting's range (`stability`, `similarityBoost` and `style` 0–1, `speed` 0.7–1.2) is clamped into it. A value that is not a number (an empty string, a word) is ignored, and the voice's own setting applies. `null` depends on where you send it: in `inputOverrides` it clears the node's saved value (see [Clearing a field](#clearing-a-field)), so the voice's own setting applies; as an MCP or SDK flat input it is dropped before it reaches the node, so the node's saved value applies (the voice's own setting applies only when the node has none).
 
@@ -168,6 +169,16 @@ The field key is the node's own data field (`provider`, `v2vResolution`, `durati
 Some of these settings list the same values whatever else the node is set to (the models a node offers, a Suno model, a 3D scene's aspect). The server holds a run to that list: a value outside it returns 400 `validation_error` (`Invalid value for provider: …. Allowed: …`). A setting that also takes any number in a range (a 3D scene's **Length**, a Video Mask's **Threshold**) accepts any value in that range and returns `Invalid value for …. Use a number between … and ….` otherwise. Of the quick-setting fields, only these fixed lists can be restricted by the publisher (`allowedValues`, in the setting's own type).
 
 Other settings depend on the node's model: which resolutions, aspects and durations a model takes. The app's card always offers the choices of the model the run will use, and when the model changes (because the app also exposes it) a choice the new model does not take moves to one it does, so the run never sends the old model's value. A caller that builds its own form should do the same: MCP `get_app_inputs` lists every model's values for such a field and says so in its `description`; read the model the node runs (`snapshotNodes[i].data.provider`, or the value your form sends) to narrow the list. Draft (on Seedance models) renders at 480p: the app's card also sets the resolution to 480p when Draft is turned on, and the server renders a draft at 480p whatever resolution is sent.
+
+### A saved length, size or aspect ratio the app does not offer
+
+An app can be saved with a length, a size or an aspect ratio it does not offer: its creator restricted the field to other values, or the model the run uses does not take the saved one. The app's card moves such a value to a choice the app offers. A run that leaves the field out does the same, whether it is started here, with the SDK, with the CLI or with MCP `run_app`: it is made and charged at that choice, and the run's `inputValues` name it. (A draft run started with its `runId` and no values keeps the `inputValues` it was saved with; it is still made and charged at the moved choice.)
+
+- What you send is never moved: a value outside a fixed list or the creator's `allowedValues` is refused, any other reaches the node, and a field set to `null` in `inputOverrides` is [cleared](#clearing-a-field).
+- A saved value the app offers is used as it is. A field saved empty runs at the model's own default or, when the creator restricted it, at a value they left.
+- When the model you pick takes none of the values the creator left, the run is made at one that model takes, usually its default.
+- These lengths, sizes and aspect ratios are never moved, by the app's card or by a run, and keep the value they were saved with: AI Avatar's resolution, Cinematic Avatar's resolution and aspect ratio, Generate Video Pro's duration, Generate Music's and Text to Audio's duration, UGC Script's target length, Video Retake's aspect ratio, Speaker View's target aspect, Long Image's resolution, Split into Layers' size, Segment Objects' resolution and Texture a Mesh's texture size. Save the app at a value it offers.
+- Every other setting (a model, a quality, a toggle, a voice setting) keeps the value it was saved with, and so does every setting of a [published component](./nodes/workflow/component.md).
 
 ### Clearing a field
 

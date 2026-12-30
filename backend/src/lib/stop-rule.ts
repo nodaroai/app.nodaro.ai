@@ -156,6 +156,15 @@ export function withUnsentFilters<Q extends UnsentFilterable<Q>>(query: Q, sendM
   return sendMarker ? narrowed.is("video_send_started_at", null) : narrowed
 }
 
+/**
+ * The columns {@link withUnsentFilters}' `or` reads: a write that carries it and
+ * returns its rows returns these as well. PostgREST up to 14.3 (the self-host
+ * compose file runs 12.2) reads an update's `or` filters a second time, on the
+ * rows it returns, and refuses the whole write (42703) when a column is not
+ * among them. The same holds for every other `or` on a write.
+ */
+export const UNSENT_FILTER_COLUMNS = "provider_kind, provider_call_started_at"
+
 /** The columns to select for the rule (one read). */
 export const STOP_RULE_COLUMNS = "job_type, provider_task_id, provider_kind, provider_call_started_at, video_send_started_at, model:input_data->>provider, inputType:input_data->>type"
 

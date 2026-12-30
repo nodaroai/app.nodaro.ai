@@ -1011,7 +1011,7 @@ describe("computeGenerateVideoProPricing — flat-priced providers", () => {
       STATIC_CREDIT_COSTS["gemini-omni-flash:8"]!,
       STATIC_CREDIT_COSTS["gemini-omni-flash:6"]!,
     ])
-    expect(p.segmentCosts).toEqual([320, 270, 210])
+    expect(p.segmentCosts).toEqual([230, 180, 140])
   })
 
   it("gemini-omni-video prices per DURATION TIER, not flat", async () => {

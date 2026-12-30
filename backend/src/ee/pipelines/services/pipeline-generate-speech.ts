@@ -35,8 +35,7 @@ export interface PipelineGenerateSpeechResult {
   /** Measured duration of the rendered audio, in seconds. The TTS worker
    *  doesn't (yet) capture duration into `output_data`, so this wrapper
    *  probes the resulting R2 URL with ffprobe after the job completes.
-   *  Null when the probe fails — callers (lip-sync sub-step in
-   *  scene-internal-pipeline, and Editor LLM's dialogue_no_cut_zone
+   *  Null when the probe fails — callers (Editor LLM's dialogue_no_cut_zone
    *  computation in Phase 1C.2) must tolerate null and fall back to the
    *  planned shot duration. */
   audioDurationSec: number | null
@@ -133,11 +132,11 @@ export async function pipelineGenerateSpeech(
 
   // The TTS worker (workers/handlers/audio-ai.ts) writes only `audioUrl` to
   // `jobs.output_data` — duration isn't captured. Probe the rendered audio
-  // here so callers (lip-sync per-second tiering; Editor LLM dialogue_no_cut_zone)
-  // get the real value. ffprobe `format=duration` works on remote URLs and on
-  // any audio container (mp3/wav/m4a), so this covers every provider routed
-  // through this wrapper. Failure is non-fatal — null surfaces so callers can
-  // fall back to the shot's planning duration.
+  // here so callers (Editor LLM dialogue_no_cut_zone) get the real value.
+  // ffprobe `format=duration` works on remote URLs and on any audio container
+  // (mp3/wav/m4a), so this covers every provider routed through this wrapper.
+  // Failure is non-fatal — null surfaces so callers can fall back to the
+  // shot's planning duration.
   const audioDurationSec = await probeAudioDuration(
     base.assetUrl,
     "pipeline-generate-speech",

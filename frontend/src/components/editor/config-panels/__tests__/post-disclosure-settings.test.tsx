@@ -41,3 +41,48 @@ describe("PostDisclosureSettings", () => {
     expect(screen.queryByText("Made for kids")).toBeNull()
   })
 })
+
+describe("disclosing a paid promotion", () => {
+  const box = () => screen.queryByRole("checkbox", { name: /^Paid promotion \(disclosure\)/ })
+
+  it.each(["youtube", "x"] as const)("is off on %s until someone turns it on, and says it buys nothing", (platform) => {
+    const onUpdate = show(platform)
+    expect(box()).not.toBeChecked()
+    expect(screen.getByText(/not an ad purchase/)).toBeInTheDocument()
+    fireEvent.click(box()!)
+    expect(onUpdate).toHaveBeenCalledWith({ paidPromotion: true })
+  })
+
+  it.each(["instagram", "facebook"] as const)("is not offered on %s", (platform) => {
+    show(platform)
+    expect(box()).toBeNull()
+  })
+})
+
+describe("inviting collaborators to an Instagram post", () => {
+  const field = () => screen.getByRole("textbox", { name: "Invite collaborators" })
+
+  it("adds a username without its @, and refuses what cannot be one", () => {
+    const onUpdate = show("instagram", { collaborators: ["dana"] })
+    fireEvent.change(field(), { target: { value: "not a name" } })
+    fireEvent.click(screen.getByRole("button", { name: "Add" }))
+    expect(onUpdate).not.toHaveBeenCalled()
+    expect(screen.getByText("This is not an Instagram username.")).toBeInTheDocument()
+    fireEvent.change(field(), { target: { value: "@Noam" } })
+    fireEvent.keyDown(field(), { key: "Enter" })
+    expect(onUpdate).toHaveBeenCalledWith({ collaborators: ["dana", "noam"] })
+  })
+
+  it("takes one off, and stops asking at three", () => {
+    const onUpdate = show("instagram", { collaborators: ["a", "b", "c"] })
+    expect(screen.queryByRole("textbox")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Remove b" }))
+    expect(onUpdate).toHaveBeenCalledWith({ collaborators: ["a", "c"] })
+  })
+
+  it("is not offered for a story, or on another network", () => {
+    show("instagram", { action: "post-story" })
+    show("facebook")
+    expect(screen.queryByRole("textbox")).toBeNull()
+  })
+})

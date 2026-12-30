@@ -126,8 +126,9 @@ describe("the work one listing takes", () => {
       // The saved settings, then the most a run costs at them and at each of the eight choices: a length, and a size or none (the model's own).
       priced: 1 + 1 + 8,
       // For the runs each node makes and what each of them starts from, once at each pricing; and for the most a run
-      // costs, three times to tell the runs apart and once more for the videos without their pictures.
-      read: 1 + (1 + 3 + 1) * 9,
+      // costs, three times to tell the runs apart and once more for the videos without their pictures. And for
+      // the settings a run of the app is made at, once for what is sent of the first video: nothing, a length, a size.
+      read: 3 + 1 + (1 + 3 + 1) * 9,
       toldApart: true,
     })
     // The first video at ten seconds and 1080p, every other as saved: each from text.
@@ -172,14 +173,15 @@ describe("the work one listing takes", () => {
   it("prices a field left as its creator saved it beside the choices its menu offers, not in every one of them", async () => {
     // Four videos, each with a menu of its own; saved at a value the menu offers, and at one that it does not.
     const listing = (saved: readonly unknown[]) => {
-      const MENUS = [["duration", [5, 10]], ["resolution", ["480p", "720p", "1080p"]], ["duration", [5, 10]], ["resolution", ["480p", "720p"]]] as const
+      const MENUS = [["seed", [1, 2]], ["resolution", ["480p", "720p", "1080p"]], ["seed", [1, 2]], ["resolution", ["480p", "720p"]]] as const
       const drawn = ownPictures(4, MENUS.map(([field, allowedValues], i) => ({ nodeId: `v${i}`, field, allowedValues })))
       const set = new Map<string, Record<string, unknown>>(MENUS.map(([field], i) => [`v${i}`, { [field]: saved[i] }] as const))
       return listed({ ...drawn, nodes: drawn.nodes.map((n) => ({ ...n, data: { ...n.data, ...set.get(n.id) } })) })
     }
-    const [offered, asSaved] = [await listing([5, "480p", 5, "480p"]), await listing([7, "2160p", 7, "2160p"])]
     // The saved settings, "from" and "up to", and each of the twenty-four choices; then each field as saved, by itself, and all of them together.
-    expect([offered.priced, asSaved.priced]).toEqual([1 + 1 + 24, 1 + 1 + 24 + 4 + 1])
+    // A size that is not offered is moved to one that is, so no run is made at it as saved.
+    const [offered, seedsAsSaved, asSaved] = [await listing([1, "480p", 1, "480p"]), await listing([7, "480p", 7, "480p"]), await listing([7, "2160p", 7, "2160p"])]
+    expect([offered.priced, seedsAsSaved.priced, asSaved.priced]).toEqual([1 + 1 + 24, 1 + 1 + 24 + 2 + 1, 1 + 1 + 24 + 2 + 1])
   })
 
   it("tells the runs apart up to the limit on reading, and past it takes each video at its dearest", async () => {

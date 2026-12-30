@@ -10,6 +10,12 @@ export const VALID_ACTIONS = [
   "send-message", "send-photo", "send-video", "send-audio", "send-media-group",
 ] as const
 
+/**
+ * A post's first comment, sent some time after it (`first-comment.ts`). Ours
+ * alone: it is not in `VALID_ACTIONS`, so no request can name it.
+ */
+export const FIRST_COMMENT_ACTION = "first-comment"
+
 export type PublishAction = (typeof VALID_ACTIONS)[number]
 
 export const MEDIA_REQUIRED_ACTIONS: ReadonlySet<string> = new Set([
@@ -29,4 +35,4 @@ export const PHOTO_URL_ACTIONS: ReadonlySet<string> = new Set(["post-image", "se
 export const MIXED_URL_ACTIONS: ReadonlySet<string> = new Set(["post-tweet"])
 
 /** Actions that post their `mediaItems`: each `"photo"` item is fitted the same way. */
-export const PHOTO_ITEM_ACTIONS: ReadonlySet<string> = new Set(["post-carousel", "send-media-group"])
+export const PHOTO_ITEM_ACTIONS: ReadonlySet<string> = new Set(["post-carousel", "send-media-group", "post-tweet"])

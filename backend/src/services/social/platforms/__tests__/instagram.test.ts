@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest"
-import { instagramPublisher } from "../instagram.js"
+import { instagramPublisher, instagramStandalonePublisher } from "../instagram.js"
 import { BadBodyError, NotPublishedError } from "../../providers/types.js"
 
 type MockFetch = ReturnType<typeof vi.fn>
@@ -264,6 +264,31 @@ describe("instagramPublisher container readiness (error 9007)", () => {
     mockFetch.mockResolvedValueOnce(okJson({ shortcode: "S1" }))
     await instagramPublisher.publish("tok", { action, mediaUrl: "https://example.com/a", aiGenerated }, { instagram_user_id: "ig123" })
     expect(JSON.parse((mockFetch.mock.calls[0]![1] as RequestInit).body as string).is_ai_generated).toBe(sent)
+  })
+
+  it.each(["post-image", "post-reel"])("invites the collaborators of a %s", async (action) => {
+    mockFetch.mockResolvedValueOnce(okJson({ id: "c1" }))
+    mockFetch.mockResolvedValueOnce(okJson({ status_code: "FINISHED" }))
+    mockFetch.mockResolvedValueOnce(okJson({ id: "p1" }))
+    mockFetch.mockResolvedValueOnce(okJson({ shortcode: "S1" }))
+    await instagramPublisher.publish("tok", { action, mediaUrl: "https://example.com/a", collaborators: ["dana", "noam"] }, { instagram_user_id: "ig123" })
+    expect(JSON.parse((mockFetch.mock.calls[0]![1] as RequestInit).body as string).collaborators).toEqual(["dana", "noam"])
+  })
+
+  it("says nothing of collaborators when none are invited", async () => {
+    mockFetch.mockResolvedValueOnce(okJson({ id: "c1" }))
+    mockFetch.mockResolvedValueOnce(okJson({ status_code: "FINISHED" }))
+    mockFetch.mockResolvedValueOnce(okJson({ id: "p1" }))
+    mockFetch.mockResolvedValueOnce(okJson({ shortcode: "S1" }))
+    await instagramPublisher.publish("tok", { ...IMAGE_REQUEST, collaborators: [] }, { instagram_user_id: "ig123" })
+    expect(JSON.parse((mockFetch.mock.calls[0]![1] as RequestInit).body as string)).not.toHaveProperty("collaborators")
+  })
+
+  it("posts nothing when the account or the format cannot invite", async () => {
+    const collaborators = ["dana"]
+    await expect(instagramPublisher.publish("tok", { action: "post-story", mediaUrl: "https://example.com/a", collaborators }, { instagram_user_id: "ig123" })).rejects.toBeInstanceOf(BadBodyError)
+    await expect(instagramStandalonePublisher.publish("tok", { ...IMAGE_REQUEST, collaborators }, { instagram_user_id: "ig123" })).rejects.toBeInstanceOf(BadBodyError)
+    expect(mockFetch).not.toHaveBeenCalled()
   })
 
   it("polls the IMAGE container to FINISHED before publishing", async () => {

@@ -4,6 +4,7 @@
  * starts, is not known.
  */
 import { namesTooManyToWrite, oncePerGraph, savedScenes, type FanOutGraphEdge } from "@nodaro/render-rules"
+import { parseHandleId } from "@nodaro/shared/apps"
 import { pro3DRenderShotStills } from "@nodaro/shared/scene3d"
 import { selectListItems, type SelectorFields } from "@nodaro/shared/workflow"
 import { runsInALevel } from "../../services/workflow-engine/execution-graph.js"
@@ -39,13 +40,19 @@ const simpleEdge = (e: FanOutGraphEdge, i: number): SimpleEdge =>
 export interface StillToCome {
   /** The nodes the run executes. */
   readonly rerunIds: ReadonlySet<string>
-  /** Those filled in before it starts. */
+  /** Those filled in before it starts, and the ports of a component's Sub-workflow Input that are (`ComponentHandle.id`). */
   readonly givenIds: ReadonlySet<string> | undefined
 }
 
-/** Whether what a node hands on is still to come. */
-export const isToCome = ({ id = "", type }: Pick<EstimateNode, "id" | "type">, { rerunIds, givenIds }: StillToCome): boolean =>
-  givenIds?.has(id) === true || (rerunIds.has(id) && runsInALevel(type))
+/** Whether what a node hands on, from `pip` where that is known, is still to come. */
+export const isToCome = (node: Pick<EstimateNode, "id" | "type" | "data">, { rerunIds, givenIds }: StillToCome, pip?: string | null): boolean =>
+  givenIds?.has(node.id ?? "") === true || isPortToCome(node, givenIds, pip) || (rerunIds.has(node.id ?? "") && runsInALevel(node.type))
+
+/** Whether a component's port brings what is filled in before its run starts: one that nothing is known of, while any of its node's is given. An empty one reads another. */
+const isPortToCome = ({ id, type, data }: Pick<EstimateNode, "id" | "type" | "data">, givenIds: StillToCome["givenIds"], pip: string | null | undefined): boolean =>
+  type === "sub-workflow-input" && givenIds !== undefined &&
+  !(data?.__injectedPortValues as Record<string, unknown> | undefined)?.[pip ?? ""] &&
+  [...givenIds].some((given) => parseHandleId(given).nodeId === id)
 
 /** A graph as the run's own code reads it, and what of it is still to come. */
 export interface RunGraph extends StillToCome {
@@ -76,7 +83,7 @@ export function wiresInto(video: SimpleNode, graph: RunGraph): VideoWire[] {
     // A column of a List that a wire fills holds what the wire brings, whatever is typed there.
     const filledBy = columnOf(source, edge.sourceHandle)?.connectedSourceId
     const maker = filledBy === undefined ? undefined : graph.nodes.find((n) => n.id === filledBy)
-    return [new VideoWire({ ...edge, targetHandle }, source, drawn, isToCome(maker ?? source, graph))]
+    return [new VideoWire({ ...edge, targetHandle }, source, drawn, isToCome(maker ?? source, graph, maker ? undefined : edge.sourceHandle))]
   })
 }
 

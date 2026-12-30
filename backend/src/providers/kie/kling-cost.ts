@@ -15,6 +15,18 @@ export const KLING_AVATAR_KIE_TENTHS_PER_SEC = {
   "kling-avatar-pro": 202,
 } as const
 
+/** Kling 3 Omni, per second of output, by resolution and sound: the same from its frames and from reference images. */
+const KLING_3_OMNI_KIE_TENTHS_PER_SEC = {
+  "720p": { silent: 151, audio: 202 },
+  "1080p": { silent: 202, audio: 252 },
+} as const
+
+/** The KIE credits of a Kling 3 Omni render of `seconds`. */
+export function kling3OmniKieCredits(resolution: "720p" | "1080p", sound: boolean, seconds: number): number {
+  const rate = KLING_3_OMNI_KIE_TENTHS_PER_SEC[resolution]
+  return ((sound ? rate.audio : rate.silent) * seconds) / 10
+}
+
 /** Kling 2.5 Turbo Pro (`kling-turbo`) and Kling 2.6 (`kling`). */
 export type Kling2Provider = "kling" | "kling-turbo"
 

@@ -1,6 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { runPipelineWorkerJob } from "./_run-worker-job.js"
 
+/** The price id a frame is charged under. */
+export const PIPELINE_EXTRACT_FRAME_PRICE_ID = "extract-frame"
+
 export interface PipelineExtractFrameArgs {
   supabase: SupabaseClient
   pipelineId: string
@@ -64,7 +67,7 @@ export async function pipelineExtractFrame(
       timestamp,
       usageLogId,
     }),
-    modelIdentifier: "extract-frame",
+    modelIdentifier: PIPELINE_EXTRACT_FRAME_PRICE_ID,
     assetType: "image",
     pickOutputUrl: (output) =>
       (output.imageUrl as string | undefined) ?? (output.frameUrl as string | undefined),

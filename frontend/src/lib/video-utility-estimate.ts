@@ -847,14 +847,12 @@ export function videoToVideoQuotedSec(
  * row and units of its clip's length as the graph gives it, else the model's
  * longest clip with `lengthKnown: false` so the caller shows it as an
  * estimate; at the size it sends (HappyHorse Edit: 720p unless 1080p is
- * named). `rowOf` gives Wan 2.7 VideoEdit's flat row and rate. Undefined for
- * every other model.
+ * named). Undefined for every other model.
  */
 export function videoToVideoQuote(
   node: WorkflowNode,
   nodes: ReadonlyArray<WorkflowNode>,
   edges: ReadonlyArray<WorkflowEdge>,
-  rowOf: (id: string) => number | undefined,
   rerunIds: ReadonlySet<string> = new Set(),
 ): (V2vClipPrice & { readonly lengthKnown: boolean }) | undefined {
   const data = (withSettingsWired(node, nodes, edges).data ?? {}) as Record<string, unknown>
@@ -865,7 +863,6 @@ export function videoToVideoQuote(
     videoToVideoSentResolution(provider, data.v2vResolution),
     data.videoEditDuration,
     videoToVideoQuotedSec(node, nodes, edges, rerunIds, provider),
-    rowOf,
   )
 }
 

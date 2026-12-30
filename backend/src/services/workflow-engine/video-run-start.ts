@@ -20,6 +20,7 @@ export type HandedOn = ReadonlyMap<string, NodeExecutionState>
 
 const readersOf = (handedOn?: HandedOn): VideoStartReaders => ({
   makesOutput: runsInALevel,
+  sendsSceneCast: true,
   heldOutput: (source, sourceHandle) => {
     const [node, state] = [simpleNode(source), handedOn?.get(source.id)]
     return node.type === "split-media" ? shownOutput(node, sourceHandle, wireGraph([node], [], { [node.id]: state ?? seededFromSavedData(heldOutputOf(node)) })) : heldNodeOutput(node, sourceHandle, state)

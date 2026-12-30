@@ -27,6 +27,8 @@ Replicate covers a narrow set of models that fall outside the KIE.ai chain — u
 
 Replicate sits AFTER KIE in `routes/<capability>` provider chains. For image-generation / image-editing the chain is `[kie, replicate]` — KIE wins for every model id it declares; Replicate only sees requests for ids unique to its `supportedModels` array (no overlap allowed).
 
+**One video model runs on both: `kling-3-omni`.** KIE makes its runs (`providers/kie/kling3-omni.ts`), and leaves ONE shape to the next provider in the chain: frames (a start frame, an end frame, or both) sent TOGETHER with reference images, which no KIE endpoint takes. The choice is `ProviderInfo.takesRun` on KIE's declaration, read by the router per run and by the concurrency lanes per job; it asks `requestSendsFramesWithReferences` (`@nodaro/shared/models`), the same rule that names the run's price id (`kling-3-omni:frame-refs:<N>s:<720p|1080p>[:audio]`). An install with a Replicate key alone makes every Kling 3 Omni run here. `video.ts` stamps its predictions `replicate-prediction` (`withTaskKind`), because the job row's own kind follows the model and names KIE's.
+
 Current Replicate-only model ids:
 - **`flux-2-klein`** — BFL Flux 2 9B Klein (`black-forest-labs/flux-2-klein-9b`), 2 cr. Refs go in the `images` array (max 5), NOT a single `image` string.
 - **`flux-2-pro`** — BFL Flux 2 Pro, flat 4 cr, refs in the `input_images` array (schema max 8; frontend caps at 4)

@@ -1,6 +1,8 @@
 import { youtubePublisher } from "../platforms/youtube.js"
 import type { SocialProvider } from "./types.js"
 
+const REVOKE_TIMEOUT_MS = 5_000
+
 export const youtubeProvider: SocialProvider = {
   id: "youtube",
   label: "YouTube",
@@ -46,6 +48,19 @@ export const youtubeProvider: SocialProvider = {
       avatarUrl: channel.snippet.thumbnails?.default?.url,
       metadata: { channel_id: channel.id },
     }
+  },
+  async revokeAccess(token) {
+    const res = await fetch("https://oauth2.googleapis.com/revoke", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ token }),
+      signal: AbortSignal.timeout(REVOKE_TIMEOUT_MS),
+    })
+    if (res.ok) return
+    const body = (await res.json().catch(() => ({}))) as { error?: string }
+    // Already revoked or expired: there is nothing left to end.
+    if (body.error === "invalid_token") return
+    throw new Error(`Google answered ${res.status}`)
   },
   publisher: youtubePublisher,
 }

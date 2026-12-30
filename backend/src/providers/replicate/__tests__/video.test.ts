@@ -112,13 +112,17 @@ describe("ReplicateVideoProvider.imageToVideo", () => {
   })
 })
 
+// The run that comes here by default (KIE's `takesRun`): frames and reference
+// images together, priced under an id of its own. An install with a Replicate
+// key alone sends every other run here too, at the same settings.
 describe("Kling 3 Omni is sent the length, mode and sound its credit identifier names", () => {
   /** USD per second Replicate lists, by mode and sound. */
   const RATE = { standard: { silent: 0.168, audio: 0.224 }, pro: { silent: 0.224, audio: 0.28 } } as const
   const run = async (duration: number | undefined, options?: { resolution?: string; sound?: boolean; generateAudio?: boolean }) => {
-    const result = await provider.imageToVideo("https://img.png", "she turns", "kling-3-omni", duration, undefined, options)
+    const result = await provider.imageToVideo("https://img.png", "she turns", "kling-3-omni", duration, undefined, { ...options, referenceImageUrls: ["https://coat.png"] })
     const { model, input } = mocks.mockCreate.mock.calls.at(-1)![0] as { model: string; input: { mode: "standard" | "pro"; duration: number; generate_audio: boolean } }
     expect(model).toBe("kwaivgi/kling-v3-omni-video")
+    expect(input).toMatchObject({ start_image: "https://img.png", reference_images: ["https://coat.png"] })
     return { result, input }
   }
 
@@ -128,14 +132,22 @@ describe("Kling 3 Omni is sent the length, mode and sound its credit identifier 
         for (const sound of [undefined, false, true]) {
           for (const generateAudio of [undefined, false, true]) {
             const { result, input } = await run(duration, { resolution, sound, generateAudio })
-            const id = buildVideoCreditModelIdentifier("kling-3-omni", duration, { sound, generateAudio }, "image-to-video", undefined, resolution)
-            expect(`kling-3-omni:${input.duration}s:${input.mode === "pro" ? "1080p" : "720p"}${input.generate_audio ? ":audio" : ""}`).toBe(id)
+            const id = buildVideoCreditModelIdentifier("kling-3-omni", duration, { sound, generateAudio }, "image-to-video", undefined, resolution, false, true)
+            expect(`kling-3-omni:frame-refs:${input.duration}s:${input.mode === "pro" ? "1080p" : "720p"}${input.generate_audio ? ":audio" : ""}`).toBe(id)
             expect(result.cost, id).toBeCloseTo(RATE[input.mode][input.generate_audio ? "audio" : "silent"] * input.duration, 10)
             expect(result.costBasis).toBe("formula")
           }
         }
       }
     }
+  })
+
+  it("its task is saved as a Replicate prediction; another model's under the kind its handler names", async () => {
+    const saved: unknown[][] = []
+    const onTaskCreated = async (...args: unknown[]) => { saved.push(args) }
+    await provider.imageToVideo("https://img.png", "she turns", "kling-3-omni", 5, undefined, undefined, { onTaskCreated })
+    await provider.imageToVideo("https://img.png", "she turns", "kling", 5, undefined, undefined, { onTaskCreated })
+    expect(saved).toEqual([["pred-1", "replicate-prediction"], ["pred-1"]])
   })
 
   it("a request with no settings renders 5 s at 720p with sound", async () => {

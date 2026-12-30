@@ -8,10 +8,12 @@
  */
 import { dirname } from "node:path"
 import sharp from "sharp"
+import { isGeminiOmniPerSecondProvider } from "@nodaro/shared/models"
 import { resolveFrameFitAspect } from "@nodaro/shared/video"
 import { fetchOwnMedia } from "../../lib/fetch-own-media.js"
 import { uploadJobScratchFile } from "../../lib/job-scratch.js"
 import { geminiOmniCutEndSec, geminiOmniSourceWindow, geminiOmniTrimProblem, type VideoSourceTrim } from "../../lib/gemini-omni-12-source.js"
+import { providersCanFetchOwnMedia } from "../../lib/own-media-reachability.js"
 import { cleanupWorkDir, probeMediaDuration } from "../video/ffmpeg-utils.js"
 import { trimVideo } from "../video/trim-video.js"
 import { createSanitizedError } from "./client.js"
@@ -68,10 +70,16 @@ export function buildGeminiOmni12Request(args: GeminiOmni12RequestArgs): GeminiO
 /**
  * The URL KIE should fetch for a source clip, and the seconds it bills: the clip
  * itself when it fits, otherwise the requested stretch, cut and put in the
- * running job's scratch folder. `provider`: 1.2, or Gemini Omni Video, whose
- * edits are priced on the seconds sent too (`geminiOmniBillsSourceClip`).
+ * running job's scratch folder. `provider`: 1.2, or Gemini Omni Video or Flash
+ * 1.1, whose edits are priced on the seconds sent too (`geminiOmniBillsSourceClip`).
  * `pricedClipSec`: the clip's length as the reservation measured it. The clip is
  * measured again here, and no more of it is sent than that.
+ *
+ * `startSec` is where the stretch starts in the file at `url`: 0, except on an
+ * install whose storage no outside provider can fetch (`providersCanFetchOwnMedia`).
+ * The cut would be a link KIE cannot open there, so Gemini Omni Video and Flash
+ * 1.1, which take a window of a longer file, are given the clip's own link and
+ * its stretch. 1.2 takes no window, so its clip is cut everywhere.
  */
 export async function prepareGeminiOmniSource(
   provider: string,
@@ -79,7 +87,7 @@ export async function prepareGeminiOmniSource(
   trim: VideoSourceTrim,
   logLabel: string,
   pricedClipSec?: number | null,
-): Promise<{ url: string; billedSec: number }> {
+): Promise<{ url: string; startSec: number; billedSec: number }> {
   let clipSec: number | undefined
   try {
     clipSec = await probeMediaDuration(videoUrl)
@@ -89,7 +97,11 @@ export async function prepareGeminiOmniSource(
   const trimProblem = geminiOmniTrimProblem({ provider, clipSec, pricedClipSec, trim })
   if (trimProblem) throw createSanitizedError(trimProblem, "Video generation")
   const window = geminiOmniSourceWindow({ provider, clipSec, pricedClipSec, trim })
-  if (!window.cut) return { url: videoUrl, billedSec: window.spanSec }
+  if (!window.cut) return { url: videoUrl, startSec: window.startSec, billedSec: window.spanSec }
+  if (!isGeminiOmniPerSecondProvider(provider) && !providersCanFetchOwnMedia()) {
+    console.log(`[KIE.ai] ${logLabel}: this install's storage is not publicly reachable, naming ${window.startSec}s-${window.endSec}s of the source clip on its own link`)
+    return { url: videoUrl, startSec: window.startSec, billedSec: window.spanSec }
+  }
 
   console.log(`[KIE.ai] ${logLabel}: sending ${window.startSec}s-${window.endSec}s of the source clip`)
   const label = `${logLabel} source video`
@@ -102,7 +114,7 @@ export async function prepareGeminiOmniSource(
     // A provider input: the running job's scratch folder, emptied when the job ends.
     const url = await atInputStep(label, videoUrl, "upload", () =>
       uploadJobScratchFile(videoPath, "provider-omni-source", "mp4", "video/mp4"))
-    return { url, billedSec: window.spanSec }
+    return { url, startSec: 0, billedSec: window.spanSec }
   } catch (err) {
     console.error(`[KIE.ai] ${label} cut failed: ${err instanceof Error ? err.message : String(err)}`)
     throw createSanitizedError("Could not cut the source video for this model", "Video generation")
