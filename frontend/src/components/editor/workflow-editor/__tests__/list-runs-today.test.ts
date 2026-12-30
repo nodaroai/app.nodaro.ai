@@ -9,8 +9,14 @@
  * A template's or an input's line is a short name of the whole request, so it
  * says that a request changed and not how: print the run to see it.
  *
- * Written anew where the own Run now sends what a workflow run sends: SwitchX
- * takes a picture on an input that names no place for it as its reference.
+ * Written anew where the own Run now sends what a workflow run sends:
+ * - SwitchX, a picture on Prompt: it is the reference.
+ * - Generate Video, a sound on Prompt, Assets or Look.
+ * - Generate Video Pro, words on Prompt, Assets or Look.
+ * - node_16 of social-media-autopilot, a carousel fed by a Bundle: every file of it.
+ * - A List into Filter, Sort, Merge, Deduplicate and Selector: the column the wire
+ *   leaves from, not the first one.
+ * The lines of a node type that is new since are added, none is changed for it.
  */
 import { readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
