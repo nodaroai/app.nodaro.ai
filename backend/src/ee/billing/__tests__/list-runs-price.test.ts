@@ -255,7 +255,7 @@ describe("a node that lists run is shown at the sum of what its runs hold", () =
 
   it("runs past those told apart, which name a model that is dearer with a picture, are shown at no less than they hold", async () => {
     const cheap = ["nano-banana", "nano-banana-2"].flatMap((model) => ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "4:5", "5:4", "21:9", "1:4", "4:1", "1:8", "8:1", "auto", "2:1"].map((ratio) => [model, ratio] as const)).slice(0, 31)
-    const rows = [["nano-banana", "1:1", ""], ...cheap.map((one) => [...one, A]), ...Array.from({ length: 100 }, () => ["flux-2-max", "1:1", A])] as ReadonlyArray<readonly [string, string, string]>
+    const rows: ReadonlyArray<readonly [string, string, string]> = [["nano-banana", "1:1", ""], ...cheap.map(([model, ratio]) => [model, ratio, A] as const), ...Array.from({ length: 100 }, () => ["flux-2-max", "1:1", A] as const)]
     const list = table("L", { W: ["text", rows.map((_, row) => `fox ${row}`)], M: ["text", rows.map(([model]) => model)], R: ["text", rows.map(([, ratio]) => ratio)], P: ["image-url", rows.map(([, , picture]) => picture)] })
     const nodes = [list, node(RUN, "generate-image", { prompt: "a fox", provider: "nano-banana", resolution: "2 MP" })]
     const wires = [row, wire("L.M", `${RUN}.field-provider`), wire("L.R", `${RUN}.field-aspectRatio`), wire("L.P", `${RUN}.references`)]

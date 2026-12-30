@@ -38,6 +38,7 @@ import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
 import { executeNode } from "../execute-node"
 import { executeNodeForList } from "../list-execution"
 import { getListFanOutForNode } from "../node-input-resolver"
+import "../video-run-start"
 
 const link = (name: string) => `https://cdn.example/${name}.png`
 const count = (n: number) => Array.from({ length: n }, (_, i) => i)

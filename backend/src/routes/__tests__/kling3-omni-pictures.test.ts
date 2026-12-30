@@ -159,14 +159,20 @@ describe("a list that runs the node: one price stands for its runs, the dearest 
 
   it.each([
     ["on the start frame, alone", [list("l", [picture(1), picture(2)])], [wire("l", "startFrame")], [plain, plain]],
-    // The picture that runs the node is its start frame, and stays one of its reference images.
-    ["on Image References, alone", [list("l", [picture(1), picture(2)])], [wire("l", "imageReferences")], [together, together]],
     ["on the start frame, beside a reference image", [list("l", [picture(1), picture(2)]), upload], [wire("l", "startFrame"), wire("up", "imageReferences", "image")], [together, together]],
     ["on Image References with a blank row, beside a start frame", [list("l", [picture(1), "", picture(3)]), upload], [wire("up", "startFrame", "image"), wire("l", "imageReferences")], [together, together]],
   ] as Array<[string, SimpleNode[], SimpleEdge[], number[]]>)("%s", (_name, sources, edges, runs) => {
     const nodes = [...sources, video({ duration: 5 })]
     expect(reservedForVideo(nodes, edges, "v")).toEqual(runs)
     expect(estimated(nodes, edges)).toBe(Math.max(...runs) * runs.length)
+  })
+
+  it("on Image References, alone: each picture is a reference and starts no clip, so the runs are refused as that of one picture there is", () => {
+    const nodes = [list("l", [picture(1), picture(2)]), video({ duration: 5 })]
+    const edges = [wire("l", "imageReferences")]
+    expect(() => reservedForVideo(nodes, edges, "v")).toThrow(/requires an input image/)
+    expect(() => reservedForVideo([upload, video({ duration: 5 })], [wire("up", "imageReferences", "image")], "v")).toThrow(/requires an input image/)
+    expect(estimated(nodes, edges)).toBe(plain * 2)
   })
 
   it("rows that are never of one run: a frame in one, a reference image in the other", () => {

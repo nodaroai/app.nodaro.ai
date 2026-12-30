@@ -145,7 +145,10 @@ const ANSWERS = JSON.parse(readFileSync(join(__dirname, "../../../../../../backe
 const partsOf = (said: string): string[] => (said === "nothing" ? [] : said.split(/ (?=[\w.-]+=)/))
 /** Whether what one own Run says is the workflow run's `server` but for the difference that is named; `value` is what its wire brings it. */
 type Rest = (own: string, server: string, value: string) => boolean
-const without = (left: string): Rest => (own, server) => partsOf(own).join() === partsOf(server).filter((part) => !part.startsWith(`${left}=`)).join()
+const restOf = (said: string, left: string) => partsOf(said).filter((part) => !part.startsWith(`${left}=`)).join()
+const without = (left: string): Rest => (own, server) => partsOf(own).join() === restOf(server, left)
+/** Both send that part, each in words of its own, and the rest is the same. */
+const besides = (part: string): Rest => (own, server) => [own, server].every((said) => said.includes(`${part}=`)) && restOf(own, part) === restOf(server, part)
 /** The same values, whatever they are called and however often they are named. */
 const sameValues: Rest = (own, server) => {
   const [mine, theirs] = [own, server].map((said) => [...new Set(partsOf(said).flatMap((part) => part.slice(part.indexOf("=") + 1).split("+")))].sort().join())
@@ -163,7 +166,7 @@ const handsOnTheOther: Rest = (own) => own === "nothing" || /^makes own-in\.\w+$
  */
 const DIFFERS_ON: ReadonlyArray<readonly [cases: RegExp, why: string, rest: Rest]> = [
   [/^suno-generate, text on field-midiUrl, /, "the own Run refuses words where the address of a file belongs", saysNothing],
-  [/^(?:generate-3d-scene|pro-3d-render), text on references, /, "words on an input for files", (own) => own === "nothing" || partsOf(own).includes("prompt=a typed fox")],
+  [/^(?:generate-3d-scene|edit-3d-scene|pro-3d-render), text on references, /, "words on an input for files", (own) => own === "nothing" || partsOf(own).includes("prompt=a typed fox")],
   [/^describe-to-picker, image on image, /, "the own Run asks for a picker behind the node, which the canvas does not have", saysNothing],
   [/^ugc-finish-clips, video on clips, /, "the own Run asks for the clips of a UGC Clip, which the canvas does not have", saysNothing],
   [/^combine-videos, (?:image|audio|text) on in, /, "no second clip: the own Run hands the only one on before it sends a request", handsOnTheOther],
@@ -174,8 +177,13 @@ const DIFFERS_ON: ReadonlyArray<readonly [cases: RegExp, why: string, rest: Rest
   [/^adjust-volume, video on in, /, "the request of a workflow run names the file as a sound too", sameValues],
   [/^video-composer, (?:image|video|audio) on in, /, "the request of a workflow run names the file under two names", sameValues],
   [/^video-composer, text on in, /, "the own Run asks for a file", saysNothing],
-  [/^(?:character, \w+ on (?:in|assets)|(?:object|creature|location|face), \w+ on in|scene, image on prev_last_frame), /, "the own Run asks by name and description, the workflow run hands the typed prompt on as well", without("prompt")],
+  [/^face, image on in, /, "the own Run words its prompt from the name of the face, the workflow run hands the typed one on", besides("prompt")],
+  [/^(?:character, \w+ on (?:in|assets)|(?:object|creature|location), \w+ on in|face, (?!image)\w+ on in|scene, image on prev_last_frame), /, "the own Run asks by name and description, the workflow run hands the typed prompt on as well", without("prompt")],
   [/^json-process, \w+ on in, /, "what the own Run makes of a link or a word is on its node, a workflow run says it or makes nothing of a link", handsOn],
+  [/^apply-edl, video on sources, /, "the own Run names the clips beside the cut, where the route puts them into it", (own, server) => partsOf(own).flatMap((part) => (part.startsWith("sources.") ? [part.replace(/^sources\.(\d+)=/, "edl.sources.$1.url=")] : [])).join() === server],
+  [/^speaker-view, video on video, /, "a workflow run is refused without a clip that it has measured", (own, _server, value) => own === `clip=${value}`],
+  [/^ai-avatar, text on script, /, "the request of a workflow run names the sound too, which a run that speaks a script does not read", without("sound")],
+  [/^telegram-account-send, \w+ on in, /, "it runs on the server alone", saysNothing],
   [/^teleport-(?:send|receive), \w+ on in, /, "a workflow run has no step for it: its wires are joined before", handsOn],
 ]
 /** The same of the templates, by template and node. */
@@ -208,7 +216,8 @@ it("every input of a node that is ready to run is told what a workflow run tells
     const check = (where: string, own: string, isSame: boolean, server: readonly string[], values: readonly string[]) => {
       if (isSame) return
       differing.add(name)
-      const runs = own.split(" | ")
+      // One that never starts says so once, whatever its list holds.
+      const runs = own === "nothing" ? values.map(() => own) : own.split(" | ")
       if (rest && !(runs.length === values.length && runs.every((said, k) => rest(said, server[k]!, values[k]!)))) says.elseBeyondTheReason.push(`${name}, ${where}: ${own} NOT ${server.join(" | ")}`)
     }
     const one = await carried(single(of, inputs, valueOf(of.kind, "a")), "run")

@@ -614,10 +614,7 @@ export function textCellMaxHeightPx(lines: number, fontSize: TextFontSize = TEXT
 /** Stable handle ID for the loop node's "quick-add column" target. */
 export const LOOP_COL_ADD_HANDLE = "col_add"
 
-/** Derive the target (input) handle ID for a loop column from its base handleId. */
-export function loopColInputHandle(handleId: string): string {
-  return `${handleId}_in`
-}
+export { loopColInputHandle } from "@/lib/loop-column-handle"
 
 /** Extract the base handleId from a loop column's target handle ID. */
 export function loopColBaseHandle(inputHandle: string): string {
