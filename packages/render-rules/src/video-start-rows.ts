@@ -90,11 +90,17 @@ function pickedOfWritten(rows: readonly string[], selector: SelectorFields | und
   return rows.every(hasText) ? { count, item } : { count: 1, item, open: true, priced: count, capped: true }
 }
 
+/** Whether a selector keeps nothing of a long list, and at the most one item of any. */
+const picksOneOrNothing = (selector: SelectorFields | undefined): boolean =>
+  selectedItemCount(Number.MAX_SAFE_INTEGER, selector) === 0 && mostSelectedUpTo(Number.MAX_SAFE_INTEGER, selector) <= 1
+
 /** The items a wire picks of a list (its range), "" kept in its row. Of one that may turn out longer it may pick more; where nothing at all counts it, no pick says how many. */
 export function picked(rows: Rows, wire: FanOutGraphEdge): Rows {
   const selector = (wire.data ?? undefined) as SelectorFields | undefined
   return readable((): Rows => {
     if (!isMade(rows)) return pickedOfWritten(rows, selector)
+    // From the second to the first: nothing, but the item of a list of one. A price counts that one as a run that may be handed nothing.
+    if (rows.open && (rows.count === 1 || rows.held) && picksOneOrNothing(selector)) return { count: 1, item: "", open: true, priced: 1, capped: true }
     const last = rows.held && pickedOfWritten(rows.held, selector)
     const held = last && { held: isMade(last) ? undefined : last }
     // Some of the rows it picks may be blank ones, as they were last time.
