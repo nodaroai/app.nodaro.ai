@@ -3,7 +3,7 @@
  * ONE set of filters so `totalCount` describes the same list the pages walk.
  *
  * Every filter of the listing — whose files (`owned`), the medium, the word
- * search, the origin — is applied by `narrow` to whichever source the rows
+ * search, the origin, made or uploaded — is applied by `narrow` to whichever source the rows
  * come from:
  *   - the `assets` table itself, or
  *   - with `favorited`, the database function `library_assets_by_favorite`
@@ -25,6 +25,13 @@ import { onlyAssetFiles } from "./asset-file-column.js"
 import { libraryJobEmbedSelect } from "./job-cover/library-embed.js"
 import { madeInOf, madeInSelect, type LibraryApp } from "./library-made-in.js"
 
+/**
+ * `GET /v1/library?uploadSource=`: the two sides of a file's `upload_source`. Every value but `generated` (an upload, a link's
+ * or a social import, a row from before the column) is `uploaded`, so every file is on exactly one side.
+ */
+export const LIBRARY_UPLOAD_SOURCES = ["generated", "uploaded"] as const
+export type LibraryUploadSource = (typeof LIBRARY_UPLOAD_SOURCES)[number]
+
 /** What one listing asks for. */
 export interface LibraryListing {
   readonly userId: string
@@ -34,6 +41,8 @@ export interface LibraryListing {
   /** `or=` filters of the word search (lib/text-search.ts), one per word, ANDed. */
   readonly searchFilters: readonly string[]
   readonly source?: string
+  /** Only the files a model made (`generated`), or only the rest: uploads and imports (`uploaded`). */
+  readonly uploadSource?: LibraryUploadSource
   /** Only the files made in this app (lib/library-made-in.ts). */
   readonly madeIn?: LibraryApp
   /** Only the caller's favorites (true), only the rest (false); undefined: every file. */
@@ -63,6 +72,9 @@ function narrow<Q extends Narrowable<Q>>(query: Q, listing: LibraryListing): Q {
   if (listing.type !== "all") q = q.eq("type", listing.type)
   for (const filter of listing.searchFilters) q = q.or(filter)
   if (listing.source) q = q.eq("source", listing.source)
+  if (listing.uploadSource === "generated") q = q.eq("upload_source", "generated")
+  // A null is not "different from generated" to SQL, so it is asked for by name.
+  if (listing.uploadSource === "uploaded") q = q.or("upload_source.is.null,upload_source.neq.generated")
   const madeIn = madeInOf(listing.madeIn)
   if (!madeIn) return q
   for (const [column, value] of Object.entries(madeIn.equals)) q = value === null ? q.is(column, null) : q.eq(column, value)
