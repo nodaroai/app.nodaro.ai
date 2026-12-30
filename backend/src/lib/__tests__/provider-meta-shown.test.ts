@@ -22,6 +22,8 @@ import { jobRowRunMetaShownTo, nodeStateProviderMetaShown, nodeStatesRunMetaShow
 import { jobOutputShown, maskTrendRunError, maskTrendRunErrors, redactRecordedJobEvent } from "../public-job-data.js"
 import { runStatesProviderWords, withoutNodeStateProviderWords } from "../provider-words.js"
 import { appRunViewStates } from "../app-run-states.js"
+import { formatExecutionResult, summarizeNodeStates } from "../execution-result.js"
+import { collectComponentOutputs } from "../../routes/_collect-component-outputs.js"
 
 /** A video job's result as the worker stores it (workers/shared.ts `buildProviderMeta`). */
 const storedOutput = () => ({
@@ -565,5 +567,21 @@ describe("the tasks of a run's results (a node that ran once for each row of a l
     for (const shown of [jobOutputShown(batch()), appRunViewStates(states(), [], null)]) expect(JSON.stringify(shown)).not.toMatch(PROVIDER_KEYS)
     const row = jobRowRunMetaShownTo({ output_data: batch() }, OWNER, ADMIN)
     expect(JSON.stringify(row)).not.toMatch(/providerTaskId|kieTaskId|fallbackUsed|listResultTasks/)
+  })
+
+  it.each([false, true])("what an API token, a webhook, an MCP client and a component's caller read of a run names no task (hidden: %j)", (hidden) => {
+    if (hidden) hide()
+    const nodes = [{ id: "batch", type: "generate-video", data: {} }]
+    const nodeStates = states() as unknown as Parameters<typeof summarizeNodeStates>[0]
+    const component = { inputs: [], outputs: [{ id: "batch", type: "video", fieldKey: "videoUrl" }] } as unknown as Parameters<typeof collectComponentOutputs>[0]
+    const read = [
+      formatExecutionResult("run", { status: "completed", node_states: nodeStates }, nodes),
+      summarizeNodeStates(nodeStates, nodes),
+      collectComponentOutputs(component, nodeStates as unknown as Parameters<typeof collectComponentOutputs>[1], nodes, []),
+    ]
+    for (const shown of read) {
+      expect(JSON.stringify(shown)).toContain(url(1))
+      expect(JSON.stringify(shown)).not.toMatch(/task-[13]|TaskId|fallbackUsed|listResultTasks/)
+    }
   })
 })
