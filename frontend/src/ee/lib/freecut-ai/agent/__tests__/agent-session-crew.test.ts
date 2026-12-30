@@ -114,7 +114,7 @@ describe("what the panel says of itself", () => {
     const s = setup()
     s.session.update(base({ agentLink: LINK, cloudProjectId: PROJECT }), "u1")
     await flush()
-    expect(s.api.pair).toHaveBeenCalledWith({ token: LINK, projectId: PROJECT, editorReady: true, commandKinds: ["timeline", "apply", "undo", "add_media", "frames", "show"], drawsCrew: true })
+    expect(s.api.pair).toHaveBeenCalledWith({ token: LINK, projectId: PROJECT, editorReady: true, commandKinds: ["timeline", "apply", "undo", "add_media", "frames", "show", "playback"], drawsCrew: true })
   })
 
   it("every heartbeat says them again, as the view is now", async () => {

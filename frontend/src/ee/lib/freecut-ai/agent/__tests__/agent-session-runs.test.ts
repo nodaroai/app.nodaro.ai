@@ -16,7 +16,7 @@ const PROJECT = "11111111-1111-4111-8111-111111111111"
 const CAPS = ["edit-ops", "timeline-read", "playback", "presence", "agent-session"]
 const USER = "user-1"
 const GRANT: PanelGrant = { sessionId: SID, panelSecret: "P".repeat(43), rejoinToken: "R".repeat(43), clientName: "Example Desktop", agentName: null, grant: "edit", expiresAt: 1, crew: [] }
-const KINDS = ["timeline", "apply", "undo", "add_media", "frames", "show"]
+const KINDS = ["timeline", "apply", "undo", "add_media", "frames", "show", "playback"]
 const RUN_KINDS = ["run_quote", "run_start", "run_answer", "run_stop"]
 const RUN = "run_0f8fad5b-d9cb-469f-a165-70867728950e"
 
@@ -79,6 +79,7 @@ function setup({ controls = true, heartbeat = okv({ state: "connected" }), grant
   const link = {
     readTimeline: vi.fn(async () => ({ revision: 1, timeline: {}, recentBatches: [] })),
     applyOps: vi.fn(async () => ({ ok: true, results: [], revision: 2 })),
+    playback: vi.fn(),
     undoBatch: vi.fn(async () => ({ undone: true })),
     importFiles: vi.fn(async () => ({})),
     renderFrames: vi.fn(async () => ({})),

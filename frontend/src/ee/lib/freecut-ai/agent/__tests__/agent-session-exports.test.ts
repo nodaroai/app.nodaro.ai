@@ -17,7 +17,7 @@ const PROJECT = "11111111-1111-4111-8111-111111111111"
 const CAPS = ["edit-ops", "timeline-read", "playback", "presence", "agent-session", "agent-export"]
 const USER = "user-1"
 const GRANT: PanelGrant = { sessionId: SID, panelSecret: "P".repeat(43), rejoinToken: "R".repeat(43), clientName: "Example Desktop", agentName: null, grant: "edit", expiresAt: 1, crew: [] }
-const KINDS = ["timeline", "apply", "undo", "add_media", "frames", "show"]
+const KINDS = ["timeline", "apply", "undo", "add_media", "frames", "show", "playback"]
 const RUN_KINDS = ["run_quote", "run_start", "run_answer", "run_stop"]
 const EXPORT_KINDS = ["export_start", "export_cancel"]
 
@@ -55,7 +55,7 @@ function setup({ controls = false } = {}) {
   const ex = exportFlowHarness({ runs: port })
   // The session puts its own server calls on the flow.
   ex.flow.setServer(null)
-  const link = { readTimeline: vi.fn(), applyOps: vi.fn(), undoBatch: vi.fn(), importFiles: vi.fn(), renderFrames: vi.fn() }
+  const link = { readTimeline: vi.fn(), applyOps: vi.fn(), undoBatch: vi.fn(), playback: vi.fn(), importFiles: vi.fn(), renderFrames: vi.fn() }
   const session = createAgentSession({ api, post: () => undefined, link, clock: browserClock, onChange: () => undefined, runs: port, exports: ex.flow })
   return { api, port, session, ...ex }
 }

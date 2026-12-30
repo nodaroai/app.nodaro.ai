@@ -30,6 +30,7 @@
  * name), so an agent can ask for a run on it: an agent never gives an address.
  */
 import { EditorLinkError } from "../editor-link"
+import { landEdit, playEdit } from "./agent-edit-show"
 import type { MediaItemState } from "./agent-api"
 import {
   commitByOf,
@@ -274,6 +275,7 @@ async function placeAll(
         : `Too little of the call's time was left to place the files safely. ${PLACE_YOURSELF}`,
     }
   }
+  if (!(await playEdit(agent, ops, ctx, deadline, timeline))) return { kind: "refused", message: "The session stopped before the files were placed." }
   const batchId = `b_${ctx.newId()}`
   ctx.stacks.markSent(batchId)
   let answer
@@ -302,5 +304,6 @@ async function placeAll(
   }
   ctx.stacks.push(agent, { batchId, label })
   const results = Array.isArray(answer.results) ? answer.results : []
+  landEdit(agent, ops, results, ctx)
   return { kind: "placed", batchId, revision: num(answer.revision), itemIds: results.map((result) => (isRecord(result) ? text(result.id) : undefined)) }
 }

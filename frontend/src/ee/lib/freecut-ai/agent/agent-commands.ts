@@ -15,6 +15,7 @@
  *   made, on the revision it was built on, kept on its agent's stack.
  * - `undo` (`agent-undo.ts`): exactly the batch the command names.
  * - `add_media` (`agent-media.ts`) and `frames` (`agent-frames.ts`).
+ * - `playback` (`agent-playback.ts`): play, pause or seek the editor's player.
  * - `show` (`agent-show.ts`): an agent's character drawn in the editor, and
  *   an edit applied after it when it carries one (an edit then in every
  *   respect: the grant, the deadline, the batch).
@@ -37,6 +38,8 @@
  *
  * Every command that files work under an agent moves that agent's character
  * (`agent-crew.ts`): working while it runs, done for a moment after an edit.
+ * Where the server offers crews, an edit also walks it to what the edit
+ * changes and plays the gesture for it first (`agent-edit-show.ts`).
  * A kind this panel does not run is answered `unknown_command` before anything
  * is done.
  */
@@ -48,6 +51,8 @@ import { addMedia } from "./agent-media"
 import { renderFrames } from "./agent-frames"
 import { RUN_EDIT_KINDS, RUN_HANDLERS } from "./agent-runs"
 import { EXPORT_EDIT_KINDS, EXPORT_HANDLERS, exportUnavailable } from "./agent-exports"
+import { landEdit, playEdit } from "./agent-edit-show"
+import { playback } from "./agent-playback"
 import { show } from "./agent-show"
 import { undo } from "./agent-undo"
 import { shownText } from "../crew/shown-text"
@@ -83,7 +88,7 @@ export const REPLY_MIN_TIMEOUT_MS = 5_000
 const REMEMBERED_COMMANDS = 500
 
 /** What a runner is made with: its context, less the signal, which the runner owns (aborted by `stop()`). */
-export interface CommandRunnerDeps extends Omit<CommandContext, "signal"> {
+export interface CommandRunnerDeps extends Omit<CommandContext, "signal" | "othersWait"> {
   readonly grant: "read" | "edit"
   /** False while the tab shows something other than the session's project (a saved version). */
   readonly projectOpen: () => boolean
@@ -127,17 +132,22 @@ async function timeline(args: Readonly<Record<string, unknown>>, ctx: CommandCon
 
 async function apply(args: Readonly<Record<string, unknown>>, ctx: CommandContext, deadline: Deadline): Promise<Outcome> {
   const batch = batchOf(args, filedAgentOf(args), args.batchId)
-  return batchRefusal(batch, ctx) ?? postBatch(batch, ctx, deadline)
+  const refused = batchRefusal(batch, ctx)
+  if (refused) return refused
+  if (!(await playEdit(batch.agent, batch.ops, ctx, deadline))) return fail("editor_unreachable", "The session stopped before the edit was applied. Nothing was applied.")
+  const outcome = await postBatch(batch, ctx, deadline)
+  if (outcome.kind === "ok") landEdit(batch.agent, batch.ops, outcome.result.results, ctx)
+  return outcome
 }
 
-const HANDLERS: Readonly<Record<string, Handler>> = { timeline, apply, undo, add_media: addMedia, frames: renderFrames, show }
+const HANDLERS: Readonly<Record<string, Handler>> = { timeline, apply, undo, add_media: addMedia, frames: renderFrames, show, playback }
 
 /** The command kinds every panel runs: what it tells the server on pairing, rejoin and every heartbeat (with the run kinds once it can run them). */
 export const COMMAND_KINDS_RUN: readonly string[] = Object.keys(HANDLERS)
 
 /** The agent whose character a command moves: a command that files work under an agent (an undo only when it names one), by a well-formed id. */
 function crewAgentOf(command: AgentCommand): string | null {
-  const files = command.kind === "apply" || command.kind === "add_media" || command.kind === "show" || (command.kind === "undo" && command.args.agent !== undefined)
+  const files = command.kind === "apply" || command.kind === "add_media" || command.kind === "show" || command.kind === "playback" || (command.kind === "undo" && command.args.agent !== undefined)
   return files ? agentOf(command.args) : null
 }
 
@@ -152,7 +162,9 @@ function activityOf(command: AgentCommand, agent: string | null): AgentActivity 
 
 export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
   const stopping = new AbortController()
-  const ctx: CommandContext = { ...deps, signal: stopping.signal }
+  /** The commands of the main line not answered yet, the one running among them. */
+  let inLine = 0
+  const ctx: CommandContext = { ...deps, signal: stopping.signal, othersWait: () => inLine > 1 }
   let seen: readonly string[] = []
   const seenSet = new Set<string>()
   let chain: Promise<void> = Promise.resolve()
@@ -248,7 +260,7 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
     if (stopped || outcome.kind === "silent") return
     if (outcome.kind === "ok") {
       const agent = crewAgentOf(command)
-      const activity = activityOf(command, isEditCommand(command.kind, command.args) || command.kind === "show" ? filedAgentOf(command.args) : null)
+      const activity = activityOf(command, isEditCommand(command.kind, command.args) || command.kind === "show" || command.kind === "playback" ? filedAgentOf(command.args) : null)
       deps.onActivity?.(activity)
       if (agent) deps.crew?.acted(agent, activity)
     }
@@ -265,7 +277,13 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
       remember(command.commandId)
       const line = runKind(command.kind) ? "run" : exportKind(command.kind) ? command.kind : null
       if (line === null) {
-        chain = chain.then(() => handle(command)).catch(() => undefined)
+        inLine += 1
+        chain = chain
+          .then(() => handle(command))
+          .catch(() => undefined)
+          .finally(() => {
+            inLine -= 1
+          })
         return
       }
       lines.set(line, (lines.get(line) ?? Promise.resolve()).then(() => handle(command)).catch(() => undefined))

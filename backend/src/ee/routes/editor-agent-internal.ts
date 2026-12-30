@@ -176,6 +176,16 @@ const COMMANDS = [
         .strict(),
     })
     .strict(),
+  // The person's player: nothing in the project changes, so a read session may send it.
+  z
+    .object({
+      kind: z.literal("playback"),
+      args: z
+        .object({ action: z.enum(["play", "pause", "seek"]), atSeconds: z.number().finite().min(0).optional(), agent })
+        .strict()
+        .refine((args) => args.action !== "seek" || args.atSeconds !== undefined, { path: ["atSeconds"], message: "a seek needs a time" }),
+    })
+    .strict(),
 ] as const
 const commandBody = z.discriminatedUnion("kind", [...COMMANDS, z.object({ kind: z.literal("show"), args: showArgs }).strict()])
 /** Every command an agent may send a tab, as the route reads it: read by the guard that no operation reaches a tab unchecked (`op-addresses-guard.test.ts`). */
@@ -332,6 +342,8 @@ export async function editorAgentInternalRoutes(app: FastifyInstance, deps: Edit
       }
       if (record.state !== "paired") return sendRefusal(reply, "not_paired_yet", { linkExpiresAt: record.linkExpiresAt })
       if (!record.editorReady) return sendRefusal(reply, "editor_too_old")
+      // A panel older than playback does not run it.
+      if (body.kind === "playback" && !record.panelKinds.includes("playback")) return sendRefusal(reply, "tab_outdated")
       if (body.kind === "show") {
         // A tab that did not say it runs shows (a panel older than them) would refuse one it does not know.
         if (!record.panelKinds.includes("show")) return sendRefusal(reply, "tab_outdated")

@@ -75,7 +75,7 @@ describe("where project reads are off", () => {
     const body = (await openSession(t, { projectId: PROJECT })).json()
     const paired = await t.app.inject({ method: "POST", url: "/v1/editor-agent/pair", headers: jwt(), payload: { token: tokenOf(body.link), projectId: PROJECT, editorReady: true, versionOutcome: "restored" } })
     expect(paired.statusCode, paired.body).toBe(200)
-    expect(Object.keys(paired.json()).sort()).toEqual(["agentName", "clientName", "crew", "expiresAt", "grant", "panelSecret", "rejoinToken", "sessionId"])
+    expect(Object.keys(paired.json()).sort()).toEqual(["agentName", "clientName", "crew", "crewOn", "expiresAt", "grant", "panelSecret", "rejoinToken", "sessionId"])
     const rejoined = await t.app.inject({
       method: "POST",
       url: `/v1/editor-agent/sessions/${body.sessionId}/rejoin`,
@@ -83,7 +83,7 @@ describe("where project reads are off", () => {
       payload: { rejoinToken: paired.json().rejoinToken, projectId: PROJECT, editorReady: true, versionOutcome: "kept_latest" },
     })
     expect(rejoined.statusCode, rejoined.body).toBe(200)
-    expect(Object.keys(rejoined.json()).sort()).toEqual(["agentName", "clientName", "crew", "expiresAt", "grant", "panelSecret", "rejoinToken", "sessionId"])
+    expect(Object.keys(rejoined.json()).sort()).toEqual(["agentName", "clientName", "crew", "crewOn", "expiresAt", "grant", "panelSecret", "rejoinToken", "sessionId"])
     expect((await heartbeatOf(t, { sessionId: body.sessionId, panelSecret: rejoined.json().panelSecret })).json()).toEqual({ state: "tab_away" })
     expect(t.server.dump().join("\n")).not.toMatch(/version/i)
     const view = (await agentInject(t, { method: "GET", url: `/v1/editor-agent/internal/sessions/${body.sessionId}` })).json()

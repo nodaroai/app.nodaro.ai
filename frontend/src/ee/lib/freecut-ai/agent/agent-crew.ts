@@ -4,7 +4,9 @@
  * like Edit with AI's own crew does, and moves, gestures, takes a mood and
  * says lines when the agent sends a show (`agent-show.ts`). An agent that
  * shows without being declared is drawn under the panel's neutral words and
- * colour (`crew-looks.ts`), and nothing is drawn for one that never shows.
+ * colour (`crew-looks.ts`), and nothing is drawn for one that never shows or
+ * edits. Where the server offers crews, an edit moves its agent by itself
+ * (`agent-edit-show.ts`), drawn over the agent's own show while it lasts.
  *
  * - One character per agent, its cursor id `agent:<id>` (so the editor never
  *   merges it with one of its own agents), walking from its home to what it
@@ -55,6 +57,13 @@ export interface CrewDrawing {
   readonly highlights?: readonly CrewHighlight[]
 }
 
+/** What an edit shows of itself (`agent-edit-show.ts`), over the agent's own drawing while it lasts; highlights left out are the agent's own. */
+export interface CrewEditDrawing {
+  readonly at?: CrewPlace
+  readonly gesture?: PresenceGesture
+  readonly highlights?: readonly CrewHighlight[]
+}
+
 /** A declared agent, as its live card shows it. */
 export interface CrewCard extends CrewEntry {
   readonly mood: CrewMood
@@ -96,6 +105,11 @@ export interface SessionCrew {
   finished(agent: string, outcome: { readonly kind: string; readonly edited: boolean }): void
   /** A show's drawing; `moved`: the character walks somewhere else. */
   draw(agent: string, drawing: CrewDrawing): { readonly moved: boolean }
+  /**
+   * An edit being made or just landed, drawn over what the agent last showed: gone when the edit is refused, when the
+   * agent has been done for its few seconds, or at its next show.
+   */
+  edit(agent: string, drawing: CrewEditDrawing): void
   /** One line in the editor's log, in the agent's name and colour. */
   say(agent: string, text: string): void
   /** One of its commands was carried out. */
@@ -135,6 +149,7 @@ interface AgentState {
   gesture: PresenceGesture | null
   note: string | null
   highlights: readonly CrewHighlight[]
+  edit: CrewEditDrawing | null
   explicit: CrewMood | null
   busy: number
   workingUntil: number
@@ -186,7 +201,7 @@ export function createSessionCrew(deps: SessionCrewDeps): SessionCrew {
   const stateOf = (agent: string): AgentState => {
     let state = states.get(agent)
     if (!state) {
-      state = { place: null, gesture: null, note: null, highlights: [], explicit: null, busy: 0, workingUntil: 0, doneUntil: 0, timer: null, said: null, lastAction: null, drawn: false }
+      state = { place: null, gesture: null, note: null, highlights: [], edit: null, explicit: null, busy: 0, workingUntil: 0, doneUntil: 0, timer: null, said: null, lastAction: null, drawn: false }
       states.set(agent, state)
     }
     return state
@@ -198,7 +213,10 @@ export function createSessionCrew(deps: SessionCrewDeps): SessionCrew {
     if (state.busy > 0 || now < state.workingUntil) return "working"
     return now < state.doneUntil ? "done" : "waiting"
   }
-  const placeOf = (agent: string, state: AgentState | undefined): CrewPlace => state?.place ?? (entryOf(agent) ? { target: entryOf(agent)!.home } : UNDECLARED_HOME)
+  const placeOf = (agent: string, state: AgentState | undefined): CrewPlace => state?.edit?.at ?? state?.place ?? (entryOf(agent) ? { target: entryOf(agent)!.home } : UNDECLARED_HOME)
+
+  const marksOf = (state: AgentState | undefined) => state?.edit?.highlights ?? state?.highlights ?? []
+  const gestureOf = (state: AgentState | undefined) => (state?.edit ? state.edit.gesture : state?.gesture)
 
   function render() {
     const targets = deps.capabilities().includes(PRESENCE_TARGETS)
@@ -207,12 +225,13 @@ export function createSessionCrew(deps: SessionCrewDeps): SessionCrew {
     const cursors: PresenceCursor[] = []
     const undeclared = [...states.entries()].filter(([agent, state]) => state.drawn && !entryOf(agent)).map(([agent]) => agent)
     const drawn = [...entries.map((entry) => entry.agent), ...undeclared]
-    const marks = fairShare(drawn.map((agent) => states.get(agent)?.highlights ?? []), CREW_HIGHLIGHTS_MAX)
+    const marks = fairShare(drawn.map((agent) => marksOf(states.get(agent))), CREW_HIGHLIGHTS_MAX)
     const highlights: PresenceHighlight[] = []
     drawn.forEach((agent, n) => {
       const state = states.get(agent)
       const look = outsideLook(agent, entries, neutral)
       const place = placeOf(agent, state)
+      const gesture = gestureOf(state)
       // A named place (a home lane among them) is drawn only by an editor that knows them.
       if ((targets || !("target" in place)) && cursors.length < CURSORS_MAX) {
         cursors.push({
@@ -220,13 +239,13 @@ export function createSessionCrew(deps: SessionCrewDeps): SessionCrew {
           name: look.name,
           color: look.color,
           ...place,
-          ...(state?.gesture && targets ? { gesture: state.gesture } : {}),
+          ...(gesture && targets ? { gesture } : {}),
           ...(state?.note && notes ? { note: state.note } : {}),
           mood: moodOf(state),
         })
       }
       const kept = marks[n]!
-      const first = (state?.highlights.length ?? 0) - kept.length
+      const first = marksOf(state).length - kept.length
       kept.forEach((mark, index) => highlights.push({ id: `${crewCursorId(agent)}:h${first + index}`, color: look.color, ...mark }))
     })
     deps.stage.presence(cursors, highlights, entries.length > 0)
@@ -250,6 +269,7 @@ export function createSessionCrew(deps: SessionCrewDeps): SessionCrew {
     if (next.length === 0) return
     state.timer = clock.setTimeout(() => {
       state.timer = null
+      if (state.busy === 0 && clock.now() >= state.doneUntil) state.edit = null
       changed()
       settle(state)
     }, Math.min(...next) - now)
@@ -286,6 +306,7 @@ export function createSessionCrew(deps: SessionCrewDeps): SessionCrew {
       if (closed || !state) return
       state.busy = Math.max(0, state.busy - 1)
       if (kind !== "show") state.explicit = null
+      if (!edited) state.edit = null
       if (edited) state.doneUntil = clock.now() + DONE_MS
       // An agent nobody declared and that never showed anything keeps nothing here.
       if (!entryOf(agent) && !state.drawn && state.busy === 0) forget(agent)
@@ -296,6 +317,7 @@ export function createSessionCrew(deps: SessionCrewDeps): SessionCrew {
       if (closed) return { moved: false }
       const state = stateOf(agent)
       const before = JSON.stringify(placeOf(agent, state))
+      state.edit = null
       if (drawing.at) state.place = drawing.at
       state.drawn = true
       state.gesture = drawing.gesture ?? null
@@ -307,6 +329,14 @@ export function createSessionCrew(deps: SessionCrewDeps): SessionCrew {
       settle(state)
       changed()
       return { moved: JSON.stringify(placeOf(agent, state)) !== before }
+    },
+    edit(agent, drawing) {
+      if (closed) return
+      const state = stateOf(agent)
+      state.edit = { ...drawing, at: drawing.at ?? state.edit?.at }
+      state.drawn = true
+      keepNewest(agent, state)
+      changed()
     },
     say(agent, text) {
       const line = Array.from(text.trim()).slice(0, SAY_MAX).join("")

@@ -90,7 +90,7 @@ export type RunCommandKind = (typeof RUN_COMMAND_KINDS)[number]
 export const EXPORT_COMMAND_KINDS = ["export_start", "export_cancel"] as const
 export type ExportCommandKind = (typeof EXPORT_COMMAND_KINDS)[number]
 
-export const COMMAND_KINDS = ["timeline", "apply", "undo", "add_media", "frames", "show", ...RUN_COMMAND_KINDS, ...EXPORT_COMMAND_KINDS] as const
+export const COMMAND_KINDS = ["timeline", "apply", "undo", "add_media", "frames", "show", "playback", ...RUN_COMMAND_KINDS, ...EXPORT_COMMAND_KINDS] as const
 export type CommandKind = (typeof COMMAND_KINDS)[number]
 
 /** What a session may do: read the editor, or read and edit it. */
@@ -154,6 +154,8 @@ export const COMMAND_BUDGET_MS: Readonly<Record<CommandKind, number>> = {
   frames: 40_000,
   // A show without an edit: the tab draws it at once.
   show: 10_000,
+  // Play, pause or seek: the tab reads the timeline for its frame rate, then asks its player.
+  playback: 15_000,
   // The tab prices a plan from the prices it has loaded, and starts, answers or stops a run in a moment:
   // the run itself goes on after the command is answered.
   run_quote: 15_000,

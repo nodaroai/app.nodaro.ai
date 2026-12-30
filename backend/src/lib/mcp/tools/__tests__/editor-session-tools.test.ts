@@ -14,7 +14,7 @@ vi.mock("../../editor-media.js", () => ({ resolveEditorMedia: (...args: unknown[
 const { registerEditorSessionTools } = await import("../editor-session.js")
 const { registerEditorEditTools } = await import("../editor-edits.js")
 
-const READ_TOOLS = ["open_editor_session", "get_editor_session", "close_editor_session", "editor_get_timeline", "editor_get_frames"]
+const READ_TOOLS = ["open_editor_session", "get_editor_session", "close_editor_session", "editor_get_timeline", "editor_get_frames", "editor_playback"]
 const EDIT_TOOLS = ["editor_apply_edits", "editor_undo", "editor_add_media"]
 const ALL_TOOLS = [...READ_TOOLS, ...EDIT_TOOLS]
 
@@ -144,6 +144,8 @@ describe("the in-session tools send what the routes take", () => {
         body: { kind: "apply", args: { label: "Tighten intro", ops: [{ op: "trim", clipId: "c1", toSeconds: 3 }], expectRevision: 7, agent: "cutter" } },
       },
     ],
+    ["editor_playback", { session_id: SID, action: "seek", at_seconds: 4.5, agent: "trimmer" }, { method: "POST", url: `/v1/editor-agent/internal/sessions/${SID}/commands`, body: { kind: "playback", args: { action: "seek", atSeconds: 4.5, agent: "trimmer" } } }],
+    ["editor_playback", { session_id: SID, action: "pause" }, { method: "POST", url: `/v1/editor-agent/internal/sessions/${SID}/commands`, body: { kind: "playback", args: { action: "pause" } } }],
     ["editor_undo", { session_id: SID, batch_id: BATCH }, { method: "POST", url: `/v1/editor-agent/internal/sessions/${SID}/commands`, body: { kind: "undo", args: { batchId: BATCH } } }],
   ]
 
@@ -174,6 +176,8 @@ describe("arguments are checked before anything is sent", () => {
     // An edit names the revision it was built on: without one nothing is sent.
     ["editor_apply_edits", { session_id: SID, label: "x", ops: [{ op: "noop" }] }],
     ["editor_apply_edits", { session_id: SID, label: "x", ops: [{ op: "noop" }], expect_revision: -1 }],
+    ["editor_playback", { session_id: SID, action: "stop" }],
+    ["editor_playback", { session_id: SID, action: "seek", at_seconds: -1 }],
     ["editor_undo", { session_id: SID }],
     ["editor_undo", { session_id: SID, batch_id: "b_nope" }],
     ["editor_add_media", { session_id: SID, items: [] }],

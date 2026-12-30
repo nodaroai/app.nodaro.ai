@@ -59,6 +59,8 @@ describe("where crews are turned off, a tab is handed no crew", () => {
     const pair = await t.app.inject({ method: "POST", url: "/v1/editor-agent/pair", headers: jwt(), payload: { token: waiting.token, projectId: PROJECT, editorReady: true, commandKinds: KINDS, drawsCrew: true } })
     expect(pair.statusCode, pair.body).toBe(200)
     expect(pair.json().crew).toEqual([])
+    // The panel moves an agent with its edits only where it is told crews are on.
+    expect(pair.json()).not.toHaveProperty("crewOn")
     const rejoin = await t.app.inject({
       method: "POST",
       url: `/v1/editor-agent/sessions/${waiting.sessionId}/rejoin`,
@@ -67,6 +69,7 @@ describe("where crews are turned off, a tab is handed no crew", () => {
     })
     expect(rejoin.statusCode, rejoin.body).toBe(200)
     expect(rejoin.json().crew).toEqual([])
+    expect(rejoin.json()).not.toHaveProperty("crewOn")
     // A rejoin hands the tab a new panel secret: the stream is opened with it.
     expect(await crewOnAttach(base, waiting.sessionId, rejoin.json().panelSecret)).toEqual({ crew: [] })
     // Nothing stored was touched.
@@ -81,6 +84,7 @@ describe("where crews are turned off, a tab is handed no crew", () => {
     })
     expect(again.statusCode, again.body).toBe(200)
     expect(again.json().crew).toEqual([RESEARCHER])
+    expect(again.json().crewOn).toBe(true)
     expect(await crewOnAttach(base, waiting.sessionId, again.json().panelSecret)).toEqual({ crew: [RESEARCHER] })
   })
 })

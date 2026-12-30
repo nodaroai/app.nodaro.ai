@@ -217,6 +217,7 @@ export const TOOL_NEEDS: Readonly<Record<string, ToolNeed>> = Object.freeze({
   editor_get_timeline: none(EDITOR_TAB),
   editor_get_frames: none(EDITOR_TAB),
   editor_apply_edits: none(EDITOR_TAB),
+  editor_playback: none(EDITOR_TAB),
   editor_undo: none(EDITOR_TAB),
   editor_add_media: none(EDITOR_TAB),
   editor_set_crew: none(EDITOR_TAB),

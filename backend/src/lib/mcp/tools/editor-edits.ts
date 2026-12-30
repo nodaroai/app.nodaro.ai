@@ -169,7 +169,7 @@ export function registerEditorEditTools({ server, session, fastify }: RegisterOp
     {
       title: "Editor: Add Media",
       description:
-        `Add files from the person's Nodaro media to the editor: 1–${MAX_ADD_ITEMS} asset ids (uploads from browse_uploads, or finished generations by their job id). ` +
+        `Add files from the person's Nodaro media to the editor: 1–${MAX_ADD_ITEMS} asset ids (uploads from browse_uploads, a local file once uploaded with an upload tool, or finished generations by their job id). ` +
         "Only files the person made or uploaded (one saved from someone else's work is not found), named by id; never an address. place puts them on the timeline at place.at_seconds (on place.track_id, or a new track above or below); without it they only join the project's media. " +
         "The tab adds them in the background: the answer has a request_id; call get_editor_session and read media_adds for it until each item is added or placed (with its media_id) or failed. " +
         "If the outcome is unclear, read media_adds before sending the files again. Free.",

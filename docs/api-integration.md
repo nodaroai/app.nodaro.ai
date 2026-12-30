@@ -11934,10 +11934,10 @@ and `image` into the agent's answer itself: the same keys in the tab's own
 its pairing, its rejoin and every heartbeat, and what it said last holds:
 
 - `commandKinds`: the command kinds the panel runs, for example
-  `["timeline", "apply", "undo", "add_media", "frames", "show"]`. Kinds the
+  `["timeline", "apply", "undo", "add_media", "frames", "show", "playback"]`. Kinds the
   server does not know are dropped (the run kinds are known only where the
   deployment turns runs on). A panel that names none is taken to run every
-  kind but `show` and the run kinds: one of those sent to it is refused
+  kind but `show`, `playback` and the run kinds: one of those sent to it is refused
   `409 tab_outdated` before it reaches the tab.
 - `drawsCrew`: whether the panel draws the crew in its view now. Leaving it
   out means `false`. A panel that runs shows but whose view cannot draw the
@@ -11950,6 +11950,9 @@ rejoin and store none of it, or take an older panel's rejoin and leave a newer
 page's kinds in place. A show that reaches a panel that does not know it is
 answered by the panel with `unknown_command` before it does anything, and the
 agent is told `409 tab_outdated` as well.
+
+Where the deployment offers crews, both also answer `crewOn: true` (left out
+otherwise): the panel then moves an agent's character with every edit it makes.
 
 Pairing and rejoining answer the session's **crew** (`[]` when none is
 declared), read in the same step: when it cannot be read, nothing is paired
