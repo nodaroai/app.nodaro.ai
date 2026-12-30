@@ -26,17 +26,32 @@ function canvas(rows: number) {
 
 const secondsOf = (id: string) => Number(/:(\d+)s/.exec(id)?.[1] ?? 1)
 
+/** Prices the canvas as a Run button does, and says how long that took. */
+function price(rows: number) {
+  const { node, nodes, edges } = canvas(rows)
+  const from = performance.now()
+  const [line] = estimateRunCreditLines([node], nodes, edges, secondsOf, "browser")
+  const ids = runModelIds([node], nodes, edges, "browser")
+  return { line, ids, ms: performance.now() - from }
+}
+
+const fastest = (rows: number, times: number) => Math.min(...Array.from({ length: times }, () => price(rows).ms))
+
 describe("the price of thousands of runs that all differ", () => {
   it.each([400, 5_000])("%i rows", (rows) => {
-    const { node, nodes, edges } = canvas(rows)
-    const from = performance.now()
-    const [line] = estimateRunCreditLines([node], nodes, edges, secondsOf, "browser")
-    const ids = runModelIds([node], nodes, edges, "browser")
-    expect(performance.now() - from).toBeLessThan(scaledTimeout(1_000))
+    const { line, ids } = price(rows)
     expect(line!.quantity.fanOut).toBe(rows)
     // Never below a run at the shortest, nor above every run at the longest.
     expect(line!.credits).toBeGreaterThan(rows * 9)
     expect(line!.credits).toBeLessThanOrEqual(rows * 15)
     expect(ids.length).toBeLessThan(400)
-  })
+  }, scaledTimeout(15_000))
+
+  // Measured against itself, not the clock: how fast the machine is does not
+  // matter. Work that grows with the rows takes 12.5 times as long for 12.5
+  // times the rows; comparing every row with every other takes 156 times.
+  it("takes time in step with the rows", () => {
+    price(400)
+    expect(fastest(5_000, 2)).toBeLessThan(fastest(400, 5) * 50)
+  }, scaledTimeout(30_000))
 })
