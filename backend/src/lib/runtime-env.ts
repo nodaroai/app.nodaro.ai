@@ -18,6 +18,10 @@
  * environment's queue holds the job. Every sweep scopes its scan through
  * `scopeToRuntimeEnv` below.
  *
+ * Films work the same way: `pipelines.runtime_env` (migration 999119) names the
+ * install whose queue last took the film, and the pipelines reconcile scopes
+ * its scans through the same helper (`ee/pipelines/owner.ts`).
+ *
  * Deliberately Redis-free and import-free: the boot sweep in
  * `workers/orchestrator-worker.ts` and the cron in `lib/reconcile/` both
  * read it, and neither may pull a queue connection in through this path.
@@ -60,11 +64,16 @@ export const DEFAULT_RUNTIME_ENV = "local"
  * value would silently outlive an env change.
  */
 export function getRuntimeEnv(): string {
-  const explicit = process.env.RUNTIME_ENV?.trim()
-  if (explicit) return explicit
-  const railway = process.env.RAILWAY_ENVIRONMENT_NAME?.trim()
-  if (railway) return railway
-  return DEFAULT_RUNTIME_ENV
+  return configuredRuntimeEnv() ?? DEFAULT_RUNTIME_ENV
+}
+
+/**
+ * The name this process was GIVEN, or `undefined` when neither variable is
+ * set. Unlike `namedRuntimeEnv`, an explicit `RUNTIME_ENV=local` counts: what
+ * a script started by hand asks before it writes its name on somebody's row.
+ */
+export function configuredRuntimeEnv(): string | undefined {
+  return process.env.RUNTIME_ENV?.trim() || process.env.RAILWAY_ENVIRONMENT_NAME?.trim() || undefined
 }
 
 /**
@@ -85,11 +94,13 @@ export interface RuntimeEnvScopableQuery {
 }
 
 /**
- * Narrow a `workflow_executions` scan to the rows this environment owns.
+ * Narrow a scan of `workflow_executions` or `pipelines` to the rows this
+ * environment owns.
  *
  * With `scopeToOtherInstalls` below, the only place the scope predicate is
- * decided — both the boot sweep and the 90-second cron call it, so they cannot
- * drift apart into "one environment still kills the other's executions".
+ * decided — the boot sweep, the 90-second cron and the pipelines reconcile all
+ * call it, so they cannot drift apart into "one environment still kills the
+ * other's executions".
  */
 export function scopeToRuntimeEnv<Q extends RuntimeEnvScopableQuery>(
   query: Q,

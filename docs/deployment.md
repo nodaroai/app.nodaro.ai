@@ -179,7 +179,7 @@ here for each one anyway.
 | `EDITOR_PROJECTS_S3_ENDPOINT` / `EDITOR_PROJECTS_S3_REGION` | existing R2 settings | S3-compatible endpoint and region for the editor-projects bucket. |
 | `EDITOR_PROJECTS_S3_ACCESS_KEY_ID` / `EDITOR_PROJECTS_S3_SECRET_ACCESS_KEY` | existing R2 credentials | Server-side credentials for the editor-projects bucket. Prefer credentials restricted to that bucket. |
 | `EDITOR_PROJECTS_S3_FORCE_PATH_STYLE` | existing R2 setting | Enable with `true` or `1` for an S3-compatible store that requires path-style addressing. |
-| `RUNTIME_ENV` | `RAILWAY_ENVIRONMENT_NAME`, else `local` | Names this deployment. Only matters when two installs share ONE database but have SEPARATE Redis instances (a staging + production pair): each install's stale-execution sweeps then reconcile only the runs it created or its own orchestrator claimed, instead of marking the other install's healthy executions "orphaned". On Railway, `RAILWAY_ENVIRONMENT_NAME` already supplies it — set `RUNTIME_ENV` yourself only elsewhere. Every container of one install (API, workers, orchestrator) must use the SAME value. A [webhook endpoint](./webhooks.md) belongs to the install that created it (only that install lists it, sends to it and can open its secret), so renaming `RUNTIME_ENV` hides the endpoints created under the old name. It also decides which install settles a duplicate subscription: only where the runtime environment is `production` (an install off Railway sets `RUNTIME_ENV=production`) is a second subscription for an account that already has a live one cancelled and its first invoice refunded, and only one the checkout sold within the last seven days; any other is granted nothing, stays recorded as unpaid (`incomplete`) and is left to a person. And it decides which install writes the database's copy of `HIDE_PROVIDER_DETAILS`: only one whose runtime environment is `production` (see [Hiding provider details](#hiding-provider-details-hide_provider_details)). |
+| `RUNTIME_ENV` | `RAILWAY_ENVIRONMENT_NAME`, else `local` | Names this deployment. Only matters when two installs share ONE database but have SEPARATE Redis instances (a staging + production pair): each install's stale-execution sweeps then reconcile only the runs it created or its own orchestrator claimed, instead of marking the other install's healthy executions "orphaned". A film (Film Director pipeline) likewise belongs to the install whose queue last took it, and only that install restarts it. On Railway, `RAILWAY_ENVIRONMENT_NAME` already supplies it — set `RUNTIME_ENV` yourself only elsewhere. Every container of one install (API, workers, orchestrator) must use the SAME value. A [webhook endpoint](./webhooks.md) belongs to the install that created it (only that install lists it, sends to it and can open its secret), so renaming `RUNTIME_ENV` hides the endpoints created under the old name. It also decides which install settles a duplicate subscription: only where the runtime environment is `production` (an install off Railway sets `RUNTIME_ENV=production`) is a second subscription for an account that already has a live one cancelled and its first invoice refunded, and only one the checkout sold within the last seven days; any other is granted nothing, stays recorded as unpaid (`incomplete`) and is left to a person. And it decides which install writes the database's copy of `HIDE_PROVIDER_DETAILS`: only one whose runtime environment is `production` (see [Hiding provider details](#hiding-provider-details-hide_provider_details)). |
 | `SCHEDULE_TRIGGERS_ENABLED` | on — except on a Railway environment not named `production` | Whether this install fires scheduled workflows (Schedule Trigger nodes and schedule triggers made through the API). Unset: an install off Railway fires them, and on Railway only the environment named `production` does — a staging environment that shares production's database must not run production users' schedules on its own build. `true` / `1` turns it on anywhere, `false` / `0` turns it off anywhere; any other value stops the API from starting. Two installs that both fire the same database are still safe: each tick is claimed atomically, so only one of them starts the run. Restart to apply |
 | `DEFAULT_SEND_COST_CHECK` | `enforce` | Cloud edition only. Before a video run of a model that can be routed is sent to its default provider, its charge is held to what that provider bills for it. `enforce` (the default): a run charged below that cost is stopped before anything is generated, and its hold is returned in full. `report`: nothing is stopped; each such run is logged on one line starting `[default-send-cost] BELOW_COST`, with the model, its price id, its charge and the cost. `off`: no check. Every run the check finds is logged the same way, whichever of the first two is set. A run whose length the model picks is checked at the model's longest length, the length it is priced at. A run with a reference video is checked only where the reference clips' lengths are known and the model's price has no reference dimension; any other is not checked. Any other value stops the API from starting. Restart to apply |
 | `CLIENT_IP_HEADER` | unset (Railway: `x-real-ip`, set by the image) | A header your platform's edge proxy uses to state the real client address. Trusted only from `CLIENT_IP_HEADER_FROM` hops — see §3, "How the backend picks the client address". `none` (or empty) switches it off, also on Railway |
@@ -3076,6 +3076,20 @@ before an install recorded its name carry none; the install named
 `pending` stays so until it is cancelled
 (`POST /v1/workflow-executions/:id/cancel`).
 
+Films (Film Director pipelines, Cloud) record the name of the install whose
+queue last took them, and the pipelines reconciler
+(`PIPELINE_RECONCILE_CRON_ENABLED`) of each install re-drives, fails or
+refunds only its own. A film moves when somebody continues it on the other
+install: approving, rejecting or retrying a step there is never refused, and
+that install runs it from then on; a drive of it still waiting in the first
+install's queue is dropped. A film with no recorded name (one queued before
+the installs recorded theirs) is reconciled by the install named `production`.
+Two consequences: turn the reconciler on in **every** install that runs films,
+since no other install picks up what one of them dropped, and keep the names
+stable, since after a rename no install reconciles the films recorded under
+the old name until somebody continues them, and a drive queued under the old
+name is dropped (rename an install only while no film is queued or running).
+
 Scheduled workflows are stored in that shared database too, so only one
 of the installs should fire them. On Railway that is automatic: only the
 environment named `production` fires schedules unless you set
@@ -3759,6 +3773,13 @@ re-drives a pipeline whose approval or rejection was saved but whose
 next drive the queue refused (Redis answered an error): such a pipeline
 stays "awaiting approval" with no gate open until the reconciler drives
 it. Without the reconciler, that pipeline does not resume on its own.
+A pipeline is restarted by the install that runs it: when two installs share
+one database, each re-drives only the pipelines its own queue took last, by
+the name in `RUNTIME_ENV` (see "Two installs, one database" above), so enable
+the reconciler on each. An install whose environment has no name of its own
+is called `local`. A pipeline started before the installs recorded their names
+is re-driven only by the one named `production`; on any other install, the
+next approval, rejection or retry of one of its steps starts it again.
 
 **Recast interactive runs stop when the user closes the tab.** Recast's
 interactive lane — buying each round of image candidates, waiting out a

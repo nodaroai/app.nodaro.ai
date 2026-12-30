@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
+import { readPipelineOwner, takenByAnotherInstall, withPipelineOwner } from "./owner.js"
 
 /**
  * Max redrive-latch iterations per worker job. Each iteration is a full drive,
@@ -25,6 +26,16 @@ export const MAX_REDRIVE_LOOPS = 25
  * completed job can't be made atomic with job removal — the guarded reconcile cron
  * is the backstop for that rare window.
  *
+ * A stamp made by ANOTHER install (one that shares the database and has its own
+ * queue) is not this drive's to answer: its enqueue moved the film to that
+ * install, whose own queue holds the drive it asked for. The loop stops and
+ * leaves the latch set for that drive. For the same reason a job that was left
+ * in this queue when the film moved (one still waiting, or one handed back
+ * after its driver died) drives nothing: the film's owner is read before the
+ * first drive. An action taken here records this install before its job is
+ * added, so its own drive always passes. An owner that cannot be read is no
+ * reason to stop.
+ *
  * `drive` is injected (rather than importing `drivePipeline` directly) so this
  * module stays free of the engine's heavy import graph and the loop is unit-testable.
  */
@@ -33,6 +44,11 @@ export async function driveWithRedriveLatch(
   pipelineId: string,
   drive: () => Promise<void>,
 ): Promise<void> {
+  if (takenByAnotherInstall(await readPipelineOwner(supabase, pipelineId))) {
+    console.log(`[pipelines/redrive-latch] ${pipelineId} was continued on another install; its job here drives nothing`)
+    return
+  }
+
   for (let i = 0; i < MAX_REDRIVE_LOOPS; i++) {
     // Claim everything stamped so far: clear the latch, then drive.
     await supabase.from("pipelines").update({ pending_redrive_at: null }).eq("id", pipelineId)
@@ -40,12 +56,16 @@ export async function driveWithRedriveLatch(
     await drive()
 
     // A request stamped AFTER the clear re-sets the latch → run one more drive.
-    const { data } = await supabase
-      .from("pipelines")
-      .select("pending_redrive_at")
-      .eq("id", pipelineId)
-      .maybeSingle()
-    if (!data || !(data as { pending_redrive_at?: string | null }).pending_redrive_at) return
+    const { data } = await withPipelineOwner((named) =>
+      supabase
+        .from("pipelines")
+        .select(named ? "pending_redrive_at, runtime_env" : "pending_redrive_at")
+        .eq("id", pipelineId)
+        .maybeSingle(),
+    )
+    const row = data as unknown as { pending_redrive_at?: string | null; runtime_env?: string | null } | null
+    if (!row?.pending_redrive_at) return
+    if (takenByAnotherInstall(row.runtime_env)) return
   }
 
   console.warn(

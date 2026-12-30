@@ -911,6 +911,7 @@ INSERT INTO not_a_place (tbl, cols, reason) VALUES
   ('organizations', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
   ('picker_catalog_gaps', '{dimension,observed,observed_norm}', 'a word a model chose that no picker lists, counted'),
   ('pipelines', '{language}', 'a setting word'),
+  ('pipelines', '{runtime_env}', 'a machine value the platform writes (a client, an environment, a task, a queue, a period, a reference)'),
   ('plugin_account_secrets', '{ciphertext}', 'an encrypted secret'),
   ('plugin_account_secrets', '{plugin,runtime_env}', 'a machine value the platform writes (a client, an environment, a task, a queue, a period, a reference)'),
   ('pricing_assignments', '{runtime_env}', 'the deployment name written by the pricing service, never a file'),

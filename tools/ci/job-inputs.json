@@ -544,6 +544,7 @@
         "backend/src/ee/pipelines/credits.ts",
         "backend/src/ee/pipelines/events.ts",
         "backend/src/ee/pipelines/llms/prompt-registry.ts",
+        "backend/src/ee/pipelines/owner.ts",
         "backend/src/ee/pipelines/pipeline-payer.ts",
         "backend/src/ee/pipelines/queue-failure.ts",
         "backend/src/ee/pipelines/queue.ts",

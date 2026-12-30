@@ -451,7 +451,7 @@ describe("app-expunge targets (lib/app-expunge-targets.ts)", () => {
 
 describe("the pipelines reconcile (ee/pipelines/reconcile-cron.ts)", () => {
   function pipeline(n: number, over: Row): void {
-    db.rows("pipelines").push({ id: id(n), user_id: USER, status: "running", created_at: ago(7 * 60 * MIN), ...over })
+    db.rows("pipelines").push({ id: id(n), user_id: USER, status: "running", runtime_env: "staging", created_at: ago(7 * 60 * MIN), ...over })
   }
 
   it("a pipeline waiting for its run slot is never scanned", async () => {
