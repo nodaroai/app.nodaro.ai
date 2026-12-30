@@ -62,6 +62,13 @@ export interface RunSetPrice {
   readonly unpriced?: RunUnpriced
 }
 
+/**
+ * How often a price that failed for a moment is asked for again while the canvas
+ * stays as it is. A node whose every row sends another clip asks for more quotes
+ * than the server answers in a minute: the tries last longer than that minute.
+ */
+const ASKED_AGAIN_AT_MOST = 6
+
 const NO_PRICE: RunSetPrice = { credits: 0, hold: 0, estimating: false, approx: false }
 
 /** The server's answers for a run set's UGC videos. */
@@ -137,11 +144,18 @@ export function useRunSetPrice(
     const missing = ids.filter((id) => getCachedModelCredits(id) === undefined)
     if (missing.length === 0) return
     let cancelled = false
-    void prefetchModelCreditCosts(missing).then(() => {
-      if (!cancelled) setPricesLoaded((n) => n + 1)
-    })
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const ask = (againAtMost: number) => {
+      void prefetchModelCreditCosts(missing).then((wait) => {
+        if (cancelled) return
+        setPricesLoaded((n) => n + 1)
+        if (wait !== undefined && againAtMost > 0) timer = setTimeout(() => ask(againAtMost - 1), wait)
+      })
+    }
+    ask(ASKED_AGAIN_AT_MOST)
     return () => {
       cancelled = true
+      clearTimeout(timer)
     }
   }, [executable, nodes, edges, readOnly, engine])
 
