@@ -112,6 +112,13 @@ export interface ListLibraryParams {
    */
   readonly source?: "internal" | "mcp" | "app" | "cli" | "sdk" | "extension" | "web" | "api"
   /**
+   * `"generated"` → only the files a model made; `"uploaded"` → only the rest
+   * (uploads and imports). Every file is on one side: it is `uploaded` unless its
+   * {@link LibraryAsset.uploadSource} is `"generated"`. Combines with every
+   * other filter and the cursor; an older server ignores this.
+   */
+  readonly uploadSource?: "generated" | "uploaded"
+  /**
    * Only the files made in a project of one app: `"flow"` (a workflow) or
    * `"studio"` (a production). Combines with every other filter and the cursor.
    * An upload, or a file made outside a project, is in neither; an older server
@@ -174,6 +181,7 @@ export class LibraryResource {
     if (params.cursor) qs.set("cursor", params.cursor)
     if (params.owned !== undefined) qs.set("owned", String(params.owned))
     if (params.source) qs.set("source", params.source)
+    if (params.uploadSource) qs.set("uploadSource", params.uploadSource)
     if (params.madeIn) qs.set("madeIn", params.madeIn)
     if (params.favorited !== undefined) qs.set("favorited", String(params.favorited))
     const query = qs.toString()
