@@ -1,5 +1,11 @@
 # @nodaro/sdk
 
+## 2.103.0
+
+### Minor Changes
+
+- 2928aa7: `client.library.list({ uploadSource: "generated" | "uploaded" })` lists only the files a model made, or only the rest (uploads and imports), over your whole library and with every other filter. A server older than this ignores it.
+
 ## 2.102.0
 
 ### Minor Changes
