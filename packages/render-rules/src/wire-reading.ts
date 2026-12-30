@@ -209,7 +209,7 @@ export function namesOneValue(pick: WirePick | undefined): boolean {
 const HANDS_ON_ITEMS: ReadonlySet<string> = new Set(["list", "split-text", "json-process", "filter-list", "deduplicate", "merge-lists", "sort-list", "group", "collect"])
 
 /** Whether the only value an output holds is one text, which a List's column splits into its rows, and not the one item of a list. */
-export function isOneText(list: OutputList | undefined, source: { readonly type?: string; readonly data?: unknown }, pip: string | null | undefined): boolean {
+export function isOneText(list: OutputList | undefined, source: { readonly type?: string | null; readonly data?: unknown }, pip: string | null | undefined): boolean {
   if (list?.rows.length !== 1 || list.sceneOf || HANDS_ON_ITEMS.has(source.type ?? "")) return false
   if (source.type === "llm-chat" && pip === "items") return false
   return source.type !== "extract-field" || (source.data as { readonly outputType?: unknown } | undefined)?.outputType !== "list"
