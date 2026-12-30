@@ -143,6 +143,16 @@ describe("the price of a run of several nodes is asked with the pictures they ar
     expect(asked(nodes, wires, runIdsOf(nodes.filter(({ type }) => type !== "upload-image"), "server"))).toBe(pictures)
   })
 
+  it("a Group of which one picture is there and two are still to be made", () => {
+    const group = workflowNode("g", "group", { label: "Group" })
+    const members = [...uploads(1, "in"), made("one", "generate-image"), made("two", "generate-image")].map((node): WorkflowNode => ({ ...node, parentId: "g" }))
+    const nodes = [...four, group, ...members, video()]
+    const wires = [...onReferences(four), wire("g", "out-image")]
+    expect(asked(nodes, wires, runIdsOf(nodes.filter(({ type }) => type === "generate-image" || type === "generate-video"), "server"))).toBe(7)
+    // The node's own Run sends what is there.
+    expect(asked(nodes, wires)).toBe(5)
+  })
+
   it("a picture the user of an app is still to give", () => {
     const empty = workflowNode("own", "upload-image", { label: "Yours", [RUN_WAITS_FOR_INPUT]: true })
     const wires = [...onReferences(five), wire("own", "image")]

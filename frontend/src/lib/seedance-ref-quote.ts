@@ -60,7 +60,7 @@ import {
 } from "@nodaro/shared/video"
 import { wiredCharacterVideoUrls } from "@nodaro/shared/entities"
 import { hasFeature } from "@nodaro/shared/model-catalog"
-import { bypassTeleports, EXTEND_VIDEO_DEFAULT_PROVIDER, isRoutableVideoModel, routedRunBillsReferenceVideoSeconds, routeTakesReferenceTaskType, seedanceTaskTypeAsRun, videoEditRunSize, wiredReferenceVideoSec, withSettingsWired } from "@nodaro/render-rules"
+import { bypassTeleports, EXTEND_VIDEO_DEFAULT_PROVIDER, isRoutableVideoModel, outputMedium, routedRunBillsReferenceVideoSeconds, routeTakesReferenceTaskType, seedanceTaskTypeAsRun, videoEditRunSize, wiredReferenceVideoSec, withSettingsWired } from "@nodaro/render-rules"
 import { computeNodePrompt } from "@nodaro/prompts/prompt-fields"
 import { editVideoProSpan } from "@/lib/edit-video-pro-span"
 import { buildNodeRefMap } from "@/lib/node-refs"
@@ -72,7 +72,7 @@ import { NO_RERUNS, runPricedOf } from "@/lib/run-engine"
 import { seedanceRefQuoteKey } from "@/lib/seedance-ref-quote-key"
 import { routeTaskTypeSwitchesNow } from "@/lib/surface-availability"
 import { sendsReferenceVideo } from "@/lib/audio-reference-handles"
-import { picturesSentAtMost, withPicturesToCome } from "@/lib/video-pictures-sent"
+import { picturesSentAtMost, picturesToCome, withPicturesToCome } from "@/lib/video-pictures-sent"
 import { videoSelectionSent } from "@/lib/video-selection-sent"
 import { videoSoundAsked } from "@/lib/video-sound"
 
@@ -344,14 +344,14 @@ export function seedanceRefQuoteRequest(
     ? (inputs.referenceVideoUrls ?? []).filter((u): u is string => typeof u === "string" && u.length > 0)
     : inputs.videoUrl ? [inputs.videoUrl] : []
   // A clip not produced yet moves the price only where the price follows the clips.
-  const clipsOnWire = itemsOnWireOf(nodes, rawEdges, rerunIds)
+  const itemsOnWire = itemsOnWireOf(nodes, rawEdges, rerunIds)
   const bringsNone = (wire: WorkflowEdge) => {
     if (stale.has(wire.id)) return true
     const alone = inputsOfRun(node, nodes as WorkflowNode[], onlyWire(wire))
     return !(isGeneration ? alone.referenceVideoUrls?.some(Boolean) : alone.videoUrl)
   }
   const drawn = (wire: WorkflowEdge) => rawEdges.find((e) => e.id === wire.id) ?? wire
-  const unknown = !billsClips ? 0 : clipEdges.filter(bringsNone).reduce((sum, wire) => sum + Math.max(1, clipsOnWire(drawn(wire))), 0)
+  const unknown = !billsClips ? 0 : clipEdges.filter(bringsNone).reduce((sum, wire) => sum + Math.max(1, itemsOnWire(drawn(wire))), 0)
   const pricedWiredUrls = subjectsPriced ? wiredUrls : wiredUrls.filter((u) => !runSubjectClips.includes(u))
   const urls = [...pricedWiredUrls, ...subjectClips.filter((c) => !pricedWiredUrls.includes(c))]
   if (urls.length === 0 && unknown === 0 && !soundtrack && !(forRun && asksServerWithoutClips(provider))) return undefined
@@ -368,11 +368,23 @@ export function seedanceRefQuoteRequest(
   let runQuote: SeedanceRefEstimateRequest["runQuote"]
   if (forRun && routable && unknown === 0) {
     const runType = !isGeneration ? "video-to-video" : imageMode ? "generate-video" : "text-to-video"
+    const isPricedByPictures = isMinimaxH3Provider(provider)
+    // A wire that hands on several pictures (a Group, a Bundle) may have some of them now and get the others in the run.
+    const handsOnPictures = (e: WorkflowEdge) => {
+      const source = found.nodes.find(({ id }) => id === e.source)
+      return !!source && (HANDS_ON.has(source.type ?? "") || outputMedium(source, e.sourceHandle) === "image")
+    }
+    const missing = !isPricedByPictures ? [] : found.edges
+      .filter((e) => e.target === node.id && referenceModalityForHandle(e.targetHandle) === "image" && handsOnPictures(e) && bringsNew(drawn(e), nodes, edges, rerunIds))
+      .flatMap((e) => {
+        const alone = inputsOfRun(node, found.nodes, found.edges.filter((one) => one.target !== node.id || one.id === e.id))
+        return picturesToCome(e, Math.max(0, itemsOnWire(drawn(e)) - (referencePicturesOfRun(node, alone, provider)?.length ?? 0)))
+      })
     const wired = {
       startFrame: imageMode ? frames.startFrameUrl : undefined,
-      references: referencePicturesOfRun(node, inputs, provider),
+      references: missing.length > 0 ? [...(referencePicturesOfRun(node, inputs, provider) ?? []), ...missing] : referencePicturesOfRun(node, inputs, provider),
     }
-    const pictures = isMinimaxH3Provider(provider) ? picturesSentAtMost(storedNode, pricedGraph(nodes, rawEdges), wired, false) : wired
+    const pictures = isPricedByPictures ? picturesSentAtMost(storedNode, pricedGraph(nodes, rawEdges), wired, false) : wired
     const params: Record<string, unknown> = {
       provider, prompt: QUOTE_PROMPT_STAND_IN,
       ...(resolution ? { resolution } : {}), ...(isGeneration && duration !== undefined ? { duration } : {}),
