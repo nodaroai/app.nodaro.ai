@@ -17,7 +17,7 @@ import { ASSET_SEARCH_COLUMNS, searchTextParam, textSearchFilters } from "../lib
 import { cleanAssetName, savedSongName } from "../lib/asset-names.js"
 import { favoriteStateOfFiles, isMissingFavoritesSchema } from "../lib/asset-favorites.js"
 import { favoritesTablesPresent } from "../lib/favorites-tables.js"
-import { libraryCountQuery, libraryPageQuery, type LibraryCursor, type LibraryListing } from "../lib/library-listing.js"
+import { LIBRARY_UPLOAD_SOURCES, libraryCountQuery, libraryPageQuery, type LibraryCursor, type LibraryListing } from "../lib/library-listing.js"
 import { LIBRARY_APPS } from "../lib/library-made-in.js"
 
 // ============================================================
@@ -43,6 +43,8 @@ const listLibraryQuery = z.object({
   // reachable only by omitting the filter, which is the honest behaviour for
   // "unknown origin".
   source: z.enum(JOB_SOURCES).optional(),
+  // Only what a model made, or only the rest: uploads and imports (lib/library-listing.ts).
+  uploadSource: z.enum(LIBRARY_UPLOAD_SOURCES).optional(),
   // Only the files made in one app: Flow or Studio (lib/library-made-in.ts).
   madeIn: z.enum(LIBRARY_APPS).optional(),
   // Only the files the caller favorited (`true`) or did not (`false`): a file
@@ -186,6 +188,7 @@ function toListing(userId: string, query: LibraryQuery): LibraryListing {
     // One `or=` per word, ANDed with each other, the library rule and the cursor's.
     searchFilters: textSearchFilters(ASSET_SEARCH_COLUMNS, query.q ?? query.search),
     source: query.source,
+    uploadSource: query.uploadSource,
     madeIn: query.madeIn,
     favorited: query.favorited === undefined ? undefined : query.favorited === "true",
   }

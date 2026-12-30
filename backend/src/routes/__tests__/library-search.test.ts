@@ -119,6 +119,28 @@ describe("GET /v1/library madeIn", () => {
   })
 })
 
+describe("GET /v1/library uploadSource", () => {
+  /** What each listing query (the page, and its count) asks of the file's upload source. */
+  const asked = () =>
+    db.queries
+      .filter((q) => q.table === "assets" && q.calls.some((c) => c.method === "select"))
+      .map((q) => q.calls.filter((c) => c.method !== "select" && String(c.args[0]).startsWith("upload_source")).map((c) => [c.method, ...c.args]))
+
+  it.each([
+    ["generated", [["eq", "upload_source", "generated"]]],
+    ["uploaded", [["or", "upload_source.is.null,upload_source.neq.generated"]]],
+  ])("%s keeps its side of the files, on the page and its count", async (side, filters) => {
+    expect((await get(`owned=true&type=image&uploadSource=${side}`)).statusCode).toBe(200)
+    expect(asked()).toEqual([filters, filters])
+  })
+
+  it("without it both sides are listed; a value it does not know is refused, never answered unfiltered", async () => {
+    await get("owned=true")
+    expect(asked()).toEqual([[], []])
+    expect((await get("owned=true&uploadSource=manual_upload")).statusCode).toBe(400)
+  })
+})
+
 describe("GET /v1/library search", () => {
   it("q keeps the files whose filename or name contains it, every character literal, on the page and its count", async () => {
     const res = await get(`q=${encodeURIComponent(" 50%_off*.png ")}`)
