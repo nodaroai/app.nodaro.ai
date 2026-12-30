@@ -32,9 +32,10 @@ import {
 
 /** Ref-capable models that CANNOT run from references alone, with the reason. */
 const BLOCKED_WITHOUT_A_FRAME: Readonly<Record<string, string>> = {
-  // No working dispatch at all (VIDEO_PROVIDERS_WITHOUT_DISPATCH): every run
-  // fails at the router, so advertising a references-only run would be a lie.
-  "kling-3-omni": "no dispatch path",
+  // Left out of the node's own model menu (VIDEO_PROVIDERS_WITHOUT_DISPATCH), and
+  // a references-only run of it is taken from the API alone: a node still asks
+  // for a start frame.
+  "kling-3-omni": "a node needs a start frame",
   // Its Image References are in-between FRAMES (KIE `keyframes`) that need the
   // start frame: the endpoint takes no run without one (decided 2026-11-11).
   "grok-imagine-video-1.5": "in-between frames need the start frame",

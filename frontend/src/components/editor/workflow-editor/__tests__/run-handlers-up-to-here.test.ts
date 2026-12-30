@@ -50,6 +50,7 @@ vi.mock("@/lib/query-keys", () => ({ queryKeys: { credits: { balance: (id: strin
 vi.mock("@/ee/hooks/use-model-credits", () => ({ getCachedCredits: vi.fn() }))
 
 vi.mock("../types", () => ({
+  EXECUTABLE_TYPES: new Set(["generate-image", "apply-edl"]),
   MAX_CONSECUTIVE_POLL_FAILURES: 5,
   updateAwaitingReviewIfChanged: vi.fn(),
   NODE_CREDIT_COSTS: {} as Record<string, number>,

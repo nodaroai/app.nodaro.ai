@@ -139,15 +139,11 @@ describe("editor reads of an Edit Plan's saved output", () => {
     expect(shared).toMatch(/producer\.type === "edit-plan"\) return planOutputOf\(data\)/)
   })
 
-  // The clips fan-out lives there too (decided 2026-10-07): the editor's
-  // estimate (`components/editor/workflow-editor/types.ts`) and the listing
-  // both read it, and its Edit Plan branches read a held plan's clips through
-  // the reader they are handed.
+  // The count of a plan's clips lives there too (decided 2026-10-07): every
+  // estimate reads it, and it reads a held plan's clips through the reader it
+  // is handed.
   it("the shared clips fan-out reads an Edit Plan through the reader it is handed", () => {
     const shared = readFileSync(join(SRC, "..", "..", "packages", "render-rules", "src", "clip-fan-out.ts"), "utf8")
-    const branches = editPlanBranches(shared)
-    expect(branches.length).toBeGreaterThan(0)
-    for (const body of branches) expect(body.match(RAW_READ) ?? [], body.slice(0, 120)).toEqual([])
     expect(shared).toMatch(/const rows = planOutputOf\(data\)\?\.listResults/)
   })
 
@@ -222,8 +218,8 @@ describe("editor reads of an Edit Plan's saved output", () => {
       "components/editor/workflow-editor/apply-edl-stamps.ts": 1,
       // extractNodeOutput's scalar
       "components/editor/workflow-editor/execution-graph.ts": 1,
-      // extractNodeOutputAsList (resolveNodeInputs and the fan-out read through it)
-      "components/editor/workflow-editor/node-input-resolver.ts": 1,
+      // extractNodeOutputAsList, and the rows of its clips, dropped ones kept as blanks (every reader of a wire asks there)
+      "lib/output-list.ts": 2,
       // the reader the clips fan-out (@nodaro/render-rules) is handed
       "components/editor/workflow-editor/types.ts": 1,
       // the reader the render estimate's minutes (@nodaro/render-rules) are handed
@@ -241,11 +237,11 @@ describe("editor reads of an Edit Plan's saved output", () => {
     })
   })
 
-  it("resolveNodeInputs reads an Edit Plan's list before the generic __listResults", () => {
-    const text = FILES.find(({ where }) => where === "components/editor/workflow-editor/node-input-resolver.ts")!.text
+  it("a wire reads an Edit Plan's list before the generic takes of a node", () => {
+    const text = FILES.find(({ where }) => where === "lib/output-list.ts")!.text
     const flat = text.replace(/\s+/g, " ")
-    const branch = flat.indexOf(`src.type === "edit-plan" ? extractNodeOutputAsList(src`)
-    const generic = flat.indexOf("const fromState = savedStringList(srcData.__listResults)")
+    const branch = flat.indexOf(`if (type === "edit-plan") return listed(editPlanOutputOf(data)?.listResults`)
+    const generic = flat.indexOf("return severalShown(takesOf(data))")
     expect(branch).toBeGreaterThan(0)
     expect(generic).toBeGreaterThan(branch)
   })

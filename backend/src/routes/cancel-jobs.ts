@@ -1,4 +1,4 @@
-import { followedLane, finishesWhenStopped, stopsAtSegmentBoundary, withUnsentFilters, VIDEO_SEGMENT_STOP_JOB_TYPES, STOP_RULE_COLUMNS, type StopRuleRow } from "../lib/stop-rule.js"
+import { followedLane, finishesWhenStopped, stopsAtSegmentBoundary, withUnsentFilters, VIDEO_SEGMENT_STOP_JOB_TYPES, STOP_RULE_COLUMNS, UNSENT_FILTER_COLUMNS, type StopRuleRow } from "../lib/stop-rule.js"
 import { stopRuleSelect, videoRouteSchemaReady } from "../lib/video-route-schema.js"
 import type { FastifyInstance } from "fastify"
 import { z } from "zod"
@@ -8,6 +8,7 @@ import { PODCAST_PACK_JOB_TYPE } from "../lib/use-case/pack-job-type.js"
 import { oneScanAtATime, tryRemoveFromQueue } from "../lib/queue.js"
 import { withdrawFromLane } from "../lib/concurrency-lanes/withdraw.js"
 import { cancelOwnedJob, cancelRunningChildJobs, refundReservedHolds } from "../lib/cancel-job.js"
+import { cancelDeadTextCalls } from "../lib/cancel-dead-text-call.js"
 import { IN_FLIGHT_JOB_STATUSES, isParkedJobStatus } from "../lib/job-status.js"
 import { invalidateBalanceCache } from "../ee/routes/credits.js"
 
@@ -126,20 +127,25 @@ export async function cancelJobsRoutes(app: FastifyInstance) {
       // A podcast pack's job is never cancelled: it holds the price of the tools it started (its tools are cancelled above or below).
       const cancellable = jobs.filter((j) => j.provider !== PODCAST_PACK_JOB_TYPE)
       const delegatedIds = cancellable.filter(delegated).map((j) => j.id as string)
-      const jobIds = cancellable.filter((j) => !delegated(j)).map((j) => j.id as string)
+      // A run whose text call had already stopped responding is cancelled here
+      // and its credits come back (lib/cancel-dead-text-call.ts); the bulk path
+      // below keeps the hold of every call that started.
+      const plain = cancellable.filter((j) => !delegated(j)).map((j) => ({ ...j, id: j.id as string }))
+      const dead = new Set(await cancelDeadTextCalls(plain, userId))
+      const jobIds = plain.map((j) => j.id).filter((id) => !dead.has(id))
 
-      let heldCancelled = 0
+      let singlyCancelled = dead.size
       for (const heldId of delegatedIds) {
         const result = await cancelOwnedJob(heldId, userId).catch((err) => {
           console.error(`[cancel-all] delegated job ${heldId}:`, err)
           return { kind: "lost_race" as const }
         })
-        if (result.kind === "cancelled") heldCancelled++
+        if (result.kind === "cancelled") singlyCancelled++
       }
 
       if (jobIds.length === 0) {
-        if (heldCancelled > 0) invalidateBalanceCache(userId)
-        return { success: true, cancelled: heldCancelled }
+        if (singlyCancelled > 0) invalidateBalanceCache(userId)
+        return { success: true, cancelled: singlyCancelled }
       }
 
       // Try to remove each job from BullMQ queue. Held jobs are deliberately
@@ -166,7 +172,7 @@ export async function cancelJobsRoutes(app: FastifyInstance) {
           .in("id", jobIds)
           .in("status", ["pending", "queued", "processing"]),
         await videoRouteSchemaReady(),
-      ).select("id")
+      ).select(`id, ${UNSENT_FILTER_COLUMNS}`)
 
       if (updateError) {
         return sendInternalError(reply, req, updateError, "Failed to cancel jobs")
@@ -188,9 +194,9 @@ export async function cancelJobsRoutes(app: FastifyInstance) {
           await Promise.all(cancelledSets.map((id) => discardEndedSetImages(id)))
         }
       }
-      if (cancelledIds.length > 0 || heldCancelled > 0) invalidateBalanceCache(userId)
+      if (cancelledIds.length > 0 || singlyCancelled > 0) invalidateBalanceCache(userId)
 
-      return { success: true, cancelled: cancelledIds.length + heldCancelled }
+      return { success: true, cancelled: cancelledIds.length + singlyCancelled }
     } catch (err) {
       console.error("[cancel-all] Error:", err)
       return sendInternalError(reply, req, err, "Failed to cancel jobs")

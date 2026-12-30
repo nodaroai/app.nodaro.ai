@@ -12,6 +12,8 @@
  * unset field reads as empty).
  */
 
+import { runningAllowedValues } from "@nodaro/shared/models"
+
 /** Where a published version's left-out choices are kept, in its `snapshot_settings`. */
 export const LEFT_OUT_CHOICES_SETTINGS_KEY = "leftOutChoices"
 
@@ -213,4 +215,30 @@ export function leftOutFieldValues(
     if (c.values.every((v, i) => i === at || leftOutValueKey(v) === current[i])) out.add(leftOutValueKey(c.values[at]))
   }
   return out
+}
+
+type AllowedValue = string | number | boolean
+
+/**
+ * The values an app offers for a field, with the choices the app left out at publish taken away (its route
+ * refused them, and a run that makes one is refused). They are not offered, as a value the publisher restricted
+ * away is not: the field's `allowedValues` narrows to the values the listing enumerated for it (the publisher's own
+ * restriction where set) less the ones left out beside the other fields' current values. A field that leaves
+ * nothing out keeps its restriction (or none) as it was.
+ */
+export function appOfferedValues(
+  leftOut: LeftOutChoices | null | undefined,
+  nodeId: string,
+  field: string,
+  restricted: AllowedValue[] | undefined,
+  valueOf: LeftOutValueOf,
+): AllowedValue[] | undefined {
+  // A retired video model is offered as the model it runs as (RETIRED_VIDEO_PROVIDERS), as the run checks it.
+  const allowedValues = runningAllowedValues(field, restricted)
+  if (!leftOut) return allowedValues
+  const out = leftOutFieldValues(leftOut, nodeId, field, valueOf)
+  if (out.size === 0) return allowedValues
+  const domain = leftOut.fields.find((f) => f.nodeId === nodeId && f.field === field)?.values ?? []
+  const base: unknown[] = allowedValues ?? [...domain]
+  return base.filter((v): v is AllowedValue => (typeof v === "string" || typeof v === "number" || typeof v === "boolean") && !out.has(leftOutValueKey(v)))
 }

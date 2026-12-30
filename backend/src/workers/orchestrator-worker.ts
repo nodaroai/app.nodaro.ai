@@ -11,7 +11,7 @@ import {
   isPreviewHoldingType
 } from "@nodaro/shared/nodes"
 import { UGC_PICK_FIRST_MESSAGE, ugcRunWaitsForPick } from "@nodaro/shared/ugc"
-import { bypassTeleports, usecaseTriesEvery, withNamedHandles } from "@nodaro/render-rules"
+import { bypassTeleports, carriedFieldMappings, usecaseTriesEvery, withNamedHandles } from "@nodaro/render-rules"
 import { previewHoldKind, previewHoldKindOf, previewRefusalCode } from "@nodaro/render-rules"
 /**
  * Orchestrator worker — processes workflow executions.
@@ -878,10 +878,10 @@ export async function processWorkflowExecution(job: Job<WorkflowExecutionJob>): 
     // read as the wire leaving the node and pip feeding its Send, so every rule
     // below (types, lists, fan-out, JSON kinds) sees exactly what entered the
     // pair. See @nodaro/render-rules teleport-bypass.ts.
-    const edges = bypassTeleports(
-      loadedNodes,
-      migrateGenerateImageHandles(loadedNodes, filteredEdges as unknown as ReadonlyArray<{ id: string; source: string; target: string; targetHandle?: string | null }>) as unknown as typeof filteredEdges,
-    )
+    // A field mapped to a Teleport names what entered the pair in the same way.
+    const drawnEdges = migrateGenerateImageHandles(loadedNodes, filteredEdges as unknown as ReadonlyArray<{ id: string; source: string; target: string; targetHandle?: string | null }>) as unknown as typeof filteredEdges
+    const carriedNodes = carriedFieldMappings(loadedNodes, drawnEdges)
+    const edges = bypassTeleports(loadedNodes, drawnEdges)
     // An Extend / Upscale Video node saved before its own output task was
     // recorded apart, whose saved task the runner's jobs show to be its own
     // output, is read as recorded apart: that output handed on, its input the
@@ -889,7 +889,7 @@ export async function processWorkflowExecution(job: Job<WorkflowExecutionJob>): 
     // this workflow: a task is never read off another account's, nor off a
     // node of the same id in another workflow. Nothing is asked when no node
     // needs it.
-    const repaired = await withRepairedProVideoTakes(loadedNodes, userId)
+    const repaired = await withRepairedProVideoTakes([...carriedNodes], userId)
     const nodes: SimpleNode[] = [...(await withLegacyExtensionOutputs(repaired, edges, { userId, workflowId }))]
 
     // Pass workflow settings (character definitions, prompt templates) to context
@@ -2647,8 +2647,8 @@ async function executeNodeForList(
         ctx,
         i,
         // The list row only — never the iteration number: a Repeat xN copy of
-        // a run nothing list-drives has no row (its inputs above still read
-        // `rows[i] ?? i`), and the render's clip key must not index the plan by it.
+        // a run nothing list-drives has no row (its inputs above
+        // have none either), and the render's clip key must not index the plan by it.
         plan.rows[i],
       )
       // An item that waited for a shared slot re-checks the fan-out's
@@ -2681,7 +2681,7 @@ async function executeNodeForList(
   // first genuine failure when NOTHING succeeded (so the orchestrator marks
   // this node failed and the run fail-fasts) instead of the old behavior of
   // always returning success with empty/partial output. See assembleFanOutResult.
-  const assembly = assembleFanOutResult(settled, items.length, node.type, rowSent)
+  const assembly = assembleFanOutResult(settled, items.length, node.type, rowSent, plan.rows)
   // Report tolerated (non-fatal) iteration failures. assembleFanOutResult throws
   // when NOTHING succeeded, so reaching here means succeededCount >= 1 and the
   // fan-out NODE is marked completed. These failures count toward completed_nodes

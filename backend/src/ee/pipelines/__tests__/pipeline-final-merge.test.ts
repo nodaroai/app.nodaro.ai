@@ -71,10 +71,12 @@ vi.mock("../../billing/credits.js", () => ({
   },
 }))
 
+import { promises as fs } from "node:fs"
 import {
   runFfmpeg,
   downloadFile,
   getVideoDuration,
+  hasAudioStream,
 } from "../../../providers/video/ffmpeg-utils.js"
 import { uploadFileToR2 } from "../../../lib/storage.js"
 import {
@@ -622,6 +624,112 @@ describe("pipelineFinalMerge", () => {
       return ssIdx >= 0 && args[ssIdx + 1] === "0.5"
     })
     expect(hasTrim).toBe(true)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// In a film with a spoken line, what is heard in the scenes is heard in the
+// film, over the music, whichever way they are joined. A film without one is
+// joined as it always was. `pipeline-final-merge-sound.test.ts` listens to a
+// real film.
+// ---------------------------------------------------------------------------
+describe("pipelineFinalMerge — the scenes' own sound", () => {
+  type Transition = "hard_cut" | "match_cut" | "dissolve" | "overlap"
+  type Call = readonly string[]
+
+  /** Three 5 s scenes joined by `transitions`, each heard or not, the last of them with a spoken line or not; the ffmpeg calls made for them. */
+  async function mergeScenes(heard: readonly boolean[], transitions: readonly Transition[], { music = "", spokenLine = true } = {}): Promise<Call[]> {
+    vi.mocked(getVideoDuration).mockResolvedValue(5.0)
+    // The film they are joined into is heard when any of them is.
+    vi.mocked(hasAudioStream).mockImplementation(async (path) => {
+      const scene = /normalized_(\d)\.mp4$/.exec(path)
+      return scene ? heard[Number(scene[1])]! : heard.some(Boolean)
+    })
+    await pipelineFinalMerge({
+      supabase: makeSupabase(),
+      pipelineId: "p1",
+      userId: "u1",
+      scenes: heard.map((_, i) => ({
+        sceneEntityId: `scene-${i}`,
+        compositeUrl: `https://r2/scene-${i}.mp4`,
+        speaksLine: spokenLine && i === heard.length - 1,
+        shots: [{
+          shot_id: `shot_0${i}`,
+          duration_seconds: 5,
+          cut_decision: { in_offset_sec: 0, out_offset_sec: 0, transition_to_next: transitions[i] ?? "hard_cut" },
+        }],
+      })),
+      musicAssetUrl: music,
+    })
+    return vi.mocked(runFfmpeg).mock.calls.map((call) => call[0])
+  }
+  const joinedFiles = () => (vi.mocked(fs.writeFile).mock.calls[0]?.[1] as string).split("\n").map((line) => /([^/]+)'$/.exec(line)?.[1])
+  const silenced = (calls: readonly Call[]) => calls.filter((args) => args.some((a) => a.startsWith("anullsrc"))).map((args) => [args[args.indexOf("-i") + 1], args.at(-1)])
+  const softJoin = (calls: readonly Call[]) => calls.find((args) => args.some((a) => a.includes("xfade=")))!
+  const graph = (args: Call) => args[args.indexOf("-filter_complex") + 1]!
+
+  it("a soft transition keeps them: each scene is heard from where its picture starts, fading as the picture does", async () => {
+    const args = softJoin(await mergeScenes([true, true, true], ["dissolve", "overlap"]))
+
+    // 0.5 s of dissolve, then 1 s of overlap: the scenes start at 0, 4.5 and 8.5 s, in the picture and in the sound.
+    expect(graph(args)).toContain("xfade=transition=fade:duration=0.5:offset=4.5")
+    expect(graph(args)).toContain("xfade=transition=fade:duration=1:offset=8.5")
+    expect(graph(args)).toContain("[0:a]afade=t=out:st=4.5:d=0.5:curve=tri[xa0]")
+    expect(graph(args)).toContain("[1:a]afade=t=in:st=0:d=0.5:curve=tri,afade=t=out:st=4:d=1:curve=tri,adelay=4500:all=1[xa1]")
+    expect(graph(args)).toContain("[2:a]afade=t=in:st=0:d=1:curve=tri,adelay=8500:all=1[xa2]")
+    expect(args.join(" ")).toContain("-map [vout] -map [aout]")
+    expect(args).not.toContain("-an")
+  })
+
+  it("a scene with no sound is joined with a silent track of its own when others are heard, so none of theirs is lost", async () => {
+    const calls = await mergeScenes([false, true, false], ["hard_cut", "hard_cut"])
+
+    expect(silenced(calls)).toEqual([
+      ["/tmp/test-workdir/normalized_0.mp4", "/tmp/test-workdir/silenced_0.mp4"],
+      ["/tmp/test-workdir/normalized_2.mp4", "/tmp/test-workdir/silenced_2.mp4"],
+    ])
+    expect(joinedFiles()).toEqual(["silenced_0.mp4", "normalized_1.mp4", "silenced_2.mp4"])
+  })
+
+  it("and the same through a soft transition", async () => {
+    const calls = await mergeScenes([false, true, true], ["dissolve", "hard_cut"])
+
+    expect(silenced(calls)).toEqual([["/tmp/test-workdir/normalized_0.mp4", "/tmp/test-workdir/silenced_0.mp4"]])
+    const args = softJoin(calls)
+    expect(args.filter((_, i) => args[i - 1] === "-i")).toEqual(["silenced_0.mp4", "normalized_1.mp4", "normalized_2.mp4"].map((f) => `/tmp/test-workdir/${f}`))
+    expect(args.join(" ")).toContain("-map [vout] -map [aout]")
+  })
+
+  it("the music plays under them through a soft transition too", async () => {
+    const calls = await mergeScenes([true, true, true], ["dissolve", "hard_cut"], { music: "https://r2/music.mp3" })
+
+    const mix = calls.find((args) => args.some((a) => /amix=inputs=2:duration=longest/.test(a)))!
+    expect(graph(mix)).toContain("[0:a]volume=1.0[dlg]")
+    expect(graph(mix)).toContain("[1:a]volume=0.6,")
+  })
+
+  it("a film none of whose scenes is heard is joined as before, with no sound", async () => {
+    const calls = await mergeScenes([false, false, false], ["dissolve", "hard_cut"])
+
+    expect(silenced(calls)).toEqual([])
+    expect(softJoin(calls)).toContain("-an")
+    expect(graph(softJoin(calls))).not.toContain(":a]")
+  })
+
+  it("so is a film without a spoken line through a soft transition, whatever is heard in its scenes", async () => {
+    const calls = await mergeScenes([true, true, true], ["dissolve", "hard_cut"], { spokenLine: false })
+
+    expect(softJoin(calls)).toContain("-an")
+    expect(graph(softJoin(calls))).not.toContain(":a]")
+    // Only the joined film is asked whether it has a sound.
+    expect(vi.mocked(hasAudioStream).mock.calls).toEqual([["/tmp/test-workdir/chained.mp4"]])
+  })
+
+  it("and through cuts: a scene with no sound gets no track", async () => {
+    const calls = await mergeScenes([false, true, true], ["hard_cut", "hard_cut"], { spokenLine: false })
+
+    expect(silenced(calls)).toEqual([])
+    expect(joinedFiles()).toEqual(["normalized_0.mp4", "normalized_1.mp4", "normalized_2.mp4"])
   })
 })
 

@@ -30,7 +30,7 @@ Unlike a normal video generator, **Relight & Switch** is driven by your **source
 
 **Inputs:**
 - **Source video** (required) — the video to transform
-- **Reference image** (optional, strongly recommended) — your visual target / "new look"
+- **Reference image** (optional, strongly recommended) — your visual target / "new look". A picture wired to **Prompt** stands in only while nothing is wired here
 - **Mask** (Select mode) — a grayscale keyframe mask image
 - **Mask video** (Custom mode) — a full per-frame alpha matte video
 - **Text Prompt** (optional) — from an upstream node

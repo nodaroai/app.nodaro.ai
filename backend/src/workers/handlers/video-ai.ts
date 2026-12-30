@@ -84,6 +84,7 @@ import { runPixverseExtend } from "../../providers/kie/pixverse-extend.js"
 import { runGrokExtend, type GrokExtendSeconds } from "../../providers/kie/grok-extend.js"
 import { resolveGrokExtendSource, type GrokExtendSource } from "../../lib/grok-extend-source.js"
 import { probeMatched, probeMatchedOrThrow } from "../../providers/video/matched-encode.js"
+import { repeatClipForLine } from "../../providers/video/repeat-clip.js"
 import { extractTailToFile } from "../../providers/video/extract-tail.js"
 import { extractFrame } from "../../providers/video/extract-frame.js"
 import { resolveSourceMatchedAspect } from "../../providers/video/source-matched-aspect.js"
@@ -132,7 +133,7 @@ import {
 import { unitRateBaseCredits } from "../../lib/credit-base-cost.js"
 import { TOPAZ_VIDEO_UNIT_CREDIT_ID } from "@nodaro/render-rules"
 import type { DeclaredSeedanceTaskType, TopazVideoResolution, VideoRunReferenceInputs } from "@nodaro/shared/models"
-import { videoRunReferenceInputsOf, NATIVE_ADAPTIVE_ASPECT, isHappyWanProvider, isKling4RunnerProvider, isWan3Provider, normalizeWan3Resolution, pricedOutputDurationSec, videoHdrResolution, supportsAutoVideoDuration, isNodaroVideoUpscaleTier, NODARO_VIDEO_UPSCALE_PROVIDER, nodaroVideoUpscaleQueuedModeOf, TOPAZ_RHEA_VIDEO_UPSCALE_PROVIDER, isMuseVideo2Provider } from "@nodaro/shared/models"
+import { requestSendsFramesWithReferences, videoRunReferenceInputsOf, NATIVE_ADAPTIVE_ASPECT, isHappyWanProvider, isKling4RunnerProvider, isWan3Provider, normalizeWan3Resolution, pricedOutputDurationSec, videoHdrResolution, supportsAutoVideoDuration, isNodaroVideoUpscaleTier, NODARO_VIDEO_UPSCALE_PROVIDER, nodaroVideoUpscaleQueuedModeOf, TOPAZ_RHEA_VIDEO_UPSCALE_PROVIDER, isMuseVideo2Provider } from "@nodaro/shared/models"
 import { veoExtendTier } from "@nodaro/shared/models"
 import { runHouseModelTask } from "../../lib/house-models.js"
 import { houseModelTiming } from "../../lib/house-model-timeouts.js"
@@ -152,7 +153,8 @@ import { queuedPromptText } from "../../lib/queued-prompt-text.js"
 import { directVoiceChanger } from "../../providers/elevenlabs/voice-changer.js"
 import { directElevenLabsTTS, stripAudioTags } from "../../providers/elevenlabs/direct-tts.js"
 import { directElevenLabsDialogue } from "../../providers/elevenlabs/direct-dialogue.js"
-import { planVoicedDialogue, voicedRequestAsRun, voicesTheVoicedVideoSends } from "../../lib/voiced-dialogue-lines.js"
+import { planVoicedDialogue, spokenLineDirective, voicedRequestAsRun, voicesTheVoicedVideoSends } from "../../lib/voiced-dialogue-lines.js"
+import { appendToVideoPrompt } from "../../lib/video-prompt-ceiling.js"
 import { voicedSpeechProvider } from "../../lib/voiced-dialogue-model.js"
 import { assertVoicesAllowed } from "../../lib/voice-lock.js"
 
@@ -1147,7 +1149,7 @@ const handleLipSync: HandlerFn = async function handleLipSync(job, ctx) {
     enableDynamicDuration, disableMusicTrack, enableSpeechEnhancement,
     syncMode, temperature, activeSpeaker,
     mode, separateVocal, openScenedet, alignAudio, alignAudioReverse, templStartSeconds,
-    lipSyncBilledSeconds,
+    lipSyncBilledSeconds, padAudioToSec, repeatClipToLine,
     audioToVideo, referenceAudioUrls, duration,
   } = job.data as {
     jobId: string
@@ -1185,8 +1187,12 @@ const handleLipSync: HandlerFn = async function handleLipSync(job, ctx) {
     alignAudioReverse?: boolean
     templStartSeconds?: number
     // A model priced by its audio's length: the seconds the run was held for
-    // (OmniHuman 2.0's whole seconds, a bucketed model's bucket).
+    // (whole seconds, or the bucket of a model priced in tiers).
     lipSyncBilledSeconds?: number
+    // A film shot's line: the length of the clip it is laid on, which shorter audio is followed by silence up to.
+    padAudioToSec?: number
+    // A film shot's line: a line longer than that clip is sent with the clip repeated to its end.
+    repeatClipToLine?: boolean
     // An audio-to-video model (LTX 2.5 Fast): the server's stamp — the voice as the first reference
     // audio, and the length to send (the measured voice less the margin).
     audioToVideo?: boolean
@@ -1241,8 +1247,8 @@ const handleLipSync: HandlerFn = async function handleLipSync(job, ctx) {
   }
   const lipSyncOnTaskCreated = makeOnTaskCreated(ctx.jobId, lipSyncKind)
 
-  // A model priced by a length BUCKET (Kling AI Avatar, OmniHuman 1.5, the
-  // dubbing models — decided 2026-11-13): the run was held on the price
+  // A model priced by a length BUCKET (Kling AI Avatar, InfiniTalk, OmniHuman
+  // 1.5, the dubbing models — decided 2026-11-13): the run was held on the price
   // check's measurement of the caller's URL, so whatever lane runs it is sent
   // OUR copy of that audio, never the caller's URL — downloaded once here,
   // decoded by the price check's own decode, refused (failed and refunded,
@@ -1250,25 +1256,35 @@ const handleLipSync: HandlerFn = async function handleLipSync(job, ctx) {
   // encoded to MP3 from exactly the samples counted, cut under the model's
   // maximum when it plays past it (`prepareLipSyncAudio`, the per-second-rate
   // model's own path). A job carrying no held seconds was not priced from its
-  // audio here (queued before this rule, or a pipeline step that priced its own
-  // generated speech): it runs as it was priced. A per-second-rate model
-  // (OmniHuman 2.0) prepares its audio inside its provider, as before.
+  // audio here (queued before this rule): it runs as it was priced. A
+  // per-second-rate model (OmniHuman 2.0) prepares its audio inside its
+  // provider, as before.
   // On an install whose storage no outside provider can fetch (no publicly
   // reachable media host — the community edition's default, decided
   // 2026-11-13) our copy would be a link the provider cannot open, so every
   // lane runs as before: the caller's own link, and the KIE lane's own trim.
-  const bucketPricing = lipSyncAudioPricingOf(resolvedProvider)
+  // A film shot's clip is sent as it is there too, so on a model that ends its
+  // result with the clip, a longer line is heard only up to the clip's end.
+  const bucketPricing = lipSyncAudioPricingOf(resolvedProvider, resolution)
   let sendAudioUrl = audioUrl
+  let sendVideoUrl = videoUrl
   let audioPrepared = false
   if (bucketPricing?.kind === "bucket" && lipSyncBilledSeconds !== undefined && providersCanFetchOwnMedia()) {
-    const prepared = await prepareLipSyncAudio(audioUrl, bucketPricing, lipSyncModelLabel(resolvedProvider), lipSyncBilledSeconds)
+    const prepared = await prepareLipSyncAudio(audioUrl, bucketPricing, lipSyncModelLabel(resolvedProvider), lipSyncBilledSeconds, padAudioToSec)
     sendAudioUrl = prepared.url
     audioPrepared = true
+    // A film's line that outlasts its shot's clip (`padAudioToSec`, as the hold
+    // measured it): the clip is repeated to the end of what is sent, so no word
+    // is lost. The copy failing fails the run before any provider is asked, as
+    // the audio's own preparation does.
+    if (repeatClipToLine && videoUrl && padAudioToSec !== undefined && prepared.sentSec > padAudioToSec) {
+      sendVideoUrl = await repeatClipForLine(videoUrl, prepared.sentSec, lipSyncModelLabel(resolvedProvider))
+    }
   }
 
   if (onReplicate) {
     // Replicate path
-    const faceUrl = videoUrl || imageUrl
+    const faceUrl = sendVideoUrl || imageUrl
     if (!faceUrl) throw new Error("No face input (imageUrl or videoUrl) provided")
 
     const { videoUrl: outUrl, cost } = await replicateLipSync(
@@ -1363,7 +1379,7 @@ const handleLipSync: HandlerFn = async function handleLipSync(job, ctx) {
     // both. audioDurationSec drives per-second credit bucketing (reserved at the
     // route); here it only feeds the anomaly/display cost. activeSpeaker → fal
     // options.active_speaker_detection (auto-detect, v3) — see falLipSync.
-    const faceUrl = videoUrl || imageUrl
+    const faceUrl = sendVideoUrl || imageUrl
     if (!faceUrl) throw new Error("Lip-sync requires a video or image input")
     const out = await falLipSync(
       resolvedProvider,
@@ -1378,14 +1394,14 @@ const handleLipSync: HandlerFn = async function handleLipSync(job, ctx) {
   } else if (KIE_LIP_SYNC_MODELS[resolvedProvider]?.inputKind === "video") {
     // KIE video-to-video dubbing (volcengine) — video_url + audio_url + mode +
     // optional toggles, NO prompt. Reconciles via the standard "kie-lip-sync"
-    // kind (set above). audioDurationSec drives per-second credit bucketing
-    // (reserved at the route) and selects the longer poll budget for >30s runs.
-    if (!videoUrl) throw new Error("Volcengine lip sync requires a video input (videoUrl)")
+    // kind (set above). audioDurationSec selects the longer poll budget for
+    // >30s runs; the held seconds are what its provider cost is listed at.
+    if (!sendVideoUrl) throw new Error("Volcengine lip sync requires a video input (videoUrl)")
     const result = await lipSyncVideo(
-      videoUrl,
+      sendVideoUrl,
       sendAudioUrl,
       resolvedProvider,
-      { mode, separateVocal, openScenedet, alignAudio, alignAudioReverse, templStartSeconds, ...(audioPrepared ? { audioPrepared } : {}) },
+      { mode, separateVocal, openScenedet, alignAudio, alignAudioReverse, templStartSeconds, ...(lipSyncBilledSeconds !== undefined ? { billedSeconds: lipSyncBilledSeconds } : {}), ...(audioPrepared ? { audioPrepared } : {}) },
       audioDurationSec,
       { onTaskCreated: lipSyncOnTaskCreated },
     )
@@ -3620,8 +3636,15 @@ const handleVoicedVideo: HandlerFn = async function handleVoicedVideo(job, ctx) 
     // Bake the line during generation (VEO speaks + lip-syncs), then revoice it.
     // If ONLY the revoice fails, keep the baked clip (it spoke, just not in the
     // exact saved voice) rather than discarding a paid-for generation.
-    const spoken = resolved.map((r) => r.text).join(" ").trim()
-    const veoPrompt = spoken ? `${(d.prompt ?? "").trim()}\n\nSpoken dialogue: "${spoken}"`.trim() : (d.prompt ?? "")
+    const spoken = spokenLineDirective({ ...d, dialogueProvider: dialogueModel }, provider)
+    const veoPrompt = spoken
+      ? appendToVideoPrompt(d.prompt, "\n\n", spoken, {
+          provider,
+          negativePrompt: d.negativePrompt,
+          framesWithReferences: requestSendsFramesWithReferences({ provider, imageUrl: d.imageUrl, endFrameUrl, referenceImageUrls: d.referenceImageUrls }),
+          referenceImages: d.referenceImageUrls?.length ?? 0,
+        })
+      : (d.prompt ?? "")
     // With its sound on, as the route priced the run (`voicedRequestAsRun`).
     const { sound, generateAudio } = asRun
     result = await withProgressRamp(job, ctx.jobId, { start: 5, cap: 55 },

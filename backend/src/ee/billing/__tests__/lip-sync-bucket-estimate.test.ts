@@ -38,7 +38,7 @@ import { LIP_SYNC_DURATION_BUCKETS, getLipSyncMaxAudioSeconds } from "@nodaro/sh
 import { CreditsService, chargedCredits, estimateWorkflowCreditsDetailed, getChargedPriceTable, invalidateModelPricingCache } from "../credits.js"
 import { lipSyncAudioPricingOf, lipSyncHeldCreditId, lipSyncHeldSecondsOf } from "../../../lib/lip-sync-inputs.js"
 
-const BUCKETED = ["kling-avatar", "kling-avatar-pro", "omnihuman-1-5", "heygen-lipsync-precision", "lipsync-2-pro", "sync-lipsync-v3", "volcengine-lipsync"] as const
+const BUCKETED = ["kling-avatar", "kling-avatar-pro", "infinitalk", "omnihuman-1-5", "heygen-lipsync-precision", "lipsync-2-pro", "sync-lipsync-v3", "volcengine-lipsync"] as const
 
 /** The charged credits the run holds for audio that measures `sec` on `provider` (the route's and the workflow run's rule). */
 async function holdFor(provider: string, sec: number): Promise<number> {

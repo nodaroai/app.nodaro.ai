@@ -23,6 +23,7 @@
  */
 import { sourceImageSizeNeeded, type SourceImageSize } from "@nodaro/shared/model-catalog"
 import { fetchOwnMedia } from "./fetch-own-media.js"
+import { safeFetch, type SafeFetchInit } from "./safe-fetch.js"
 import { isOwnStoredFileUrl } from "./own-storage-url.js"
 import { IMAGE_HEADER_FIRST_READ_BYTES, IMAGE_HEADER_MAX_READ_BYTES, imageDimensionsOf } from "./image-dimensions.js"
 
@@ -78,11 +79,27 @@ async function sizeFromHeader(bytes: Buffer): Promise<SourceImageSize | undefine
   return imageDimensionsOf(bytes)
 }
 
-/** The request and the bounded read, on `signal`. Never throws. */
-async function readSize(url: string, signal: AbortSignal): Promise<SourceImageSize | undefined> {
+/** How a probe asks for the file's leading bytes. */
+type HeaderFetch = (url: string, init: SafeFetchInit) => Promise<Response>
+
+/**
+ * The size lookup's request: asked once, as written. A redirect is not
+ * followed (the answer must come from the address asked, a file of our own
+ * storage) and a missing file is not asked for again under another address.
+ */
+const fetchOnceNoRedirect: HeaderFetch = (url, init) => safeFetch(url, { ...init, followRedirects: false })
+
+/**
+ * The request and the bounded read, on `signal`. Never throws. `settled` is
+ * called when "no size" is the file's own answer (it is not there, or it is
+ * no picture whose header states a size): asking again would say the same.
+ * Any other "no size" is a read that did not finish (the storage failed, was
+ * busy, or the deadline passed), which a later ask may answer.
+ */
+async function readSize(url: string, signal: AbortSignal, fetchHeader: HeaderFetch = fetchOwnMedia, settled?: () => void): Promise<SourceImageSize | undefined> {
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
   try {
-    const res = await fetchOwnMedia(url, {
+    const res = await fetchHeader(url, {
       headers: { Range: `bytes=0-${SOURCE_SIZE_MAX_READ_BYTES - 1}` },
       timeoutMs: SOURCE_SIZE_DEADLINE_MS,
       signal,
@@ -90,6 +107,8 @@ async function readSize(url: string, signal: AbortSignal): Promise<SourceImageSi
     if (!res.ok || !res.body) {
       void res.body?.cancel().catch(() => {})
       console.warn(`[source-image-size] ${hostOf(url)} answered HTTP ${res.status}; "auto" keeps its usual ratio`)
+      // Busy or failing storage may answer later; any other refusal (not found, a redirect) is the file's answer.
+      if (res.status < 500 && res.status !== 408 && res.status !== 429) settled?.()
       return undefined
     }
     reader = res.body.getReader()
@@ -107,6 +126,7 @@ async function readSize(url: string, signal: AbortSignal): Promise<SourceImageSi
       if (size) return size
       if (done || total >= SOURCE_SIZE_MAX_READ_BYTES) {
         console.warn(`[source-image-size] no readable image header from ${hostOf(url)}; "auto" keeps its usual ratio`)
+        settled?.()
         return undefined
       }
       decodeAt = SOURCE_SIZE_MAX_READ_BYTES
@@ -154,6 +174,54 @@ export async function probeImageDisplaySize(url: string): Promise<SourceImageSiz
   } finally {
     clearTimeout(timer)
     // Settles the race's loser: an unfinished read is cancelled, never left running.
+    if (!deadline.signal.aborted) deadline.abort()
+  }
+}
+
+/**
+ * The displayed pixel size of a file of our own storage, for the size lookup
+ * route (`POST /v1/uploads/image-sizes`): the same header read and the same
+ * decode as {@link probeImageDisplaySize}, so the two cannot disagree on a
+ * file, with the bounds a route anyone signed in may call needs:
+ *
+ *  - only an address `isOwnStoredFileUrl` accepts, with no query and no
+ *    fragment (a stored file's address has neither, and a variant of one
+ *    address is then never read as another file); anything else answers
+ *    `undefined` with no request made;
+ *  - one request, redirects not followed, no second try for a missing file;
+ *  - at most `SOURCE_SIZE_MAX_READ_BYTES` read, within
+ *    `SOURCE_SIZE_DEADLINE_MS` and the caller's own `signal`;
+ *  - nothing remembered: a stored key can be written again (a job's result
+ *    file is keyed by its job), so every ask reads the file as it is served.
+ */
+export async function probeOwnStoredImageSize(url: string, signal?: AbortSignal): Promise<SourceImageSize | undefined> {
+  return (await probeOwnStoredImage(url, signal)).size
+}
+
+/**
+ * {@link probeOwnStoredImageSize}, and whether a missing size is settled.
+ * `settled: true` with no size: the address is refused, the file is not
+ * there, or it is no picture. `settled: false`: the read did not finish (the
+ * storage failed or was busy, or a deadline passed), so a later ask may
+ * answer.
+ */
+export async function probeOwnStoredImage(url: string, signal?: AbortSignal): Promise<{ readonly size?: SourceImageSize; readonly settled: boolean }> {
+  if (url.includes("?") || url.includes("#") || !isOwnStoredFileUrl(url)) return { settled: true }
+  if (signal?.aborted) return { settled: false }
+  const deadline = new AbortController()
+  const end = () => deadline.abort(new DOMException("stored image size: deadline passed", "TimeoutError"))
+  const timer = setTimeout(end, SOURCE_SIZE_DEADLINE_MS)
+  signal?.addEventListener("abort", end, { once: true })
+  const deadlinePassed = new Promise<undefined>((resolve) => {
+    deadline.signal.addEventListener("abort", () => resolve(undefined), { once: true })
+  })
+  let settled = false
+  try {
+    const size = await Promise.race([readSize(url, deadline.signal, fetchOnceNoRedirect, () => { settled = true }), deadlinePassed])
+    return size ? { size, settled: true } : { settled }
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener("abort", end)
     if (!deadline.signal.aborted) deadline.abort()
   }
 }

@@ -19,7 +19,7 @@ import { PLANNER_EFFORT, PLANNER_MODEL } from "@/ee/lib/freecut-ai/planner-promp
 import { LISTEN_PROVIDER } from "@/ee/lib/freecut-ai/run/listen"
 import { CREATIVE_EFFORT, CREATIVE_MODEL } from "@/ee/lib/freecut-ai/run/creative"
 import { BROLL_IMAGE_MODEL, brollShots } from "@/ee/lib/freecut-ai/run/broll"
-import { PICTURE_MAX_SECONDS, PICTURE_MODEL } from "@/ee/lib/freecut-ai/run/picture"
+import { PICTURE_CREDIT_ID, PICTURE_MAX_SECONDS } from "@/ee/lib/freecut-ai/run/picture"
 import { PACK_RATE_ID, packUnits } from "@/ee/lib/freecut-ai/run/pack"
 
 const MUSIC_CREDIT_ID = sunoCreditType(DEFAULT_SUNO_MODEL, "suno-generate")
@@ -42,7 +42,7 @@ export function useEditPrices(seconds: number | undefined): EditPrices & { reado
   const listen = num(useModelCreditCost(LISTEN_PROVIDER).data)
   const music = num(useModelCreditCost(MUSIC_CREDIT_ID).data)
   const image = num(useModelCreditCost(BROLL_IMAGE_MODEL).data)
-  const picture = num(useModelCreditCost(PICTURE_MODEL).data)
+  const picture = num(useModelCreditCost(PICTURE_CREDIT_ID).data)
   const trim = useUnitQuote(TRIM_ID, Math.ceil(PICTURE_MAX_SECONDS / TRIM_UNIT_SECONDS))
   const cameras = num(useModelCreditCost(CAMERA_SWITCH_ID).data)
   const length = seconds && seconds > 0 ? seconds : undefined

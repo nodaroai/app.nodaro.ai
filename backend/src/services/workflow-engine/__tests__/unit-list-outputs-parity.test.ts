@@ -341,7 +341,8 @@ describe("a unit's side outputs — the mode of an edge with no outputMode, the 
  * Upload Image nodes. Its URLs, in order, are compared.
  */
 function withoutSourceIds(inputs: ResolvedInputs): ResolvedInputs {
-  const { imageUrlsWithSourceIds, ...rest } = inputs
+  // `wiredPictures` names the wire and the node of each picture: two wires where one Bundle was.
+  const { imageUrlsWithSourceIds, wiredPictures: _wired, ...rest } = inputs
   return imageUrlsWithSourceIds ? { ...rest, imageUrlsWithSourceIds: imageUrlsWithSourceIds.map(({ url }) => ({ url })) as typeof imageUrlsWithSourceIds } : rest
 }
 
@@ -384,7 +385,7 @@ describe("a unit's side outputs — a Bundle into a target with its own Bundle b
       it(`${c.name} (${lane})`, () => {
         const target: SimpleNode = { id: "t", type: c.target, data: { label: "Target", ...c.targetData } }
         const edge: SimpleEdge = { id: "e", source: "src", target: "t", sourceHandle: c.pip, targetHandle: c.targetHandle, data: { outputMode: c.mode } }
-        expect(resolveNodeInputs(target, [edge], states, [src, target])).toEqual(c.inputs)
+        expect(withoutSourceIds(resolveNodeInputs(target, [edge], states, [src, target]))).toEqual(c.inputs)
       })
     }
   }

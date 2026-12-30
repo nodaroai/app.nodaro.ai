@@ -15,7 +15,8 @@
  * migrations — at the hosted deployment's settings in
  * `docs-price-settings.json`. That file also carries a `charged` snapshot for
  * the ids this repo cannot price as the deployment does (one priced only by
- * a private plugin, or one whose row an admin repriced at runtime);
+ * a private plugin, one whose row an admin repriced at runtime, or one of a
+ * video model the deployment serves at prices of its own, `charged_models`);
  * `npm run docs:prices -- --live <url> --write` refreshes it from a running
  * deployment. One rule, one settings file, for every surface: the docs test
  * (`__tests__/docs-charged-prices.test.ts`), `gen:skills` and the MCP hints
@@ -36,9 +37,19 @@ export interface DocsPriceSettings {
   cost_markup_percent: number
   service_margin_percent: Record<string, number>
   /**
+   * The video models whose pages state the deployment's own prices, because it
+   * can serve them on a route that prices each run itself
+   * (docs/features/video-route.md): every length and size, and a run with a
+   * reference clip as one price, never a row multiplied. The refresh records
+   * these models' prices in `charged`; it names, and leaves out, the ones of
+   * every other such model, whose pages multiply the repository's rows. Adding
+   * a model here goes with rewriting its pages' multiplied figures.
+   */
+  charged_models: string[]
+  /**
    * The charged price of an id this repo cannot price as the deployment does —
-   * one priced only by a private plugin, or whose deployed row or settings
-   * differ from STATIC_CREDIT_COSTS. A figure, never a rule: it cannot be
+   * one priced only by a private plugin, or whose deployed row, settings or
+   * route differ from STATIC_CREDIT_COSTS. A figure, never a rule: it cannot be
    * scaled by units. `docs:prices -- --live <url> --write` refreshes it from
    * the deployment, and the docs test fails an entry the repo would price
    * the same without it.
@@ -53,6 +64,7 @@ export function loadDocsPriceSettings(file = DOCS_PRICE_SETTINGS_FILE): DocsPric
   return {
     cost_markup_percent: raw.cost_markup_percent,
     service_margin_percent: raw.service_margin_percent ?? {},
+    charged_models: raw.charged_models ?? [],
     charged: raw.charged ?? {},
   }
 }
@@ -69,6 +81,18 @@ export interface ChargePart {
   literal?: number
   units: number
 }
+
+/**
+ * Written before an id: its price on the default provider, by the repository's
+ * rule, whatever the snapshot holds (`default-provider:seedance-2:8s:720p-ref`).
+ * For a step that always runs there (a film's shots), on a model whose other
+ * pages state the deployment's own prices (`charged_models`). It is a row, so
+ * it can be scaled and added to.
+ */
+export const DEFAULT_PROVIDER_PRICE = "default-provider:"
+
+/** The price table's id of an id as a page writes it. */
+const rowIdOf = (id: string): string => (id.startsWith(DEFAULT_PROVIDER_PRICE) ? id.slice(DEFAULT_PROVIDER_PRICE.length) : id)
 
 /** The price of one charge, or undefined when one of its ids is priced nowhere. */
 export type ChargeOf = (parts: ChargePart[]) => number | undefined
@@ -96,26 +120,26 @@ export function docsPricing(
         if (parts.length !== 1 || parts[0]!.units !== 1) throw new Error(`"${snap}" is priced from the charged snapshot, which cannot be scaled or added to`)
         return charged[snap]
       }
-      if (parts.length === 1) return chargedCreditsOf(table, at, parts[0]!.units)
+      if (parts.length === 1) return chargedCreditsOf(table, rowIdOf(at), parts[0]!.units)
       let base = 0
       for (const p of parts) {
         if (p.literal !== undefined) {
           base += p.literal
           continue
         }
-        const row = table.base(p.id!)
+        const row = table.base(rowIdOf(p.id!))
         if (row === undefined) return undefined
         // Each id part is its row × units rounded up, as chargedCredits rounds one.
         base += Math.ceil(row * p.units - 1e-9)
       }
       // The parts' total rounded up, charged once.
-      return table.charge(at, Math.ceil(base - 1e-9))
+      return table.charge(rowIdOf(at), Math.ceil(base - 1e-9))
     },
     rateOf: (id) => {
       if (charged[id] !== undefined) throw new Error(`"${id}" is priced from the charged snapshot, which states no exact rate`)
-      const row = table.base(id)
+      const row = table.base(rowIdOf(id))
       // One unit's exact share of a whole-run charge: the row × 100, charged (a whole number), ÷ 100.
-      return row === undefined ? undefined : table.charge(id, row * 100) / 100
+      return row === undefined ? undefined : table.charge(rowIdOf(id), row * 100) / 100
     },
   }
 }

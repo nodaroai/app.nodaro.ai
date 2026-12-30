@@ -25,7 +25,10 @@
  *     Overlay's per-platform renders, Generate Video Pro's fee + segments). A
  *     part is a `<price id>[@<units>]` (its row × units, rounded up) or a
  *     literal amount of the price table's credits; the total is rounded up and
- *     priced at the first id.
+ *     priced at the first id;
+ *   - `default-provider:<price id>` is that id's price on the default provider,
+ *     for a step that always runs there (a film's shots) on a model whose other
+ *     pages state the deployment's own prices (`charged_models`).
  * `credits-rate: <price id>[@<units>]` states exactly (it may be a decimal)
  * what one unit — or that many units — adds to a charge before its total is
  * rounded up: a per-unit rate, or an add-on folded into another price.
@@ -55,9 +58,11 @@
 import { readFileSync, readdirSync } from "node:fs"
 import { join, relative } from "node:path"
 import { fileURLToPath } from "node:url"
+import { routedPriceHeadOf } from "@nodaro/render-rules"
 import { CREDIT_BASE_USD } from "@nodaro/shared/models"
 import { usdToCredits } from "@nodaro/shared/credits"
 import {
+  DEFAULT_PROVIDER_PRICE,
   docsLlmPricing,
   type ChargeOf,
   type ChargePart,
@@ -73,6 +78,7 @@ import { PRICE_ANNOTATION as ANNOTATION, annotationCommentOf as commentOf, figur
 
 // The pricing half lives with the billing module, because the MCP tool hints read it at runtime too.
 export {
+  DEFAULT_PROVIDER_PRICE,
   DOCS_PRICE_SETTINGS_FILE,
   docsPricing,
   loadDocsPriceSettings,
@@ -314,6 +320,15 @@ export function annotationIds(annotation: Annotation): string[] {
   return annotation.charges.flatMap((c) => c.parts.flatMap((p) => (p.id ? [p.id] : [])))
 }
 
+/**
+ * Whether an annotation states a price on the default provider. A deployment's
+ * price endpoints list what it charges on the route it chose, so no live price
+ * answers for one: it is checked in-repo only.
+ */
+export function statesDefaultProviderPrice(annotation: Annotation): boolean {
+  return annotationIds(annotation).some((id) => id.startsWith(DEFAULT_PROVIDER_PRICE))
+}
+
 function formatFigure(value: number, was: string): string {
   const exact = Math.round(value * 1e6) / 1e6
   // The page's own style: a figure written with a thousands separator keeps one.
@@ -342,6 +357,62 @@ export function rewriteDocFigures(text: string, valueOf: (annotation: Annotation
       return out
     })
     .join("\n")
+}
+
+/** What a refresh of the `charged` snapshot records, and what it leaves out. */
+export interface ChargedSnapshot {
+  /** The snapshot, sorted by id: the deployment's price of each. */
+  charged: Record<string, number>
+  /** The ids left out, by video model: the deployment prices them itself, and the model's pages multiply the repository's rows. */
+  leftOut: Record<string, string[]>
+}
+
+/**
+ * The `charged` snapshot of a deployment that charges `live`: every id it
+ * charges differently from the in-repo rule, and an id the repo cannot price
+ * while a page quotes it. An id of a video model a deployment can serve at
+ * prices of its own is recorded only when the settings list the model
+ * (`charged_models`): the pages of every other one multiply its rows, which a
+ * snapshot figure cannot be, so those ids are left out and named.
+ */
+export function chargedSnapshot(input: {
+  ids: readonly string[]
+  live: Readonly<Record<string, number>>
+  inRepo: (id: string) => number | undefined
+  quoted: ReadonlySet<string>
+  models: readonly string[]
+}): ChargedSnapshot {
+  const charged: [string, number][] = []
+  const leftOut: Record<string, string[]> = {}
+  for (const id of input.ids) {
+    const deployed = input.live[id]
+    if (deployed === undefined) continue
+    const inRepo = input.inRepo(id)
+    if (inRepo === undefined ? !input.quoted.has(id) : deployed === inRepo) continue
+    const model = routedPriceHeadOf(id)?.model
+    if (model !== undefined && !input.models.includes(model)) (leftOut[model] ??= []).push(id)
+    else charged.push([id, deployed])
+  }
+  return { charged: Object.fromEntries(charged.sort(([a], [b]) => a.localeCompare(b))), leftOut }
+}
+
+/**
+ * The figures a refresh leaves wrong: a page states the repository's price of
+ * an id left out, and the deployment charges another (`live`). A figure that
+ * multiplies a row, or adds an amount to it, has no live price to be held to.
+ */
+export function figuresLeftWrong(
+  figures: readonly DocFigure[],
+  { leftOut }: Pick<ChargedSnapshot, "leftOut">,
+  live: Readonly<Record<string, number>>,
+): Array<{ figure: DocFigure; live: number }> {
+  const ids = new Set(Object.values(leftOut).flat())
+  const liveOf: ChargeOf = ([part, ...more]) => (part?.id !== undefined && part.units === 1 && more.length === 0 ? live[part.id] : undefined)
+  return figures.flatMap((figure) => {
+    if (!annotationIds(figure.annotation).some((id) => ids.has(id))) return []
+    const charged = priceOf(figure.annotation, liveOf, () => undefined)
+    return charged === undefined || charged === figure.figure ? [] : [{ figure, live: charged }]
+  })
 }
 
 /**

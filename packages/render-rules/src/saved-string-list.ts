@@ -17,6 +17,19 @@ export const savedListRows = (value: unknown): string[][] =>
     ? value.filter((row): row is unknown[] => Array.isArray(row)).map((row) => row.map((cell) => (typeof cell === "string" ? cell : "")))
     : []
 
+/**
+ * The rows a run reads in a List of one column that it was given items for: an
+ * app's page and a caller of the app send what was entered as `items`, a text
+ * per row, beside the table the List was saved with (`columns`, `rows`). What
+ * was entered stands in for the saved rows, however many there are of either,
+ * and the reader leaves `items` out, so that nothing after it finds two lists.
+ * Undefined where there is nothing to replace: a List from before columns, or
+ * no `items` sent as a list. The server's run and the price on the app's page
+ * both ask here.
+ */
+export const enteredListRows = ({ columns, items }: Readonly<Record<string, unknown>>): string[][] | undefined =>
+  Array.isArray(columns) && Array.isArray(items) ? items.map((item: unknown) => [typeof item === "string" ? item : String(item ?? "")]) : undefined
+
 /** The text in this column of the first of those rows: what a List hands on as one value. "" when it holds none. */
 export const firstListCell = (value: unknown, column = 0): string => {
   const cell = Array.isArray(value) ? value.find((row): row is unknown[] => Array.isArray(row))?.[column] : undefined

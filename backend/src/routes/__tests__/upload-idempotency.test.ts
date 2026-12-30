@@ -6,6 +6,7 @@
  * answered; an in-memory `assets` table whose primary key refuses a second row
  * (23505), as Postgres does; an in-memory Redis, or one that never answers.
  */
+import sharp from "sharp"
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from "vitest"
 import Fastify, { type FastifyInstance } from "fastify"
 import { connect, type AddressInfo } from "node:net"
@@ -360,6 +361,18 @@ describe("the key, the id and the size rule", () => {
       sent: { sizeBytes: 1000, sha256: "s", requestBytes: 1200 },
     })
     expect(declaredLengthFits(1200, (keyedUploadOf(row) as { sent: { sizeBytes: number } }).sent)).toBe("fits")
+    // The row's record of its stored picture is answered beside the metadata, as the first answer had it,
+    // and only while it is whole and names the row's own file.
+    const measured = { url: "https://m/x.jpg", width: 3840, height: 2160 }
+    const withRecord = keyedUploadOf({ ...row, metadata: { ...row.metadata, storedImage: measured } }) as unknown as { data: Record<string, unknown> }
+    expect(withRecord.data.storedImage).toEqual(measured)
+    expect(withRecord.data.metadata).toEqual({ width: 4, height: 3 })
+    expect(Object.keys(withRecord.data).at(-1)).toBe("storedImage")
+    for (const storedImage of [{ ...measured, url: "https://m/other.jpg" }, { url: "https://m/x.jpg", width: 3840 }, "3840x2160"]) {
+      const answered = keyedUploadOf({ ...row, metadata: { ...row.metadata, storedImage } }) as unknown as { data: Record<string, unknown> }
+      expect("storedImage" in answered.data, JSON.stringify(storedImage)).toBe(false)
+      expect(answered.data.metadata).toEqual({ width: 4, height: 3 })
+    }
     // No metadata of the file's own (it could not be read): null, as the first answer had it.
     expect((keyedUploadOf({ ...row, metadata: { thumbnail_url: null, original_filename: "p", sent_size_bytes: 1, sent_sha256: "s" } }) as { data: { metadata: unknown } }).data.metadata).toBeNull()
     // A gone row keeps what says POST /v1/upload wrote it (the digest it was sent); a lane row has none.
@@ -382,6 +395,48 @@ describe("POST /v1/upload without the header is unchanged", () => {
     expect(Object.keys(row.metadata as object).sort()).toEqual(["format", "height", "original_filename", "thumbnail_url", "width"])
     expect(redis.calls).toEqual([])
     expect(charges()).toBe(1)
+  })
+})
+
+// A picture whose bytes can be read: the upload records the stored file's own size with its address
+// (`storedImage`), and every later answer for that upload carries the same record.
+describe("POST /v1/upload of a picture whose size can be read", () => {
+  const picture = () => sharp({ create: { width: 300, height: 200, channels: 3, background: { r: 30, g: 90, b: 200 } } }).png().toBuffer().then((bytes) => Buffer.from(bytes))
+
+  it("answers storedImage after the other fields and keeps it on the record; a file that cannot be read has neither", async () => {
+    const res = await upload(undefined, await picture())
+    expect(res.statusCode).toBe(200)
+    const data = res.json().data
+    expect(Object.keys(data)).toEqual(["url", "thumbnailUrl", "assetId", "category", "filename", "mimeType", "sizeBytes", "metadata", "r2Key", "storedImage"])
+    // The stored file's size, not the size the thumbnail step reports (64 x 48 here).
+    expect(data.storedImage).toEqual({ url: data.url, width: 300, height: 200 })
+    const row = h.state.rows.get(data.assetId)!
+    expect(Object.keys(row.metadata as object).sort()).toEqual(["format", "height", "original_filename", "storedImage", "thumbnail_url", "width"])
+    expect((row.metadata as Record<string, unknown>).storedImage).toEqual(data.storedImage)
+  })
+
+  it("a retry with the same key, and a lookup by the key, answer the first answer's storedImage", async () => {
+    const file = await picture()
+    const first = await upload(KEY, file)
+    expect(first.statusCode).toBe(200)
+    expect(first.json().data.storedImage).toEqual({ url: first.json().data.url, width: 300, height: 200 })
+    const putsBefore = h.state.puts.length
+    const again = await upload(KEY, file)
+    expect(again.statusCode).toBe(200)
+    expect(again.headers["idempotent-replayed"]).toBe("true")
+    expect(again.json()).toEqual(first.json())
+    expect(Object.keys(again.json().data)).toEqual(Object.keys(first.json().data))
+    expect(h.state.puts.length).toBe(putsBefore)
+    const asked = await app.inject({ method: "GET", url: `/v1/uploads/by-key/${KEY}` })
+    expect(asked.json()).toEqual(first.json())
+  })
+
+  it("a retry of a file that could not be read leaves storedImage out, as its first answer did", async () => {
+    const first = await upload(KEY)
+    const again = await upload(KEY)
+    expect("storedImage" in first.json().data).toBe(false)
+    expect(again.json()).toEqual(first.json())
+    expect("storedImage" in again.json().data).toBe(false)
   })
 })
 

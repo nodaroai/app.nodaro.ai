@@ -698,7 +698,7 @@ const QUEUE_ADDS_OUTSIDE_A_HELPER: Readonly<Record<string, { readonly adds: numb
       "undone by its creator: createPipeline fails it from `queued` and refunds it at once (queue-failure.ts " +
       "`settleUnqueuedPipeline`), seed-pipeline deletes it and branch-pipeline fails it, both refunding it (no other module " +
       "queues a first drive: PIPELINE_FIRST_DRIVE_CREATORS). A refused " +
-      "RE-DRIVE leaves the request's effect in place and is re-driven by the reconcile cron (ee/pipelines/reconcile-cron.ts, " +
+      "RE-DRIVE leaves the request's effect in place and is re-driven by the reconcile cron of the install whose queue refused it (ee/pipelines/reconcile-cron.ts, " +
       "where PIPELINE_RECONCILE_CRON_ENABLED=true): a `running` / `stopping` pipeline with no live drive, and a paused " +
       "one whose redrive latch says a drive is owed. The redrive latch alone recovers only a drive deduped while another " +
       "is active.",

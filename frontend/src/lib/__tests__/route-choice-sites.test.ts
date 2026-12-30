@@ -18,7 +18,7 @@
  *
  * What a control may hide follows the host's own decision of what a run is
  * judged on (\`routeChoiceJudgedSettings\`, read through
- * \`nodeSettingHiddenChoices\`): every control names its node type, so a lane
+ * \`menuHiddenChoices\`): every control names its node type, so a lane
  * judged by its mode alone never hides a value.
  *
  * A new site that drew one of these without the read would offer a choice the
@@ -27,6 +27,7 @@
 import { describe, expect, it } from "vitest"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { menuHiddenChoices } from "@nodaro/render-rules"
 
 const SRC = join(__dirname, "..", "..")
 const source = (rel: string) => readFileSync(join(SRC, rel), "utf8")
@@ -93,7 +94,11 @@ describe("every editor site that offers a routable video model's choices reads t
   })
 
   it("every control reads the host's decision of what its node is judged on, and names its node type", () => {
-    expect(source("lib/route-choice-options.ts")).toContain("nodeSettingHiddenChoices(")
+    expect(source("lib/route-choice-options.ts")).toContain("menuHiddenChoices(")
+    const hidden = { duration: ["5"] }
+    const forLane = (nodeType: string, data = {}) => menuHiddenChoices(nodeType, { provider: "seedance-2-5", ...data }, "duration", () => hidden)
+    expect(forLane("generate-video")).toEqual(hidden)
+    expect([forLane("video-to-video"), forLane("generate-video-pro"), forLane("generate-video", { referenceTaskType: "edit" })]).toEqual([null, null, null])
     const text = source("components/editor/config-panels/video-configs.tsx")
     const calls = [...text.matchAll(/(routeChoiceRowLock|routeSoundSwitch)\(([^\n]*)/g)].map((m) => m[2]!)
     expect(calls.length).toBeGreaterThanOrEqual(10)

@@ -2,6 +2,7 @@ import { promises as fs } from "node:fs"
 import { join } from "node:path"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { TransitionType } from "@nodaro/shared/pipeline"
+import { resolveAudioCrossfadeCurve } from "@nodaro/shared/edl"
 import {
   createWorkDir,
   cleanupWorkDir,
@@ -11,7 +12,7 @@ import {
   runFfmpeg,
   normalizeVideoForCombine,
 } from "../../../providers/video/ffmpeg-utils.js"
-import { pickTargetResolution } from "../../../providers/video/combine-videos.js"
+import { addSilentAudioTrack, buildAnchoredCrossfadeAudioFilter, pickTargetResolution } from "../../../providers/video/combine-videos.js"
 import { uploadFileToR2 } from "../../../lib/storage.js"
 import { insertInternalJob } from "../../../lib/insert-job.js"
 import { markJobCompletedDetailed, type MarkJobCompletedOutcome } from "../../../workers/shared.js"
@@ -91,6 +92,9 @@ export interface FinalMergeSceneInput {
   sceneEntityId: string
   compositeUrl: string
   shots: ReadonlyArray<FinalMergeShotInput>
+  /** A clip of the scene says its line (`sceneSpeaksALine`). One such scene is
+   *  enough for the film to keep its scenes' own sound however they are joined. */
+  speaksLine?: boolean
 }
 
 export interface PipelineFinalMergeArgs {
@@ -388,6 +392,7 @@ async function mergeScenesWithMusic(args: MergeArgs): Promise<number> {
   const concatPath = await chainCombineWithTransitions({
     workDir,
     clipPaths: trimmedPaths,
+    keepSceneSound: scenes.some((s) => s.speaksLine === true),
     transitions: scenes.slice(0, -1).map((s) => {
       const lastShot = s.shots[s.shots.length - 1]
       return {
@@ -436,9 +441,10 @@ async function mergeScenesWithMusic(args: MergeArgs): Promise<number> {
 
   const hasMusic = !!musicAssetUrl
   const hasNarration = !!narrationAssetUrl
-  // Scene dialogue rides on the concat's audio stream (0:a) — preserved on the
-  // hard-cut concat path (the xfade/transition path still drops it; see
-  // chainCombineWithTransitions). Probe so silent films don't break the mix.
+  // Scene dialogue rides on the concat's audio stream (0:a): in a film with a
+  // spoken line whichever way the scenes were joined, in any other one only
+  // through cuts (chainCombineWithTransitions). Probe so silent films don't
+  // break the mix.
   const dialoguePresent = await hasAudioStream(concatPath)
   // Role-aware: the music score ducks under any PRIMARY speech track —
   // narration VO and/or scene dialogue — so it never drowns the voices.
@@ -552,6 +558,8 @@ interface ChainArgs {
   clipPaths: ReadonlyArray<string>
   /** One transition per ADJACENT scene pair (length === clipPaths.length - 1). */
   transitions: ReadonlyArray<ChainTransition>
+  /** The film has a spoken line: what is heard in its scenes is kept on every path. */
+  keepSceneSound: boolean
 }
 
 /**
@@ -565,8 +573,17 @@ interface ChainArgs {
  *   overlap   → xfade transition=fade with a longer duration (default
  *               1.0s vs 0.5s for dissolve). This is the J-cut variant; the
  *               Editor LLM picks it deliberately. We don't have a separate
- *               audio J-cut path in v1 — the music overlay already covers
- *               most cases.
+ *               audio J-cut path in v1: the sound blends with the picture.
+ *
+ * In a film with a spoken line (`keepSceneSound`) the scenes' own sound is kept
+ * on every path. When some scenes have sound and some have none, those without
+ * get a silent track first: the concat demuxer takes its streams from the first
+ * file, so a soundless one there would leave the whole film without sound, and
+ * a crossfade needs a sound to fade on both sides.
+ *
+ * Any other film is joined as it always was: its picture alone through a soft
+ * transition, the first file's streams through cuts. With the sound of its
+ * scenes in the mix, its music would play far lower than such films have it.
  *
  * Mixed-transition chains (some hard_cut + some dissolve) are handled by
  * walking adjacent pairs: hard_cut pairs are concat-streamed; dissolve/
@@ -576,12 +593,25 @@ interface ChainArgs {
  * Returns the path to the concatenated file.
  */
 async function chainCombineWithTransitions(args: ChainArgs): Promise<string> {
-  const { workDir, clipPaths, transitions } = args
+  const { workDir, transitions } = args
   const outPath = join(workDir, "chained.mp4")
 
-  if (clipPaths.length === 1) {
-    return clipPaths[0]!
+  if (args.clipPaths.length === 1) {
+    return args.clipPaths[0]!
   }
+
+  const heard = args.keepSceneSound
+    ? await settledOrThrow(
+        args.clipPaths.map((p) => () => hasAudioStream(p)),
+        FFPROBE_CONCURRENCY,
+      )
+    : []
+  const anySound = heard.some(Boolean)
+  const clipPaths = anySound
+    ? await Promise.all(
+        args.clipPaths.map((p, i) => (heard[i] ? p : addSilentAudioTrack(p, join(workDir, `silenced_${i}.mp4`)))),
+      )
+    : args.clipPaths
 
   // Fast path: every transition is hard_cut / match_cut → concat demuxer.
   const allHardOrMatch = transitions.every(
@@ -608,6 +638,8 @@ async function chainCombineWithTransitions(args: ChainArgs): Promise<string> {
   const durations = await Promise.all(clipPaths.map(getVideoDuration))
 
   const filterParts: string[] = []
+  /** The seconds each pair of scenes shares, in the picture and in the sound. */
+  const overlaps: number[] = []
   let running = durations[0]!
   let videoLabel = "[0:v]"
   for (let i = 1; i < clipPaths.length; i++) {
@@ -631,21 +663,25 @@ async function chainCombineWithTransitions(args: ChainArgs): Promise<string> {
     videoLabel = outLabel
     // xfade output runs from start of inputA to end of inputB, with the
     // overlap region taking `safeDur` seconds. Running = offset + durations[i].
+    overlaps.push(Math.min(safeDur, running))
     running = offset + durations[i]!
   }
 
   const inputs: string[] = []
   for (const p of clipPaths) inputs.push("-i", p)
 
+  // Each scene is heard from the moment its picture starts, fading in and out
+  // over the seconds it shares with its neighbours.
+  const sound = anySound
+    ? buildAnchoredCrossfadeAudioFilter(durations, overlaps, overlaps, resolveAudioCrossfadeCurve("linear"))
+    : undefined
+
   await runFfmpeg([
     "-y",
     ...inputs,
-    "-filter_complex", filterParts.join(";"),
+    "-filter_complex", [...filterParts, ...(sound ? [sound.filter] : [])].join(";"),
     "-map", "[vout]",
-    // Audio: drop scene audio (music overlay replaces it). Stage 7
-    // per-scene combine kept dialogue audio in the composite, but the
-    // final merge replaces audio entirely with the music track.
-    "-an",
+    ...(sound ? ["-map", sound.outputLabel, "-c:a", "aac"] : ["-an"]),
     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "fast",
     outPath,
   ])

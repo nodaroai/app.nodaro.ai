@@ -2034,7 +2034,7 @@ describe("ImageToVideoConfig / GenerateVideoConfig — the Kling 3 Omni sound bo
     for (const [node, panel] of panels) {
       const { container, unmount } = render(panel())
       expect(container.querySelector<HTMLInputElement>('input[id$="kling3OmniAudio"]')!.checked, node.type).toBe(on)
-      expect(getModelIdentifier(node), node.type).toBe(`kling-3-omni:5s:720p${on ? ":audio" : ""}`)
+      expect(getModelIdentifier(node, [], [node]), node.type).toBe(`kling-3-omni:5s:720p${on ? ":audio" : ""}`)
       unmount()
     }
   })

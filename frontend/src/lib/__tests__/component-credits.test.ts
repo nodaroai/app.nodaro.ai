@@ -8,24 +8,31 @@ import type { ComponentHandle, ExposedSetting } from "@nodaro/shared/apps"
 import { calculateMonetizationMarkup } from "@nodaro/shared/credits"
 import { executeComponent } from "@/components/editor/workflow-editor/component-executor"
 import { estimateNodeCredits } from "@/components/editor/workflow-editor/types"
-import { componentEstimateQuery, componentPriceQueries, creditsWithoutPictures, emptyPictureInputs, getCachedComponentCredits } from "@/lib/component-credits"
+import { componentEstimateQuery, componentPriceQueries, componentRunCredits, emptyPictureInputs, getCachedComponentCredits } from "@/lib/component-credits"
 import { queryClient } from "@/lib/query-client"
-import { nodeOf } from "@/test-utils/typed-mocks"
+import { RUN_WAITS_FOR_INPUT } from "@/lib/run-engine"
+import { withNodeData } from "@/lib/workflow-node"
+import { nodeOf, workflowEdge } from "@/test-utils/typed-mocks"
 import { executionContext } from "@/test-utils/typed-mocks-workflow-editor"
-import type { ComponentNodeData } from "@/types/nodes"
+import type { ComponentNodeData, WorkflowEdge, WorkflowNode } from "@/types/nodes"
 
 const input = (id: string, type: ComponentHandle["type"], fieldKey = "url"): ComponentHandle => ({ id, name: id, type, required: true, fieldKey })
 const setting = (nodeId: string, field: string, type: ExposedSetting["type"]): ExposedSetting => ({ nodeId, field, type, label: field, defaultValue: null }) as ExposedSetting
 
-/** A component that asks for a picture (a port), a photo (an exposed Upload Image) and some words. */
+/** A component that asks for a picture (a port) and a photo (an exposed Upload Image). */
 const component = (more: Partial<ComponentNodeData> = {}): ComponentNodeData => ({
   label: "Animate", appSlug: "animate", appVersionId: "v1", pinnedVersion: 3, creatorName: "Maya", creatorId: "u", executionStatus: "idle",
   estimatedCredits: 66,
   exposedSettings: {},
-  componentMetadata: { inputs: [input("in::a", "image"), input("photo", "image"), input("in::b", "text", "text")], outputs: [], exposedSettings: [setting("gv", "duration", "select"), setting("gv", "prompt", "text")] },
+  componentMetadata: { inputs: [input("in::a", "image"), input("photo", "image")], outputs: [], exposedSettings: [setting("gv", "duration", "select"), setting("gv", "prompt", "text")] },
   ...more,
 })
-const wire = (targetHandle: string, target = "c") => ({ target, targetHandle })
+/** One that asks for words too, on another port. */
+const withWords = (more: Partial<ComponentNodeData> = {}): ComponentNodeData => {
+  const { componentMetadata, ...rest } = component()
+  return { ...rest, componentMetadata: { ...componentMetadata, inputs: [...componentMetadata.inputs, input("in::b", "text", "b")] }, ...more }
+}
+const wire = (targetHandle: string, target = "c", source = "photo") => workflowEdge(source, target, { targetHandle })
 const BOTH = [wire("in_in::a"), wire("in_photo")]
 
 beforeEach(() => {
@@ -50,6 +57,7 @@ describe("emptyPictureInputs: the pictures its component asks for that the node 
     expect(emptyPictureInputs("c", component(), BOTH.map((e) => ({ ...e, target: "other" })))).toEqual(["in::a", "photo"])
     const words = component({ componentMetadata: { inputs: [input("in::b", "text", "text"), input("clip", "video")], outputs: [], exposedSettings: [] } })
     expect(emptyPictureInputs("c", words, [])).toEqual([])
+    expect(emptyPictureInputs("c", withWords(), BOTH)).toEqual([])
   })
 
   it("a node with no component behind it yet asks for nothing", () => {
@@ -66,13 +74,13 @@ describe("componentEstimateQuery: the price asked for", () => {
   }
 
   it("is the component's with everything set on the node, its texts too (a voice is priced by the length of its text), and without the pictures it leaves empty", async () => {
-    const exposedSettings = { "gv:duration": 10, "gv:prompt": "in the snow", "in::b:text": "a fox" }
-    await ask(component({ exposedSettings }), ["photo"])
+    const exposedSettings = { "gv:duration": 10, "gv:prompt": "in the snow", "in::b:b": "a fox" }
+    await ask(withWords({ exposedSettings }), ["photo"])
     expect(estimate.mock.calls.map(([request]) => request)).toEqual([{ appSlug: "animate", pinnedVersion: 3, exposedSettings, emptyInputs: ["photo"] }])
   })
 
   it("an input typed into and cleared again is left out, as the run leaves it out; a setting cleared is sent", async () => {
-    await ask(component({ exposedSettings: { "gv:prompt": "", "in::b:text": "", "photo:url": "" } }), ["photo"])
+    await ask(withWords({ exposedSettings: { "gv:prompt": "", "in::b:b": "", "photo:url": "" } }), ["photo"])
     expect(estimate.mock.calls[0]![0]).toMatchObject({ exposedSettings: { "gv:prompt": "" } })
     expect(Object.keys(estimate.mock.calls[0]![0].exposedSettings)).toEqual(["gv:prompt"])
   })
@@ -121,7 +129,7 @@ describe("componentEstimateQuery: the price asked for", () => {
 })
 
 describe("componentPriceQueries: what a run's components are asked for", () => {
-  const keys = (nodes: Parameters<typeof componentPriceQueries>[0], edges: Parameters<typeof componentPriceQueries>[1] = []) => componentPriceQueries(nodes, edges).map((q) => q.queryKey)
+  const keys = (nodes: WorkflowNode[], edges: WorkflowEdge[] = []) => componentPriceQueries(nodes, nodes, edges).map((q) => q.queryKey)
 
   it("one question for each component left without a picture, asked once when two nodes ask the same", () => {
     const data = component()
@@ -201,7 +209,7 @@ describe("the credits a run of the node is checked against", () => {
   })
 
   it("never below the stored price, which holds its creator's fee", () => {
-    expect(creditsWithoutPictures(component({ estimatedCredits: 200 }), { estimatedCredits: 66, estimatedCreditsWithoutPictures: 143 })).toBe(200)
+    expect(componentRunCredits(component({ estimatedCredits: 200 }), { estimatedCredits: 66, estimatedCreditsWithoutPictures: 143 })).toBe(200)
   })
 
   it("the run's own estimate of the node reads the same figure", () => {
@@ -212,5 +220,103 @@ describe("the credits a run of the node is checked against", () => {
     expect(priced([])).toBe(143)
     expect(priced(BOTH)).toBe(66)
     expect(priced()).toBe(66)
+  })
+})
+
+describe("a component that asks for words", () => {
+  const text = (words: string | undefined, id = "text"): WorkflowNode => nodeOf(id, "text-prompt", { label: "Text", text: words })
+  const writer = nodeOf("writer", "llm-chat", { label: "Writer" })
+  const waiting = text("a sample", "writer")
+  const given = (source: string, more: WorkflowEdge[] = []) => [...BOTH, ...more, wire("in_in::b", "c", source)]
+  /** What the server is asked for the node with these wires, and the figure the node shows once it is answered. */
+  const asked = (nodes: WorkflowNode[], edges: WorkflowEdge[], data = withWords()) => {
+    const queries = componentPriceQueries([nodeOf("c", "component", data)], [...nodes, nodeOf("c", "component", data)], edges)
+    expect(queries).toHaveLength(1)
+    return queries[0]!
+  }
+  const questionOf = (settings: Record<string, unknown>, empty: string[]) => componentEstimateQuery(withWords({ exposedSettings: settings }), empty).queryKey
+
+  it("a text wired in: the words it is known to bring are asked for as the run brings them", () => {
+    expect(asked([text("  a fox\na hen ")], given("text")).queryKey).toEqual(questionOf({ "in::b:b": "a fox\na hen" }, []))
+    // What is typed there too is not read, and beside its other settings.
+    const typed = withWords({ exposedSettings: { "in::b:b": "an owl", "gv:duration": 10 } })
+    expect(asked([text("a fox")], given("text"), typed).queryKey).toEqual(questionOf({ "in::b:b": "a fox", "gv:duration": 10 }, []))
+  })
+
+  it("through a Teleport pair the words are the same", () => {
+    const pair = [nodeOf("send", "teleport-send", { label: "Send" }), nodeOf("receive", "teleport-receive", { label: "Receive" })]
+    const wires = [workflowEdge("text", "send"), workflowEdge("send", "receive"), ...given("receive")]
+    expect(asked([text("a fox"), ...pair], wires).queryKey).toEqual(questionOf({ "in::b:b": "a fox" }, []))
+  })
+
+  it.each<[string, WorkflowNode]>([
+    ["a step that writes them", writer],
+    ["a text that names another node", text("a {Color} fox", "writer")],
+    ["a text the user of an app has still to fill in", withNodeData(waiting, { ...waiting.data, [RUN_WAITS_FOR_INPUT]: true } as WorkflowNode["data"])],
+  ])("words that are not known before the run count as given: %s", (_from, source) => {
+    expect(asked([source], given("writer")).queryKey).toEqual(questionOf({}, []))
+    // The run takes the wire's: what is typed there is not asked for.
+    expect(asked([source], given("writer"), withWords({ exposedSettings: { "in::b:b": "an owl" } })).queryKey).toEqual(questionOf({}, []))
+    expect(asked([source, text("a fox")], given("writer", [wire("in_in::b", "c", "text")])).queryKey).toEqual(questionOf({}, []))
+  })
+
+  it("a blank text brings nothing: the words typed into the node run then, or none do", () => {
+    for (const blank of ["", "  \n ", undefined]) {
+      expect(asked([text(blank)], given("text")).queryKey).toEqual(questionOf({}, ["in::b"]))
+      expect(asked([text(blank)], given("text"), withWords({ exposedSettings: { "in::b:b": "an owl" } })).queryKey).toEqual(questionOf({ "in::b:b": "an owl" }, []))
+      expect(asked([text("a fox", "first"), text(blank)], given("text", [wire("in_in::b", "c", "first")])).queryKey).toEqual(questionOf({ "in::b:b": "a fox" }, []))
+    }
+  })
+
+  it("nothing wired: the words typed into the node, or an input left empty like a picture is", () => {
+    expect(asked([], BOTH, withWords({ exposedSettings: { "in::b:b": "an owl" } })).queryKey).toEqual(questionOf({ "in::b:b": "an owl" }, []))
+    expect(asked([], BOTH).queryKey).toEqual(questionOf({}, ["in::b"]))
+    expect(asked([text("a fox")], [wire("in_in::b", "c", "text")]).queryKey).toEqual(questionOf({ "in::b:b": "a fox" }, ["in::a", "photo"]))
+  })
+
+  it("the figure is the server's for the words it is given, above the stored price or below it", () => {
+    const nodes = [text("a fox\na hen"), nodeOf("c", "component", withWords())]
+    const figure = (edges: WorkflowEdge[], data = withWords({ estimatedCredits: 429 })) => getCachedComponentCredits("c", data, edges, nodes)
+    expect(figure(given("text"))).toBe(429)
+    queryClient.setQueryData(asked(nodes.slice(0, 1), given("text")).queryKey, { estimatedCredits: 286 })
+    expect(figure(given("text"))).toBe(286)
+    expect(figure(given("text"), withWords({ estimatedCredits: 143 }))).toBe(286)
+    // Left empty, its List runs the rows its creator saved.
+    queryClient.setQueryData(asked([], BOTH).queryKey, { estimatedCredits: 143, estimatedCreditsWithoutPictures: 429 })
+    expect(figure(BOTH, withWords({ estimatedCredits: 143 }))).toBe(429)
+  })
+
+  it("until the price of new words is there, the figure is the most of the last answer and the stored price", () => {
+    const priced = (words: string, estimatedCredits: number) => queryClient.setQueryData(asked([text(words)], given("text")).queryKey, { estimatedCredits })
+    const pasted = Array.from({ length: 20 }, (_, i) => `take ${i + 1}`).join("\n")
+    const figure = (stored: number) => getCachedComponentCredits("c", withWords({ estimatedCredits: stored }), given("text"), [text(pasted), nodeOf("c", "component", withWords())])
+    priced("a fox", 143)
+    expect([figure(429), figure(66)]).toEqual([429, 143])
+    priced(pasted, 2_860)
+    expect([figure(429), figure(66)]).toEqual([2_860, 2_860])
+    // Its own answer is the price, also below the stored one.
+    priced(pasted, 77)
+    expect(figure(429)).toBe(77)
+  })
+
+  it("one whose price grows with the length of a recording costs at least what its node stores, which counts the longest", () => {
+    const data = withWords({ estimatedCredits: 900 })
+    expect(componentRunCredits(data, { estimatedCredits: 143, estimatedCreditsGrowWithLength: true })).toBe(900)
+    expect(componentRunCredits(data, { estimatedCredits: 1_100, estimatedCreditsGrowWithLength: true })).toBe(1_100)
+    expect(componentRunCredits(data, { estimatedCredits: 143 })).toBe(143)
+  })
+
+  it("a recording left out is asked for as left out, and one that is wired is not", () => {
+    const metadata = component().componentMetadata
+    const data = component({ componentMetadata: { ...metadata, inputs: [input("clip", "video")] } })
+    const asks = (edges: WorkflowEdge[]) => componentPriceQueries([nodeOf("c", "component", data)], [], edges).map((q) => q.queryKey)
+    expect(asks([])).toEqual([componentEstimateQuery(data, ["clip"]).queryKey])
+    expect(asks([wire("in_clip")])).toEqual([])
+  })
+
+  it("the run's own estimate of the node reads the same figure, from the graph it runs", () => {
+    const nodes = [text("a fox\na hen"), nodeOf("c", "component", withWords())]
+    queryClient.setQueryData(asked(nodes.slice(0, 1), given("text")).queryKey, { estimatedCredits: 286 })
+    expect(estimateNodeCredits({ id: "c", type: "component", data: withWords() }, given("text"), nodes)).toBe(286)
   })
 })

@@ -13,7 +13,6 @@ const node = { id: "n1", type: "remove-audio", position: { x: 0, y: 0 }, data: {
 function kit(over: Partial<UnitExecKit> = {}): UnitExecKit {
   return {
     inputs: {},
-    overrideMediaUrl: undefined,
     userId: "user-1",
     runProcessingNode: vi.fn(async (start: () => Promise<{ jobId: string }>) => { await start(); return "https://r2.test/silent.mp4" }),
     nodeRunError: vi.fn((key: string) => `Node "Remove Audio": ${key}`),
@@ -36,12 +35,6 @@ describe("remove-audio executor", () => {
     expect(m.removeAudioApi).toHaveBeenCalledWith("https://media.test/wired.mp4", "user-1")
     expect(k.runProcessingNode).toHaveBeenCalledWith(expect.any(Function), "generatedVideoUrl", "Remove Audio")
     expect(k.setUserPromptTemplate).toHaveBeenCalledWith(undefined)
-  })
-
-  it("a list fan-out's media URL wins over the wired one", async () => {
-    const k = kit({ inputs: { videoUrl: "https://media.test/wired.mp4" }, overrideMediaUrl: "https://media.test/item.mp4" })
-    await executor.execute(node, k)
-    expect(m.removeAudioApi).toHaveBeenCalledWith("https://media.test/item.mp4", "user-1")
   })
 
   it("no video: a toast in the node's name, and the run is refused before any request", async () => {

@@ -1,7 +1,7 @@
 ---
 node_type: publish-social
-generated_at: 2026-12-27T16:52:53.782Z
-generated_from: 4a4e0a45ad
+generated_at: 2026-12-29T11:27:05.375Z
+generated_from: 15d90a7049
 ---
 
 # Publish to Social
@@ -28,8 +28,15 @@ generated_from: 4a4e0a45ad
 - `privacy?: string`
 - `tiktok?: { privacy?: "public" | "friends" | "followers" | "private"; allowComment?: boolean; allowDuet?: boolean; allowStitch?: boolean; discloseContent?: boolean; yourBrand?: boolean; brandedContent?: boolean; aiGenerated?: boolean }`
 - `aiGenerated?: boolean`
+- `paidPromotion?: boolean`
 - `madeForKids?: boolean`
 - `categoryId?: string`
+- `youtubeThumbnailUrl?: string`
+- `collaborators?: string[]`
+- `replySettings?: "everyone" | "following" | "mentionedUsers" | "verified" | "subscribers"`
+- `linkUrl?: string`
+- `firstComment?: string`
+- `firstCommentDelayMinutes?: number`
 - `chatId?: string`
 - `parseMode?: string`
 - `movedAccountId?: string`
@@ -39,6 +46,7 @@ generated_from: 4a4e0a45ad
 - `errorMessage?: string`
 - `platformPostId?: string`
 - `platformPostUrl?: string`
+- `platformPostWarning?: string`
 - `currentJobId?: string`
 - `generatedResults?: readonly GeneratedResult[]`
 

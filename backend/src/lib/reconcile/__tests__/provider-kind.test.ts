@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { STALE_THRESHOLD_MS, KIE_RECOVER_KINDS } from "../types.js"
+import { STALE_THRESHOLD_MS, KIE_RECOVER_KINDS, recoveryKindOf } from "../types.js"
 import {
   providerKindForImageModel,
   providerKindForVideoModel,
@@ -27,6 +27,12 @@ describe("providerKindFor*", () => {
   it("routes Kling 3.0 to kie-kling3, runway-kie to kie-runway", () => {
     expect(providerKindForVideoModel("kling-3.0")).toBe("kie-kling3")
     expect(providerKindForVideoModel("runway-kie")).toBe("kie-runway")
+  })
+
+  it("routes Kling 3 Omni to kie-kling3, never to kie-standard: a row of it under that kind names a Replicate prediction", () => {
+    expect(providerKindForVideoModel("kling-3-omni")).toBe("kie-kling3")
+    expect(providerKindForVideoModel("kling-3-omni", { resolution: "1080p", duration: 15 })).toBe("kie-kling3")
+    expect(recoveryKindOf({ provider_kind: providerKindForVideoModel("kling-3-omni"), input_data: { provider: "kling-3-omni" } })).toBe("kie-kling3")
   })
 
   it("routes runway-aleph to kie-aleph (its own /aleph/record-info endpoint)", () => {

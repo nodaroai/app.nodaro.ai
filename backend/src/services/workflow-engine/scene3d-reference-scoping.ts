@@ -60,9 +60,8 @@ import {
   type Scene3DLayoutReferenceSeat,
   type Scene3DUnreferencedFiguresWarning,
 } from "@nodaro/prompts/doctrine"
-import { extractSavedNodeOutput, extractSourceNodeOutput, getPrimaryOutput } from "./output-extractor.js"
-import { savedDataAllowed } from "./saved-data.js"
 import type { NodeExecutionState, ResolvedInputs, SimpleEdge, SimpleNode } from "./types.js"
+import { wireReader } from "./wire-in-run.js"
 
 /** The slice of `PayloadBuildContext` this walk reads — structurally the same
  *  object, typed here so this module does not import payload-builder back. */
@@ -70,6 +69,8 @@ export interface Scene3DScopingGraph {
   nodes?: SimpleNode[]
   edges?: SimpleEdge[]
   nodeStates?: Record<string, NodeExecutionState>
+  /** The row of the list that makes this run. */
+  listRow?: number
 }
 
 export interface Scene3DLayoutReference extends Scene3DLayoutReferenceSeat {
@@ -215,7 +216,8 @@ export function collectScene3DLayoutReferences(
   leadingImageUrls?: readonly string[],
 ): Scene3DLayoutReference[] {
   if (!graph?.nodes || !graph.edges) return []
-  const states = graph.nodeStates ?? {}
+  // The render of this run's row, where it ran once per row.
+  const onWire = wireReader(graph.nodes, graph.edges, graph.nodeStates ?? {}, graph.listRow)
   const out: Scene3DLayoutReference[] = []
   const seen = new Set<string>()
   for (const { edge, source } of incomingSources(node, graph)) {
@@ -223,9 +225,7 @@ export function collectScene3DLayoutReferences(
     if (modality !== "video" && modality !== "image") continue
     const render = scene3DRenderBehind(source, graph)
     if (!render) continue
-    const sourceState = states[source.id]
-    const output = sourceState?.output ?? (savedDataAllowed(sourceState) ? (extractSourceNodeOutput(source) ?? extractSavedNodeOutput(source)) : undefined)
-    const url = output ? getPrimaryOutput(output, source.type, edge.sourceHandle) : undefined
+    const url = onWire(edge)
     if (!url || !/^https?:\/\//.test(url)) continue
     const carries: Scene3DLayoutReferenceCarrier = modality === "video" ? "clip" : "still"
     const list = carries === "clip" ? resolvedInputs.referenceVideoUrls : (leadingImageUrls ?? resolvedInputs.referenceImageUrls)

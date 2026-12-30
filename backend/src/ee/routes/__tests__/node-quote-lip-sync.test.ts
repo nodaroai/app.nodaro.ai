@@ -173,6 +173,28 @@ describe("POST /v1/quote prices Lip Sync as its run reserves", () => {
     expect(quote.warnings.map((w) => w.code)).not.toContain("settles_to_actual")
   })
 
+  // The row the quote and the run name, and the credits that row is charged (its price here; the stand-in
+  // price list above answers one figure for every row).
+  it.each([
+    ["volcengine-lipsync", undefined, 3, "volcengine-lipsync:3s", 66],
+    ["volcengine-lipsync", undefined, 12.4, "volcengine-lipsync:13s", 286],
+    ["volcengine-lipsync", undefined, 200, "volcengine-lipsync:200s", 4400],
+    ["volcengine-lipsync", undefined, 420, "volcengine-lipsync:300s", 6600],
+    ["infinitalk", "480p", 3, "infinitalk:480p:3s", 33],
+    ["infinitalk", "480p", 42, "infinitalk:480p:15s", 132],
+    ["infinitalk", "720p", 9.2, "infinitalk:720p:10s", 330],
+    ["infinitalk", undefined, 6.04, "infinitalk:720p:6s", 198],
+  ] as const)("%s at %s on audio that decodes to %s s: the %s row (%s credits), charged as it is held", async (provider, resolution, sec, id, credits) => {
+    state.audioSec = sec
+    const face = provider === "infinitalk" ? { imageUrl: "https://cdn.example.com/face.png" } : { videoUrl: "https://cdn.example.com/clip.mp4" }
+    const { quote, identifier, reserved } = await quoteThenRun({ provider, ...face, audioUrl: "https://cdn.example.com/voice.mp3", ...(resolution ? { resolution } : {}), audioDurationSec: 1 })
+    expect(identifier).toBe(id)
+    expect(quote).toMatchObject({ identifier: id, reserve: reserved })
+    const { STATIC_CREDIT_COSTS } = await import("../../billing/credits.js")
+    expect(Math.ceil((STATIC_CREDIT_COSTS[id]! * 110) / 100), "charged").toBe(credits)
+    expect(quote.warnings.map((w) => w.code)).not.toContain("settles_to_actual")
+  })
+
   it("a retired model: the quote gives the run's own 400, nothing priced", async () => {
     const app = await buildApp()
     const params = { ...LATENTSYNC, provider: "wav2lip" }

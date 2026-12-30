@@ -549,7 +549,8 @@ export async function libraryRoutes(app: FastifyInstance) {
           size_bytes: 0,
           r2_key: r2Key,
           r2_url: r2Url,
-          metadata: { ...withoutCompanions(metadata), ...(songName ? { name: songName } : {}) },
+          // `storedImage` is the upload path's own record of a file it measured: never a caller's to write.
+          metadata: { ...withoutCompanions(metadata), ...(songName ? { name: songName } : {}), storedImage: undefined },
           is_library_item: isLibraryItem,
           upload_source: "generated",
           // Which surface saved this into the library (migration 285). There

@@ -149,6 +149,17 @@ describe("speakerViewRunStartSourceCheck: a source that exists at run start", ()
     expect(measure).toHaveBeenCalledWith(VIDEO)
   })
 
+  it("a List of clips: every clip that will have a run is measured, and one that cannot run refuses the start", async () => {
+    const clips = ["a", "b"].map((name) => `https://cdn.example.test/${name}.mp4`)
+    const nodes = [node("L", "list", { columns: [{ id: "c", handleId: "c", name: "Clip", type: "video-url" }], rows: clips.map((clip) => [clip]) }), node("sv", "speaker-view", { label: "Vertical cut" })]
+    const edges = [wire("L", "sv", "video", "c")]
+    const measure = vi.fn(async (url: string) => (url.endsWith("b.mp4") ? { durationMs: 5000, width: 1080, height: 1920 } : { durationMs: 5000, width: 3840, height: 2160 }))
+    const { d } = deps({ measure })
+    const message = await speakerViewRunStartSourceCheck({ runNodes: nodes, nodes, edges, nodeStates: { L: done({ text: clips[0] }) }, deps: d })
+    expect(measure.mock.calls.map(([url]) => url)).toEqual(clips)
+    expect(message).toMatch(/1080×1920/)
+  })
+
   it("D18 for every source, not only an upload with a saved size: refuses a measured narrow one, naming the LABEL and saying nothing was charged", async () => {
     const g = upload()
     const { d } = deps({ measure: vi.fn(async () => ({ durationMs: 5000, width: 1080, height: 1920 })) })

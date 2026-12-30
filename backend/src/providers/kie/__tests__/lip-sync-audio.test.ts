@@ -116,6 +116,7 @@ import {
   lipSyncAudioEncodeArgs,
   prepareLipSyncAudio,
   prepareRateLipSyncAudio,
+  wholeMp3Samples,
 } from "../lip-sync-audio.js"
 import { KieVideoProvider, lipSyncKieCostUsd } from "../video.js"
 import { KIE_LIP_SYNC_MODELS } from "../models.js"
@@ -144,6 +145,32 @@ beforeEach(async () => {
   state.uploaded = []
   state.kieInputs = []
   state.convertedBytes = 50_000
+})
+
+describe("the length our MP3 is made at", () => {
+  /** The samples the last MP3 frame would hold past the audio (LAME's delay and the decoder's before it). */
+  const tailOf = (samples: number) => (1152 - ((samples + 1105) % 1152)) % 1152
+
+  it("leaves the last frame none, or the 47 samples LAME needs to close the file in it, and is at most 46 shorter", () => {
+    for (let samples = 44_100; samples < 44_100 + 1152; samples++) {
+      const whole = wholeMp3Samples(samples)
+      expect(tailOf(whole) === 0 || tailOf(whole) >= 47, `${samples} samples`).toBe(true)
+      expect(samples - whole).toBeLessThanOrEqual(46)
+      if (tailOf(samples) === 0 || tailOf(samples) >= 47) expect(whole).toBe(samples)
+    }
+  })
+
+  it.each([[5, 0], [15, 0], [25, 36], [57, 36], [300, 0]])("of %i whole seconds is %i samples short", (sec, short) => {
+    expect(sec * 44_100 - wholeMp3Samples(sec * 44_100)).toBe(short)
+  })
+
+  it("is never under a model's minimum", () => {
+    for (const { minSeconds } of Object.values(LIP_SYNC_AUDIO_RATES)) expect(wholeMp3Samples(minSeconds * 44_100)).toBe(minSeconds * 44_100)
+  })
+
+  it("audio of a few samples is left alone", () => {
+    expect(wholeMp3Samples(1)).toBe(1)
+  })
 })
 
 describe("an honest file runs, billed as reserved, and the model gets OUR encode", () => {
@@ -252,6 +279,14 @@ describe("InfiniTalk — sent and costed at the resolution its price row is read
   it("a known length is listed by the second, 15 s at most", async () => {
     expect((await run("720p", 10)).cost).toBeCloseTo(0.6, 6)
     expect((await run("480p", 40)).cost).toBeCloseTo(0.225, 6)
+  })
+
+  it("a run held for its audio's seconds is listed at them, whatever the length beside them says", async () => {
+    const held = (resolution: string | undefined, billedSeconds: number, seconds?: number) =>
+      new KieVideoProvider().lipSync(FACE, VOICE, "hi", "infinitalk", resolution, seconds, undefined, { billedSeconds, audioPrepared: true })
+    expect(await held("480p", 3, 2.6)).toMatchObject({ cost: lipSyncKieCostUsd(3, 3), costBasis: "formula" })
+    expect(await held("720p", 3, 2.6)).toMatchObject({ cost: lipSyncKieCostUsd(12, 3), costBasis: "formula" })
+    expect(await held(undefined, 10, 10.03)).toMatchObject({ cost: lipSyncKieCostUsd(12, 10), costBasis: "formula" })
   })
 })
 
@@ -473,7 +508,9 @@ describe("a bucketed model's audio — the same path", () => {
     ["omnihuman-1-5", 15, 15],
     ["heygen-lipsync-precision", 3.2, 15],
     ["sync-lipsync-v3", 119.9, 120],
-    ["volcengine-lipsync", 200, 300],
+    ["volcengine-lipsync", 200, 200],
+    ["volcengine-lipsync", 2.2, 3],
+    ["infinitalk", 8.6, 9],
   ] as const)("%s: %s s held at %s s is sent as OUR MP3 of exactly the samples counted — never padded, never cut", async (provider, sec, held) => {
     serve({ bytes: 400_000 })
     state.measures = [sec, sec]
@@ -538,6 +575,87 @@ describe("a bucketed model's audio — the same path", () => {
     expect(String(err)).toMatch(/it is now over 300 seconds/)
   })
 
+  describe("a voice that must last as long as the clip it is laid on (a film shot's line)", () => {
+    /** By default on a model with a price row for 15 s and none below: every length here is held at it. */
+    const bucketFor = (padAudioToSec: number, held: number, provider = "lipsync-2-pro") =>
+      prepareLipSyncAudio(URL_, lipSyncAudioPricingOf(provider)!, provider, held, padAudioToSec)
+    /** The clip's length in the audio's own samples, as our MP3 plays it. */
+    const samples = (sec: number) => wholeMp3Samples(Math.floor(sec * 44_100))
+
+    it("a line shorter than its clip is followed by silence up to the clip's length, and billed for what is sent", async () => {
+      const target = samples(5.041667) / 44_100
+      serve({ bytes: 100_000 })
+      state.measures = [2.3, target]
+      const prepared = await bucketFor(5.041667, 15)
+      expect(prepared).toMatchObject({ measuredSec: 2.3, padded: true, trimmed: false, billedSeconds: 15, sentSamples: samples(5.041667) })
+      expect(audioChain(state.ffmpegArgs[0]!)).toBe(`apad=whole_dur=${target},${mp3ChainTail()}`)
+    })
+
+    it("a line one sample short of such a clip is cut to the length our MP3 plays exactly, not padded past it", async () => {
+      const clip = Math.floor(5.041667 * 44_100)
+      const target = samples(5.041667)
+      expect(target).toBe(clip - 1)
+      serve({ bytes: 100_000 })
+      state.measures = [target / 44_100, target / 44_100]
+      expect(await bucketFor(5.041667, 15)).toMatchObject({ padded: true, sentSamples: target })
+      expect(audioChain(state.ffmpegArgs[0]!)).toMatch(/atrim=duration=/)
+      expect(audioChain(state.ffmpegArgs[0]!)).not.toContain("apad")
+    })
+
+    it("never past what the run was held for: a clip a hair past a held second is heard out to that second", async () => {
+      serve({ bytes: 100_000 })
+      state.measures = [2.3, 5]
+      // Kling AI Avatar is priced by the whole second: 5.04 s is held as 5.
+      expect(await bucketFor(5.04, 5, "kling-avatar")).toMatchObject({ padded: true, billedSeconds: 5, sentSec: 5 })
+      expect(audioChain(state.ffmpegArgs[0]!)).toBe(`apad=whole_dur=5,${mp3ChainTail()}`)
+    })
+
+    it("a line as long as its clip, or longer, is sent as it plays", async () => {
+      for (const sec of [5.04, 7.2]) {
+        serve({ bytes: 100_000 })
+        state.ffmpegArgs = []
+        state.measures = [sec, sec]
+        expect(await bucketFor(5.04, 15)).toMatchObject({ padded: false, trimmed: false, sentSec: sec })
+        expect(audioChain(state.ffmpegArgs[0]!)).toBe(mp3ChainTail())
+      }
+    })
+
+    it("a line past the model's maximum is cut under it, as any other", async () => {
+      serve({ bytes: 9_000_000 })
+      state.measures = ["over", 300 - LIP_SYNC_TRIM_MARGIN_SEC]
+      expect(await bucketFor(5.04, 300)).toMatchObject({ padded: false, trimmed: true })
+    })
+
+    // The film's own model: each run is held at the tier its longer length, line or clip, falls in.
+    it.each([
+      ["a clip inside a tier", 5.04, 15, 5.04],
+      ["a clip a hair past a tier's edge, held at it", 15.04, 15, 15],
+      ["a clip in the next tier", 16, 30, 16],
+      ["a clip at the model's maximum, under which every audio is sent", 300, 300, 300 - LIP_SYNC_TRIM_MARGIN_SEC],
+    ] as const)("LatentSync, %s: a 2.3 s line is sent with silence after it, within the hold", async (_what, clipSec, held, sentSec) => {
+      const target = samples(sentSec) / 44_100
+      serve({ bytes: 100_000 })
+      state.measures = [2.3, target]
+      expect(await bucketFor(clipSec, held, "latentsync")).toMatchObject({ measuredSec: 2.3, padded: true, billedSeconds: held, sentSamples: samples(sentSec) })
+      expect(audioChain(state.ffmpegArgs[0]!)).toBe(`apad=whole_dur=${target},${mp3ChainTail()}`)
+    })
+
+    it("LatentSync, a line longer than its clip: sent whole, at the hold of its own length", async () => {
+      serve({ bytes: 100_000 })
+      state.measures = [16.4, 16.4]
+      expect(await bucketFor(5.04, 30, "latentsync")).toMatchObject({ padded: false, trimmed: false, billedSeconds: 30, sentSec: 16.4 })
+    })
+
+    it("a line whose padding came out short is not sent (a retryable failure)", async () => {
+      serve({ bytes: 100_000 })
+      state.measures = [2.3, 4.9]
+      const err = await bucketFor(5.04, 15).catch((e: unknown) => e)
+      expect(String(err)).toMatch(/padding the audio to 5\.04\d* seconds failed/)
+      expect(isDeterministicJobError(err)).toBe(false)
+      expect(state.uploaded).toEqual([])
+    })
+  })
+
   it("a shorter file than was held runs, at no more than was held", async () => {
     serve({ bytes: 400_000 })
     state.measures = [9, 9]
@@ -576,11 +694,25 @@ describe("a bucketed model's audio — the same path", () => {
     for (const seconds of [1, 15, 42, 300]) {
       expect(await run(seconds)).toMatchObject({ cost: lipSyncKieCostUsd(rate, seconds), costBasis: "formula" })
     }
-    // A pipeline step prices its own speech and names no held seconds: the speech's length, up to the model's cap
+    // A job queued before the held seconds were carried names none: the length it states, up to the model's cap
     // (`audioPrepared` here only skips the download the trim starts with).
-    const step = (audioSec: number) => new KieVideoProvider().lipSync(FACE, "https://cdn.test/speech.mp3", "hi", provider, undefined, audioSec, undefined, { audioPrepared: true })
-    expect(await step(7.2)).toMatchObject({ cost: lipSyncKieCostUsd(rate, 8), costBasis: "formula" })
-    expect(await step(400)).toMatchObject({ cost: lipSyncKieCostUsd(rate, 300), costBasis: "formula" })
+    const unheld = (audioSec: number) => new KieVideoProvider().lipSync(FACE, "https://cdn.test/speech.mp3", "hi", provider, undefined, audioSec, undefined, { audioPrepared: true })
+    expect(await unheld(7.2)).toMatchObject({ cost: lipSyncKieCostUsd(rate, 8), costBasis: "formula" })
+    expect(await unheld(400)).toMatchObject({ cost: lipSyncKieCostUsd(rate, 300), costBasis: "formula" })
+  })
+
+  it("Volcengine records KIE's rate for the seconds its run is held for, else for its audio's, when its task states no bill", async () => {
+    const run = (audioSec: number | undefined, billedSeconds?: number) =>
+      new KieVideoProvider().lipSyncVideo("https://cdn.test/face.mp4", "https://cdn.test/scratch/lip-sync-prepared.mp3", { audioPrepared: true, ...(billedSeconds !== undefined ? { billedSeconds } : {}) }, "volcengine-lipsync", audioSec)
+    for (const seconds of [1, 3, 42, 300]) {
+      expect(await run(seconds - 0.4, seconds)).toMatchObject({ cost: lipSyncKieCostUsd(8, seconds), costBasis: "formula" })
+    }
+    // A job queued before its run was priced from the audio names no held seconds.
+    expect(await run(7.2)).toMatchObject({ cost: lipSyncKieCostUsd(8, 8), costBasis: "formula" })
+    expect(await run(400)).toMatchObject({ cost: lipSyncKieCostUsd(8, 300), costBasis: "formula" })
+    expect(await run(undefined)).toMatchObject({ cost: KIE_LIP_SYNC_MODELS["volcengine-lipsync"]!.cost, costBasis: "list_price" })
+    // The held seconds are ours: never a field of the request.
+    for (const input of state.kieInputs) expect(input).not.toHaveProperty("billedSeconds")
   })
 
   it("the KIE lanes send a prepared copy as it is: no second download, no trim", async () => {

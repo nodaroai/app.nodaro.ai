@@ -64,8 +64,8 @@ export const executor: UnitExecutor = {
     // Run only for a merge-layers node (UNIT_EXECUTORS is keyed by type).
     if (!isNodeOf(node, "merge-layers")) return Promise.reject(new Error("Not a merge-layers node"))
     const d = node.data
-    // A list fan-out's item wins, then the wired base.
-    const imageUrl = kit.overrideMediaUrl ?? kit.inputs.imageUrl ?? d.imageUrl
+    // The wired base (a list's run: its own row's), then the node's own picture.
+    const imageUrl = kit.inputs.imageUrl ?? d.imageUrl
     if (!imageUrl) {
       toast.error(kit.nodeRunError("mergeLayers.problemNoBase"))
       return Promise.reject(new Error("No base picture"))

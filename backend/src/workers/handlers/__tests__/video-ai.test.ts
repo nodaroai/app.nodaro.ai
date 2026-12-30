@@ -113,6 +113,12 @@ vi.mock("../../../providers/kie/lip-sync-audio.js", async (importOriginal) => ({
   prepareLipSyncAudio: lipSyncPrep.prepare,
 }))
 
+// A film shot's clip repeated to the end of a longer line (its own tests run it): our copy, or its failure.
+const clipRepeat = vi.hoisted(() => ({
+  repeat: vi.fn(async (_url: string, _lineSec: number, _label: string) => "https://cdn.test/scratch/lip-sync-clip-repeated.mp4"),
+}))
+vi.mock("../../../providers/video/repeat-clip.js", () => ({ repeatClipForLine: clipRepeat.repeat }))
+
 vi.mock("@/providers/video/merge-video-audio.js", () => ({
   mergeVideoAudio: mocks.mockMergeVideoAudio,
 }))
@@ -789,7 +795,7 @@ describe("lip-sync handler", () => {
 
   it("a bucketed job carrying its held seconds sends every lane OUR prepared copy — never the caller's URL — and commits its reservation (never metered)", async () => {
     await handler(makeJob("lip-sync", { imageUrl: "https://face.png", audioUrl: "https://speech.mp3", provider: "kling-avatar", audioDurationSec: 42, lipSyncBilledSeconds: 60 }) as never, makeCtx())
-    expect(lipSyncPrep.prepare).toHaveBeenCalledWith("https://speech.mp3", expect.objectContaining({ kind: "bucket", provider: "kling-avatar", maxSeconds: 300 }), "Kling Avatar Standard", 60)
+    expect(lipSyncPrep.prepare).toHaveBeenCalledWith("https://speech.mp3", expect.objectContaining({ kind: "bucket", provider: "kling-avatar", maxSeconds: 300 }), "Kling Avatar Standard", 60, undefined)
     expect(mocks.mockLipSync).toHaveBeenCalledWith(
       "https://face.png", PREPARED, "kling-avatar", undefined, undefined, 42,
       expect.objectContaining({ onTaskCreated: expect.any(Function) }),
@@ -799,10 +805,19 @@ describe("lip-sync handler", () => {
     expect(meteredBaseCredits).toBeUndefined()
     expect(result).not.toHaveProperty("meteredCost")
 
-    await handler(makeJob("lip-sync", { videoUrl: "https://clip.mp4", audioUrl: "https://speech.mp3", provider: "volcengine-lipsync", audioDurationSec: 42, lipSyncBilledSeconds: 60 }) as never, makeCtx())
+    await handler(makeJob("lip-sync", { videoUrl: "https://clip.mp4", audioUrl: "https://speech.mp3", provider: "volcengine-lipsync", audioDurationSec: 41.2, lipSyncBilledSeconds: 42 }) as never, makeCtx())
+    expect(lipSyncPrep.prepare).toHaveBeenLastCalledWith("https://speech.mp3", expect.objectContaining({ kind: "bucket", provider: "volcengine-lipsync", maxSeconds: 300 }), expect.any(String), 42, undefined)
     expect(mocks.mockLipSyncVideo).toHaveBeenCalledWith(
-      "https://clip.mp4", PREPARED, "volcengine-lipsync", expect.objectContaining({ audioPrepared: true }), 42,
+      "https://clip.mp4", PREPARED, "volcengine-lipsync", expect.objectContaining({ audioPrepared: true, billedSeconds: 42 }), 41.2,
       expect.objectContaining({ onTaskCreated: expect.any(Function) }),
+    )
+
+    await handler(makeJob("lip-sync", { imageUrl: "https://face.png", audioUrl: "https://speech.mp3", provider: "infinitalk", resolution: "480p", audioDurationSec: 9.2, lipSyncBilledSeconds: 10 }) as never, makeCtx())
+    expect(lipSyncPrep.prepare).toHaveBeenLastCalledWith("https://speech.mp3", expect.objectContaining({ kind: "bucket", provider: "infinitalk", resolution: "480p", maxSeconds: 15 }), expect.any(String), 10, undefined)
+    expect(mocks.mockLipSync).toHaveBeenLastCalledWith(
+      "https://face.png", PREPARED, "infinitalk", undefined, "480p", 9.2,
+      expect.objectContaining({ onTaskCreated: expect.any(Function) }),
+      { fastMode: undefined, seed: undefined, billedSeconds: 10, audioPrepared: true },
     )
 
     await handler(makeJob("lip-sync", { videoUrl: "https://clip.mp4", audioUrl: "https://speech.mp3", provider: "sync-lipsync-v3", audioDurationSec: 42, lipSyncBilledSeconds: 60 }) as never, makeCtx())
@@ -814,10 +829,73 @@ describe("lip-sync handler", () => {
 
   it.each(["heygen-lipsync-precision", "lipsync-2-pro"])("%s on the Replicate lane is sent OUR prepared copy, never the caller's URL", async (provider) => {
     await handler(makeJob("lip-sync", { videoUrl: "https://clip.mp4", audioUrl: "https://speech.mp3", provider, audioDurationSec: 42, lipSyncBilledSeconds: 60 }) as never, makeCtx())
-    expect(lipSyncPrep.prepare).toHaveBeenCalledWith("https://speech.mp3", expect.objectContaining({ kind: "bucket", provider, maxSeconds: 300 }), expect.any(String), 60)
+    expect(lipSyncPrep.prepare).toHaveBeenCalledWith("https://speech.mp3", expect.objectContaining({ kind: "bucket", provider, maxSeconds: 300 }), expect.any(String), 60, undefined)
     expect(replicateLane.lipSync).toHaveBeenCalledWith(provider, "https://clip.mp4", PREPARED, expect.any(Object), expect.objectContaining({ onTaskCreated: expect.any(Function) }))
     const { meteredBaseCredits } = mocks.mockFinalizeJobWithMedia.mock.calls[0][0]
     expect(meteredBaseCredits).toBeUndefined()
+  })
+
+  it("a film shot's line is prepared to last as long as the clip it is laid on", async () => {
+    await handler(makeJob("lip-sync", { videoUrl: "https://clip.mp4", audioUrl: "https://speech.mp3", provider: "volcengine-lipsync", audioDurationSec: 5.04, lipSyncBilledSeconds: 15, padAudioToSec: 5.04 }) as never, makeCtx())
+    expect(lipSyncPrep.prepare).toHaveBeenCalledWith("https://speech.mp3", expect.objectContaining({ kind: "bucket", provider: "volcengine-lipsync" }), expect.any(String), 15, 5.04)
+    expect(mocks.mockLipSyncVideo.mock.calls.at(-1)![1]).toBe(PREPARED)
+    // Nothing of it is asked of the model.
+    expect(mocks.mockLipSyncVideo.mock.calls.at(-1)![3]).not.toHaveProperty("padAudioToSec")
+  })
+
+  it("LatentSync, which films use, is sent the shot's clip and the copy of the line prepared to last as long as it", async () => {
+    await handler(makeJob("lip-sync", { videoUrl: "https://clip.mp4", audioUrl: "https://speech.mp3", provider: "latentsync", audioDurationSec: 5.04, lipSyncBilledSeconds: 15, padAudioToSec: 5.04 }) as never, makeCtx())
+    expect(lipSyncPrep.prepare).toHaveBeenCalledWith("https://speech.mp3", expect.objectContaining({ kind: "bucket", provider: "latentsync", maxSeconds: 300 }), expect.any(String), 15, 5.04)
+    expect(replicateLane.lipSync).toHaveBeenCalledWith("latentsync", "https://clip.mp4", PREPARED, expect.not.objectContaining({ padAudioToSec: expect.anything() }), expect.objectContaining({ onTaskCreated: expect.any(Function) }))
+  })
+
+  describe("a film shot's line against the length of its clip", () => {
+    /** The line as it is sent plays `sentSec`; the shot's clip plays 5.04 s. */
+    const run = (sentSec: number, data: Record<string, unknown> = {}) => {
+      lipSyncPrep.prepare.mockResolvedValueOnce({ url: PREPARED, measuredSec: sentSec, billedSeconds: 15, padded: false, trimmed: false, sentSec } as never)
+      return handler(makeJob("lip-sync", { videoUrl: "https://clip.mp4", audioUrl: "https://speech.mp3", provider: "latentsync", audioDurationSec: sentSec, lipSyncBilledSeconds: 15, padAudioToSec: 5.04, repeatClipToLine: true, ...data }) as never, makeCtx())
+    }
+    const sentClip = () => (replicateLane.lipSync.mock.calls as unknown as unknown[][]).at(-1)![1]
+
+    it("a longer line is sent with the clip repeated to its end, so no word is lost", async () => {
+      await run(7.2)
+      expect(clipRepeat.repeat).toHaveBeenCalledExactlyOnceWith("https://clip.mp4", 7.2, expect.any(String))
+      expect(replicateLane.lipSync).toHaveBeenCalledExactlyOnceWith(
+        "latentsync", "https://cdn.test/scratch/lip-sync-clip-repeated.mp4", PREPARED,
+        expect.not.objectContaining({ faceIsImage: true }), expect.objectContaining({ onTaskCreated: expect.any(Function) }),
+      )
+    })
+
+    it.each([5.04, 5.03])("a line sent at %s s, no longer than its clip, is sent with the clip itself: no copy is made", async (sentSec) => {
+      await run(sentSec)
+      expect(clipRepeat.repeat).not.toHaveBeenCalled()
+      expect(sentClip()).toBe("https://clip.mp4")
+    })
+
+    it("a clip that cannot be repeated fails the run before the model is asked: words are never dropped in silence", async () => {
+      const failed = new Error("the clip could not be repeated to the end of its line")
+      clipRepeat.repeat.mockRejectedValueOnce(failed)
+      await expect(run(7.2)).rejects.toBe(failed)
+      expect(replicateLane.lipSync).not.toHaveBeenCalled()
+      expect(mocks.mockFinalizeJobWithMedia).not.toHaveBeenCalled()
+    })
+
+    it("the Lip Sync node's own run is sent the video as it is, however long its audio", async () => {
+      await run(12, { padAudioToSec: undefined, repeatClipToLine: undefined })
+      expect(clipRepeat.repeat).not.toHaveBeenCalled()
+      expect(sentClip()).toBe("https://clip.mp4")
+    })
+
+    it("an install whose storage no outside provider can fetch makes no copy: the shot's own clip and line are sent, as before", async () => {
+      mediaReach.public = false
+      try {
+        await handler(makeJob("lip-sync", { videoUrl: "https://clip.mp4", audioUrl: "https://speech.mp3", provider: "latentsync", audioDurationSec: 7.2, lipSyncBilledSeconds: 15, padAudioToSec: 5.04, repeatClipToLine: true }) as never, makeCtx())
+        expect(clipRepeat.repeat).not.toHaveBeenCalled()
+        expect(replicateLane.lipSync).toHaveBeenCalledWith("latentsync", "https://clip.mp4", "https://speech.mp3", expect.any(Object), expect.any(Object))
+      } finally {
+        mediaReach.public = true
+      }
+    })
   })
 
   it("a bucketed job whose audio changed since its price check fails before any provider is called (the preparation's refusal)", async () => {
@@ -852,10 +930,12 @@ describe("lip-sync handler", () => {
     }
   })
 
-  it("a job carrying no held seconds (queued before the measured price, a pipeline step) runs as it was priced; a model priced by no length is never prepared", async () => {
+  it("a job carrying no held seconds (queued before the measured price) runs as it was priced; a model priced by no length is never prepared", async () => {
     await handler(makeJob("lip-sync", { imageUrl: "https://face.png", audioUrl: "https://speech.mp3", provider: "kling-avatar" }) as never, makeCtx())
-    await handler(makeJob("lip-sync", { imageUrl: "https://face.png", audioUrl: "https://speech.mp3", provider: "infinitalk", lipSyncBilledSeconds: 15 }) as never, makeCtx())
+    await handler(makeJob("lip-sync", { imageUrl: "https://face.png", audioUrl: "https://speech.mp3", provider: "infinitalk" }) as never, makeCtx())
+    await handler(makeJob("lip-sync", { imageUrl: "https://face.png", audioUrl: "https://speech.mp3", provider: "hailuo-avatar", lipSyncBilledSeconds: 15 }) as never, makeCtx())
     expect(lipSyncPrep.prepare).not.toHaveBeenCalled()
+    expect(mocks.mockLipSync).toHaveBeenCalledTimes(3)
     for (const call of mocks.mockLipSync.mock.calls) expect(call[1]).toBe("https://speech.mp3")
   })
 

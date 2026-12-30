@@ -2485,13 +2485,13 @@ describe("video-overlay", () => {
     expect(mockVideoOverlayApi.mock.calls[0][0]).not.toHaveProperty("resultCompositionKey")
   })
 
-  it("a list row fanned into a layer handle never replaces the base video (the override is ignored; engine parity)", async () => {
+  it("a list row fanned into a layer handle never replaces the base video (engine parity)", async () => {
     const wired = ["http://row-img.png"]
     mockResolveNodeInputs.mockReturnValue({ videoUrl: V, overlayImageUrls: wired })
     mockVideoOverlayApi.mockResolvedValue({ jobId: "j1" })
     mockPollJobWithNodeUpdate.mockResolvedValue(undefined)
     const node = overlayNode({ layers: [] })
-    await executeNode(node, makeCtx(), undefined, "http://row-img.png", 0)
+    await executeNode(node, makeCtx(), undefined, 0, undefined, undefined, 0)
     await mockPollJobWithNodeUpdate.mock.calls[0][1]()
     expect(mockVideoOverlayApi).toHaveBeenCalledWith(expect.objectContaining({ videoUrl: V }))
     expect(mockVideoOverlayApi.mock.calls[0][0].layers).toEqual([

@@ -14,7 +14,7 @@ The Webhook Output node sends the upstream media result and any configured param
 
 ### Sending once per item
 
-Wired to a list on an **Each** wire (a Filter List of articles, a node that ran once per item), the node sends ONE request per item. A second list wired into another parameter pairs by row — item 3 goes out with item 3; a list shorter than the run starts over from its first item; an empty cell sends nothing for that parameter in that request.
+Wired to a list on an **Each** wire (a Filter List of articles, a node that ran once per item), the node sends ONE request per item. A second list wired into another parameter pairs by row — item 3 goes out with item 3; a list shorter than the run starts over from its first item; an empty cell sends nothing for that parameter in that request. A parameter whose wire is set to **Item** sends that one item with every request; one set to **Bundle** sends its texts as one value (of a list of files, the first).
 
 When every wire into the node carried nothing in this run (a Filter List that kept no item, a source that was itself skipped), the node sends nothing and shows **Skipped · no input** — no empty request reaches your endpoint, and the run still ends `completed`.
 

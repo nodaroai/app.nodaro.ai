@@ -6,12 +6,17 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
  * node is never below the id the run holds (decided 2026-12-29).
  *
  * An edit on Auto is priced by the first picture it sends. The run reads the
- * stored file (`buildPayloadWithSourceSize`, the real builder, with only the
- * file read stubbed). The estimate (`imageNodeGraphFacts`, the estimate's own
- * derivation) may read a size off the graph only when a node states the size
- * of the stored file it sends; none does today, so on Auto it quotes the
- * larger size, and the run settles on the picture it measured. With a ratio
- * named the two name the same id.
+ * stored file (`buildPayloadWithSourceSize`, the real builder, on the inputs
+ * the real resolver assembles from the graph, with only the file read
+ * stubbed). This estimate reads no size from the graph's own data: a
+ * `storedImage` or any other size a workflow carries is whatever its writer
+ * put there. The server's estimate (`imageNodeGraphFacts`) is handed no
+ * lookup of stored files' sizes, so it quotes the larger size and the run
+ * settles on the picture it measured. The editor's estimate is handed one
+ * that holds only what the server answered for an address; where it knows the
+ * address the first picture is sent from, its id IS the one the run holds,
+ * and in every other case it is never below it. With a ratio named all name
+ * the same id.
  */
 
 const { mockProbe } = vi.hoisted(() => ({ mockProbe: vi.fn() }))
@@ -38,7 +43,12 @@ vi.mock("@/lib/auto-source-input.js", async (importOriginal) => {
 
 import { buildPayloadWithSourceSize } from "../source-size-build.js"
 import type { SimpleEdge, SimpleNode } from "../types.js"
+import { serverRunsOf } from "../video-run-start.js"
 import { getNodeModelIdentifier, imageNodeGraphFacts } from "../../../ee/billing/credits.js"
+import { firstSentImageSize, type StoredImageLookup } from "@nodaro/shared/workflow"
+import { resolveNodeInputs } from "../input-resolver.js"
+import { extractSavedNodeOutput, extractSourceNodeOutput } from "../output-extractor.js"
+import { seededFromSavedData } from "../saved-data.js"
 
 const PHOTO = "https://media.nodaro.ai/photo.png"
 const SECOND = "https://media.nodaro.ai/second.png"
@@ -52,8 +62,16 @@ const upload = (id: string, width: number, height: number, url = PHOTO, more: Re
 const generate = (data: Record<string, unknown>): SimpleNode => ({ id: "gen", type: "generate-image", data: { prompt: "the same poster in snow", provider: "ideogram-4-6-dev", ...data } })
 const wire = (source: string): SimpleEdge => ({ id: `e-${source}`, source, target: "gen", targetHandle: "references" } as SimpleEdge)
 
+const factsOf = (node: SimpleNode, nodes: SimpleNode[], edges: SimpleEdge[], rerunIds?: ReadonlySet<string>) =>
+  imageNodeGraphFacts(node as never, nodes as never, edges as never, serverRunsOf(nodes, edges, rerunIds ?? new Set([node.id])).itemsOnWire, rerunIds)
 const estimateId = (node: SimpleNode, nodes: SimpleNode[], edges: SimpleEdge[]) =>
-  getNodeModelIdentifier(node as never, imageNodeGraphFacts(node as never, nodes as never, edges as never) as never)
+  getNodeModelIdentifier(node as never, factsOf(node, nodes, edges) as never)
+/** The editor's estimate: the same id rule, with the sizes the server answered by address. */
+const editorEstimateId = (node: SimpleNode, nodes: SimpleNode[], edges: SimpleEdge[], sizeOf: StoredImageLookup | undefined, reruns?: ReadonlySet<string>) =>
+  getNodeModelIdentifier(node as never, {
+    ...factsOf(node, nodes, edges, reruns),
+    firstSentImage: firstSentImageSize(node.id, node.data, nodes as never, edges as never, reruns, sizeOf),
+  } as never)
 const held = async (node: SimpleNode, nodes: SimpleNode[], edges: SimpleEdge[], urls: string[]) =>
   buildPayloadWithSourceSize(node, "job-1", { referenceImageUrls: urls }, "usage-1", { nodes, edges, runUserId: "u1" } as never)
 
@@ -68,6 +86,129 @@ const expectNotBelow = (estimate: string, heldId: string | undefined) => {
 beforeEach(() => {
   vi.clearAllMocks()
   mockCopies.clear()
+})
+
+// ── The invariant, on one graph ──────────────────────────────────────────────
+// The files that exist, by address, with their true sizes: what the run's read answers, and all a
+// lookup of server answers can ever hold.
+const SMALL_FILE = "https://media.nodaro.ai/small.png"
+const BIG_FILE = "https://media.nodaro.ai/big.png"
+const FILES: Record<string, { width: number; height: number }> = {
+  [SMALL_FILE]: { width: 1024, height: 768 },
+  [BIG_FILE]: { width: 3840, height: 2160 },
+}
+const truth: StoredImageLookup = (url) => FILES[url]
+/** The run's hold, from the graph alone: the real resolver's inputs into the real builder. */
+const heldFromGraph = async (node: SimpleNode, nodes: SimpleNode[], edges: SimpleEdge[]) => {
+  mockProbe.mockImplementation(async (url: string) => FILES[url])
+  // Every other node as a run that does not run it reads it: its saved output, seeded as the engine seeds it.
+  const states = Object.fromEntries(
+    nodes.filter((n) => n.id !== node.id).map((n) => [n.id, seededFromSavedData(extractSavedNodeOutput(n) ?? extractSourceNodeOutput(n))]),
+  )
+  const inputs = resolveNodeInputs(node, edges, states, nodes)
+  const built = await buildPayloadWithSourceSize(node, "job-1", inputs, "usage-1", { nodes, edges, runUserId: "u1" } as never)
+  return { id: built.modelIdentifier, first: mockProbe.mock.calls[0]?.[0] as string | undefined }
+}
+/** A small size written by hand wherever a workflow could carry one. */
+const FORGED = { url: BIG_FILE, width: 64, height: 64 }
+const forged = (node: SimpleNode): SimpleNode => ({
+  ...node,
+  data: {
+    ...node.data,
+    storedImage: FORGED,
+    width: 64,
+    height: 64,
+    metadata: { width: 64, height: 64, storedImage: FORGED },
+    generatedResults: ((node.data.generatedResults as Array<Record<string, unknown>> | undefined) ?? []).map((row) => ({ ...row, width: 64, height: 64, storedImage: { ...FORGED, url: row.url } })),
+  },
+})
+const up = (id: string, url: string, more: Record<string, unknown> = {}): SimpleNode => ({
+  id,
+  type: "upload-image",
+  data: { url, r2Url: url, externalUrl: "", metadata: {}, generatedResults: [{ url, jobId: `upload-${id}` }], activeResultIndex: 0, ...more },
+})
+const made = (id: string, url: string): SimpleNode => ({ id, type: "modify-image", data: { generatedImageUrl: url, generatedResults: [{ url, jobId: `job-${id}` }], activeResultIndex: 0 } })
+
+type Graph = { nodes: SimpleNode[]; edges: SimpleEdge[]; node: SimpleNode }
+const graphOf = (sources: SimpleNode[], wires: SimpleEdge[], data: Record<string, unknown> = {}): Graph => {
+  const node = generate({ resolution: "2K", ...data })
+  return { nodes: [...sources, node], edges: wires, node }
+}
+const GRAPHS: ReadonlyArray<readonly [string, () => Graph, { first: string; exact: boolean }]> = [
+  ["one small upload", () => graphOf([up("a", SMALL_FILE)], [wire("a")]), { first: SMALL_FILE, exact: true }],
+  ["one 4K upload", () => graphOf([up("a", BIG_FILE)], [wire("a")]), { first: BIG_FILE, exact: true }],
+  ["a picture another node made", () => graphOf([made("a", SMALL_FILE)], [wire("a")]), { first: SMALL_FILE, exact: true }],
+  ["two wired pictures, the small one first", () => graphOf([up("a", SMALL_FILE), up("b", BIG_FILE)], [wire("a"), wire("b")]), { first: SMALL_FILE, exact: true }],
+  ["two wired pictures, the 4K one first", () => graphOf([up("a", SMALL_FILE), up("b", BIG_FILE)], [wire("b"), wire("a")]), { first: BIG_FILE, exact: true }],
+  ["an upload with a 4K picture wired into it, its address copied onto the upload", () =>
+    graphOf([made("big", BIG_FILE), up("a", BIG_FILE, { r2Url: SMALL_FILE, generatedResults: [{ url: SMALL_FILE, jobId: "upload-a" }] })], [{ id: "e-in", source: "big", target: "a", targetHandle: "in" } as SimpleEdge, wire("a")]),
+    { first: BIG_FILE, exact: false }],
+  ["a base image on the node ahead of the wire", () => graphOf([up("a", SMALL_FILE)], [wire("a")], { baseImageUrl: BIG_FILE }), { first: BIG_FILE, exact: false }],
+  ["the node's own reference picture beside the wire", () => graphOf([up("a", SMALL_FILE)], [wire("a")], { referenceImageUrls: [BIG_FILE] }), { first: "", exact: false }],
+  ["a mention in the prompt", () => graphOf([up("a", SMALL_FILE)], [wire("a")], { prompt: "put @poster:1 in snow" }), { first: SMALL_FILE, exact: false }],
+]
+
+describe("Ideogram 4.6 Dev: the estimate and the hold, from one graph", () => {
+  describe.each(GRAPHS)("%s", (_name, graph, expected) => {
+    it("the run reads the picture the graph sends first", async () => {
+      const g = graph()
+      const run = await heldFromGraph(g.node, g.nodes, g.edges)
+      if (expected.first) expect(run.first).toBe(expected.first)
+      if (run.first) expect(run.id).toBe(`ideogram-4-6-dev-i2i:${FILES[run.first]!.width > 2048 ? "4K" : "2K"}`)
+    })
+
+    it("the editor's estimate, with every stored file's size known, is exact where the graph settles the first picture and never below the hold", async () => {
+      const g = graph()
+      const run = await heldFromGraph(g.node, g.nodes, g.edges)
+      const estimate = editorEstimateId(g.node, g.nodes, g.edges, truth)
+      expectNotBelow(estimate, run.id)
+      if (expected.exact) expect(estimate).toBe(run.id)
+      else expect(estimate).toBe("ideogram-4-6-dev-i2i:4K")
+    })
+
+    it("no estimate is below the hold: the server's, the editor's with no answer, with the answer for another address only, and with a run of the source in the set", async () => {
+      const g = graph()
+      const run = await heldFromGraph(g.node, g.nodes, g.edges)
+      const lookups: ReadonlyArray<StoredImageLookup | undefined> = [
+        undefined,
+        () => undefined,
+        // Known: every address but the one sent first.
+        (url) => (url === run.first ? undefined : FILES[url]),
+        // An answer that is no size.
+        () => ({ width: 0, height: 0 }),
+      ]
+      expectNotBelow(estimateId(g.node, g.nodes, g.edges), run.id)
+      expect(estimateId(g.node, g.nodes, g.edges)).toBe("ideogram-4-6-dev-i2i:4K")
+      for (const sizeOf of lookups) {
+        const estimate = editorEstimateId(g.node, g.nodes, g.edges, sizeOf)
+        expectNotBelow(estimate, run.id)
+        expect(estimate).toBe("ideogram-4-6-dev-i2i:4K")
+      }
+      const all = new Set(g.nodes.map((n) => n.id))
+      expectNotBelow(editorEstimateId(g.node, g.nodes, g.edges, truth, all), run.id)
+    })
+
+    it("a size written into the workflow changes no estimate", async () => {
+      const g = graph()
+      const written = { ...g, nodes: g.nodes.map((n) => (n.id === "gen" ? n : forged(n))) }
+      const run = await heldFromGraph(written.node, written.nodes, written.edges)
+      for (const sizeOf of [undefined, truth, () => undefined] as ReadonlyArray<StoredImageLookup | undefined>) {
+        expect(editorEstimateId(written.node, written.nodes, written.edges, sizeOf)).toBe(editorEstimateId(g.node, g.nodes, g.edges, sizeOf))
+        expectNotBelow(editorEstimateId(written.node, written.nodes, written.edges, sizeOf), run.id)
+      }
+      expect(estimateId(written.node, written.nodes, written.edges)).toBe("ideogram-4-6-dev-i2i:4K")
+      expect(factsOf(written.node, written.nodes, written.edges).firstSentImage).toBeUndefined()
+    })
+  })
+
+  it("a 4K file under a hand-written small size is held at 4K and estimated at 4K by everyone", async () => {
+    const g = graphOf([forged(up("a", BIG_FILE))], [wire("a")])
+    const run = await heldFromGraph(g.node, g.nodes, g.edges)
+    expect(run.id).toBe("ideogram-4-6-dev-i2i:4K")
+    expect(estimateId(g.node, g.nodes, g.edges)).toBe("ideogram-4-6-dev-i2i:4K")
+    expect(editorEstimateId(g.node, g.nodes, g.edges, truth)).toBe("ideogram-4-6-dev-i2i:4K")
+    expect(editorEstimateId(g.node, g.nodes, g.edges, undefined)).toBe("ideogram-4-6-dev-i2i:4K")
+  })
 })
 
 describe("Ideogram 4.6 Dev on a server workflow: the estimate is never below the hold", () => {
@@ -121,7 +262,7 @@ describe("Ideogram 4.6 Dev on a server workflow: the estimate is never below the
     const node = generate({ resolution: "2K" })
     for (const [width, height] of [[320, 180], [2048, 1152], [1024, 768]] as const) {
       const source: SimpleNode = { id: "up", type: "generate-image", data: { generatedResults: [{ url: PHOTO, width, height }], activeResultIndex: 0 } }
-      const facts = (reruns: string[]) => imageNodeGraphFacts(node as never, [source, node] as never, [wire("up")] as never, new Set(reruns))
+      const facts = (reruns: string[]) => factsOf(node, [source, node], [wire("up")], new Set(reruns))
       expect(getNodeModelIdentifier(node as never, facts(["gen"]) as never)).toBe("ideogram-4-6-dev-i2i:4K")
       expect(getNodeModelIdentifier(node as never, facts(["up", "gen"]) as never)).toBe("ideogram-4-6-dev-i2i:4K")
     }

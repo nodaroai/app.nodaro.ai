@@ -3,10 +3,9 @@ import { AutoCorrectContext } from "./auto-correct-context"
 import {
   allQuickConfigOptions,
   isInQuickConfigRange,
+  quickConfigCardPatch,
   quickConfigChoicePatch,
   quickConfigRetainedOption,
-  quickConfigSnapPatch,
-  quickConfigSnapWrite,
   readQuickConfigValue,
   resolveQuickConfigOptions,
   type NodeQuickConfigControl,
@@ -48,9 +47,10 @@ export interface QuickFieldCardProps {
 /**
  * A published app's card for a field derived from a quick-strip control (presentation/exposable-fields.ts).
  * It is the strip's dropdown in app form, through the same functions: the option list for the node's current
- * data, `quickConfigChoicePatch` for a choice and `quickConfigSnapPatch` for a value the current model cannot
+ * data, `quickConfigChoicePatch` for a choice and `quickConfigCardPatch` for a value the current model cannot
  * take — so changing the model on the app never leaves the previous model's resolution or aspect behind for the
- * route to reject. Two app-only rules:
+ * route to reject. A run no page starts moves a length, a size or a shape the same way, on the server
+ * (`appSettingCorrection`, packages/render-rules). Two app-only rules:
  *  - a restriction filters the options, and an UNSET field whose run value (the strip's `defaultValue`) is not
  *    allowed is moved onto the first allowed option — otherwise the run would quietly use a model the publisher
  *    ruled out (nothing is submitted, so the server has nothing to check) — onto an OPEN option only, never a
@@ -102,18 +102,9 @@ export function QuickFieldCard({ control, nodeData, nodeId, runGraph, allowedVal
 
   useEffect(() => {
     if (readOnly || !autoCorrect) return
-    const snap = quickConfigSnapPatch(keepRetained ? control : { ...control, retainedOptions: undefined }, stored, options, nodeData, ctx)
-    if (snap) {
-      onPatchRef.current(snap)
-      return
-    }
-    // Only ever onto an option the run can take: a greyed one would be refused.
-    if (stored === "" && allowedValues && open.length > 0 && !open.some((o) => o.value === effective)) {
-      // A field with a model's own default never lands on Auto by itself.
-      const first = (control.defaultFor ? open.find((o) => o.value !== "auto") : undefined) ?? open[0]!
-      onPatchRef.current(quickConfigSnapWrite(control, first.value))
-    }
-  }, [control, stored, effective, options, open, nodeData, ctx, allowedValues, readOnly, autoCorrect, keepRetained])
+    const patch = quickConfigCardPatch(control, { stored, options, data: nodeData, ctx, allowedValues })
+    if (patch) onPatchRef.current(patch)
+  }, [control, stored, options, nodeData, ctx, allowedValues, readOnly, autoCorrect])
 
   const unavailableHere = t("vidcfg.nodaroModeTransparentUnavailable")
   if (blocked) {

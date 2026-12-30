@@ -148,6 +148,7 @@ import { uploadRoutes } from "./routes/upload.js"
 import { largeUploadRoutes } from "./routes/large-upload.js"
 import { uploadLimitsRoutes } from "./routes/upload-limits.js"
 import { uploadByKeyRoutes } from "./routes/upload-by-key.js"
+import { imageSizesRoutes } from "./routes/image-sizes.js"
 import { uploadProxyRoutes } from "./routes/upload-proxy.js"
 import { uploadHandoffRoutes } from "./routes/upload-handoff.js"
 import { uploadLinkLargeRoutes } from "./routes/upload-link-large.js"
@@ -428,6 +429,8 @@ import { socialAuthRoutes } from "./routes/social-auth.js"
 import { nodaroConnectRoutes } from "./routes/nodaro-connect.js"
 import { socialPublishRoutes } from "./routes/social-publish.js"
 import { scheduledPostsRoutes } from "./routes/scheduled-posts.js"
+import { socialCollabInviteRoutes } from "./routes/social-collab-invites.js"
+import { socialRecommendedTimeRoutes } from "./routes/social-recommended-time.js"
 import { socialCreatorInfoRoutes } from "./routes/social-creator-info.js"
 import { telegramWebhookRoutes } from "./routes/telegram-webhook.js"
 import { telegramChannelRoutes } from "./routes/telegram-channel.js"
@@ -845,6 +848,7 @@ export async function buildApp() {
   await app.register(largeUploadRoutes)
   await app.register(uploadLimitsRoutes)
   await app.register(uploadByKeyRoutes)
+  await app.register(imageSizesRoutes)
   await app.register(uploadProxyRoutes)
   await app.register(uploadHandoffRoutes)
   await app.register(uploadLinkLargeRoutes)
@@ -1213,6 +1217,8 @@ if (hasCredits()) await app.register(imageRouteInternalRoutes)
   await app.register(apiTokenRoutes)
   await app.register(socialAuthRoutes)
   await app.register(socialCreatorInfoRoutes)
+  await app.register(socialCollabInviteRoutes)
+  await app.register(socialRecommendedTimeRoutes)
   // Community cloud-connect, instance side (Phase 4a): self-hosted editions
   // connect to Nodaro Cloud as a provider. Meaningless on cloud itself.
   if (!isCloud()) await app.register(nodaroConnectRoutes)

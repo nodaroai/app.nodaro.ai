@@ -3,17 +3,18 @@
  * These run synchronously in the orchestrator process.
  */
 
+import { listWireDefault, namesAPart, takesTheDigest, type WireDefault } from "@nodaro/render-rules"
 import { ASPECT_RATIO_DIMENSIONS } from "@nodaro/shared/models"
 import { resolveSeparator, evaluateJsonPath, stringifyPathResults, alignedFieldList, evaluateJsonExpression, buildExpressionFromVisual, jsonResultToList, type JsonFilter, tryParseJson, evaluateCondition, evaluateConditionGroup, resolveConditionValue, type FilterListCondition, type RouterConditionGroup, sortListItems, type SortType, type SortDirection, runSelector, resolveSelectorRefs, type SelectorConfig, spreadJsonArrayIfSingleton, zipMergeLists, resolveSourceThroughConnectedList, buildConditionVariables, VARIABLES_HANDLE_ID } from "@nodaro/shared/workflow"
-import { LEGACY_SOURCE_HANDLE_ALIASES, listResultsServeHandle } from "@nodaro/shared/nodes"
 
 // Re-export for tests and downstream consumers.
 export type { FilterListCondition }
 import type { SimpleNode, SimpleEdge, ResolvedInputs, NodeOutput, NodeExecutionState, OrchestratorContext } from "./types.js"
-import { getPrimaryOutput, extractSourceNodeOutput, isUnitLookPip, structuredJsonOf, unitListOf, unitLookPipJsonFor } from "./output-extractor.js"
-import { getNodeOutput } from "./input-resolver.js"
+import { isUnitLookPip, structuredJsonOf, unitListOf, unitLookPipJsonFor } from "./output-extractor.js"
+import { behindTeleports, gatheredOnWire, pickOf, readsItsWire, valueOnWire, wireReader } from "./wire-in-run.js"
+import { getNodeOutput, shownOutput, wireGraph, type WireGraph } from "./wire-lists.js"
 import { savedDataAllowed } from "./saved-data.js"
-import { isSourceNode, IMAGE_SOURCE_TYPES, VIDEO_SOURCE_TYPES, AUDIO_SOURCE_TYPES } from "./execution-graph.js"
+import { IMAGE_SOURCE_TYPES, VIDEO_SOURCE_TYPES, AUDIO_SOURCE_TYPES } from "./execution-graph.js"
 import { supabase } from "../../lib/supabase.js"
 import { insertInternalJob } from "../../lib/insert-job.js"
 import { JobBlockedError } from "../../lib/job-policy.js"
@@ -22,74 +23,22 @@ import { HttpCredentialError, resolveHttpAuthHeaders, type ResolvedHttpAuth } fr
 import { safeUrlSchema } from "../../lib/url-validator.js"
 import { completedJobColumns } from "../../lib/job-status.js"
 
-/**
- * A wire on a source's TEXT pip asks for the text the node makes of its
- * structured result — a feed's digest, a collection's headlines — never one
- * JSON row per item. Those nodes carry `json` beside a per-item `listResults`
- * (the fan-out view), and expanding the list here handed Combine Text raw JSON
- * posts off a `text` wire (the Telegram news flow, 2026-10-06). A fan-out's
- * per-iteration values are not that view, so they still expand. The legacy spelling of the
- * pip (`out` on the feed) is read through the same alias table as the canvas.
- */
-function wantsTextOfStructuredOutput(output: NodeOutput, sourceType: string, sourceHandle: string | null | undefined): boolean {
-  if (!sourceHandle || !Array.isArray(output.json)) return false
-  const handle = LEGACY_SOURCE_HANDLE_ALIASES[sourceType]?.[sourceHandle] ?? sourceHandle
-  if (handle !== "text") return false
-  // Only the node's OWN per-item view of its rows. A fan-out spreads iteration
-  // 0's output (its json included) beside one value PER ITERATION — those must
-  // still expand, so the list has to be exactly the rows, stringified.
-  const rows = output.json
-  const list = output.listResults
-  return list !== undefined && list.length === rows.length && list.every((item, i) => item === JSON.stringify(rows[i]))
+/** The texts one wire hands a step that joins or splits what it gathers: every one of a list, or what the wire names. */
+function textsOnWire(edge: SimpleEdge, graph: WireGraph, targetType: string, unset: WireDefault): readonly string[] {
+  const gathered = gatheredOnWire(edge, graph, targetType, unset)
+  if (!gathered) return []
+  const { source, sourceHandle, taken } = gathered
+  const output = graph.nodeStates[source.id]?.output
+  const isDigest = takesTheDigest(source.type, sourceHandle, output?.json, output?.listResults, pickOf(edge))
+  if (taken.kind === "values" && !isDigest) return taken.values
+  const shown = taken.kind === "none" ? undefined : shownOutput(source, sourceHandle, graph)
+  return shown ? [shown] : []
 }
 
 /**
- * Collect text outputs from all upstream nodes connected to a target node.
- * Shared by executeCombineText and executeSplitText.
- *
- * @param includeListResults If true, expand listResults from fan-out nodes into individual items.
- */
-function collectUpstreamTexts(
-  nodeId: string,
-  edges: SimpleEdge[],
-  allNodes: SimpleNode[],
-  nodeStates: Record<string, NodeExecutionState>,
-  includeListResults: boolean,
-): string[] {
-  const nodeById = new Map(allNodes.map((n) => [n.id, n] as const))
-  const incomingEdges = edges.filter((e) => e.target === nodeId)
-  const texts: string[] = []
-
-  for (const edge of incomingEdges) {
-    const srcNode = nodeById.get(edge.source)
-    if (!srcNode) continue
-    const state = nodeStates[srcNode.id]
-    if (state?.output) {
-      if (includeListResults && !wantsTextOfStructuredOutput(state.output, srcNode.type, edge.sourceHandle)) {
-        const listResults = state.output.listResults
-        if (listResults && listResults.length > 0) {
-          for (const item of listResults) {
-            if (item?.trim()) texts.push(item.trim())
-          }
-          continue
-        }
-      }
-      const text = getPrimaryOutput(state.output, srcNode.type, edge.sourceHandle)
-      if (text) texts.push(text)
-    } else if (isSourceNode(srcNode.type)) {
-      const srcOutput = extractSourceNodeOutput(srcNode)
-      if (srcOutput) {
-        const text = getPrimaryOutput(srcOutput, srcNode.type, edge.sourceHandle)
-        if (text) texts.push(text)
-      }
-    }
-  }
-
-  return texts
-}
-
-/**
- * Execute combine-text node: joins upstream text outputs with a separator.
+ * Execute combine-text node: joins upstream text outputs with a separator, in one
+ * run: every row of a List's wired column, every member of a Group, or what the
+ * wire names of them.
  */
 export function executeCombineText(
   node: SimpleNode,
@@ -103,7 +52,8 @@ export function executeCombineText(
     { combineSpacing: true },
   )
 
-  const texts = collectUpstreamTexts(node.id, edges, allNodes, nodeStates, true)
+  const graph = wireGraph(allNodes, edges, nodeStates)
+  const texts = graph.wiresInto(node.id).flatMap((edge) => textsOnWire(edge, graph, "combine-text", "each"))
   // Trim each text part before combining (matches frontend logic)
   const trimmedTexts = texts.map((t) => t.trim()).filter((t) => t.length > 0)
   const combined = trimmedTexts.join(separator)
@@ -111,7 +61,9 @@ export function executeCombineText(
 }
 
 /**
- * Execute split-text node: splits text by delimiter.
+ * Execute split-text node: splits text by delimiter, in one run. Several texts of
+ * one wire (the rows of a List, a Bundle) are split each on its own, their parts in
+ * order; a wire that hands on one text is joined to the text before it.
  * Default delimiter is "newline"; trimWhitespace and removeEmpty flags are respected.
  */
 export function executeSplitText(
@@ -121,10 +73,18 @@ export function executeSplitText(
   allNodes: SimpleNode[],
   nodeStates: Record<string, NodeExecutionState>,
 ): NodeOutput {
-  const upstreamTexts = collectUpstreamTexts(node.id, edges, allNodes, nodeStates, false)
-  const inputText = upstreamTexts.join("")
-
-  const text = inputText || resolvedInputs.prompt || (node.data.text as string) || ""
+  const graph = wireGraph(allNodes, edges, nodeStates)
+  const texts: string[] = []
+  let isOpen = false
+  for (const edge of graph.wiresInto(node.id)) {
+    const origin = behindTeleports(edge, graph)
+    const taken = origin ? textsOnWire(edge, graph, "split-text", listWireDefault(origin.source.type, origin.sourceHandle)) : []
+    if (taken.length === 0) continue
+    if (taken.length === 1 && isOpen) texts.push(texts.pop()! + taken[0]!)
+    else texts.push(...taken)
+    isOpen = taken.length === 1
+  }
+  if (texts.length === 0) texts.push(resolvedInputs.prompt || (node.data.text as string) || "")
   const delimiter = resolveSeparator(
     (node.data.separator as string | undefined) ?? (node.data.delimiter as string | undefined),
     node.data.customSeparator as string | undefined,
@@ -132,7 +92,7 @@ export function executeSplitText(
   const trimWhitespace = (node.data.trimWhitespace as boolean) !== false
   const removeEmpty = (node.data.removeEmpty as boolean) !== false
 
-  let splitResults = delimiter ? text.split(delimiter) : [text]
+  let splitResults = texts.flatMap((text) => (delimiter ? text.split(delimiter) : [text]))
 
   if (trimWhitespace) {
     splitResults = splitResults.map((s) => s.trim())
@@ -159,7 +119,9 @@ export function executeSplitText(
  *      merge-lists, split-text). Every item is parsed individually so the path
  *      evaluates across the WHOLE list, not just `listResults[0]`. Without this
  *      branch Extract Field would silently read only the first item and produce
- *      inconsistent counts whenever upstream order shifted.
+ *      inconsistent counts whenever upstream order shifted. An Item or a range on
+ *      the wire picks among the items, and among the records of (1); a step that
+ *      ran once per item is read as the one list its runs made.
  *   3. `output.text` (or saved fallback) — scalar text parsed as JSON.
  *
  * Values:
@@ -190,19 +152,23 @@ export function executeExtractField(
   let value: unknown
   // The JSON of the pip the wire leaves from (a node unit's look pip: its own output).
   const json = structuredJsonOf(state?.output, src.type, incoming.sourceHandle)
-  if (json !== undefined) {
+  // Of a step that ran several times that is the first run's: its batch is read instead.
+  const isBatch = Array.isArray(json) && state?.output?.listResultStamps !== undefined && (state.output.listResults?.length ?? 0) > 1
+  const gathered = gatheredOnWire(rawIncoming, wireGraph(allNodes, edges, nodeStates), "extract-field")
+  const items = gathered?.taken.kind === "values" ? gathered.taken.values : undefined
+  if (json !== undefined && !isBatch && !(items && namesAPart(pickOf(rawIncoming)))) {
     value = json
   } else if (isUnitLookPip(src.type, incoming.sourceHandle)) {
     // A node unit's look pip is read as a plain wire reads it — the active
     // take's own JSON — and nothing else: a take that holds none extracts
     // nothing, never the batch's takes on `listResults` (the editor stops there too).
     return { extractedText: "", text: "", listResults: [] }
-  } else if (state?.output?.listResults && state.output.listResults.length > 0) {
+  } else if (items) {
     // Treat the list as a structured array input. Parse each item so object
     // paths like "url" or "authorMeta.name" resolve per-element; non-JSON
     // strings pass through as-is (whole-item mode with empty path still works).
-    const spread = spreadJsonArrayIfSingleton(state.output.listResults)
-    value = spread.map((item) => tryParseJson(item))
+    const spread = spreadJsonArrayIfSingleton([...items]).map((item) => tryParseJson(item))
+    value = isBatch ? spread.flat() : spread
   } else {
     const text = state?.output?.text ?? (savedDataAllowed(state) ? extractSavedTextFallback(src) : undefined)
     if (typeof text !== "string" || text.length === 0) {
@@ -238,6 +204,8 @@ export function executeJsonProcess(
   edges: SimpleEdge[],
   allNodes: SimpleNode[],
   nodeStates: Record<string, NodeExecutionState>,
+  /** The row of the list that makes this run: it processes that item alone. */
+  row?: number,
 ): NodeOutput {
   const data = node.data as Record<string, unknown>
   const mode = (data.mode as string) ?? "visual"
@@ -261,11 +229,14 @@ export function executeJsonProcess(
   let input: unknown
 
   // The JSON of the pip the wire leaves from (a node unit's look pip: its own output).
-  const json = structuredJsonOf(state?.output, src.type, incoming.sourceHandle)
+  const ownWire = row !== undefined || readsItsWire(rawIncoming, allNodes.find((n) => n.id === rawIncoming.source))
+  const json = !ownWire || pickOf(rawIncoming) === undefined && row === undefined ? structuredJsonOf(state?.output, src.type, incoming.sourceHandle) : undefined
   if (json !== undefined) {
     input = json
   } else {
-    const text = state?.output?.text ?? (savedDataAllowed(state) ? extractSavedTextFallback(src) : undefined)
+    const text = !ownWire
+      ? state?.output?.text ?? (savedDataAllowed(state) ? extractSavedTextFallback(src) : undefined)
+      : wireReader(allNodes, edges, nodeStates, row)(rawIncoming)
     if (typeof text !== "string" || text.length === 0) {
       return { text: "", processedResult: null, listResults: [] }
     }
@@ -300,112 +271,35 @@ function extractSavedTextFallback(src: SimpleNode): string | undefined {
 // ---------------------------------------------------------------------------
 
 /**
- * Collect list items from every upstream edge. For each incoming connection,
- * in priority order (after a selector's channel, and a node unit's list or
- * look pip — that pip's own files or JSON, never the take batch):
- *   1. `output.listResults` — include every element (already split by the
- *      producer, e.g. extract-field in "list" mode, split-text).
- *   2. `output.json` — structured JSON. Arrays are spread so each element
- *      becomes its own filter-list item (critical for web-scrape, whose
- *      output is `{ json: [{post}, {post}, …] }`); objects and primitives
- *      are pushed as a single stringified item.
- *   3. `getPrimaryOutput` — fallback to the node's primary text/URL output.
- *
- * Edges pointing at a connected-mode list are transparently re-routed to the
- * list's upstream via `resolveSourceThroughConnectedList`.
+ * The items one wire hands a list step: every one, whatever is set on the wire
+ * (`gatherWire`) — the rows of the List's column it leaves, the members of a Group,
+ * a selector's channel, a node unit's list or look pip (that pip's own, never the
+ * take batch), what a step that ran per item made. A source without a list hands on
+ * its structured JSON — an array spread, so that each element is an item of its own
+ * (web-scrape: `{ json: [{post}, {post}, …] }`), anything else as one — and else its
+ * primary output.
  */
-function collectItemsForEdge(
-  edge: SimpleEdge,
-  allNodes: SimpleNode[],
-  nodeStates: Record<string, NodeExecutionState>,
-  allEdges: SimpleEdge[],
-  // Threaded O(1) node index — built once by the per-edge callers below.
-  // Falls back to a local build when called directly without one.
-  nodeById: Map<string, SimpleNode> = new Map(allNodes.map((n) => [n.id, n] as const)),
-): string[] {
+function itemsOnWire(edge: SimpleEdge, targetType: string, graph: WireGraph): readonly string[] {
   if (edge.targetHandle === VARIABLES_HANDLE_ID) return []
-  const resolvedEdge = resolveSourceThroughConnectedList(edge, allNodes, allEdges)
-  const srcNode = nodeById.get(resolvedEdge.source)
-  if (!srcNode) return []
-
-  let output = nodeStates[srcNode.id]?.output
-  if (!output && isSourceNode(srcNode.type)) {
-    output = extractSourceNodeOutput(srcNode)
-  }
-  if (!output) return []
-
-  const items: string[] = []
-
-  // Selector emits dual channels (pickedResults / restResults) keyed by
-  // edge.sourceHandle — it never populates listResults. Without this branch
-  // chains like `selector → filter-list / sort-list / deduplicate / merge-lists
-  // / selector` would fall through to getPrimaryOutput below, which returns
-  // ONLY the first item of the routed channel, and the downstream list
-  // operator would run on a 1-element list. Mirrors the selector handling in
-  // input-resolver.ts (`selectorListResults`) so list-consumer and
-  // generic-resolver paths agree on cardinality.
-  if (srcNode.type === "selector") {
-    const handle = resolvedEdge.sourceHandle
-    const channelResults =
-      handle === "rest"
-        ? (output.restResults ?? [])
-        : (output.pickedResults ?? [])
-    for (const item of channelResults) {
-      if (item != null) items.push(item)
-    }
-    return items
-  }
-
-  // A node unit's list pip: the files that one run made on it — every one, not
-  // the first a plain wire carries, nor the node's per-iteration takes.
-  const unitList = unitListOf(output, srcNode.type, resolvedEdge.sourceHandle)
-  if (unitList) return [...unitList]
-
-  // A node unit's look pip: every entry of its own JSON, none when it holds
-  // none — read before `listResults`, which on a unit whose take carries side
-  // outputs is its take batch (`__listResults`), never this pip's value.
-  const unitJson = unitLookPipJsonFor(srcNode, nodeStates[srcNode.id], resolvedEdge.sourceHandle)
+  const gathered = gatheredOnWire(edge, graph, targetType)
+  if (!gathered) return []
+  const { source, sourceHandle, taken } = gathered
+  if (taken.kind === "values") return taken.values
+  if (taken.kind === "none" || source.type === "selector") return []
+  const state = graph.nodeStates[source.id]
+  // A node unit's list or look pip hands on its own list, none when it holds none.
+  const { output } = state ?? {}
+  if (output && unitListOf(output, source.type, sourceHandle)) return []
+  const unitJson = unitLookPipJsonFor(source, state, sourceHandle)
   if (unitJson) return jsonListItems(unitJson.value)
-
-  const listResults = output.listResults
-  if (listResults && listResults.length > 0) {
-    for (const item of listResults) {
-      if (item != null) items.push(item)
-    }
-    return items
-  }
-
-  // Generate Text's `items` pip: the ===NEXT=== split the extractor derives
-  // (`output.items`, the same split the fan-out planner reads). Only the
-  // `items` wire reads it — the `text` wire stays one value. Without this the
-  // edge fell through to getPrimaryOutput and a list operator got ONE item,
-  // the whole text (#1920); the editor's collector splits it.
-  if (resolvedEdge.sourceHandle === "items" && Array.isArray(output.items) && output.items.length > 0) {
-    for (const item of output.items) {
-      if (typeof item === "string" && item.trim()) items.push(item)
-    }
-    return items
-  }
-
-  // Structured JSON arrays (web-scrape's `generatedJson`, any future source
-  // that emits `{ json: [...] }`) need to be spread so each element becomes
-  // its own filter-list item. Otherwise getPrimaryOutput would collapse the
-  // whole array into a single stringified blob and per-item conditions
-  // couldn't match. Explicit `json: null` means "no items" — we must not
-  // fall through or getPrimaryOutput would surface the literal "null".
-  //
   // Handle-aware: a DUAL text+json producer (transcribe) must NOT surface its
-  // structured `json` on the TEXT handle — that edge falls through to
-  // getPrimaryOutput (the plain text), matching the frontend collector
-  // (extractNodeOutputAsList). json-only producers (web-scrape, video-analysis)
-  // carry no "text" handle, so they are unaffected.
-  // The JSON of the pip the wire leaves from (a node unit's look pip: its own output).
-  const json = structuredJsonOf(output, srcNode.type, resolvedEdge.sourceHandle)
-  if (json !== undefined && resolvedEdge.sourceHandle !== "text") return jsonListItems(json)
-
-  const primary = getPrimaryOutput(output, srcNode.type, resolvedEdge.sourceHandle)
-  if (primary != null && primary !== "") items.push(primary)
-  return items
+  // structured `json` on the TEXT handle — that wire carries the plain text,
+  // matching the frontend collector (extractNodeOutputAsList). Explicit
+  // `json: null` means "no items", never the literal "null".
+  const json = structuredJsonOf(output, source.type, sourceHandle)
+  if (json !== undefined && sourceHandle !== "text") return jsonListItems(json)
+  const shown = shownOutput(source, sourceHandle, graph)
+  return shown ? [shown] : []
 }
 
 /**
@@ -424,37 +318,14 @@ function jsonListItems(json: unknown): string[] {
   return [typeof json === "object" ? JSON.stringify(json) : String(json)]
 }
 
-function collectUpstreamListItems(
-  nodeId: string,
-  edges: SimpleEdge[],
-  allNodes: SimpleNode[],
-  nodeStates: Record<string, NodeExecutionState>,
-): string[] {
-  const nodeById = new Map(allNodes.map((n) => [n.id, n] as const))
-  const incomingEdges = edges.filter((e) => e.target === nodeId)
-  const items: string[] = []
-  for (const edge of incomingEdges) {
-    items.push(...collectItemsForEdge(edge, allNodes, nodeStates, edges, nodeById))
-  }
-  return spreadJsonArrayIfSingleton(items)
+/** What each wire into a list step hands it, wire by wire: Merge Lists zips them. */
+function listsIntoStep(node: SimpleNode, edges: SimpleEdge[], allNodes: SimpleNode[], nodeStates: Record<string, NodeExecutionState>): string[][] {
+  const graph = wireGraph(allNodes, edges, nodeStates)
+  return graph.wiresInto(node.id).map((edge) => [...itemsOnWire(edge, node.type, graph)])
 }
 
-/**
- * Per-edge variant: returns one inner list per incoming edge. Used by the
- * merge-lists "zip" mode, which needs to align items across sources rather
- * than flatten them.
- */
-function collectUpstreamListsPerEdge(
-  nodeId: string,
-  edges: SimpleEdge[],
-  allNodes: SimpleNode[],
-  nodeStates: Record<string, NodeExecutionState>,
-): string[][] {
-  const nodeById = new Map(allNodes.map((n) => [n.id, n] as const))
-  const incomingEdges = edges.filter((e) => e.target === nodeId)
-  return incomingEdges.map((edge) =>
-    spreadJsonArrayIfSingleton(collectItemsForEdge(edge, allNodes, nodeStates, edges, nodeById)),
-  )
+function itemsIntoStep(node: SimpleNode, edges: SimpleEdge[], allNodes: SimpleNode[], nodeStates: Record<string, NodeExecutionState>): string[] {
+  return spreadJsonArrayIfSingleton(listsIntoStep(node, edges, allNodes, nodeStates).flat())
 }
 
 function stringifyListKey(value: unknown): string {
@@ -479,7 +350,7 @@ export function executeFilterList(
   const conditions = (data.conditions as FilterListCondition[] | undefined) ?? []
   const logic = ((data.conditionLogic as string) ?? "AND").toUpperCase() === "OR" ? "OR" : "AND"
 
-  const items = collectUpstreamListItems(node.id, edges, allNodes, nodeStates)
+  const items = itemsIntoStep(node, edges, allNodes, nodeStates)
 
   const effectiveConditions = conditions.filter((c) => c && c.operator)
   const variables = buildConditionVariables(node.id, edges, allNodes, (n) =>
@@ -516,7 +387,7 @@ export function executeDeduplicateList(
   nodeStates: Record<string, NodeExecutionState>,
 ): NodeOutput {
   const path = ((node.data.field as string | undefined) ?? "").trim()
-  const items = collectUpstreamListItems(node.id, edges, allNodes, nodeStates)
+  const items = itemsIntoStep(node, edges, allNodes, nodeStates)
 
   const seen = new Set<string>()
   const deduped: string[] = []
@@ -560,8 +431,8 @@ export function executeMergeLists(
   const shouldDedupe = node.data.deduplicate === true
 
   const items = mode === "zip"
-    ? zipMergeLists(collectUpstreamListsPerEdge(node.id, edges, allNodes, nodeStates))
-    : collectUpstreamListItems(node.id, edges, allNodes, nodeStates)
+    ? zipMergeLists(listsIntoStep(node, edges, allNodes, nodeStates).map(spreadJsonArrayIfSingleton))
+    : itemsIntoStep(node, edges, allNodes, nodeStates)
 
   if (!shouldDedupe) {
     return { text: items[0] ?? "", listResults: items }
@@ -590,7 +461,7 @@ export function executeSortList(
   nodeStates: Record<string, NodeExecutionState>,
 ): NodeOutput {
   const data = node.data as Record<string, unknown>
-  const items = collectUpstreamListItems(node.id, edges, allNodes, nodeStates)
+  const items = itemsIntoStep(node, edges, allNodes, nodeStates)
   const sorted = sortListItems(items, {
     field: typeof data.field === "string" ? data.field : "",
     sortType: (data.sortType as SortType) ?? "auto",
@@ -614,7 +485,7 @@ export function executeSelector(
 ): NodeOutput {
   const data = node.data as Record<string, unknown>
   const config = (data.config ?? { mode: "item" }) as SelectorConfig
-  const items = collectUpstreamListItems(node.id, edges, allNodes, nodeStates)
+  const items = itemsIntoStep(node, edges, allNodes, nodeStates)
   const variables = buildConditionVariables(node.id, edges, allNodes, (n) =>
     getNodeOutput(n, undefined, nodeStates),
   )
@@ -640,6 +511,8 @@ export function executeComposite(
   edges: SimpleEdge[],
   allNodes: SimpleNode[],
   nodeStates: Record<string, NodeExecutionState>,
+  /** The row of the list that makes this run. */
+  row?: number,
 ): NodeOutput {
   const data = node.data
   const layout = (data.layout as string) ?? "custom"
@@ -651,16 +524,12 @@ export function executeComposite(
   const height = dims?.height ?? (data.height as number) ?? 1080
 
   // Collect incoming video URLs keyed by targetHandle (matches frontend logic)
-  const nodeById = new Map(allNodes.map((n) => [n.id, n] as const))
+  const valueOf = wireReader(allNodes, edges, nodeStates, row)
   const incomingEdges = edges.filter((e) => e.target === node.id)
   const handleVideoMap = new Map<string, string>()
 
   for (const edge of incomingEdges) {
-    const srcNode = nodeById.get(edge.source)
-    if (!srcNode) continue
-    const state = nodeStates[srcNode.id]
-    if (!state?.output) continue
-    const url = getPrimaryOutput(state.output, srcNode.type, edge.sourceHandle)
+    const url = valueOf(edge)
     if (!url) continue
     // Skip "plan-ready" sentinel values (matches frontend logic)
     if (url === "plan-ready") continue
@@ -778,7 +647,8 @@ function detectPreviewItemType(
 }
 
 /**
- * Execute preview node: collect ALL upstream outputs with types (matches frontend rich preview).
+ * Execute preview node: collect ALL upstream outputs with types (matches frontend
+ * rich preview). It runs once and shows what each wire names of a list.
  */
 export function executePreview(
   node: SimpleNode,
@@ -786,7 +656,8 @@ export function executePreview(
   allNodes: SimpleNode[],
   nodeStates: Record<string, NodeExecutionState>,
 ): NodeOutput {
-  const nodeById = new Map(allNodes.map((n) => [n.id, n] as const))
+  const graph = wireGraph(allNodes, edges, nodeStates)
+  const { nodeById } = graph
   const incomingEdges = edges.filter((e) => e.target === node.id)
   const previewItems: Array<{
     type: "image" | "video" | "audio" | "data" | "text"
@@ -798,10 +669,7 @@ export function executePreview(
   for (const edge of incomingEdges) {
     const srcNode = nodeById.get(edge.source)
     if (!srcNode) continue
-    const state = nodeStates[srcNode.id]
-    if (!state?.output) continue
-    const value = getPrimaryOutput(state.output, srcNode.type, edge.sourceHandle)
-    const trimmed = value?.trim()
+    const trimmed = valueOnWire(edge, graph, undefined)?.trim()
     if (!trimmed) continue
 
     const srcType = srcNode.type ?? ""
@@ -847,12 +715,20 @@ export function executeRouter(
   allNodes: SimpleNode[],
   nodeStates: Record<string, NodeExecutionState>,
   triggerData?: Record<string, unknown>,
+  /** The row of the list that makes this run: that item is routed. */
+  row?: number,
 ): NodeOutput {
   const data = node.data as Record<string, unknown>
   const mode = (data.mode as string) ?? "radio"
   const routes = (data.routes as Array<{ id: string; name: string; active: boolean }>) ?? []
 
-  const inputValue = resolveRouterInputValue(node.id, edges, allNodes, nodeStates)
+  const valueOf = wireReader(allNodes, edges, nodeStates, row, triggerData)
+  let inputValue: string | undefined
+  for (const edge of edges) {
+    if (edge.target !== node.id || edge.targetHandle === VARIABLES_HANDLE_ID) continue
+    inputValue = valueOf(edge)
+    if (inputValue) break
+  }
 
   let activeRouteIds: string[]
   if (mode === "conditional") {
@@ -862,8 +738,8 @@ export function executeRouter(
     } else {
       const parsed = tryParseJson(inputValue ?? "")
       const raw = inputValue ?? ""
-      const variables = buildConditionVariables(node.id, edges, allNodes, (n) =>
-        getNodeOutput(n, undefined, nodeStates),
+      const variables = buildConditionVariables(node.id, edges, allNodes, (n, edge) =>
+        row === undefined ? getNodeOutput(n, undefined, nodeStates) : valueOf(edge),
       )
       const opts = { variables }
       const union = new Set<string>()
@@ -892,32 +768,6 @@ export function executeRouter(
   }
 }
 
-function resolveRouterInputValue(
-  nodeId: string,
-  edges: SimpleEdge[],
-  allNodes: SimpleNode[],
-  nodeStates: Record<string, NodeExecutionState>,
-): string | undefined {
-  const nodeById = new Map(allNodes.map((n) => [n.id, n] as const))
-  const incomingEdges = edges.filter((e) => e.target === nodeId && e.targetHandle !== VARIABLES_HANDLE_ID)
-  for (const edge of incomingEdges) {
-    const srcNode = nodeById.get(edge.source)
-    if (!srcNode) continue
-    const state = nodeStates[srcNode.id]
-    if (state?.output) {
-      const val = getPrimaryOutput(state.output, srcNode.type, edge.sourceHandle)
-      if (val) return val
-    } else if (isSourceNode(srcNode.type)) {
-      const srcOutput = extractSourceNodeOutput(srcNode)
-      if (srcOutput) {
-        const val = getPrimaryOutput(srcOutput, srcNode.type, edge.sourceHandle)
-        if (val) return val
-      }
-    }
-  }
-  return undefined
-}
-
 /**
  * Execute webhook-output node: collect upstream outputs and POST to configured URL.
  *
@@ -926,29 +776,6 @@ function resolveRouterInputValue(
  * (`/v1/webhook-output/send`). Without this, orchestrated runs left no audit
  * trail for webhook deliveries.
  */
-/**
- * A wire's value for ONE fan-out row (`plan.rows[k]`): the row-aligned twin
- * when the source publishes one (Extract Field), else its list; a list shorter
- * than the run starts over from its first row; an empty cell contributes
- * nothing. The same rule `resolveNodeInputs` applies on an "each" wire. With no
- * row — the node ran once — the wire's primary output, as before.
- */
-export function webhookValueAtRow(
-  output: NodeOutput,
-  sourceType: string,
-  sourceHandle: string | null | undefined,
-  row: number | undefined,
-): string | undefined {
-  if (row !== undefined && listResultsServeHandle(sourceType, sourceHandle)) {
-    const list = output.alignedListResults ?? output.listResults
-    if (list && list.length > 0) {
-      const picked = list[row % list.length]
-      return typeof picked === "string" && picked.trim().length > 0 ? picked : undefined
-    }
-  }
-  return getPrimaryOutput(output, sourceType, sourceHandle)
-}
-
 export async function executeWebhookOutput(
   node: SimpleNode,
   edges: SimpleEdge[],
@@ -980,19 +807,9 @@ export async function executeWebhookOutput(
   // One request per item: run once per row of an "each" wire (a Filter List of
   // articles, the images made for them), every wire reads its value AT THAT
   // ROW — the rule resolveNodeInputs applies to every other node. Without a
-  // row a wire reads its primary output. The node used to read the whole
-  // upstream state in every iteration and POST the same payload N times.
-  const valueOf = (edge: SimpleEdge): string | undefined => {
-    const srcNode = nodeById.get(edge.source)
-    if (!srcNode) return undefined
-    const state = nodeStates[srcNode.id]
-    if (state?.output) return webhookValueAtRow(state.output, srcNode.type, edge.sourceHandle, row)
-    if (isSourceNode(srcNode.type)) {
-      const srcOutput = extractSourceNodeOutput(srcNode)
-      if (srcOutput) return getPrimaryOutput(srcOutput, srcNode.type, edge.sourceHandle)
-    }
-    return undefined
-  }
+  // row a wire reads its primary output. A wire on which nothing is set is read
+  // by row too: the images made for the articles go out beside them.
+  const valueOf = wireReader(allNodes, edges, nodeStates, row, ctx?.triggerData, "each")
 
   if (params.length > 0) {
     // Param-based: match each param to its connected edge by targetHandle

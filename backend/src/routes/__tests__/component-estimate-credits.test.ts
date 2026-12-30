@@ -24,6 +24,7 @@ const { mockEstimate, mockEstimateFlag, appRow } = vi.hoisted(() => ({
     monetization_enabled: false,
     monetization_flat_fee: 0,
     monetization_percent: 0,
+    per_minute_credits: 0,
   },
 }))
 
@@ -56,10 +57,10 @@ beforeEach(async () => {
   await app.ready()
 })
 
-/** Of each price asked, the nodes whose picture counts as given. */
-const askedWith = () => mockEstimate.mock.calls.map(([, , options]) => (options as { pictureInputNodeIds?: ReadonlySet<string> }).pictureInputNodeIds)
+/** Of each price asked, the inputs that count as given. */
+const askedWith = () => mockEstimate.mock.calls.map(([, , options]) => (options as { givenInputIds?: ReadonlySet<string> }).givenInputIds)
 
-describe("POST /v1/component/estimate-credits — a component that asks for pictures", () => {
+describe("POST /v1/component/estimate-credits — a component that asks for pictures and words", () => {
   const picture = (id: string) => ({ id, name: id, type: "image", required: true, fieldKey: "url" })
   const ask = (more: Record<string, unknown> = {}) => app.inject({ method: "POST", url: "/v1/component/estimate-credits", payload: { appSlug: "deliver", exposedSettings: {}, ...more } })
   beforeEach(() => {
@@ -73,21 +74,41 @@ describe("POST /v1/component/estimate-credits — a component that asks for pict
 
   it("a port and an exposed upload are priced as given, as its listing prices them, and its price with none of them comes with it when that is higher", async () => {
     expect((await ask()).json()).toEqual({ estimatedCredits: 66, estimatedCreditsWithoutPictures: 143 })
-    expect(askedWith()).toEqual([new Set(["in", "photo"]), new Set()])
+    expect(askedWith()).toEqual([new Set(["in::a", "in::b", "photo", "in::c"]), new Set()])
   })
 
   it("a run that says which it leaves empty is priced without those alone", async () => {
     expect((await ask({ emptyInputs: ["photo"] })).json()).toEqual({ estimatedCredits: 66, estimatedCreditsWithoutPictures: 143 })
-    expect(askedWith()).toEqual([new Set(["in", "photo"]), new Set(["in"])])
+    expect(askedWith()).toEqual([new Set(["in::a", "in::b", "photo", "in::c"]), new Set(["in::a", "in::b", "in::c"])])
+  })
+
+  it("so are its words, which it need not have", async () => {
+    expect((await ask({ emptyInputs: ["in::c"] })).json()).toEqual({ estimatedCredits: 66, estimatedCreditsWithoutPictures: 143 })
+    expect(askedWith()).toEqual([new Set(["in::a", "in::b", "photo", "in::c"]), new Set(["in::a", "in::b", "photo"])])
   })
 
   it.each([
     ["none", []],
     ["one port of a node whose other picture port is given", ["in::b"]],
-    ["a text input, or an input it does not have", ["in::c", "another"]],
+    ["an input it does not have", ["another"]],
   ])("a run that leaves empty %s has the one price", async (_name, emptyInputs) => {
     expect((await ask({ emptyInputs })).body).toBe('{"estimatedCredits":66}')
-    expect(askedWith()).toEqual([new Set(["in", "photo"])])
+    expect(askedWith()).toEqual([new Set(["in::a", "in::b", "photo", "in::c"])])
+  })
+
+  it("words that are typed in, or known, are priced as what they are, where the run writes them", async () => {
+    appRow.component_metadata.inputs = [{ ...picture("in::c"), type: "text", fieldKey: "c" }, { ...picture("text-1"), type: "text", fieldKey: "text" }]
+    appRow.snapshot_nodes.push({ id: "in", type: "sub-workflow-input", data: {} } as never)
+    try {
+      expect((await ask({ exposedSettings: { "in::c:c": "a fox", "text-1:text": "a hen", "vid-1:resolution": "720P" } })).body).toBe('{"estimatedCredits":66}')
+    } finally {
+      appRow.snapshot_nodes.pop()
+    }
+    expect(askedWith()).toEqual([new Set()])
+    const [nodes] = mockEstimate.mock.calls[0]! as [Array<{ id: string; data: Record<string, unknown> }>]
+    expect(Object.fromEntries(nodes.map((n) => [n.id, n.data]))).toMatchObject({
+      in: { __injectedPortValues: { c: "a fox" } }, "text-1": { text: "a hen" }, "vid-1": { resolution: "720P" },
+    })
   })
 
   it("nothing more is said where a run without them costs the same", async () => {
@@ -108,7 +129,7 @@ describe("POST /v1/component/estimate-credits — a component that asks for pict
     expect((await ask()).statusCode).toBe(500)
   })
 
-  it("a component that asks for no picture is priced once", async () => {
+  it("a component that asks for nothing is priced once", async () => {
     appRow.component_metadata.inputs = []
     expect((await ask()).body).toBe('{"estimatedCredits":66}')
     expect(askedWith()).toEqual([new Set()])
@@ -172,6 +193,16 @@ describe("POST /v1/component/estimate-credits", () => {
       appRow.monetization_enabled = false
       expect(await ask()).toEqual({ estimatedCredits: 33 })
     })
+  })
+
+  it("says that the price grows with a recording's length, which it does not know, where the component is listed per minute", async () => {
+    appRow.per_minute_credits = 14
+    try {
+      const res = await app.inject({ method: "POST", url: "/v1/component/estimate-credits", payload: { appSlug: "deliver" } })
+      expect(res.json()).toEqual({ estimatedCredits: 33, estimatedCreditsGrowWithLength: true })
+    } finally {
+      appRow.per_minute_credits = 0
+    }
   })
 
   it("R49: a metered LLM model with no price is refused 400 llm_model_unpriced", async () => {

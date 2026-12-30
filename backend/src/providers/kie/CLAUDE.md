@@ -108,7 +108,7 @@ Base URL: `https://api.kie.ai`, Auth: `Bearer KIE_API_KEY`
   is: a recovery knows the task, not the request the worker ran it with, so it names no catalog
   figure). Covered: the generic finalize and the entity tail in `lib/reconcile/kie.ts` for every
   record-carrying kind (`kie-standard`, `kie-seedance-draft`, `kie-lip-sync`, `kie-long-video`, `kie-luma`,
-  `kie-veo`); kinds whose poll returns only a URL record nothing.
+  `kie-veo`, `kie-kling3`); kinds whose poll returns only a URL record nothing.
   `lib/reconcile/__tests__/kie-recovery-cost-guard.test.ts` holds every recovered kind, every
   completion call in `lib/reconcile/kie.ts` and every `recover.ts` to it, with short lists.
 
@@ -186,6 +186,7 @@ Base URL: `https://api.kie.ai`, Auth: `Bearer KIE_API_KEY`
 | `kling` | `kling-2.6/image-to-video` | [kling i2v](https://docs.kie.ai/market/kling/image-to-video.md) |
 | `kling-turbo` | `kling/v2-5-turbo-image-to-video-pro` | [kling turbo i2v](https://docs.kie.ai/market/kling/v2-5-turbo-image-to-video-pro.md) |
 | `kling-3.0` | `kling-3.0/video` | [kling 3.0](https://docs.kie.ai/market/kling/kling-3.0.md) |
+| `kling-3-omni` | `kling-3.0-omni/image-to-video` (bespoke `runKling3Omni`, body from `kling3-omni.ts`; swaps to `kling-3.0-omni/reference-to-video` — `KLING_3_OMNI_REFERENCE_MODEL` — for a run from reference images alone; a run with frames AND reference images is left to Replicate, `takesRun`). No t2v entry: a run needs a picture. | [kling 3 omni i2v](https://docs.kie.ai/market/kling/v3-omni-image-to-video.md) / [r2v](https://docs.kie.ai/market/kling/v3-omni-reference-to-video.md) |
 | `grok-i2v` | `grok-imagine/image-to-video` | [grok i2v](https://docs.kie.ai/market/grok-imagine/image-to-video.md) |
 | `grok-imagine-video-1.5` | `grok-imagine-video-1-5-preview` (bespoke `runGrokVideo15`, body from `grok-video-15.ts`). Image required: no t2v entry (the t2v route answers "requires an input image"). | [grok imagine video 1.5](https://docs.kie.ai/market/grok-imagine/1-5-preview.md) |
 | `sora2-pro` | `sora-2-pro-image-to-video` | [sora2 pro i2v](https://docs.kie.ai/market/sora2/sora-2-pro-image-to-video.md) |
@@ -520,7 +521,10 @@ generic `lipSync()` / `buildLipSyncInput`, shaped by its config:
   measures THE ENCODE (read as MP3 only), and refuses (deterministic) one that
   plays past the held seconds (or the padded 4 s) by more than
   `LIP_SYNC_ENCODE_TOLERANCE_SEC`, or that is 15 MB or more. The MP3 of the PCM
-  decodes back to exactly its sample count; `lip-sync-audio-parity.test.ts`
+  decodes back to exactly the samples it was made from. For a length ffmpeg
+  would write a few samples too long, the PCM is first made up to 46 samples
+  (about a millisecond) shorter (`wholeMp3Samples`), so the copy never plays
+  past the length that was counted. `lip-sync-audio-parity.test.ts`
   holds the price check's count EQUAL to the samples sent, on files that change
   format mid-stream too. Only the encode, stored in the job's scratch folder
   (`lip-sync-prepared`), is sent. Never trimmed.
@@ -766,8 +770,8 @@ registered in BOTH model maps under that id. The pure `buildMagi2Request`
   `aspect_ratio` — the output follows the first frame). Nothing wired →
   `magi-2/text-to-video`. A lone last frame (no first frame, no references)
   becomes the one reference image with a closing-frame line on the routes
-  (`videoProviderFoldsLoneEndFrame`); a workflow run moves it into the start
-  slot first (the DAG's lone-end-frame swap), so there it runs image-to-video.
+  (`videoProviderFoldsLoneEndFrame`). A workflow run hands it over as the
+  last frame too (`framesOfVideoRun`, `@nodaro/render-rules`), as the node's own Run does.
 - **Body:** `prompt` (an empty one is sent as the platform's default motion
   text; on the frame and text task models `@image_N` mentions lose their `@`),
   INTEGER `duration` 4-30 (default 5), `resolution` always `1080p`,
@@ -946,6 +950,41 @@ registered in BOTH model maps under that id. The pure `buildMuseVideo2Request`
   time at 30 s, the delivered length of an Auto run, whether a reference
   video's own sound is used, and how closely a clip follows a start frame sent
   as `@Image1`.
+
+### Kling 3 Omni wire notes (`kling-3-omni`, bespoke `runKling3Omni`)
+
+ONE Nodaro id over two KIE endpoints, picked by the run's pictures. The body is
+built by the pure `buildKling3OmniRequest` (`kling3-omni.ts`); `runKling3Omni`
+prepares every picture first (each side at least 300 px, aspect 0.4-2.5, JPEG or
+PNG: a frame outside the aspect is refused, a reference image is padded to it).
+
+- **Frames** → `kling-3.0-omni/image-to-video`: `image_urls` is the start frame,
+  or the start and the end frame. `aspect_ratio` is always `auto` (the clip takes
+  the shape of its first frame); the frame was fitted to the ratio the request
+  asks for before it came here (`lib/video-frame-dispatch.ts`).
+- **Reference images alone** → `kling-3.0-omni/reference-to-video`: up to 7
+  `image_urls`, `aspect_ratio` 16:9 (default), 9:16 or 1:1.
+- **Frames and reference images together** fit neither endpoint. `takesRun`
+  (`index.ts`) leaves such a run to the next provider of the chain that lists the
+  model, and `runKling3Omni` refuses one, so no picture is ever dropped. The rule
+  is `requestSendsFramesWithReferences` (`@nodaro/shared/models`), which names the
+  run's price id too (`kling-3-omni:frame-refs:<N>s:<720p|1080p>[:audio]`). Its
+  prompt is that provider's: up to 8000 characters, the negative prompt apart.
+  Whatever measures a prompt before the run is routed says which run it is
+  (`getMaxVideoPromptChars` / `applyVideoNegativePrompt`, last argument).
+- Both schemas are `additionalProperties: false`: INTEGER `duration` 3-15,
+  `resolution` `720p` / `1080p` (`kling3OmniResolution`), `audio` always sent (on
+  unless the request turns it off), `customize_multi_shots` and
+  `prefer_multi_shots` false, a prompt of 1-3072 characters (a blank one is sent
+  as the platform's default). No seed, and no negative prompt: it is worded into
+  the prompt (`applyVideoNegativePrompt`).
+- Not offered on this id: 4K, the text-only and the transformation endpoints, a
+  shot list, subjects and a reference clip.
+- **Recovery:** the row is saved as `kie-kling3` and read by the record-info poll
+  (`isKling3OmniTask`, `lib/reconcile/kie.ts`). A row of this model saved as
+  `kie-standard` holds a Replicate prediction (`recoveryKindOf`).
+- **Billing:** per second, by resolution and sound, the same on both endpoints
+  (`kling-cost.ts`). A run records its task's own bill, else that figure.
 
 ### Kling 4.0 wire notes (`kling-4` / `kling-4-keyframes`, bespoke `runKling4`)
 
@@ -1424,15 +1463,17 @@ clip goes through it, plugin-prepared ones included (format-preserving, so a
 `referenceVideoUrls` must mock the module (pass-through), or it downloads.
 
 `gemini-omni-flash` shares the pro sibling's request shape through
-`runGeminiOmni`, with two differences. Its schema marks `duration` **required**,
+`runGeminiOmni`, with one difference: its schema marks `duration` **required**,
 so the emitted body always carries it (`requiresDuration` on the model config).
-And only the pro model's edit is billed by the second (`geminiOmniBillsSourceClip`,
-which it shares with Flash 1.2), so only its source is cut to the stretch before
-it is sent (`prepareGeminiOmniSource`): the file, the `ends` of its `video_list`
-window and the credit id (`gemini-omni-video[:1080p|:4k]:vref:<N>s`) all come
-from `geminiOmniEditSec`, 1-10 s. Never send the pro model a file longer than
-its window: KIE says it bills "the length of the input video". Flash's edit has
-one price and still goes out whole, with the window beside it.
+An edit on either is billed by the second (`geminiOmniBillsSourceClip`, which
+they share with Flash 1.2), so its source is cut to the stretch before it is
+sent (`prepareGeminiOmniSource`): the file, the `ends` of its `video_list`
+window and the credit id (`<model>[:1080p|:4k]:vref:<N>s`) all come from
+`geminiOmniEditSec`, 1-10 s. Never send either a file longer than its window:
+KIE says it bills "the length of the input video". The one exception is an
+install whose storage KIE cannot fetch (`providersCanFetchOwnMedia` false,
+never Nodaro Cloud): there the clip's own link goes out with the stretch as
+`start` / `ends`, since a link to our cut could not be opened.
 
 **Gemini Omni character references (`characterReferences` → `character_ids`).**
 `image_urls` is, per KIE, loose "reference images for characters, scenes, styles,
@@ -2192,6 +2233,7 @@ Do not declare it per family — the Imagen 4 tiers disagree. A SKU whose schema
 | `nemotron-transcribe.ts` | Nemotron 3.5 Transcribe: the allow-listed body, the run, the result-file read (`nemotronOutputFromResult`, shared with the KIE reconcile) |
 | `index.ts` | `registerKieProviders()` function + `kieInfo` object. Auto-derives `supportedModels` from model config keys. |
 | `kling3-client.ts` | Kling 3.0 specific client (different polling endpoint: `getTaskDetail`) |
+| `kling3-omni.ts` | Kling 3 Omni: which endpoint takes a run's pictures, and its exact body |
 | `suno-client.ts` | Suno music API client (multiple endpoints for generate, extend, stems, cover) |
 
 ---

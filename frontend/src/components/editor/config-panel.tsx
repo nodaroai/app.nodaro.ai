@@ -1,5 +1,6 @@
 "use client"
 
+import { useStoredImageSizesVersion } from "@/hooks/use-stored-image-sizes-version"
 import { SPEAKER_VIEW_PRICED, isUseCaseNodeType } from "@nodaro/render-rules"
 import { useMemo, useCallback, useState, useRef, useEffect, Suspense, type TouchEvent as ReactTouchEvent } from "react"
 import { useQuery } from "@tanstack/react-query"
@@ -16,6 +17,7 @@ import { Separator } from "@/components/ui/separator"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { carriedEdges } from "@/components/editor/workflow-editor/carried-edges"
 import { nodeRunCount } from "@/components/editor/workflow-editor/node-run-count"
+import { useUnlikeRunsOf } from "@/hooks/use-unlike-runs-credits"
 import { useNodeVideoPrice, runButtonCreditOverride } from "@/hooks/use-seedance-ref-price"
 import { useModelCredits } from "@/ee/hooks/use-model-credits"
 import { hdrAddonCreditIdOf } from "@/lib/video-hdr"
@@ -606,13 +608,13 @@ function NodeTypeConfig({ node, nodeData, configProps: base, updateNodeData, onE
     case "webhook-output": return <WebhookOutputConfig {...base} data={node.data} />
     case "instagram-post": return <InstagramPostConfig {...base} data={node.data} />
     case "tiktok-post": return <TiktokPostConfig {...base} data={node.data} />
-    case "youtube-upload": return <YoutubeUploadConfig {...base} data={node.data} />
+    case "youtube-upload": return <YoutubeUploadConfig {...base} data={node.data} nodeId={selectedNodeId} />
     case "linkedin-post": return <LinkedinPostConfig {...base} data={node.data} />
     case "x-post": return <XPostConfig {...base} data={node.data} />
     case "facebook-post": return <FacebookPostConfig {...base} data={node.data} />
     case "telegram-post": return <TelegramPostConfig {...base} data={node.data} />
     case "telegram-account-send": return <TelegramAccountSendConfig {...base} data={node.data} />
-    case "publish-social": return <PublishSocialConfig {...base} data={node.data} />
+    case "publish-social": return <PublishSocialConfig {...base} data={node.data} nodeId={selectedNodeId} />
     case "telegram-trigger": return <TelegramTriggerConfig {...base} data={node.data} />
     // Keyed by node: a draft typed for one trigger never lands on another.
     case "telegram-account-trigger": return <TelegramAccountTriggerConfig key={selectedNodeId ?? ""} {...base} data={node.data} onUpdate={updateAccountTrigger} />
@@ -921,7 +923,7 @@ export function ConfigPanel() {
   // A use-case node (any type): its chain on its real source plus its fee —
   // the node's own pill figure — never the bare fee its credit id names.
   const _usecaseCredits = useUseCaseCredits(isUseCaseNodeType(_earlyType) && displayNode ? displayNode.id : "")
-  // A Component: its stored price, or a run's without the pictures its inputs are not given.
+  // A Component: its stored price, or that of the run its inputs make.
   const _componentCredits = useComponentCredits(displayNode?.id ?? "", nodeOf(displayNode, "component")?.data)
   // A per-unit node (minutes of a render, seconds of a retake, …): its model
   // cost is a RATE, so the Run button prices every unit it will reserve — as
@@ -932,6 +934,8 @@ export function ConfigPanel() {
   // its Receive is the wire feeding its Send (a wired reference video moves a
   // Seedance price to its -ref ladder), exactly as configProps.edges above.
   const _pricedEdges = useMemo(() => carriedEdges(nodes, edges), [nodes, edges])
+  // Priced again when a stored picture's size becomes known (lib/stored-image-sizes.ts).
+  useStoredImageSizesVersion()
   const _units = displayNode ? getExactPricingUnits(displayNode, nodes, _pricedEdges, NO_RERUNS) : 1
   const _unitRateId = displayNode && _units !== 1 ? getModelIdentifier(displayNode, _pricedEdges, nodes) : undefined
   const _unitQuote = useUnitQuote(_unitRateId, _units)
@@ -942,10 +946,12 @@ export function ConfigPanel() {
   const _hdrAddonId = displayNode ? hdrAddonCreditIdOf(displayNode, nodes, _pricedEdges) : undefined
   const _hdrAddonCredits = useModelCredits(_hdrAddonId, 0)
   const _hdrClipCredits = useModelCredits(_hdrAddonId && displayNode ? getModelIdentifier(displayNode, _pricedEdges, nodes) : undefined, 0)
-  // One press runs the node once per item of a wired list, times its repeats: the
-  // node's own Run button multiplies by the same count.
+  // One press runs the node once per item of the list that drives it, times its
+  // repeats: the node's own Run button multiplies by the same count.
   const _runMultiplier = (displayNode ? nodeRunCount(displayNode, nodes, edges) : 1)
     * (_unitRateId !== undefined && _unitQuote === undefined ? Math.ceil(_units) : 1)
+  // Runs that do not all cost the same: the sum of theirs, as on that button.
+  const _unlikeRuns = useUnlikeRunsOf(displayNode?.id ?? "")
 
   if (!displayNode) {
     // On mobile, render nothing when no node selected (bottom sheet simply gone)
@@ -1294,7 +1300,7 @@ export function ConfigPanel() {
                             ? t(tiktokProblem)
                             : undefined
                     }
-                    creditOverride={runButtonCreditOverride(_videoPrice,
+                    creditOverride={_unlikeRuns?.credits ?? runButtonCreditOverride(_videoPrice,
                       isUseCaseNodeType(nodeType)
                         ? _usecaseCredits
                         : nodeType === "component"
@@ -1305,7 +1311,8 @@ export function ConfigPanel() {
                             ? _hdrClipCredits + _hdrAddonCredits
                             : _unitQuote,
                     )}
-                    multiplier={_runMultiplier}
+                    multiplier={_unlikeRuns ? 1 : _runMultiplier}
+                    isEstimate={_unlikeRuns?.approx}
                   />
                 )}
 

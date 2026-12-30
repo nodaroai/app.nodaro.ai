@@ -3,13 +3,26 @@
 // counts an Each wire from one (node-fan-out.ts): the list a run made (`from`), the unit's own run
 // rule that says how many items a run makes (`rule`, listRule: a key of UNIT_LIST_RULES), counted
 // before a first run and never above the most one run can make (`limit`, listLimit), the node's
-// settings that rule reads to decide the count (`reads`, listReads), and the unit's media take pip
-// (`take`), whose Each wire lists a run once per upstream item's batch. render-rules is private
-// (never published).
+// settings that rule reads to decide the count (`reads`, listReads), the unit's media take pip
+// (`take`), whose Each wire lists a run once per upstream item's batch, and the JSON outputs that
+// line up with the list (`aligned`, alignedWith): as many entries as it has items. render-rules is
+// private (never published).
 
 import type { UnitListRule } from "./unit-list-rules"
 
-export const UNIT_LIST_OUTPUTS: ReadonlyArray<{ readonly type: string; readonly pip: string; readonly from: string; readonly rule?: UnitListRule; readonly limit?: number; readonly reads?: readonly string[]; readonly take?: string }> = [
-  { type: "split-into-layers", pip: "layers", from: "generatedLayerUrls", rule: "layer-split-layers", limit: 99, reads: ["provider", "maxLayers", "numLayers", "layerPrompts"], take: "base" }, // unit:split-into-layers
+export const UNIT_LIST_OUTPUTS: ReadonlyArray<{ readonly type: string; readonly pip: string; readonly from: string; readonly rule?: UnitListRule; readonly limit?: number; readonly reads?: readonly string[]; readonly take?: string; readonly aligned?: readonly string[] }> = [
+  { type: "split-into-layers", pip: "layers", from: "generatedLayerUrls", rule: "layer-split-layers", limit: 99, reads: ["provider", "maxLayers", "numLayers", "layerPrompts"], take: "base", aligned: ["layerData"] }, // unit:split-into-layers
   { type: "segment-objects", pip: "objects", from: "generatedObjectUrls", rule: "object-segment-cutouts", limit: 6, reads: ["objects"], take: "object" }, // unit:segment-objects
+]
+
+// The units' JSON outputs that line up with no list, in position order: after a run once per upstream
+// item each holds the first run's value. `alone`: the unit hands on JSON and nothing else, so such a
+// run leaves an Each wire no value per item.
+export const UNIT_FIRST_RUN_JSON: ReadonlyArray<{ readonly type: string; readonly pip: string; readonly alone?: true }> = [
+  { type: "speaker-map", pip: "json", alone: true }, // unit:speaker-map
+  { type: "speaker-map", pip: "edl", alone: true }, // unit:speaker-map
+  { type: "social-calendar", pip: "posts", alone: true }, // unit:social-calendar
+  { type: "shot-cuts", pip: "json", alone: true }, // unit:shot-cuts
+  { type: "shot-cuts", pip: "firstFrames", alone: true }, // unit:shot-cuts
+  { type: "shot-cuts", pip: "lastFrames", alone: true }, // unit:shot-cuts
 ]

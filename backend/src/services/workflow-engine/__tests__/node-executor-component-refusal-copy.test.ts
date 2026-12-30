@@ -130,6 +130,24 @@ describe("node-executor — a component's refused inner run reads as its copy", 
     expect(err.errorCode).toBe(code)
   })
 
+  // In a run of a list each input has its own value or none; a run that no list
+  // makes still gives an input without a wire the file of its kind.
+  it("an input without a wire takes the panel's value in a run of a list, never another input's file", async () => {
+    mockJobRow = { status: "failed", error_message: "x", progress: 0 }
+    const clip = (name: string) => `https://cdn.example.com/${name}.mp4`
+    const inputs = ["first", "second", "third"].map((id) => ({ id, nodeId: id, fieldKey: "url", type: "video", label: id }))
+    const three: SimpleNode = { ...component, data: { ...component.data, componentMetadata: { inputs, outputs: [], exposedSettings: [] }, exposedSettings: { "second:url": clip("panel") } } }
+    const fetchMock = globalThis.fetch as unknown as ReturnType<typeof vi.fn>
+    const sentAt = async (row?: number) => {
+      fetchMock.mockClear()
+      await executeNode(three, { componentInputMap: { first: clip("row") }, videoUrl: clip("row") }, [], [three], {}, ctx(), undefined, row, undefined).catch(() => {})
+      const call = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/v1/component/execute"))
+      return (JSON.parse((call![1] as { body: string }).body) as { inputOverrides: unknown }).inputOverrides
+    }
+    expect(await sentAt(1)).toEqual({ first: { url: clip("row") }, second: { url: clip("panel") } })
+    expect(await sentAt()).toEqual({ first: { url: clip("row") }, second: { url: clip("row") }, third: { url: clip("row") } })
+  })
+
   // The component's inner run is a NEW job across an HTTP hop: the parent's
   // answer to "does the preview stop rule apply?" must ride the body, or a
   // parent queued before the deploy has its component refused (decided

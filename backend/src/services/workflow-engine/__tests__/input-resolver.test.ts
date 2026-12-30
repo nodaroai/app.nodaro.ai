@@ -1455,6 +1455,47 @@ describe("a text that a List behind it fills, one item a run", () => {
     expect(runs("a photo of {Names}", ["Noa", "Dan"])).toEqual(["a photo of Noa", "a photo of Dan"])
   })
 
+  it("reads the nodes behind it once, however many rows the List has", () => {
+    const [rows, behind] = [500, 200]
+    let reads = 0
+    const list = node("Names", "list", { columns: [{ handleId: "c", name: "Name", type: "text" }], rows: Array.from({ length: rows }, (_, i) => [`name ${i}`]) })
+    const texts = Array.from({ length: behind }, (_, i) => {
+      const text = node(`t${i}`, "text-prompt", { text: "a fox" })
+      return Object.defineProperty(text, "data", { get: () => (reads++, { label: `T${i}`, text: "a fox" }) })
+    })
+    const words = node("w", "text-prompt", { text: "{Names} and {T3}" })
+    const target = node("t", "generate-image")
+    const wires = [edge("Names", "w", "c", "in"), ...texts.map(({ id }, i) => edge(id, i === 0 ? "w" : `t${i - 1}`, "text", "in")), edge("w", "t", "text", "prompt")]
+    const items = getListFanOutForNode(target, wires, {}, [list, ...texts, words, target])?.items
+    expect(items).toHaveLength(rows)
+    expect(items?.at(-1)).toBe("name 499 and a fox")
+    expect(reads).toBeLessThan(10 * behind)
+  })
+
+  /** A Text that holds one name `times` times, of `behind` nodes that say nothing: how often a wire of theirs is looked at. */
+  const looksAtNothing = (rows: number, times: number, behind: number): number => {
+    let looks = 0
+    const list = node("Names", "list", { columns: [{ handleId: "c", name: "Name", type: "text" }], rows: Array.from({ length: rows }, (_, i) => [`name ${i}`]) })
+    const silent = Array.from({ length: behind }, (_, i) => node(`s${i}`, "text-prompt", { label: "Story", text: "" }))
+    const words = node("w", "text-prompt", { text: `{Names}${" {Story}".repeat(times)}` })
+    const target = node("t", "generate-image")
+    const wires = [
+      edge("Names", "w", "c", "in"),
+      ...silent.map(({ id }) => Object.defineProperty(edge(id, "w", "text", "in"), "data", { get: () => { looks++; return undefined } })),
+      edge("w", "t", "text", "prompt"),
+    ]
+    expect(getListFanOutForNode(target, wires, {}, [list, ...silent, words, target])?.items).toHaveLength(rows)
+    return looks
+  }
+
+  it("reads a name that stands for nothing once a row, however often the Text holds it", () => {
+    expect(looksAtNothing(5, 1_000, 10)).toBe(looksAtNothing(5, 1, 10))
+  })
+
+  it("is refused when its rows lead to too many nodes of one name", () => {
+    expect(() => looksAtNothing(20_000, 1, 1_000)).toThrow(/too long together/)
+  })
+
   it("is refused when the rows name the List again and again, before the memory runs out", () => {
     const again = "{Names} ".repeat(9)
     expect(() => runs("{Names}", Array.from({ length: 200 }, () => again))).toThrow(/too long together/)

@@ -7,11 +7,10 @@ export function applyMediaOrder<T extends { id: string }>(
   const ordered: T[] = []
   const seen = new Set<string>()
   for (const id of order) {
-    const item = items.find((i) => i.id === id)
-    if (item) {
-      ordered.push(item)
-      seen.add(id)
-    }
+    if (seen.has(id)) continue
+    // A source that brings several files keeps them together, in their order.
+    ordered.push(...items.filter((i) => i.id === id))
+    seen.add(id)
   }
   for (const item of items) {
     if (!seen.has(item.id)) {

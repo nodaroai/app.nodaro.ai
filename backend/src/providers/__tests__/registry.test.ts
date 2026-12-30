@@ -182,4 +182,20 @@ describe("ProviderRegistry", () => {
       )
     ).toBe(false)
   })
+
+  it("a provider that says which runs it takes is asked per run; without a run, its list alone answers", () => {
+    const info = {
+      ...makeProviderInfo("t9-runs", ["image-to-video"], { "image-to-video": ["split", "whole"] }),
+      takesRun: (_capability: ProviderCapability, model: string, run: { imageUrl?: unknown }) => model !== "split" || run.imageUrl === undefined,
+    }
+    providerRegistry.register(info, {})
+    const supports = (model: string, run?: { imageUrl?: unknown }) => providerRegistry.supportsModel("t9-runs", "image-to-video", model, run)
+
+    expect(supports("split")).toBe(true)
+    expect(supports("split", {})).toBe(true)
+    expect(supports("split", { imageUrl: "https://x/a.png" })).toBe(false)
+    expect(supports("whole", { imageUrl: "https://x/a.png" })).toBe(true)
+    // A model it does not list stays unsupported, whatever it would say of the run.
+    expect(supports("unknown", {})).toBe(false)
+  })
 })

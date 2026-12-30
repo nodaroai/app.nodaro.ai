@@ -21,7 +21,7 @@ The Deduplicate node takes an upstream list and removes duplicates, preserving t
 
 ## Inputs & Outputs
 
-**Inputs:** A list from an upstream node. Deduplicate always works on the whole list it is wired to: it runs once, never once per item, whatever the wire's mode says.
+**Inputs:** A list from an upstream node. Deduplicate always works on the whole list it is wired to: it runs once, never once per item, whatever the wire's mode says. A [List](../input/list.md) hands on every row of the column that is wired, and a [Group](./group.md) every member.
 
 **Outputs:** The deduplicated list.
 

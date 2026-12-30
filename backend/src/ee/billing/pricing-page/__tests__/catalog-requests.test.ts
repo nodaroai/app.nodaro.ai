@@ -204,6 +204,16 @@ describe("the full table over the whole catalog", () => {
     expect(rows).toHaveLength(2)
   })
 
+  it("states a Kling 3 Omni clip at both of its prices: without a reference, and with reference images beside its frames", () => {
+    const omni = MODEL_CATALOG["kling-3-omni"]!
+    const clip = tableRequestsOf(omni, ctx).filter(({ read: { setting } }) => setting.seconds === 5 && setting.resolution === "720p" && setting.withAudio)
+    expect(clip.map((request) => [request.priceId, request.read.setting.withReference, request.credits])).toEqual([
+      ["kling-3-omni:5s:720p:audio", false, ctx.chargedOf("kling-3-omni:5s:720p:audio")],
+      ["kling-3-omni:frame-refs:5s:720p:audio", true, ctx.chargedOf("kling-3-omni:frame-refs:5s:720p:audio")],
+    ])
+    expect(clip[1]!.credits).toBeGreaterThanOrEqual(clip[0]!.credits)
+  })
+
   it("states the two image models on the default cards at 1K, the size their runs are sent at, at the bare id's price", () => {
     for (const id of ["nano-banana-2", "gpt-image-2"]) {
       const shown = tableRequestsOf(MODEL_CATALOG[id]!, ctx).find((request) => request.priceId === id)

@@ -144,6 +144,7 @@ const NOT_A_SOURCE_READ: Readonly<Record<string, string>> = {
   "providers/kie/reference-video-size.ts :: ensureVideoFitsSize": PROVIDER_INPUT,
   "providers/kie/video.ts :: ensureAudioDuration": `${AUDIO} (a provider's input sound)`,
   "providers/kie/video.ts :: ensureVideoDuration": PROVIDER_INPUT,
+  "providers/video/repeat-clip.ts :: repeatClipForLine": PROVIDER_INPUT,
   "providers/video/shot-cuts.ts :: measureShotCuts": `${MEASURE} (the shot boundaries of the picture)`,
   "workers/handlers/beeble-switchx.ts :: trimSwitchXSource": PROVIDER_INPUT,
   "workers/handlers/video-sfx-cap.ts :: capVideoSfxSource": PROVIDER_INPUT,

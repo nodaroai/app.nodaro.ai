@@ -25,12 +25,26 @@
  * refused, so nothing would ever drive it again. Like the rest of this cron
  * it runs only where `PIPELINE_RECONCILE_CRON_ENABLED=true` (server.ts).
  *
+ * ONE INSTALL, ITS OWN FILMS (migration 999119). Installs that share a database
+ * have a queue each, and `hasLiveDrive` sees only this one's: a film another
+ * install is running looks as if its drive were gone, and driving it again
+ * would make its shots twice. Both scans are therefore narrowed to the films
+ * this install's queue took last (`scopeToRuntimeEnv`, owner.ts), so nothing
+ * below re-drives, fails or refunds another install's film. A film with no
+ * recorded owner is reconciled by the install named `production` only. A batch
+ * takes a while, and somebody can continue a film elsewhere meanwhile, so the
+ * owner is read again right before a film is acted on. Until the column is in
+ * the database, only production scans (every film, as it did); any other
+ * install leaves all films alone (`scanOwnFilms`).
+ *
  * See the stuck-execution prevention design for the broader picture.
  */
 import { supabase } from "../../lib/supabase.js"
 import { pipelineOrchestrationQueue, enqueuePipelineRun } from "./queue.js"
 import { refundPipelineCredits } from "./credits.js"
 import { MAX_RESUME } from "./resume.js"
+import { readPipelineOwner, scanOwnFilms, takenByAnotherInstall } from "./owner.js"
+import { scopeToRuntimeEnv } from "../../lib/runtime-env.js"
 import { laneColumnsAbsent, noteLaneColumnError } from "../../lib/concurrency-lanes/columns.js"
 import { cappedQueuedMs } from "../../lib/concurrency-lanes/queued-clock.js"
 
@@ -89,12 +103,18 @@ export async function reconcilePipelinesTick(): Promise<void> {
   // below, by its redrive latch: `redriveOwedPausedPipelines`.)
   // `pipelines` table has `created_at` (not `started_at` — that's on
   // `pipeline_stages`). Use created_at for the backoff + abandon threshold.
-  const read = (columns: string) => supabase
-    .from("pipelines")
-    .select(columns)
-    .in("status", ["running", "stopping"])
-    .lt("created_at", backoffCutoff)
-    .limit(BATCH_LIMIT)
+  // Only this install's films (see the header); while the database has no owner
+  // column, every film on production and none elsewhere. The owner is asked for first and apart from the lane
+  // column below, so a database missing one of the two is not taken for one
+  // missing the other.
+  const read = (columns: string) => scanOwnFilms((named) => {
+    const scan = supabase
+      .from("pipelines")
+      .select(columns)
+      .in("status", ["running", "stopping"])
+      .lt("created_at", backoffCutoff)
+    return (named ? scopeToRuntimeEnv(scan) : scan).limit(BATCH_LIMIT)
+  })
   // `lane_wait_ms` only once migration 568 is in this database (staging runs dev code on it).
   const base = "id, user_id, status, created_at"
   const withLane = !laneColumnsAbsent("pipelines")
@@ -182,18 +202,24 @@ async function hasLiveDrive(pipelineId: string): Promise<boolean> {
 async function redriveOwedPausedPipelines(backoffCutoff: string): Promise<number> {
   let rows: Array<{ id: string; user_id: string }>
   try {
-    const { data, error } = await supabase
-      .from("pipelines")
-      .select("id, user_id")
-      .eq("status", "awaiting_approval")
-      .not("pending_redrive_at", "is", null)
-      .lt("pending_redrive_at", backoffCutoff)
-      .limit(BATCH_LIMIT)
+    const columns: string = "id, user_id"
+    // Only this install's films, as in the running scan: the owner is written
+    // with the latch, so the drive is owed by the queue that refused it. The
+    // owner filter comes first: put on the filtered builder, its type is too
+    // deep for the compiler.
+    const { data, error } = await scanOwnFilms((named) => {
+      const films = supabase.from("pipelines").select(columns)
+      return (named ? scopeToRuntimeEnv(films) : films)
+        .eq("status", "awaiting_approval")
+        .not("pending_redrive_at", "is", null)
+        .lt("pending_redrive_at", backoffCutoff)
+        .limit(BATCH_LIMIT)
+    })
     if (error) {
       console.error("[reconcile/pipelines] owed-drive query failed:", error.message)
       return 0
     }
-    rows = (data ?? []) as Array<{ id: string; user_id: string }>
+    rows = (data ?? []) as unknown as Array<{ id: string; user_id: string }>
   } catch (err) {
     console.error("[reconcile/pipelines] owed-drive query threw:", err)
     return 0
@@ -203,6 +229,7 @@ async function redriveOwedPausedPipelines(backoffCutoff: string): Promise<number
     try {
       if (await hasLiveDrive(row.id)) continue
       if (await hasPendingUserAction(row.id)) continue
+      if (takenByAnotherInstall(await readPipelineOwner(supabase, row.id))) continue
       await enqueuePipelineRun({ pipelineId: row.id, userId: row.user_id, reason: "resume" })
       redriven++
     } catch (err) {
@@ -210,6 +237,27 @@ async function redriveOwedPausedPipelines(backoffCutoff: string): Promise<number
     }
   }
   return redriven
+}
+
+/**
+ * Fail a film nothing drives and refund it, unless its owner is no longer the
+ * one just read (`owner`): then somebody continued it on another install, and
+ * neither is done. Answers whether it was failed. A write the database refused
+ * still refunds, as it always has: only an answer that no row matched says the
+ * film moved.
+ */
+async function failFilm(
+  row: PipelineRow,
+  owner: string | null | undefined,
+  reason: "stale_abandoned_by_cron" | "resume_limit_exceeded_cron",
+): Promise<boolean> {
+  const write = supabase.from("pipelines").update({ status: "failed", failure_reason: reason }).eq("id", row.id)
+  // An unreadable owner (no such column yet) cannot be a condition.
+  const owned = owner === undefined ? write : owner === null ? write.is("runtime_env", null) : write.eq("runtime_env", owner)
+  const { data, error } = await owned.select("id")
+  if (!error && (data ?? []).length === 0) return false
+  await refundPipelineCredits({ supabase, userId: row.user_id, pipelineId: row.id, reason })
+  return true
 }
 
 async function reconcileOne(row: PipelineRow, now: number): Promise<Outcome> {
@@ -232,22 +280,17 @@ async function reconcileOne(row: PipelineRow, now: number): Promise<Outcome> {
     return "skipped"
   }
 
+  // The batch was read a while ago: a film continued on another install since
+  // is that one's now (see the header).
+  const owner = await readPipelineOwner(supabase, row.id)
+  if (takenByAnotherInstall(owner)) return "skipped"
+
   // Absolute abandon: pipeline has been "running" for absurd time with no
   // orchestrator presence. Fail + refund. Refund-only-on-failed is idempotent
   // via the `reservation_usage_log_id` CAS inside `refundPipelineCredits`.
   const createdAt = row.created_at ? new Date(row.created_at).getTime() : 0
   if (createdAt > 0 && now - createdAt > PIPELINE_STALE_THRESHOLD_MS + cappedQueuedMs(row.lane_wait_ms)) {
-    await supabase
-      .from("pipelines")
-      .update({ status: "failed", failure_reason: "stale_abandoned_by_cron" })
-      .eq("id", row.id)
-    await refundPipelineCredits({
-      supabase,
-      userId: row.user_id,
-      pipelineId: row.id,
-      reason: "stale_abandoned_by_cron",
-    })
-    return "abandoned"
+    return (await failFilm(row, owner, "stale_abandoned_by_cron")) ? "abandoned" : "skipped"
   }
 
   // Mirror `resume.ts::resumeOneJob` accounting: locate the most-recent
@@ -265,17 +308,7 @@ async function reconcileOne(row: PipelineRow, now: number): Promise<Outcome> {
     const currentCount = (stage.resume_count as number | null) ?? 0
     const nextCount = currentCount + 1
     if (nextCount > MAX_RESUME) {
-      await supabase
-        .from("pipelines")
-        .update({ status: "failed", failure_reason: "resume_limit_exceeded_cron" })
-        .eq("id", row.id)
-      await refundPipelineCredits({
-        supabase,
-        userId: row.user_id,
-        pipelineId: row.id,
-        reason: "resume_limit_exceeded_cron",
-      })
-      return "cap_failed"
+      return (await failFilm(row, owner, "resume_limit_exceeded_cron")) ? "cap_failed" : "skipped"
     }
     await supabase
       .from("pipeline_stages")

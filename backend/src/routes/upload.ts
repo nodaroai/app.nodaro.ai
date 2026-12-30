@@ -508,7 +508,7 @@ export async function uploadRoutes(app: FastifyInstance) {
           return answerStored(req, reply, keyRow.row, sent.sha256)
         }
       }
-      const { thumbnailUrl, metadata } = recorded
+      const { thumbnailUrl, metadata, storedImage } = recorded
       const assetId = recordedId
 
       return {
@@ -522,6 +522,8 @@ export async function uploadRoutes(app: FastifyInstance) {
           sizeBytes: buffer.length,
           metadata,
           r2Key,
+          // An image: the stored file's own pixel size, tied to `url` (lib/upload-media.ts).
+          ...(storedImage ? { storedImage } : {}),
         },
       }
     })

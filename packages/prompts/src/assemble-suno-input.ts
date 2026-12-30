@@ -52,6 +52,8 @@ export interface AssembleSunoInput {
   node: HintNodeLike
   /** `{ nodes, edges }` for the connected-picker audio-style fold. */
   graph: HintGraphContext
+  /** The words the wires on Audio Style bring this run, beside the pickers wired there. */
+  audioStyleWords?: readonly string[]
   /**
    * Caller-resolved user prompt (FE: `overridePrompt ?? inputs.prompt ??
    * resolveTextRefs(data.prompt)`). Folded into `prompt` in non-custom mode.
@@ -108,7 +110,7 @@ export function assembleSunoInput(input: AssembleSunoInput): AssembleSunoResult 
   const customMode = getEffectiveSunoCustomMode(data)
   // Fold connected Sound pickers (music-genre / music-mood / instrumentation /
   // voice-character / voice-delivery) into style (custom) or prompt (non-custom).
-  const audioStyle = composeSoundHintFromConnections(input.node, "suno-generate", input.graph)
+  const audioStyle = composeSoundHintFromConnections(input.node, "suno-generate", input.graph, input.audioStyleWords)
 
   // Divergence A — opt-in empty-prompt guard. Checked BEFORE the fold so an
   // upstream picker that supplies the whole prompt still runs (matches the FE

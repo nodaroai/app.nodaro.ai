@@ -1,8 +1,9 @@
-import type { DeclaredSeedanceTaskType, TopazVideoResolution, TtsOutputFormat } from "@nodaro/shared/models"
+import type { DeclaredSeedanceTaskType, TopazVideoResolution, TtsOutputFormat, VideoPictureRequest } from "@nodaro/shared/models"
 import type { FrameFit, FrameDelivery, VideoCharacterReference } from "@nodaro/shared/video"
 import type { AlternateRouteJobType } from "../lib/alternate-route-request.js"
 import type { ImageRouteJobType } from "../lib/image-route-request.js"
 import type { ProviderCostBasis } from "../lib/job-cost-basis.js"
+import type { ProviderKind } from "../lib/reconcile/types.js"
 
 // Result types
 export interface ProviderResult {
@@ -115,7 +116,9 @@ export type ProgressCallback = (progress: number) => Promise<void>
  * so a crashed worker can be recovered.
  */
 export interface ReconcileOpts {
-  onTaskCreated?: (taskId: string) => Promise<void>
+  /** `kind`: where the task was made, stated by a runner whose model does not
+   *  say it alone (`withTaskKind`, lib/reconcile/fire-on-task-created.ts). */
+  onTaskCreated?: (taskId: string, kind?: ProviderKind) => Promise<void>
   /** OUR Nodaro key (money-bearing) forwarded to the egress seam
    *  (providers/egress.ts). `null`/omitted for non-billing calls. */
   modelKey?: string | null
@@ -261,7 +264,7 @@ export interface ProviderOptions {
   // Wan 2.7 VideoEdit params
   audioSetting?: "auto" | "origin" // How to handle source audio
   promptExtend?: boolean           // AI-enhanced prompt expansion
-  videoEditDuration?: string       // "0" = auto, "5", "10" (seconds)
+  videoEditDuration?: string       // "0" = the whole clip, "5", "10" (seconds); read by `wanVideoEditAskedSeconds`
   videoToVideoBilledSeconds?: number // The seconds of clip the run is priced for, as the server read them. Never sent: the recorded cost's estimate reads it.
 }
 
@@ -387,6 +390,8 @@ export interface VideoLipSyncOptions {
   alignAudio?: boolean
   alignAudioReverse?: boolean
   templStartSeconds?: number
+  /** The seconds of audio the run is held for (`lipSyncBilledSeconds`), which its provider cost is listed at. Never a provider field. */
+  billedSeconds?: number
   /** As `LipSyncOptions.audioPrepared`: the audio URL is our prepared copy, sent as it is. Never a provider field. */
   audioPrepared?: boolean
 }
@@ -518,10 +523,19 @@ export interface AudioSeparationProvider {
   ): Promise<AudioSeparationResult>
 }
 
+/** What one run sends, for a provider that takes only some runs of a model (`ProviderInfo.takesRun`): its pictures. */
+export type ProviderRun = Omit<VideoPictureRequest, "provider">
+
 // Provider metadata
 export interface ProviderInfo {
   id: string // "kie", "replicate", "runway", etc.
   name: string // "KIE.ai", "Replicate", "Runway ML"
   capabilities: ProviderCapability[]
   supportedModels: Record<ProviderCapability, string[]> // capability -> list of model names
+  /**
+   * Whether it takes `run` of a model it lists; a run it does not take goes on
+   * to the next provider of the chain that lists the model. Absent: it takes
+   * every run of every model it lists.
+   */
+  takesRun?: (capability: ProviderCapability, model: string, run: ProviderRun) => boolean
 }

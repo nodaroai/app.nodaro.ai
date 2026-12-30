@@ -107,6 +107,11 @@ const fetchMock = vi.fn(async (...call: [url: string, init?: RequestInit]) => {
   const [url, init] = call
   const method = init?.method ?? "GET"
   const key = `${method} ${new URL(url, "http://x").pathname}`
+  if (key === "GET /v1/admin/pricing-page/experiment") {
+    return Response.json({ revision: 0, bPercent: 0, subscriberPack: false, report: {
+      A: { visitors: 15, viewers: { guests: 8, newAccounts: 4, existingAccounts: 2, subscribers: 1 }, revenue: 12, newSubscribers: 1 },
+    } })
+  }
   const reply: Reply | undefined =
     key === "GET /v1/admin/pricing-page"
       ? { body: stored }
@@ -435,4 +440,15 @@ describe("the comparison with other makers", () => {
       ours: "Us", planId: "pro", priceId: "seedance-2:8s:720p", rivals: [{ maker: "Maker A", price: "soon", band: true, logoUrl: "https://cdn.example.com/a.svg" }], lacking: [],
     })
   })
+})
+
+it("separates pricing viewers by their first view and keeps the empty variant at zero", async () => {
+  renderPage()
+  const rows = await screen.findAllByText("Unique pricing viewers")
+  expect(rows.map(row => row.nextElementSibling?.textContent)).toEqual(["15", "0"])
+  const group = within(rows[0]!.closest("dl")!)
+  expect(group.getByText("Guests").nextElementSibling).toHaveTextContent("8")
+  expect(group.getByText(/New accounts/).nextElementSibling).toHaveTextContent("4")
+  expect(group.getByText(/Older accounts/).nextElementSibling).toHaveTextContent("2")
+  expect(group.getByText(/Active subscribers/).nextElementSibling).toHaveTextContent("1")
 })

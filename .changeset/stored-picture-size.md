@@ -1,0 +1,11 @@
+---
+"@nodaro/shared": minor
+---
+
+The size of a stored picture is asked by its address. New in the workflow entry: `StoredImageSize` (`{ url, width, height }`, the server's measurement of one stored file), `asStoredImageSize`, `storedImagesOfOutput` (the whole records a job's `output_data.storedImages` carries), `StoredImageLookup` (`(url) => size | undefined`, what a caller knows from server answers), `sentImageUrl` (the address a one-picture node hands on, by the rule both engines use), `ownFileImageSize`, `SETTINGS_THAT_BRING_NO_PICTURE` (the settings a node may carry for its picture to be named) and `RUN_WAITS_FOR_INPUT_KEY`.
+
+`firstSentImageSize` and `wiredImageSize` take an optional `StoredImageLookup` as their last argument.
+
+`firstSentImageSize` (what an edit on "auto" of a model that renders at its source's size is estimated from) reads no size from a workflow. It answers the lookup's size for the picture the run measures, and only for the graphs in which a single plain wire can bring that picture: a Generate Image node's first `references` wire, or a Modify Image node's one `image` wire, from a one-picture node, where the node carries nothing but settings that bring no picture (no base image, mask, references, image url, characters, look, order or field mapping of its own, no `providers` list other than one that names only its `provider`, no `@name:1` mention and no `{Label}` reference in its text) and nothing else is wired into it but text on `prompt` / `negative` from a node that is read, never run. It answers nothing, so the estimate shows the larger size, for every other node type and graph, for an address the lookup does not know, for an upload with anything wired into it, an app input still to be filled (`RUN_WAITS_FOR_INPUT_KEY`), a wire with an output mode of its own, a source made again in the same run, and without a lookup. The node priced must be in `nodes`.
+
+`wiredImageSize` (a masked edit, an image upscale) reads the first `image` wire only: the lookup's size for the address it sends when known, else the size the wired node states in its own data, as before (that size is the one the editor drew or an upload recorded, not the stored file's); nothing when the first wire states none (it no longer moves on to a later wire).

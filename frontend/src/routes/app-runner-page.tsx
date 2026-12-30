@@ -199,6 +199,7 @@ export default function AppRunnerPage() {
     <AppRenderReviewProvider
       runId={reviewRunId}
       executionId={runSlots.activeSlot?.executionId ?? null}
+      inputValues={runSlots.activeSlot?.inputValues ?? null}
       finalExecution={runSlots.activeSlot?.finalExecution ?? null}
     >
       {children}

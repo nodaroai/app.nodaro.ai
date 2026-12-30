@@ -151,7 +151,9 @@ export class TaskCancelUnavailableError extends Error {
  * already went out, a followed video run or a segmented one is cancelled only
  * through the shared cancel, which leaves a job whose call went out to finish
  * (it is delivered and charged) and never releases what a run already billed.
- * Any other job is not this function's: the caller flips it as before.
+ * A run whose text call had already stopped responding is cancelled here too,
+ * its credits returned (lib/cancel-dead-text-call.ts). Any other job is not
+ * this function's: the caller flips it as before.
  *
  * A read that FAILS cancels nothing: flipping a row whose send may have
  * started would throw away a paid video, so the cancel is refused (retryable).
@@ -168,7 +170,15 @@ async function cancelUnderStopRule(jobId: string, userId: string): Promise<"not-
     if (isMissingColumnError(stop.error)) return "not-a-video-run"
     throw new TaskCancelUnavailableError()
   }
-  if (!stop.data || !(stopsAtSegmentBoundary(stop.data) || followedLane(stop.data) || finishesWhenStopped(stop.data))) return "not-a-video-run"
+  if (!stop.data) return "not-a-video-run"
+  if (!(stopsAtSegmentBoundary(stop.data) || followedLane(stop.data) || finishesWhenStopped(stop.data))) {
+    const { cancelDeadTextCalls } = await import("../cancel-dead-text-call.js")
+    if ((await cancelDeadTextCalls([{ ...stop.data, id: jobId }], userId)).length === 0) return "not-a-video-run"
+    // As every cancelled parent here: its still-running children go with it.
+    const { cancelRunningChildJobs } = await import("../cancel-job.js")
+    await cancelRunningChildJobs(jobId, userId)
+    return "cancelled"
+  }
   const { cancelOwnedJob } = await import("../cancel-job.js")
   const result = await cancelOwnedJob(jobId, userId)
   return result.kind === "in_flight" ? "left-running" : "cancelled"
@@ -192,7 +202,7 @@ async function markJobCancelled(jobId: string, userId: string): Promise<"cancell
   // take its parked entry off the queue. It falls through to `cancelOwnedJob`
   // too, which withdraws it from its lane, removes the entry by its stored
   // BullMQ id and refunds it.
-  const { withUnsentFilters } = await import("../stop-rule.js")
+  const { UNSENT_FILTER_COLUMNS, withUnsentFilters } = await import("../stop-rule.js")
   const { videoRouteSchemaReady } = await import("../video-route-schema.js")
   const { data: flipped } = await withUnsentFilters(
     supabase
@@ -202,7 +212,7 @@ async function markJobCancelled(jobId: string, userId: string): Promise<"cancell
       .in("status", ["pending", "processing"])
       .or("provider.is.null,provider.neq.use-case"),
     await videoRouteSchemaReady(),
-  ).select("id, input_data")
+  ).select(`id, input_data, provider, ${UNSENT_FILTER_COLUMNS}`)
   if (flipped && flipped.length > 0) {
     // The conversation node waiting on this job stops showing it running (flows/hydrate.ts).
     void import("./flows/hydrate.js").then((m) => m.hydrateFlowNodeForJob(jobId)).catch(() => undefined)

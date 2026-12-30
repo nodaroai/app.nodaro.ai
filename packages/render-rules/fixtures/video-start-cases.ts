@@ -14,8 +14,6 @@ export interface StartCase extends StartGraph {
   readonly name: string
   /** The node's own Run, in the browser; a run of it alone, on the server; and a run of every node. */
   readonly starts: { readonly own: Start; readonly alone: Start; readonly whole: Start }
-  /** What the browser sends where that is not `own`, the quote. */
-  readonly browserSends?: Start
 }
 
 const [A, B, C] = ["a", "b", "c"].map((name) => `https://cdn.example.com/${name}.png`) as [string, string, string]
@@ -75,10 +73,10 @@ const every = (start: Start): StartCase["starts"] => ({ own: start, alone: start
 const apart = (own: Start, server: Start): StartCase["starts"] => ({ own, alone: server, whole: server })
 
 export const START_CASES: readonly StartCase[] = [
-  // A picture that drives a run is its start frame, whatever input its list is wired to.
+  // A picture that drives a run lands on its own wire's input: on Image References it is a reference, also in the runs that were given it as their start frame before.
   {
     name: "two pictures of a List into Image References",
-    starts: every("frame"),
+    starts: every("images"),
     nodes: [list("scenes", [A, ""], [B, ""]), video()],
     wires: [wire("scenes.c1", "video.imageReferences")],
     made: {},
@@ -92,26 +90,26 @@ export const START_CASES: readonly StartCase[] = [
   },
   {
     name: "the stills of a site on Each into Image References",
-    starts: every("frame"),
+    starts: every("images"),
     nodes: [node("site", "site-capture", stills(A, B, C)), video()],
     wires: [wire("site.image", "video.imageReferences", "each")],
     made: { site: stills(A, B, C) },
   },
   {
     name: "the layers of a picture into Image References",
-    starts: every("frame"),
+    starts: every("images"),
     nodes: [node("split", "split-into-layers", { maxLayers: 2, ...layers(A, B) }), video()],
     wires: [wire("split.layers", "video.imageReferences")],
     made: { split: layers(A, B) },
   },
   {
     name: "a batch of images on Each into Image References, which a run of every node makes one of",
-    starts: { own: "frame", alone: "frame", whole: "images" },
+    starts: every("images"),
     nodes: [node("image", "generate-image", batch(A, B)), video()],
     wires: [wire("image", "video.imageReferences", "each")],
     made: { image: picture(C) },
   },
-  // A Bundle's pick that leaves nothing: a node whose pip is a list brings nothing, any other its one picture.
+  // A Bundle's pick that leaves nothing brings nothing. (The batch below brought its first picture before.)
   ...["startFrame", "imageReferences"].flatMap((input) => [{ selectorMode: "range", rangeFrom: "3", rangeTo: "1" }, { selectorMode: "list", listExpression: "3..1" }].map((pick): StartCase => ({
     name: `no layer of a picture, picked by its ${pick.selectorMode}, as a Bundle into ${input}`,
     starts: every("text"),
@@ -120,8 +118,8 @@ export const START_CASES: readonly StartCase[] = [
     made: { split: layers(A, B, C) },
   }))),
   {
-    name: "no picture of a batch, as a Bundle",
-    starts: every("frame"),
+    name: "no picture of a batch, as a Bundle; a run of every node makes one picture, which is no batch to pick from",
+    starts: { own: "text", alone: "text", whole: "frame" },
     nodes: [node("image", "generate-image", batch(A, B, C)), video()],
     wires: [wire("image", "video.startFrame", { outputMode: "all", selectorMode: "range", rangeFrom: "3", rangeTo: "1" })],
     made: { image: picture(C) },
@@ -129,21 +127,21 @@ export const START_CASES: readonly StartCase[] = [
   // Every node that holds a list runs the video once per item of it.
   ...["filter-list", "sort-list", "merge-lists", "deduplicate", "selector", "split-text", "extract-field"].map((type): StartCase => ({
     name: `two pictures held by a node of type ${type} into Image References`,
-    starts: every("frame"),
+    starts: every("images"),
     nodes: [node("photos", type, listed(type, A, B)), video()],
     wires: [wire(type === "selector" ? "photos.picked" : "photos", "video.imageReferences", "each")],
     made: { photos: listed(type, A, B) },
   })),
   {
     name: "two prompts of a List beside three pictures of another: the longer list makes the runs",
-    starts: every("frame"),
+    starts: every("images"),
     nodes: [list("prompts", ["", "x"], ["", "y"]), list("scenes", [A, ""], [B, ""], [C, ""]), video()],
     wires: [wire("prompts.c2", "video.prompt"), wire("scenes.c1", "video.imageReferences")],
     made: {},
   },
   {
     name: "two pictures of a List beside three of another",
-    starts: every("frame"),
+    starts: every("images"),
     nodes: [list("two", [A, ""], [B, ""]), list("three", [A, ""], [B, ""], [C, ""]), video()],
     wires: [wire("two.c1", "video.imageReferences"), wire("three.c1", "video.imageReferences")],
     made: {},
@@ -163,15 +161,16 @@ export const START_CASES: readonly StartCase[] = [
     made: {},
   },
   {
-    name: "a List of one picture whose wire picks it twice: the server counts the List before it picks",
-    starts: apart("frame", "images"),
+    name: "a List of one picture whose wire picks it twice",
+    starts: every("images"),
     nodes: [list("scenes", [A, ""]), video()],
     wires: [wire("scenes.c1", "video.imageReferences", { selectorMode: "list", listExpression: "1,2" })],
     made: {},
   },
+  // One row to run is no list: the models run, each from the picture there is.
   {
     name: "two models beside a List whose second row has no picture",
-    starts: every("text"),
+    starts: every("frame"),
     nodes: [list("scenes", [A, ""], ["", "y"]), video({ providers: ["grok-i2v", "bytedance-pro"] })],
     wires: [wire("scenes.c1", "video.startFrame")],
     made: {},
@@ -206,8 +205,8 @@ export const START_CASES: readonly StartCase[] = [
     made: { photos: field(A, "", C), texts: field("x", "y", "z") },
   },
   {
-    name: "a batch one picture of which failed, beside three prompts: the server leaves the failed one out",
-    starts: apart("text", "frame"),
+    name: "a batch one picture of which failed, beside three prompts: its row has none",
+    starts: { own: "text", alone: "text", whole: "frame" },
     nodes: [node("image", "generate-image", batch(A, "", C)), list("prompts", ["", "x"], ["", "y"], ["", "z"]), video()],
     wires: [wire("image", "video.startFrame", "each"), wire("prompts.c2", "video.prompt")],
     made: { image: picture(A) },
@@ -248,8 +247,8 @@ export const START_CASES: readonly StartCase[] = [
     made: { words: { generatedText: "x\ny" } },
   },
   {
-    name: "a row without a picture, beside the scenes of a script, which each make a run whatever their wire picks",
-    starts: every("text"),
+    name: "a row without a picture, beside one scene picked of a script: one run",
+    starts: every("frame"),
     nodes: [list("shots", [A, ""], ["", "y"]), node("script", "generate-script", scenes("x", "y")), video()],
     wires: [wire("shots.c1", "video.startFrame"), wire("script.images", "video.prompt", "item:0")],
     made: { script: scenes("x", "y") },
@@ -264,7 +263,7 @@ export const START_CASES: readonly StartCase[] = [
   ...[
     { name: "a List fills in, a run per item", from: "c1", set: undefined, starts: every("text") },
     { name: "one item of a List fills in", from: "c1", set: "last", starts: every("frame") },
-    { name: "a List's blank second column fills in: both engines read its first", from: "c2", set: undefined, starts: every("text") },
+    { name: "a List's blank second column fills in: a blank list makes no run", from: "c2", set: undefined, starts: every("frame") },
   ].map(({ name, from, set, starts }): StartCase => ({
     name: `a row without a picture, beside a prompt that ${name}`,
     starts,
@@ -273,15 +272,15 @@ export const START_CASES: readonly StartCase[] = [
     made: {},
   })),
   {
-    name: "a prompt that two Lists fill in: the longer one makes the runs in the browser, the first wired on the server",
+    name: "a prompt that two Lists fill in",
     starts: every("text"),
     nodes: [table("two", ["text"], ["x"], ["y"]), table("three", ["text"], ["x"], ["y"], ["z"]), node("words-in", "text-prompt", { text: "a fox" }), video()],
     wires: [wire("two.c1", "words-in.variables"), wire("three.c1", "words-in.variables"), wire("words-in", "video.prompt")],
     made: {},
   },
   {
-    name: "a row without a picture, beside a prompt that a Merge Lists fills in: the server makes one run of it",
-    starts: apart("text", "frame"),
+    name: "a row without a picture, beside a prompt that a Merge Lists fills in: a run for each of its items",
+    starts: every("text"),
     nodes: [list("scenes", [A, ""], ["", "y"]), node("words", "merge-lists", listed("merge-lists", "x", "y", "z")), node("words-in", "text-prompt", { text: "a fox" }), video()],
     wires: [wire("scenes.c1", "video.startFrame"), wire("words", "words-in.variables"), wire("words-in", "video.prompt")],
     made: { words: listed("merge-lists", "x", "y", "z") },
@@ -399,13 +398,21 @@ export const START_CASES: readonly StartCase[] = [
       made: { creator: { ugcOutputs: { image: A } } },
     },
     {
-      name: `a mask into ${input}: the server writes its link in the prompt`,
-      starts: apart("frame", "text"),
+      // The prompt and Assets take no mask; an input with no name takes it as any picture.
+      name: `a mask into ${input}`,
+      starts: every(input === "video" ? "frame" : "text"),
       nodes: [node("mask", "generate-mask", { generatedMaskUrl: A }), video()],
       wires: [wire("mask.mask", input)],
       made: { mask: { generatedMaskUrl: A } },
     },
   ]),
+  {
+    name: "a Bundle of words of which the second is a link to a picture, on Assets of a video that another List runs",
+    nodes: [table("prompts", ["text"], ["x"], ["y"]), table("words", ["text"], ["a hen"], [A]), video()],
+    wires: [wire("prompts.c1", "video.prompt"), wire("words.c1", "video.assets", "all")],
+    made: {},
+    starts: every("frame"),
+  },
   {
     name: "a 3D render's clip into Assets",
     starts: every("text"),
@@ -413,7 +420,7 @@ export const START_CASES: readonly StartCase[] = [
     wires: [wire("render.video", "video.assets")],
     made: { render: { generatedResults: [{ url: "https://cdn.example.com/clip.mp4" }] } },
   },
-  // The server hands nothing on from a Preview, and reads no last frame off a Scene.
+  // The server keeps nothing of a Preview left out of its run. A Scene hands on the last frame it holds; one that runs again and makes none has none.
   {
     name: "a Preview of a picture",
     starts: apart("frame", "text"),
@@ -423,7 +430,7 @@ export const START_CASES: readonly StartCase[] = [
   },
   ...["video.startFrame", "video.prompt", "video.assets", "video"].map((input): StartCase => ({
     name: `a Scene's last frame into ${input}`,
-    starts: apart("frame", "text"),
+    starts: { own: "frame", alone: "frame", whole: "text" },
     nodes: [node("scene", "scene", { last_frame: { url: A } }), video()],
     wires: [wire("scene.last_frame", input)],
     made: {},
@@ -466,14 +473,14 @@ export const START_CASES: readonly StartCase[] = [
   },
   {
     name: "a Group's picture through a frozen pair",
-    starts: apart("frame", "text"),
+    starts: every("frame"),
     nodes: [node("group", "group"), upload("photo", A, "group"), ...frozenPair("group.out-image").nodes, video()],
     wires: [...frozenPair("group.out-image").wires, wire("receive.out", "video.startFrame")],
     made: {},
   },
   {
     name: "a Sub-workflow's picture through a frozen pair into the prompt",
-    starts: every("text"),
+    starts: every("frame"),
     nodes: [node("sub", "sub-workflow", imagePort), ...frozenPair("sub.out_1").nodes, video()],
     wires: [...frozenPair("sub.out_1").wires, wire("receive.out", "video.prompt")],
     made: { sub: { outputResults: { "1": A } } },
@@ -508,10 +515,10 @@ export const START_CASES: readonly StartCase[] = [
     wires: [wire("overlay.mask", "video.startFrame")],
     made: { overlay: { generatedResults: [{ url: A }] } },
   },
-  // A List's column, as each engine fills it.
+  // A List's column, a row for each thing its wire brings.
   {
     name: "a text of two picture links into a List: a row each",
-    starts: every("frame"),
+    starts: every("images"),
     nodes: [node("links", "text-prompt", { text: `${A}\n${B}` }), filled("scenes"), video()],
     wires: [wire("links", "scenes.c1_in"), wire("scenes.c1", "video.imageReferences")],
     made: {},
@@ -524,29 +531,29 @@ export const START_CASES: readonly StartCase[] = [
     made: {},
   },
   {
-    name: "Selected of a List into another: the browser takes its first cell",
-    starts: apart("text", "frame"),
+    name: "Selected of a List into another",
+    starts: every("frame"),
     nodes: [list("photos", ["", "x"], [B, "y"]), filled("scenes"), video()],
     wires: [wire("photos.c1", "scenes.c1_in", "last"), wire("scenes.c1", "video.startFrame")],
     made: {},
   },
   {
-    name: "a List of one picture into another, whose wire picks it twice: the server counts the List before it picks",
-    starts: apart("frame", "images"),
+    name: "a List of one picture into another, whose wire picks it twice",
+    starts: every("images"),
     nodes: [list("photos", [A, ""]), filled("scenes"), video()],
     wires: [wire("photos.c1", "scenes.c1_in", { selectorMode: "list", listExpression: "1,2" }), wire("scenes.c1", "video.imageReferences")],
     made: {},
   },
   {
-    name: "a blank column of a List into another: the server fills it with the List's first cell",
-    starts: apart("text", "frame"),
+    name: "a blank column of a List into another",
+    starts: every("text"),
     nodes: [table("photos", ["image-url", "image-url"], [A, ""]), filled("scenes"), video()],
     wires: [wire("photos.c2", "scenes.c1_in"), wire("scenes.c1", "video.startFrame")],
     made: {},
   },
   {
-    name: "a range of a List's second column that ends before it starts: the browser takes the first row's",
-    starts: apart("frame", "text"),
+    name: "a range of a List's second column that ends before it starts",
+    starts: every("text"),
     nodes: [table("scenes", ["text", "image-url"], ["x", A], ["y", B]), video()],
     wires: [wire("scenes.c2", "video.startFrame", { selectorMode: "range", rangeFrom: "2", rangeTo: "1" })],
     made: {},
@@ -558,7 +565,7 @@ export const START_CASES: readonly StartCase[] = [
     wires: [wire("group.out-text", "scenes.c1_in"), wire("scenes.c1", "video.startFrame")],
     made: {},
   },
-  // The members of a Group or a Collect, whatever their medium: the browser hands on each of them, the server the first.
+  // The members of a Group or a Collect, whatever their medium: a run each.
   ...(["group", "collect"] as const).flatMap((kind): readonly StartCase[] => {
     const texts = three(kind, text, "x", "y", "z")
     const holed = three(kind, text, "x", "", "z")
@@ -584,54 +591,54 @@ export const START_CASES: readonly StartCase[] = [
   }),
   {
     name: "a character into a List, beside two pictures of another",
-    starts: every("frame"),
+    starts: every("images"),
     nodes: [list("scenes", [A, ""], [B, ""]), node("dana", "character", { sourceImageUrl: C }), filled("cast"), video()],
     wires: [wire("scenes.c1", "video.imageReferences"), wire("dana", "cast.c1_in"), wire("cast.c1", "video.imageReferences")],
     made: { dana: {} },
   },
   {
-    name: "the layers of a picture into a List: the server fills it with the first",
-    starts: apart("frame", "images"),
+    name: "the layers of a picture into a List",
+    starts: every("images"),
     nodes: [node("split", "split-into-layers", { maxLayers: 2, ...layers(A, B) }), filled("scenes"), video()],
     wires: [wire("split.layers", "scenes.c1_in"), wire("scenes.c1", "video.imageReferences")],
     made: { split: layers(A, B) },
   },
   {
-    name: "the first frames of a cut list made with Frames on, into a List: the server fills it with the first",
-    starts: apart("frame", "images"),
+    name: "the first frames of a cut list made with Frames on, into a List",
+    starts: every("images"),
     nodes: [node("cuts", "shot-cuts", { frames: true, generatedJson: { shots: [] }, generatedFirstFrames: [A, B] }), filled("scenes"), video()],
     wires: [wire("cuts.firstFrames", "scenes.c1_in"), wire("scenes.c1", "video.imageReferences")],
     made: { cuts: { generatedJson: { shots: [] }, generatedFirstFrames: [A, B] } },
   },
   {
-    name: "a Split Text of two picture links made before, into a List: the server fills it with the first, until a run splits the text again",
-    starts: { own: "frame", alone: "images", whole: "frame" },
+    name: "a Split Text of two picture links made before, into a List",
+    starts: every("images"),
     nodes: [node("links", "split-text", listed("split-text", A, B)), filled("scenes"), video()],
     wires: [wire("links", "scenes.c1_in"), wire("scenes.c1", "video.imageReferences")],
     made: { links: listed("split-text", A, B) },
   },
-  // The older `in` wire brings the list its source holds in the browser, its one value on the server.
+  // The older `in` wire brings the list its source holds.
   ...[
     { name: "two pictures of a List", source: list("photos", [A, ""], [B, ""]), from: "photos.c1" },
     { name: "a Merge Lists of two pictures", source: node("photos", "merge-lists", listed("merge-lists", A, B)), from: "photos" },
-    { name: "a batch of images", source: node("photos", "generate-image", batch(A, B)), from: "photos" },
-  ].map(({ name, source, from }): StartCase => ({
-    name: `${name} into a List's older input: the server fills it with the first`,
-    starts: apart("frame", "images"),
+    { name: "a batch of images", source: node("photos", "generate-image", batch(A, B)), from: "photos", made: picture(A) },
+  ].map(({ name, source, from, made }): StartCase => ({
+    name: `${name} into a List's older input`,
+    starts: every("images"),
     nodes: [source, filled("scenes"), video()],
     wires: [wire(from, "scenes.in"), wire("scenes.c1", "video.imageReferences")],
-    made: { photos: source.data },
+    made: { photos: made ?? source.data },
   })),
   {
-    name: "a List whose first row has no picture into another List's older input, beside three prompts: the browser leaves the row out",
-    starts: apart("frame", "text"),
+    name: "a List whose first row has no picture into another List's older input, beside three prompts",
+    starts: every("text"),
     nodes: [list("photos", ["", "x"], [B, "y"], [C, "z"]), filled("scenes"), video()],
     wires: [wire("photos.c1", "scenes.in"), wire("scenes.c1", "video.startFrame"), wire("photos.c2", "video.prompt")],
     made: {},
   },
   {
-    name: "a text of two picture links into a List's older input, whose wire picks the second: the server alone picks",
-    starts: apart("frame", "images"),
+    name: "a text of two picture links into a List's older input, whose wire picks the second",
+    starts: every("images"),
     nodes: [node("links", "text-prompt", { text: `${A}\n${B}` }), filled("scenes"), video()],
     wires: [wire("links", "scenes.in", { selectorMode: "list", listExpression: "2" }), wire("scenes.c1", "video.imageReferences")],
     made: {},
@@ -644,51 +651,51 @@ export const START_CASES: readonly StartCase[] = [
     made: { words: { generatedText: "x\n===NEXT===\ny" } },
   },
   {
-    name: "a picture into a List's older input, from a wire that names no column: the server does not read it",
-    starts: apart("frame", "text"),
+    name: "a picture into a List's older input, from a wire that names no column",
+    starts: every("frame"),
     nodes: [upload("photo", A), filled("scenes"), video()],
     wires: [wire("photo", "scenes.in"), wire("scenes", "video.startFrame")],
     made: {},
   },
-  // An older List's wires, which name none of its columns.
+  // An older List's wires, which name none of its columns: they read the first.
   {
-    name: "two pictures of a List whose wire names no column: the browser takes the first alone",
-    starts: apart("images", "frame"),
+    name: "two pictures of a List whose wire names no column",
+    starts: every("images"),
     nodes: [list("scenes", [A, ""], [B, ""]), video()],
     wires: [wire("scenes", "video.imageReferences")],
     made: {},
   },
   {
     name: "a List whose wire names no column and whose first row is blank",
-    starts: every("text"),
+    starts: every("frame"),
     nodes: [list("scenes", ["", "x"], [B, "y"]), video()],
     wires: [wire("scenes", "video.startFrame")],
     made: {},
   },
   {
-    name: "a List whose wire names no column, into the prompt: the server writes the link in it",
-    starts: apart("frame", "text"),
+    name: "a List whose wire names no column, into the prompt",
+    starts: every("frame"),
     nodes: [list("scenes", [A, ""]), video()],
     wires: [wire("scenes", "video.prompt")],
     made: {},
   },
   {
     name: "the oldest kind of List, a picture link per line",
-    starts: apart("images", "frame"),
+    starts: every("images"),
     nodes: [node("scenes", "list", { items: `${A}\n${B}` }), video()],
     wires: [wire("scenes", "video.imageReferences")],
     made: {},
   },
   {
-    name: "a batch of images on Selected into a List: the server fills it with them all",
-    starts: { own: "images", alone: "frame", whole: "images" },
+    name: "a batch of images on Selected into a List",
+    starts: every("images"),
     nodes: [node("image", "generate-image", batch(A, B)), filled("scenes"), video()],
     wires: [wire("image", "scenes.c1_in", "last"), wire("scenes.c1", "video.imageReferences")],
     made: { image: picture(C) },
   },
   {
-    name: "a Group's pictures into a List: the server fills it with the first",
-    starts: apart("frame", "images"),
+    name: "a Group's pictures into a List",
+    starts: every("images"),
     nodes: [node("group", "group"), upload("one", A, "group"), upload("two", B, "group"), filled("scenes"), video()],
     wires: [wire("group.out-image", "scenes.c1_in"), wire("scenes.c1", "video.imageReferences")],
     made: {},
@@ -700,7 +707,7 @@ export const START_CASES: readonly StartCase[] = [
     wires: [wire("scenes.list", "video.startFrame")],
     made: {},
   },
-  // One item of a List beside its prompts: the browser gives every run that one, the server each run its own row.
+  // One item of a List beside its prompts: every run is given that one.
   ...[
     { name: "the first item", rows: [[A, "x"], ["", "y"]] as const, set: "item:0" },
     { name: "the second item", rows: [["", "x"], [B, "y"]] as const, set: { outputMode: "item", itemIndex: "2" } },
@@ -710,34 +717,32 @@ export const START_CASES: readonly StartCase[] = [
     { name: "a Bundle", rows: [["", "x"], [B, "y"]] as const, set: "all" },
   ].map(({ name, rows, set }): StartCase => ({
     name: `${name} of a List's pictures beside its prompts`,
-    starts: apart("frame", "text"),
+    starts: every("frame"),
     nodes: [list("scenes", ...rows), video()],
     wires: [wire("scenes.c1", "video.startFrame", set), wire("scenes.c2", "video.prompt")],
     made: {},
   })),
   ...[
-    { name: "the first item of a List's second column: the browser takes the first column's", rows: [["x", "", "1"], ["y", B, "2"]], itemIndex: "1" },
-    { name: "the second item of a List's second column, the first one blank: the browser takes that row's", rows: [["", "", "1"], ["", B, "2"]], itemIndex: "2" },
+    { name: "the first filled item of a List's second column", rows: [["x", "", "1"], ["y", B, "2"]], itemIndex: "1" },
+    { name: "the second item of a List's second column, the first one blank", rows: [["", "", "1"], ["", B, "2"]], itemIndex: "2" },
   ].map(({ name, rows, itemIndex }): StartCase => ({
     name,
-    starts: apart("frame", "text"),
+    starts: every("frame"),
     nodes: [table("scenes", ["text", "image-url", "text"], ...rows), video()],
     wires: [wire("scenes.c2", "video.startFrame", { outputMode: "item", itemIndex }), wire("scenes.c3", "video.prompt")],
     made: {},
   })),
-  // Where the browser does not send what the server does, and the quote says what the server sends.
+  // A scrape's and a site's picture on Image References is a reference; the server gave it to the run as its start frame before.
   {
     name: "a scraped picture into Image References",
-    starts: every("frame"),
-    browserSends: "images",
+    starts: every("images"),
     nodes: [node("ads", "meta-ads-scrape", { generatedJson: [{ images: [A] }] }), video()],
     wires: [wire("ads.image", "video.imageReferences")],
     made: { ads: { generatedJson: [{ images: [A] }] } },
   },
   {
     name: "a site's still from a wire that names no output, into Image References",
-    starts: every("frame"),
-    browserSends: "images",
+    starts: every("images"),
     nodes: [node("site", "site-capture", stills(A)), video()],
     wires: [wire("site", "video.imageReferences")],
     made: { site: stills(A) },

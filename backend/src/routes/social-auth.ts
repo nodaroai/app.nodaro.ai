@@ -3,7 +3,9 @@ import type { FastifyInstance } from "fastify"
 import { z } from "zod"
 import { rejectProgrammaticAuth } from "../lib/api-auth-mode.js"
 import { supabase } from "../lib/supabase.js"
+import { socialAutoAcceptReady } from "../lib/social-auto-accept-column.js"
 import { socialCalendarReady } from "../lib/social-calendar-column.js"
+import { socialPostTimesReady } from "../lib/social-post-times-column.js"
 import { NOT_READY } from "../services/social/schedule-post.js"
 import { deletedNothing, sendNotFound } from "../lib/scoped-delete.js"
 import { sendInternalError } from "../lib/http-errors.js"
@@ -17,6 +19,7 @@ import {
   consumePendingSelection,
   savePendingSelection,
 } from "../services/social/state-store.js"
+import { REMOVED_CONNECTION_COLUMNS, revokeRemovedConnection, type RemovedConnection } from "../services/social/revoke-connection.js"
 
 // No social scope exists — block OAuth apps from managing the owner's connections
 // (sever links / inject a bot credential). Personal-token SDK + JWT still allowed.
@@ -249,7 +252,7 @@ export async function socialAuthRoutes(app: FastifyInstance) {
       // reconnect_needed is what surfaces the "Reconnect" chip — providers whose
       // tokens can't self-heal (capabilities.refresh === "reconnect") get marked
       // by executePublish(). Dropping it from this list silently blinds the UI.
-      .select("id, platform, platform_user_id, platform_username, platform_avatar_url, display_name, created_at, updated_at, token_expires_at, scopes, reconnect_needed, is_default" + (socialCalendarReady() ? ", posting_hours" : ""))
+      .select("id, platform, platform_user_id, platform_username, platform_avatar_url, display_name, created_at, updated_at, token_expires_at, scopes, reconnect_needed, is_default" + (socialCalendarReady() ? ", posting_hours" : "") + (socialPostTimesReady() ? ", audience_country, audience_timezone" : "") + (socialAutoAcceptReady() && !req.appAuthorization ? ", collab_accept_from" : ""))
       .eq("user_id", userId)
 
     if (error) return reply.status(500).send({ error: { code: "internal_error" } })
@@ -348,10 +351,11 @@ export async function socialAuthRoutes(app: FastifyInstance) {
       .delete()
       .eq("user_id", userId)
       .eq("id", id)
-      .select("id")
+      .select(REMOVED_CONNECTION_COLUMNS)
 
     if (error) return reply.status(500).send({ error: { code: "internal_error" } })
     if (deletedNothing(data)) return sendNotFound(reply, "Connection not found")
+    for (const removed of (data ?? []) as unknown as RemovedConnection[]) await revokeRemovedConnection(removed)
     return { success: true }
   })
 

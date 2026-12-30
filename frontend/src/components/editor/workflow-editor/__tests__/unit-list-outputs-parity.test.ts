@@ -21,7 +21,7 @@ vi.mock("@/nodes/_generated/executors", async (importOriginal) => {
   const { resolve } = await import("node:path")
   const unit = JSON.parse(read(resolve(__dirname, "../../../../../../tools/units/__fixtures__/unit-list-outputs.json"), "utf8")).unit
   // The fixture unit's exec.ts: its job for the picture the item hands it, landed beside the take.
-  const executor = { execute: (_node: unknown, kit: import("@/nodes/exec-kit").UnitExecKit) => kit.runProcessingNode(async () => ({ jobId: `job:${kit.overrideMediaUrl}` }), "generatedImageUrl", unit.label) }
+  const executor = { execute: (_node: unknown, kit: import("@/nodes/exec-kit").UnitExecKit) => kit.runProcessingNode(async () => ({ jobId: `job:${kit.inputs.imageUrl}` }), "generatedImageUrl", unit.label) }
   return { ...real, UNIT_EXECUTORS: Object.assign(Object.create(null), real.UNIT_EXECUTORS, { [unit.type]: executor }) }
 })
 // How many items run at once: no lane read in this test.
@@ -226,7 +226,7 @@ describe("jobs — every editor lane lands the same side fields", () => {
       const updateNodeData = vi.fn()
       const ctx = { userId: "u1" } as never
       const kit = createUnitExecKit({
-        node: node("L", TYPE, {}), ctx, inputs: {} as never, overrideMediaUrl: undefined,
+        node: node("L", TYPE, {}), ctx, inputs: {} as never,
         poll, pollJson: vi.fn(), setUserPromptTemplate: vi.fn(), getNodeData: () => undefined, updateNodeData,
       })
       const start = async () => ({ jobId: "j1" })
@@ -343,6 +343,13 @@ function expectState(c: { readonly name: string }, data: Json, s: BatchState, la
   for (const r of s.routes ?? []) it(`${at}: ${r.name}`, () => expectRoute(picked, r))
 }
 
+const RERUN_PICTURE = "https://r2/in-q.png"
+/** The canvas on which a List of these pictures is wired into the unit. */
+const fedBy = (pictures: readonly string[], unit: WorkflowNode) => ({
+  nodes: [node("P", "list", { columns: [{ id: "p", handleId: "p", name: "Pictures", type: "image-url" }], rows: pictures.map((url) => [url]) }), unit],
+  edges: [{ id: "p", source: "P", target: unit.id, sourceHandle: "p", targetHandle: "in" }] as unknown as WorkflowEdge[],
+})
+
 /** A job that never lands a take: a Discard or a Run-instead abandons it, or the run's signal aborts it — the poll resolves "" (poll-job.ts). */
 const ABANDONED = Symbol("abandoned")
 
@@ -399,7 +406,7 @@ describe("batches — a run once per upstream item: every lane lands the same no
     })
 
     it(`${c.name}: the canvas run once per item (executeNodeForList) lands the same node`, async () => {
-      act(() => useWorkflowStore.setState({ nodes: [node("L", TYPE, { ...STALE })], edges: [] }))
+      act(() => useWorkflowStore.setState(fedBy(c.items, node("L", TYPE, { ...STALE }))))
       // One finished job per item: the real executeNode runs the unit's own run
       // (runProcessingNode, which empties the side fields at its start). A failed
       // row's job fails (the batch completes with the others).
@@ -408,7 +415,7 @@ describe("batches — a run once per upstream item: every lane lands the same no
         return "failed" in r ? new Error(r.failed) : r.outputData
       })
       try {
-        await executeNodeForList(node("L", TYPE, {}), [...c.items], RUN_CTX)
+        await executeNodeForList(node("L", TYPE, {}), [...c.items], RUN_CTX, { rows: c.items.map((_, row) => row), targetHandle: "in" })
       } finally {
         canvas.poll = undefined
       }
@@ -435,10 +442,10 @@ describe("batches — a run once per upstream item: every lane lands the same no
     if (!rerun) continue
     const [now] = rerun.states
     it(`${c.name}, ${rerun.name}: the canvas run (one item, no list) lands its take and ends the batch`, async () => {
-      act(() => useWorkflowStore.setState({ nodes: [node("L", TYPE, c.data)], edges: [] }))
+      act(() => useWorkflowStore.setState(fedBy([RERUN_PICTURE], node("L", TYPE, c.data))))
       canvas.poll = landedPoll(() => rerun.outputData)
       try {
-        await executeNode(node("L", TYPE, c.data), RUN_CTX, undefined, "https://r2/in-q.png")
+        await executeNode(node("L", TYPE, c.data), RUN_CTX)
       } finally {
         canvas.poll = undefined
       }
@@ -450,10 +457,10 @@ describe("batches — a run once per upstream item: every lane lands the same no
     // reads and what the estimate counts.
     for (const [how, outcome] of [["fails", new Error("provider down")], ["is discarded (its poll lands nothing)", ABANDONED]] as const) {
       it(`${c.name}, ${rerun.name}: a canvas run that ${how} keeps the batch`, async () => {
-        act(() => useWorkflowStore.setState({ nodes: [node("L", TYPE, c.data)], edges: [] }))
+        act(() => useWorkflowStore.setState(fedBy([RERUN_PICTURE], node("L", TYPE, c.data))))
         canvas.poll = landedPoll(() => outcome)
         try {
-          const run = executeNode(node("L", TYPE, c.data), RUN_CTX, undefined, "https://r2/in-q.png")
+          const run = executeNode(node("L", TYPE, c.data), RUN_CTX)
           if (outcome instanceof Error) await expect(run).rejects.toThrow(outcome.message)
           else expect(await run).toBe("")
         } finally {
@@ -470,7 +477,7 @@ describe("batches — a run once per upstream item: every lane lands the same no
     // change only in the write that lands the take; with no batch, never.
     for (const [held, start] of [["holding the batch", c.data], ["holding no batch", rerun.data]] as const) {
       it(`${c.name}, ${rerun.name}: a canvas run on a node ${held} changes the batch fields only with its take`, async () => {
-        act(() => useWorkflowStore.setState({ nodes: [node("L", TYPE, start)], edges: [] }))
+        act(() => useWorkflowStore.setState(fedBy([RERUN_PICTURE], node("L", TYPE, start))))
         const writes: Array<{ readonly batch: boolean; readonly take: boolean }> = []
         const unsubscribe = useWorkflowStore.subscribe((next, prev) => {
           const a = prev.nodes.find((n) => n.id === "L")?.data as Json | undefined
@@ -480,7 +487,7 @@ describe("batches — a run once per upstream item: every lane lands the same no
         })
         canvas.poll = landedPoll(() => rerun.outputData)
         try {
-          await executeNode(node("L", TYPE, start), RUN_CTX, undefined, "https://r2/in-q.png")
+          await executeNode(node("L", TYPE, start), RUN_CTX)
         } finally {
           canvas.poll = undefined
           unsubscribe()
@@ -561,6 +568,8 @@ function routed(inputs: FrontendResolvedInputs): Json {
     const rows = inputs[k]
     if (rows) out[k] = rows.map((r) => r.url)
   }
+  // Each picture is kept with the wire it came by: here the pictures alone are compared.
+  if (inputs.wiredPictures) out.wiredPictures = inputs.wiredPictures.map(({ targetHandle, url }) => ({ targetHandle, url }))
   return out
 }
 
@@ -602,7 +611,8 @@ describe("routes — a Bundle into a target with its own Bundle branch lands exa
       const target = node("T", c.target, c.targetData ?? {})
       const src = node("L", TYPE, FIXTURE.routes.data)
       const edge = { id: "e", source: "L", target: "T", sourceHandle: c.pip, targetHandle: c.targetHandle, data: { outputMode: c.mode } } as unknown as WorkflowEdge
-      expect(resolveNodeInputs(target, [src, target], [edge])).toEqual(c.inputs)
+      const { wiredPictures: _, ...inputs } = resolveNodeInputs(target, [src, target], [edge])
+      expect(inputs).toEqual(c.inputs)
     })
   }
 })

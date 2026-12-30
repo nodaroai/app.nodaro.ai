@@ -82,15 +82,16 @@ export type SelectorResult = { picked: string[]; rest: string[] }
  * - "last-1", "last-2", ... — relative from end
  *
  * Out-of-bounds values are clamped. Malformed input falls back to `defaultExpr`.
+ * A workflow written through the API may hold the number itself: it reads as one.
  */
 export function resolveIndex(
-  expr: string,
+  expr: string | number,
   listLength: number,
   defaultExpr: string = "1",
 ): number {
   if (listLength <= 0) return 0
 
-  const trimmed = expr.trim()
+  const trimmed = String(expr).trim()
   let index: number
 
   if (trimmed === "last") {
@@ -401,7 +402,7 @@ function buildEachSentence(
   }
   const phrase = buildSelectionPhrase(edgeData)
   if (phrase.kind === "empty-result") {
-    return "Nothing selected — the next node won't run."
+    return "Nothing selected — the next node runs once, without this input."
   }
   if (phrase.kind === "single-index") {
     return `Runs the next node only on ${phrase.itemModeForm}.`

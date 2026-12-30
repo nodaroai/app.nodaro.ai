@@ -20,7 +20,7 @@ It never calls an external provider: the video is read locally with FFmpeg, so i
 
 | Handle | Type | Required | Description |
 |--------|------|----------|-------------|
-| Video | video | **Yes** | The video to measure: MP4, MOV, MKV or WebM, up to **30 minutes** long. |
+| Video | video | **Yes** | The video to measure: MP4, MOV, MKV or WebM, up to **30 minutes** long. A video node, or a Text or a [List](../input/list.md) that holds the video's link; a List on **Each** runs the node once per link. |
 
 ## Outputs
 

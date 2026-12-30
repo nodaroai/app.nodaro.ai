@@ -21,6 +21,7 @@ import { getModelIdentifier } from "@/components/editor/config-panels/helpers"
 import { kling3NodeRun, kling3SizePatch, klingSoundPatch } from "@/components/editor/config-panels/kling-settings"
 import { carriedEdges } from "@/components/editor/workflow-editor/carried-edges"
 import { nodeRunCount } from "@/components/editor/workflow-editor/node-run-count"
+import { useUnlikeRunsOf } from "@/hooks/use-unlike-runs-credits"
 import { isUploadCancelled, useUploadTracker } from "@/lib/upload-tracker"
 import { UploadStatus } from "@/components/upload/upload-status"
 import { formatCreditUnits } from "@/lib/credit-units"
@@ -202,7 +203,8 @@ export function Kling3DirectorModal({ isOpen, onClose, nodeId }: Kling3DirectorM
   // The price on the node's own Run button: the run's credit id, times the runs one press makes. Like that button,
   // this one names none on an install without credits, or while no price is known.
   const rowCredits = useModelCredits(node && data ? getModelIdentifier(node, carriedEdges(nodes, edges), nodes) : undefined, 25)
-  const credits = useNodeVideoPrice(nodeId, rowCredits).runCredits * (node ? nodeRunCount(node, nodes, edges) : 1)
+  const oneRunCredits = useNodeVideoPrice(nodeId, rowCredits).runCredits
+  const credits = useUnlikeRunsOf(nodeId)?.credits ?? oneRunCredits * (node ? nodeRunCount(node, nodes, edges) : 1)
 
   // ── Resolve connected start frame ──
   const startFrameUrl = useMemo(() => {

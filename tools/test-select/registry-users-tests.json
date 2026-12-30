@@ -26,7 +26,6 @@
  "backend/src/ee/billing/__tests__/estimate-ugc-seam.test.ts",
  "backend/src/ee/billing/__tests__/fal-lipsync-credits.test.ts",
  "backend/src/ee/billing/__tests__/flux2-pricing-consistency.test.ts",
- "backend/src/ee/billing/__tests__/gemini-omni-flash-pricing.test.ts",
  "backend/src/ee/billing/__tests__/generate-video-pro-credits.test.ts",
  "backend/src/ee/billing/__tests__/hard-fail-coverage.test.ts",
  "backend/src/ee/billing/__tests__/listing-dubbing.test.ts",

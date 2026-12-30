@@ -8,7 +8,9 @@ import {
   renderTranscriptOutputOf,
   RENDER_JSON_HANDLE,
   savedRenderOutput,
-  type FanOutItemMeta
+  type FanOutItemMeta,
+  AUDIO_PRODUCER_TYPES,
+  VIDEO_PRODUCER_TYPES
 } from "@nodaro/shared/nodes"
 import {
   telegramFeedDigest,
@@ -33,7 +35,7 @@ import { drawnSourceId, isUseCaseNodeType, RECORDED_OUTPUT_LENGTH_NODE_TYPES, sp
  * 2. Node `data` fields (for source nodes like text-prompt, upload-*)
  */
 
-import { collectionReadOutputText, deliveredVideoClips, drivingLinkMedium, firstListCell, savedDesignedVoiceId, savedListRows, savedStringList } from "@nodaro/render-rules"
+import { collectionReadOutputText, deliveredVideoClips, drivingLinkMedium, enteredListRows, firstListCell, savedDesignedVoiceId, savedListRows, savedStringList, sceneOutput } from "@nodaro/render-rules"
 import type { SimpleNode, SimpleEdge, NodeOutput, NodeExecutionState } from "./types.js"
 import { savedDataAllowed } from "./saved-data.js"
 import {
@@ -110,6 +112,15 @@ export interface ExtractContext {
   /** This run's node states: a Group / Collect member that ran or was gated
    *  is read from here, never from its saved data (saved-data.ts). */
   nodeStates: Record<string, NodeExecutionState>
+  /** What a wire into a Collect hands on, by its own pip and mode (wire-lists.ts); without it, the value its source shows. */
+  valuesOn?: (edge: SimpleEdge, source: SimpleNode) => readonly string[]
+}
+
+/** What a Group or a Collect holds of each kind, in order. */
+export function aggregateBuckets(node: SimpleNode, context: ExtractContext): AggregationBuckets {
+  return node.type === "group"
+    ? computeBackendGroupBuckets(node, context.nodes, context.nodeStates)
+    : computeBackendCollectBuckets(node, context)
 }
 
 /**
@@ -150,9 +161,7 @@ function computeBackendGroupBuckets(
  */
 function computeBackendCollectBuckets(
   collect: SimpleNode,
-  allNodes: SimpleNode[],
-  edges: SimpleEdge[],
-  nodeStates: Record<string, NodeExecutionState>,
+  { nodes: allNodes, edges, nodeStates, valuesOn }: ExtractContext,
 ): AggregationBuckets {
   const incoming = edges.filter(
     (e) => e.target === collect.id && isCollectInEdge(e),
@@ -169,11 +178,9 @@ function computeBackendCollectBuckets(
     if (!src) continue
     const t = getOutputType(src.type)
     if (!isAggregateableType(t)) continue
-    const out = memberOutput(src, nodeStates)
-    if (!out) continue
-    const val = out.text ?? out.imageUrl ?? out.videoUrl ?? out.audioUrl
-    if (!val) continue
-    members.push({ nodeId: src.id, type: t, value: val })
+    const out = valuesOn ? undefined : memberOutput(src, nodeStates)
+    const shown = out && (out.text ?? out.imageUrl ?? out.videoUrl ?? out.audioUrl)
+    for (const value of valuesOn?.(e, src) ?? (shown ? [shown] : [])) members.push({ nodeId: src.id, type: t, value })
   }
   return aggregateByType(members)
 }
@@ -194,7 +201,7 @@ function extractPrimaryNodeOutput(node: SimpleNode): NodeOutput | undefined {
 }
 
 /** A Group / Collect member's value in this run: its state's output, else (only when allowed) its saved one. */
-function memberOutput(node: SimpleNode, nodeStates: Record<string, NodeExecutionState>): NodeOutput | undefined {
+export function memberOutput(node: SimpleNode, nodeStates: Record<string, NodeExecutionState>): NodeOutput | undefined {
   const state = nodeStates[node.id]
   if (state?.output) return state.output
   return savedDataAllowed(state) ? extractPrimaryNodeOutput(node) : undefined
@@ -214,9 +221,12 @@ export function heldOutputOf(node: SimpleNode): NodeOutput | undefined {
   return isSourceNode(node.type) ? extractSourceNodeOutput(node) : extractSavedNodeOutput(node) ?? extractSourceNodeOutput(node)
 }
 
-/** The value such a node hands on from this pip, read as a wire reads it (its list: `heldNodeList`, wire-lists.ts). */
-export function heldNodeOutput(node: SimpleNode, sourceHandle: string | null | undefined): string | undefined {
-  const output = heldOutputOf(node)
+/**
+ * The value such a node hands on from this pip, read as a wire reads it (its list: `heldNodeList`, wire-lists.ts).
+ * `state`: what a run that goes on from an earlier one is given of the node, in place of what it holds.
+ */
+export function heldNodeOutput(node: SimpleNode, sourceHandle: string | null | undefined, state?: NodeExecutionState): string | undefined {
+  const output = state ? state.output : heldOutputOf(node)
   return output ? getPrimaryOutput(output, node.type, sourceHandle) : undefined
 }
 
@@ -358,6 +368,9 @@ const DIRECT_OUTPUT_KEYS: Array<keyof NodeOutput> = [...new Set<keyof NodeOutput
   // the live DAG path drops the URL and the handle output is empty.
   "lottieUrl",
   "imageUrls",
+  // The measured size of each stored picture the job published: a server
+  // run's take keeps its own on its result row, as the editor's own run does.
+  "storedImages",
   "audioUrls",
   "text",
   "json",
@@ -442,9 +455,7 @@ export function extractSourceNodeOutput(
 
   if (type === "group" || type === "collect") {
     if (!context) return undefined
-    const buckets = type === "group"
-      ? computeBackendGroupBuckets(node, context.nodes, context.nodeStates)
-      : computeBackendCollectBuckets(node, context.nodes, context.edges, context.nodeStates)
+    const buckets = aggregateBuckets(node, context)
     const requestedType = parseGroupHandle(sourceHandle)
     if (!requestedType) return undefined
     const firstItem = buckets[requestedType][0]
@@ -653,9 +664,7 @@ export function extractSourceNodeOutputAsList(
 
   if (type === "group" || type === "collect") {
     if (!context) return undefined
-    const buckets = type === "group"
-      ? computeBackendGroupBuckets(node, context.nodes, context.nodeStates)
-      : computeBackendCollectBuckets(node, context.nodes, context.edges, context.nodeStates)
+    const buckets = aggregateBuckets(node, context)
     const requestedType = parseGroupHandle(sourceHandle)
     if (!requestedType) return undefined
     const items = buckets[requestedType]
@@ -728,6 +737,8 @@ export function extractSourceNodeOutputAsList(
  * `rows` to one single-cell row per item (`items.map(v => [v])`) — the exact
  * shape the modern single-column list reader/fan-out expects — and drops the
  * now-stale `items` key so no downstream reader is confused by two sources.
+ * The rule itself is `enteredListRows` (`@nodaro/render-rules`), which the price
+ * on an app's page reads too.
  *
  * Mutates `data` in place. No-op when there are no `columns`, when `items` is
  * not an array (legacy newline-string lists keep their `items` semantics), or
@@ -735,11 +746,9 @@ export function extractSourceNodeOutputAsList(
  * single-column-list-as-app-input case, not just migrated former-`loop` nodes.
  */
 export function coerceListItemsOverrideToRows(data: Record<string, unknown>): void {
-  const cols = data.columns
-  if (!Array.isArray(cols)) return
-  const items = data.items
-  if (!Array.isArray(items)) return
-  data.rows = items.map((v) => [typeof v === "string" ? v : String(v ?? "")])
+  const entered = enteredListRows(data)
+  if (!entered) return
+  data.rows = entered
   delete data.items
 }
 
@@ -843,6 +852,17 @@ export function unitTakeBatchFor(node: SimpleNode, state: NodeExecutionState | u
  */
 function unitPipOutputOf(node: SimpleNode, state: NodeExecutionState | undefined): NodeOutput | undefined {
   return state ? state.output : extractSavedNodeOutput(node)
+}
+
+const SCENE_PIPS = ["last_frame", "audio_track", "composite_video", "video"] as const
+
+/** What a Scene hands on once its production made it: its clip, its last frame and its sound, each by its pip. */
+export function sceneNodeOutput(data: Record<string, unknown>): NodeOutput {
+  const made = SCENE_PIPS.flatMap((pip): Array<[string, string]> => {
+    const url = sceneOutput(data, pip)
+    return url ? [[pip, url]] : []
+  })
+  return made.length > 0 ? { sceneOutputs: Object.fromEntries(made) } : {}
 }
 
 /**
@@ -1013,6 +1033,15 @@ export function getPrimaryOutput(
       case "guitar": return output.guitarUrl || output.audioUrl
       case "piano": return output.pianoUrl || output.audioUrl
     }
+  }
+
+  // Scene: each pip hands on its own file. An older scene holds a picture and a clip of its own.
+  if (sourceType === "scene") {
+    const made = output.sceneOutputs?.[sourceHandle || "composite_video"]
+    if (made) return made
+    if (sourceHandle === "last_frame") return output.imageUrl
+    if (sourceHandle === "audio_track") return undefined
+    if (sourceHandle === "video" || sourceHandle === "composite_video") return output.videoUrl
   }
 
   // Voice-design: the voiceId handle hands on the SAVED voice of the result the
@@ -1460,105 +1489,6 @@ const IMAGE_RESULT_TYPES = new Set([
   "image-overlay",
 ])
 
-
-/** Video-generating node types that store results in generatedVideoUrl / generatedResults */
-const VIDEO_RESULT_TYPES = new Set([
-  "image-to-video",
-  "video-to-video",
-  // Beeble SwitchX relight/composite — writes generatedVideoUrl + per-result url
-  // like the other video producers, so DAG resume / "Run from here" hydrates a
-  // downstream consumer from a previously-executed switchx without re-running.
-  "switchx",
-  "text-to-video",
-  // Unified video node — its payload-builder case dispatches dynamically to the
-  // i2v/t2v worker handlers, which write the same `generatedVideoUrl` / per-result
-  // `url` fields back onto node.data. extractSavedNodeOutput must therefore
-  // recognise the type so "Run from here" / DAG resume hydrates downstream nodes
-  // from a previously-executed generate-video without re-running.
-  "generate-video",
-  // Generate Video Pro — multi-segment Seedance-2-family stitch (private-plugin
-  // engine, see ee/billing/generate-video-pro-credits.ts). Writes the same
-  // generatedVideoUrl / per-result `url` fields as every other video producer, so
-  // "Run from here" / DAG resume can hydrate a downstream consumer from a
-  // previously-executed generate-video-pro without re-running it.
-  "generate-video-pro",
-  // Edit Video Pro — replace-span Seedance-2 bridge (private-plugin engine,
-  // see ee/billing/edit-video-pro-credits.ts). Writes the same
-  // generatedVideoUrl / per-result `url` fields as every other video
-  // producer, so "Run from here" / DAG resume can hydrate a downstream
-  // consumer from a previously-executed edit-video-pro without re-running it.
-  "edit-video-pro",
-  "lip-sync",
-  "speech-to-video",
-  "motion-transfer",
-  "video-upscale",
-  "video-depth",
-  "extend-video",
-  // face-swap writes generatedVideoUrl + per-result `url` like the other video
-  // producers. Without this entry, the "Run from here" path can't hydrate a
-  // downstream consumer from a previously-executed face-swap without re-running.
-  "face-swap",
-  "video-retake",
-  // video-sfx (adds an SFX track to a video) writes generatedVideoUrl + per-result
-  // `url` like other video producers. Without this entry, "Run from here" / skip
-  // resume can't hydrate a downstream consumer from a previously-executed
-  // video-sfx (the live full-run path survived only via getPrimaryOutput's fallback).
-  "video-sfx",
-  "ai-avatar",
-  "cinematic-avatar",
-  "suno-music-video",
-  "render-video",
-  "combine-videos",
-  // Assemble Narrated Video: fits N (clip, voice) blocks into one MP4, writes
-  // generatedVideoUrl + per-result `url` like every other video producer.
-  // Without this, "Run from here" / DAG resume can't hydrate a downstream
-  // consumer from a previously-executed assemble-narrated-video without
-  // re-running it.
-  "assemble-narrated-video",
-  "merge-video-audio",
-  "add-captions",
-  "resize-video",
-  "social-media-format",
-  "trim-video",
-  "speed-ramp",
-  "loop-video",
-  "fade-video",
-  // Video Mask (the mask video) and Mask Composite (the composite): generatedVideoUrl + per-result `url`.
-  "video-mask",
-  "mask-composite",
-  // Video Overlay: timed image layers over a video — generatedVideoUrl + per-result `url`.
-  "video-overlay",
-  "transcode-video",
-  "manual-edit",
-])
-
-/** Audio-generating node types that store results in generatedAudioUrl / generatedResults.
- *  NOTE: suno-separate, voice-design, and voice-changer are handled separately
- *  (they have extra output fields — voice-changer can emit video). */
-const AUDIO_RESULT_TYPES = new Set([
-  "text-to-speech",
-  "generate-music",
-  "text-to-audio",
-  "suno-generate",
-  "suno-cover",
-  "suno-extend",
-  "suno-mashup",
-  "suno-replace-section",
-  "suno-add-instrumental",
-  "suno-add-vocals",
-  "suno-convert-wav",
-  "suno-upload-extend",
-  "text-to-dialogue",
-  // dubbing has its own dual-mode case above (video + audio sidecar).
-  "voice-remix",
-  "audio-isolation",
-  "trim-audio",
-  "mix-audio",
-  "combine-audio",
-  // Extract Audio: video in → audio out (stores generatedAudioUrl).
-  "extract-audio",
-])
-
 /** Entity node types that store sourceImageUrl / generatedResults */
 const ENTITY_RESULT_TYPES = new Set([
   "character",
@@ -1690,20 +1620,6 @@ export function extractSavedNodeOutput(node: SimpleNode): NodeOutput | undefined
     return url ? { imageUrl: url } : undefined
   }
 
-  // Video-generating nodes → videoUrl from generatedResults or generatedVideoUrl
-  if (VIDEO_RESULT_TYPES.has(type)) {
-    const url =
-      getActiveResultUrl(data) ??
-      (data.generatedVideoUrl as string | undefined)
-    if (url) return { videoUrl: url }
-    // social-media-format can also produce images (matches frontend fallback)
-    if (type === "social-media-format") {
-      const imageUrl = data.generatedImageUrl as string | undefined
-      if (imageUrl) return { imageUrl }
-    }
-    return undefined
-  }
-
   // Split media (UI: "Split into Chunks") → BOTH part lists plus the first
   // video and the first audio part, so getPrimaryOutput can route by the
   // tapped handle (a wire from the video handle must not get the audio part,
@@ -1807,14 +1723,6 @@ export function extractSavedNodeOutput(node: SimpleNode): NodeOutput | undefined
     return audioUrl ? { audioUrl } : undefined
   }
 
-  // Audio-generating nodes → audioUrl from generatedResults or generatedAudioUrl
-  if (AUDIO_RESULT_TYPES.has(type)) {
-    const url =
-      getActiveResultUrl(data) ??
-      (data.generatedAudioUrl as string | undefined)
-    return url ? { audioUrl: url } : undefined
-  }
-
   // Adjust-volume → could be audio or video; carry _lastInputType for getPrimaryOutput routing
   if (type === "adjust-volume") {
     const lastInputType = (data.lastInputType as string | undefined) ?? "audio"
@@ -1850,9 +1758,10 @@ export function extractSavedNodeOutput(node: SimpleNode): NodeOutput | undefined
     return url ? { imageUrl: url } : undefined
   }
 
-  // Scene → imageUrl + videoUrl from generatedResults/generatedVideoResults, with text fallback
+  // Scene → what its production made, by pip; else imageUrl + videoUrl from
+  // generatedResults/generatedVideoResults, with text fallback
   if (type === "scene") {
-    const output: NodeOutput = {}
+    const output: NodeOutput = sceneNodeOutput(data)
     const imageUrl =
       getActiveResultUrl(data) ??
       (data.generatedImageUrl as string | undefined)
@@ -1862,7 +1771,7 @@ export function extractSavedNodeOutput(node: SimpleNode): NodeOutput | undefined
     const videoActiveIdx = (data.activeVideoResultIndex as number | undefined) ?? 0
     const videoUrl = videoResults[videoActiveIdx]?.url ?? (data.generatedVideoUrl as string | undefined)
     if (videoUrl) output.videoUrl = videoUrl
-    if (output.imageUrl || output.videoUrl) return output
+    if (output.imageUrl || output.videoUrl || output.sceneOutputs) return output
     // Fall back to buildScenePrompt (shared with frontend) — without character
     // definitions the character names will default to "a figure", but all other
     // scene fields (shot type, camera angle, locations, mood, etc.) are preserved.
@@ -2295,6 +2204,33 @@ export function extractSavedNodeOutput(node: SimpleNode): NodeOutput | undefined
     return output
   }
 
+  // Router: the routes that are open hand on what came in, each by its own pip.
+  if (type === "router") {
+    const saved = data.routeOutputs
+    const open = saved && typeof saved === "object" ? Object.entries(saved).filter((route): route is [string, string] => typeof route[1] === "string") : []
+    return open.length > 0 ? { text: "routed", routeOutputs: Object.fromEntries(open) } : undefined
+  }
+
+  // Every other node that makes a clip or a sound: its active result, else the
+  // field its latest one is in. By the sets that say what a node makes, so a new
+  // one is read here without a list of its own; a type with outputs beside its
+  // file has a branch above.
+  if (VIDEO_PRODUCER_TYPES.has(type)) {
+    const url =
+      getActiveResultUrl(data) ??
+      (data.generatedVideoUrl as string | undefined)
+    if (url) return { videoUrl: url }
+    // social-media-format can also produce images (matches frontend fallback)
+    const imageUrl = type === "social-media-format" ? (data.generatedImageUrl as string | undefined) : undefined
+    return imageUrl ? { imageUrl } : undefined
+  }
+  if (AUDIO_PRODUCER_TYPES.has(type)) {
+    const url =
+      getActiveResultUrl(data) ??
+      (data.generatedAudioUrl as string | undefined)
+    return url ? { audioUrl: url } : undefined
+  }
+
   return undefined
 }
 
@@ -2440,7 +2376,7 @@ export function buildNodeOutputFromJobData(
     const postUrl = typeof outputData.platformPostUrl === "string" && outputData.platformPostUrl ? outputData.platformPostUrl : undefined
     if (postUrl !== undefined || postId !== undefined) {
       output.text = postUrl ?? postId
-      output.json = { platformPostId: postId ?? null, platformPostUrl: postUrl ?? null }
+      output.json = { platformPostId: postId ?? null, platformPostUrl: postUrl ?? null, ...(typeof outputData.warning === "string" ? { warning: outputData.warning } : {}) }
     }
   }
 

@@ -11,6 +11,7 @@
  * known only once the build has run — `generateImageMayUsePhotoSize` says when
  * it is worth finding.
  */
+import { modifyImageSources, type WiredPicture } from "@nodaro/render-rules"
 import { SOURCE_IMAGE_NODE_TYPES, nodeAspectRatio } from "@nodaro/shared/nodes"
 import { defaultImageModel, sourceImageSizeNeeded } from "@nodaro/shared/model-catalog"
 import { imageGenAutoAspectNeedsSourceImage } from "@nodaro/shared/credits"
@@ -102,34 +103,25 @@ export function generateImageAutoNeedsPhotoSize(node: SimpleNode, assembledRefCo
   })
 }
 
-/** The image a source-image node transforms (`main`) and, when the user
- *  reordered the wired media (`connectedMediaOrder`), the rest in that order.
- *  The reorder promotes its first wired image to the main slot; without one the
- *  wired / stored `imageUrl` is the main and `rest` is undefined, so each branch
- *  keeps its own reference default. Some pictures come as references whatever
- *  input they are wired to (a Reference Sheet's, a Group's): when nothing else
- *  is wired or stored, the first of them is the main and the others are the
- *  rest, as in the editor's own run. */
-export function orderedSourceImages(
-  node: SimpleNode,
-  resolvedInputs: ResolvedInputs,
-  graph: SourceImageGraph | undefined,
-): { main: unknown; rest?: string[] } {
-  const wired = resolvedInputs.imageUrl || node.data.imageUrl
-  const [first, ...others] = resolvedInputs.referenceImageUrls ?? []
-  const unordered = wired || first === undefined ? { main: wired } : { main: first, rest: others.filter((url) => url !== first) }
-  const order = node.data.connectedMediaOrder as string[] | undefined
-  if (!order?.length || !resolvedInputs.referenceImageUrls?.length) return unordered
-  const allNodes = graph?.nodes ?? []
-  const states = graph?.nodeStates ?? {}
-  const sourceNodes = (graph?.edges ?? [])
-    .filter((e) => e.target === node.id)
-    .map((e) => allNodes.find((n) => n.id === e.source))
-    .filter((n): n is SimpleNode => !!n)
-  const orderedUrls = applyOrder(sourceNodes, order)
-    .map((n) => getNodeImageUrl(n, states))
-    .filter((u): u is string => !!u)
-  return orderedUrls.length > 0 ? { main: orderedUrls[0], rest: orderedUrls.slice(1) } : unordered
+/** What the wires brought this run, with the input each picture is on. A caller that hands plain inputs has one on Image and the others beside it. */
+const picturesOf = ({ wiredPictures, imageUrl, referenceImageUrls }: ResolvedInputs): readonly WiredPicture[] =>
+  wiredPictures ?? [
+    ...(imageUrl ? [{ wireId: "", sourceId: "", targetHandle: "image", url: imageUrl }] : []),
+    ...(referenceImageUrls ?? []).map((url) => ({ wireId: "", sourceId: "", targetHandle: null, url })),
+  ]
+
+/** The image a source-image node transforms (`main`) and the wired pictures that go
+ *  along (`rest`), as `modifyImageSources` (@nodaro/render-rules) says: the run's
+ *  own row on Image first, else an order set by hand, the first picture on Image,
+ *  the one stored in the node, then a picture on another input. */
+export function orderedSourceImages(node: SimpleNode, resolvedInputs: ResolvedInputs): { main: string | undefined; rest: readonly string[] } {
+  const { source, references } = modifyImageSources(
+    picturesOf(resolvedInputs),
+    node.data.connectedMediaOrder as string[] | undefined,
+    (node.data.imageUrl as string | undefined) || undefined,
+    resolvedInputs.drivingWires,
+  )
+  return { main: source, rest: references }
 }
 
 /**
@@ -145,11 +137,10 @@ export function orderedSourceImages(
 export function autoAspectSourceImageUrl(
   node: SimpleNode,
   resolvedInputs: ResolvedInputs,
-  graph?: SourceImageGraph,
 ): string | undefined {
   if (!SOURCE_IMAGE_NODE_TYPES.has(node.type)) return undefined
   const masked = Boolean(resolvedInputs.maskUrl || node.data.maskUrl)
   if (!sourceImageSizeNeeded(sourceImageNodeProvider(node.type, node.data), nodeAspectRatio(node.type, node.data.aspectRatio), masked, node.data.resolution)) return undefined
-  const { main } = orderedSourceImages(node, resolvedInputs, graph)
+  const { main } = orderedSourceImages(node, resolvedInputs)
   return typeof main === "string" && main.length > 0 ? main : undefined
 }

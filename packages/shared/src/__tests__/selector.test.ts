@@ -57,6 +57,11 @@ describe("resolveIndex", () => {
   it("trims whitespace before parsing", () => {
     expect(resolveIndex(" 2 ", 5)).toBe(1)
   })
+
+  it("reads a number as the index it says", () => {
+    expect(resolveIndex(2, 5)).toBe(1)
+    expect(resolveIndex(9, 3)).toBe(2)
+  })
 })
 
 // ---------------------------------------------------------------------------
@@ -562,7 +567,7 @@ describe("describeEdgeBehavior — Range tab SELECTION_PHRASE", () => {
         rangeTo: "2",
         rangeStep: 1,
       }),
-    ).toBe("Nothing selected — the next node won't run.")
+    ).toBe("Nothing selected — the next node runs once, without this input.")
     expect(
       describeEdgeBehavior({
         outputMode: "all",
@@ -581,7 +586,7 @@ describe("describeEdgeBehavior — Range tab SELECTION_PHRASE", () => {
         rangeTo: "last-3",
         rangeStep: 1,
       }),
-    ).toBe("Nothing selected — the next node won't run.")
+    ).toBe("Nothing selected — the next node runs once, without this input.")
   })
 
   it("empty-result negative step with from < to", () => {
@@ -592,7 +597,7 @@ describe("describeEdgeBehavior — Range tab SELECTION_PHRASE", () => {
         rangeTo: "5",
         rangeStep: -1,
       }),
-    ).toBe("Nothing selected — the next node won't run.")
+    ).toBe("Nothing selected — the next node runs once, without this input.")
   })
 
   it("mixed-kind skips empty-result detection (falls through)", () => {

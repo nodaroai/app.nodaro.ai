@@ -274,6 +274,7 @@ export function ugcPriceNoteKey(state: UgcPriceState): MessageKey {
     case "editor": return "ugc.price.unchecked"
     case "held": return "ugc.price.uncheckedHeld"
     case "length": return "ugc.price.uncheckedLength"
+    case "component": return "component.price.unchecked"
   }
 }
 
@@ -358,12 +359,15 @@ async function answerBy<T>(
 }
 
 /**
- * Waits (5 s at most) for what the run's components cost without the pictures
- * they are not given (`lib/component-credits.ts`), so the figure read next counts
- * it. One that cannot be had leaves the price its node stores.
+ * Waits (5 s at most) for what the run's components cost with what they are given
+ * and left without (`lib/component-credits.ts`), so the figure read next counts it.
+ * One that cannot be had leaves the last price known for its node (`componentCreditsNow`),
+ * which may be too low. Answers whether there is such a one.
  */
-export async function componentPricesIn(executable: WorkflowNode[], edges: WorkflowEdge[], deadline = Date.now() + UGC_ESTIMATE_TIMEOUT_MS): Promise<void> {
-  await Promise.all(componentPriceQueries(executable, edges).map((query) => answerBy(query, deadline)))
+export async function componentPricesIn(executable: WorkflowNode[], allNodes: WorkflowNode[], edges: WorkflowEdge[], deadline = Date.now() + UGC_ESTIMATE_TIMEOUT_MS): Promise<boolean> {
+  const queries = componentPriceQueries(executable, allNodes, edges)
+  await Promise.all(queries.map((query) => answerBy(query, deadline)))
+  return queries.some(({ queryKey }) => queryClient.getQueryData(queryKey) === undefined)
 }
 
 /** Why a run's figure is not the server's checked one. */
@@ -381,12 +385,14 @@ export type UgcRunUnchecked =
   | "held"
   /** A saved plan handed on carries no length the editor can read: the server's figure is for the length setting. */
   | "length"
+  /** What a component of the run costs could not be had in time: the figure counts the last price known for it. */
+  | "component"
 
 /** The confirmation's and the balance check's figure. */
 export interface UgcRunPriced {
   readonly credits: number
   readonly hold: number
-  /** Absent: the figure is checked (the server's current answers, every length read) or the run has no UGC part. */
+  /** Absent: the figure is checked (the server's current answers, every length read), or nothing of the run is asked for. */
   readonly unchecked?: UgcRunUnchecked
   readonly rendersClips: boolean
   readonly mayReuseClips: boolean
@@ -399,8 +405,9 @@ export interface UgcRunPriced {
  * video's answer can be had within 5 s, else as `unchecked` says, for the
  * caller to say so. A failure is remembered for 60 s, so the balance check,
  * asked right after the confirmation, does not wait again; an answer in the
- * cache, a late one included, always comes first. The components of the run left
- * without a picture are waited for alike, in the same 5 s. An older answer whose
+ * cache, a late one included, always comes first. The components of the run
+ * whose price is asked for are waited for alike, in the same 5 s, and one that did
+ * not come is flagged `component`. An older answer whose
  * re-check failed still prices the run, flagged `held`. An ask the wait gave up
  * on that is still on its way has not failed: it is flagged `checking` (no
  * answer yet) or `checkingHeld` (an older answer's re-check), read from the
@@ -414,15 +421,15 @@ export async function runCreditsWithUgc(
   engine?: RunEngine,
 ): Promise<UgcRunPriced> {
   const inputs = ugcRunInputs(executable, allNodes, edges)
-  // One wait for every video, for the quote of every UGC Clip's saved clips, and for every component left without a picture.
+  // One wait for every video, for the quote of every UGC Clip's saved clips, and for every component whose own run is priced.
   const deadline = Date.now() + UGC_ESTIMATE_TIMEOUT_MS
   if (inputs.length === 0) {
-    await componentPricesIn(executable, edges, deadline)
+    const isMissing = await componentPricesIn(executable, allNodes, edges, deadline)
     const credits = estimateRunCredits(executable, allNodes, edges, cachedCost, engine)
-    return { credits, hold: credits, rendersClips: false, mayReuseClips: false }
+    return { credits, hold: credits, ...(isMissing ? { unchecked: "component" as const } : {}), rendersClips: false, mayReuseClips: false }
   }
-  await Promise.all([
-    componentPricesIn(executable, edges, deadline),
+  const [isComponentMissing] = await Promise.all([
+    componentPricesIn(executable, allNodes, edges, deadline),
     ...inputs.map((input) => answerBy(ugcRunEstimateQuery(input), deadline)),
     // A quote that cannot be had leaves those clips at the estimate's full price: nothing to flag.
     ...ugcRunTicketQuotes(executable, allNodes, edges).map((quote) => answerBy(ugcRunTicketQuery(quote), deadline)),
@@ -445,7 +452,7 @@ export async function runCreditsWithUgc(
   }, cachedTicketAnswerOf, engine)
   const unchecked: UgcRunUnchecked | undefined =
     figure.estimate === "client" ? (missingFailed ? "editor" : "checking")
-      : held ? "held" : checkingHeld ? "checkingHeld" : figure.lengthUnread ? "length" : figure.screenshotsUnread ? "editor" : undefined
+      : held ? "held" : checkingHeld ? "checkingHeld" : figure.lengthUnread ? "length" : figure.screenshotsUnread ? "editor" : isComponentMissing ? "component" : undefined
   return {
     credits: figure.credits,
     hold: figure.hold,

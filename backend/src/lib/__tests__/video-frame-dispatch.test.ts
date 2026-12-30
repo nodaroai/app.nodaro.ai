@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
+import { applyVideoNegativePrompt, getMaxVideoPromptChars } from "@nodaro/shared/models"
 
 const prepareVideoFrames = vi.fn()
 vi.mock("../video-frame-fit.js", () => ({
@@ -90,6 +91,15 @@ describe("applyFrameFitAndDelivery — delivery", () => {
     expect(out.imageUrl).toBeUndefined()
     expect(out.options?.referenceImageUrls).toEqual([start])
     expect(out.prompt).toBe("a walk\nUse @image_1 as the opening (first) frame of the video.")
+  })
+
+  it("a prompt as long as the model takes gives room to the sentence that names the frame", async () => {
+    const max = getMaxVideoPromptChars("kling-3-omni")
+    const out = await applyFrameFitAndDelivery({ model: "kling-3-omni", imageUrl: start, prompt: "a".repeat(max), options: { frameDelivery: "reference", negativePrompt: "blurry" } })
+    expect(out.delivery).toBe("reference")
+    const sent = applyVideoNegativePrompt(out.prompt, "blurry", "kling-3-omni").prompt!
+    expect(sent).toMatch(/a\nUse .*as the opening \(first\) frame of the video\.\nAvoid: blurry$/)
+    expect(sent.length).toBeLessThanOrEqual(max)
   })
 
   it("appends the frames AFTER the user's own references so their ordinals hold", async () => {

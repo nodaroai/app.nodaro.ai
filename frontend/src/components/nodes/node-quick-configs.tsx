@@ -97,16 +97,22 @@ import {
   defaultVideoAspectRatio,
 } from "@nodaro/shared/models"
 import {
+  draftLockedResolutions,
   EXTEND_VIDEO_DEFAULT_PROVIDER,
   generateVideoQuoteLane,
+  isInSettingRange,
+  menuCardCorrection,
   nodaroVideoUpscaleModeTierOf,
   nodeReferenceRun,
   offersVideoLength,
   offersVideoSize,
+  settingValueOf,
+  staleSettingPatch,
   videoEditRunSize,
   videoRunLength,
   videoSizeChoice,
   videoSizeShown,
+  type SettingCard,
   type VideoRunStart,
 } from "@nodaro/render-rules"
 import { videoRunStart } from "@/components/editor/workflow-editor/video-run-start"
@@ -413,19 +419,13 @@ const resolveOptions = resolveQuickConfigOptions
  *  control's `sentinelUndefined` / `boolean` / `numeric` flags. Single source for
  *  BOTH the change-write and the fail-safe snap so they can't diverge. */
 export function coerceQuickConfigValue(control: QuickConfigControl, v: string): unknown {
-  if (control.sentinelUndefined !== undefined && v === control.sentinelUndefined) return undefined
-  if (control.boolean) return v === "true"
-  if (control.numeric) return Number(v)
-  return v
+  return settingValueOf(control, v)
 }
 
 /** Whether `v` is a numeric value inside the control's `customRange` (any
  *  such value is valid, listed or not). False for a control without one. */
 export function isInQuickConfigRange(control: QuickConfigControl, v: string): boolean {
-  const range = control.customRange
-  if (!range) return false
-  const n = Number(v)
-  return Number.isFinite(n) && n >= range.min && n <= range.max
+  return isInSettingRange(control, v)
 }
 
 /** The node-data patch a USER's choice of `v` writes: the control's projection
@@ -453,11 +453,21 @@ export function quickConfigRetainedOption(control: QuickConfigControl, v: string
   return control.retainedOptions?.find((o) => o.value === v)
 }
 
+/** Whether the node holds one of the control's MODELS, offered here or not. A
+ *  model the deployment HIDES is not stale: the node keeps it (labelled on
+ *  the trigger, refused at run with its own message) — never silently moved
+ *  to the first listed model, nor cleared when the hidden one was the only
+ *  option, because an admin switched it off. */
+function holdsOwnModel(control: QuickConfigControl, value: string, data: Record<string, unknown>, ctx?: QuickConfigContext): boolean {
+  return value !== "" && listsModels(control) && allQuickConfigOptions(control, data, ctx).some((o) => o.value === value)
+}
+
 /** The fail-safe for a stale value (mirrors the config panels' provider-change
- *  snap): `undefined` when there is nothing to do — the value is unset, valid
- *  (unless its control's `staleFix` finds it stale beside the node's other
- *  settings, which writes that patch), or an in-range custom numeric — else
- *  the patch that snaps it to a valid
+ *  snap), by the rule an app's card and an app's run share
+ *  (`staleSettingPatch`, `@nodaro/render-rules`): `undefined` when there is
+ *  nothing to do — the value is unset, valid (unless its control's `staleFix`
+ *  finds it stale beside the node's other settings, which writes that patch),
+ *  or an in-range custom numeric — else the patch that snaps it to a valid
  *  option (`snap`'s pick, else the first), or clears it when the current
  *  provider has no such lever (kept when `preserveOnHide`). Unlike a user's
  *  choice it calls `write` WITHOUT data and clears nothing else: an effect must
@@ -469,40 +479,14 @@ export function quickConfigSnapPatch(
   data: Record<string, unknown>,
   ctx?: QuickConfigContext,
 ): Record<string, unknown> | undefined {
-  // An unset value has nothing to snap; a stale sibling (HDR at the size the node renders) still gets its fix.
-  if (value === "" || value == null) return control.staleFix?.("", data)
-  // A model the deployment HIDES is not stale: the node keeps it (labelled on
-  // the trigger, refused at run with its own message) — never silently moved
-  // to the first listed model, nor cleared when the hidden one was the only
-  // option, because an admin switched it off. Before the empty-list branch on
-  // purpose: a one-model list whose model is hidden is empty.
-  if (listsModels(control) && allQuickConfigOptions(control, data, ctx).some((o) => o.value === value)) return undefined
-  if (options.length === 0) {
-    const preserve = typeof control.preserveOnHide === "function" ? control.preserveOnHide(data) : control.preserveOnHide === true
-    return preserve ? undefined : { [control.field]: undefined }
-  }
-  if (options.some((o) => o.value === value) || isInQuickConfigRange(control, value)) return control.staleFix?.(value, data)
-  // A value the run makes as another the menu offers (`shown`): kept where the
-  // wires alone make it another, or while the run fixes the setting; else moved
-  // to the one the run makes of it.
-  const made = control.shown?.(value, data, ctx)
-  if (made !== undefined && options.some((o) => o.value === made)) {
-    const kept = control.fixedReason?.(data, ctx) !== undefined || control.shown?.(value, data) === value
-    return kept ? undefined : quickConfigSnapWrite(control, made)
-  }
-  if (quickConfigRetainedOption(control, value)) return undefined
-  const snapped = control.snap?.(value, data, ctx)
-  if (control.snap && snapped === undefined) return undefined
-  // A fail-safe writes an OPEN option: the first that is not greyed (the
-  // free-credit video limits), else the first.
-  const next = snapped !== undefined && options.some((o) => o.value === snapped) ? snapped : (options.find((o) => !o.disabled) ?? options[0]!).value
-  return quickConfigSnapWrite(control, next)
+  return holdsOwnModel(control, value, data, ctx) ? undefined : staleSettingPatch(control, value, options, data, ctx)
 }
 
-/** What a fail-safe move onto option `next` writes: the projection WITHOUT the
- *  node's data, or the coerced field — never `additionalClear`. */
-export function quickConfigSnapWrite(control: QuickConfigControl, next: string): Record<string, unknown> {
-  return control.write ? control.write(next) : { [control.field]: coerceQuickConfigValue(control, next) }
+/** What a card over this control writes by itself, on an app's page and in a
+ *  component's settings: the fail-safe above, and an unset field the publisher
+ *  restricts moved to a value they left (`menuCardCorrection`). */
+export function quickConfigCardPatch(control: QuickConfigControl, card: SettingCard<QuickConfigContext>): Record<string, unknown> | undefined {
+  return holdsOwnModel(control, card.stored, card.data, card.ctx) ? undefined : menuCardCorrection(control, card)
 }
 
 /** The value option `v` puts in the control's OWN field — what the node's data
@@ -1022,14 +1006,6 @@ const v2vResolutionControl = (): QuickConfigControl => ({
   // unset, Wan 2.6 and Wan 2.7 VideoEdit make 1080p; a size of another model runs as another.
   shown: (value, data) => videoEditRunSize(videoToVideoProviderOf(data.provider), { v2vResolution: value || data.v2vResolution, draft: data.draft }) ?? value,
 })
-/** A Seedance draft renders at 480p only: while Draft is on, the resolution
- *  lever offers just that (and the strip's snap moves a stale value onto it). */
-export const draftLockedResolutions = (
-  provider: string,
-  draft: unknown,
-  opts: ReadonlyArray<QuickConfigOption>,
-): ReadonlyArray<QuickConfigOption> =>
-  draft === true && isSeedanceDraftCapable(provider) ? opts.filter((o) => o.value === SEEDANCE_DRAFT_RESOLUTION) : opts
 /** Seedance Draft lever (draft-capable models only — `[]` hides it and clears a
  *  stale flag). Turning it on also writes 480p into the node's resolution field,
  *  exactly like the config panel's toggle. */

@@ -332,7 +332,7 @@ describe("checkLipSyncInputs — OmniHuman 2.0", () => {
   })
 
   it("a model whose price reads no length is never probed", async () => {
-    for (const provider of ["infinitalk", "seedance-2", "seedance-2-5", "minimax-h3", undefined]) {
+    for (const provider of ["seedance-2", "seedance-2-5", "minimax-h3", "ltx-2.5-fast", undefined]) {
       expect(await check({ provider }), String(provider)).toBeUndefined()
     }
     expect(state.imageCalls + state.downloads.length).toBe(0)
@@ -345,7 +345,9 @@ describe("checkLipSyncInputs — OmniHuman 2.0", () => {
  * the request or the node carried.
  */
 describe("checkLipSyncInputs — the bucketed models", () => {
-  const BUCKETED = ["kling-avatar", "kling-avatar-pro", "omnihuman-1-5", "latentsync", "heygen-lipsync-precision", "lipsync-2-pro", "sync-lipsync-v3", "volcengine-lipsync"]
+  const BUCKETED = ["kling-avatar", "kling-avatar-pro", "infinitalk", "omnihuman-1-5", "latentsync", "heygen-lipsync-precision", "lipsync-2-pro", "sync-lipsync-v3", "volcengine-lipsync"]
+  /** Those with a row for every whole second; the others have the shared tiers. */
+  const BY_THE_SECOND = ["kling-avatar", "kling-avatar-pro", "infinitalk", "volcengine-lipsync"]
 
   it("is every model priced by a length bucket, and no other", () => {
     expect(LIP_SYNC_PROVIDERS.filter((p) => lipSyncAudioPricingOf(p)?.kind === "bucket")).toEqual(BUCKETED)
@@ -355,10 +357,9 @@ describe("checkLipSyncInputs — the bucketed models", () => {
 
   it.each(BUCKETED)("%s: the measured length's bucket, decoded under the model's maximum — the face input never probed", async (provider) => {
     const max = getLipSyncMaxAudioSeconds(provider)
-    // Kling AI Avatar has a row for every whole second; the others the shared tiers.
     const wholeSeconds = lipSyncPricedLengths(provider).length === max
-    expect(wholeSeconds).toBe(provider.startsWith("kling-avatar"))
-    const rows = wholeSeconds ? ([[3.2, 4], [15, 15], [15.06, 16], [42, 42]] as const) : ([[3.2, 15], [15, 15], [15.06, 30], [42, 60]] as const)
+    expect(wholeSeconds).toBe(BY_THE_SECOND.includes(provider))
+    const rows = wholeSeconds ? ([[3.2, 4], [3.04, 3], [15, 15], [15.06, 16], [42, 42]] as const) : ([[3.2, 15], [15, 15], [15.06, 30], [42, 60]] as const)
     for (const [sec, bucket] of rows) {
       if (sec > max) continue
       state.decoded = sec
@@ -490,9 +491,9 @@ describe("stampLipSyncInputs — the workflow run's twin", () => {
   })
 
   it("leaves every other job and model unprobed — and drops held seconds a lip-sync payload of any model carried", async () => {
-    const infinitalk = { provider: "infinitalk", audioUrl: AUDIO, imageUrl: IMAGE, audioDurationSec: 4, lipSyncBilledSeconds: 1 }
-    expect(await stampLipSyncInputs("lip-sync", infinitalk)).toBeUndefined()
-    expect(infinitalk).toEqual({ provider: "infinitalk", audioUrl: AUDIO, imageUrl: IMAGE, audioDurationSec: 4 })
+    const minimax = { provider: "minimax-h3", audioUrl: AUDIO, imageUrl: IMAGE, audioDurationSec: 4, lipSyncBilledSeconds: 1 }
+    expect(await stampLipSyncInputs("lip-sync", minimax)).toBeUndefined()
+    expect(minimax).toEqual({ provider: "minimax-h3", audioUrl: AUDIO, imageUrl: IMAGE, audioDurationSec: 4 })
     const other = { provider: "omnihuman-2-0", lipSyncBilledSeconds: 1 }
     expect(await stampLipSyncInputs("image-to-video", other)).toBeUndefined()
     expect(other).toEqual({ provider: "omnihuman-2-0", lipSyncBilledSeconds: 1 })
@@ -512,6 +513,28 @@ describe("stampLipSyncInputs — the workflow run's twin", () => {
     expect(state.imageCalls).toBe(0)
   })
 
+  it.each([
+    ["480p", 3, 3, "infinitalk:480p:3s"],
+    ["720p", 3, 3, "infinitalk:720p:3s"],
+    // No size: the one the run is sent at, 720p.
+    [undefined, 9.2, 10, "infinitalk:720p:10s"],
+    ["480p", "over", 15, "infinitalk:480p:15s"],
+  ] as const)("InfiniTalk at %s, %s s of audio: held for %i s on the row of its size", async (resolution, decoded, billed, row) => {
+    state.decoded = decoded
+    const payload: Record<string, unknown> = { provider: "infinitalk", audioUrl: AUDIO, imageUrl: IMAGE, ...(resolution ? { resolution } : {}), audioDurationSec: 1 }
+    expect(await stampLipSyncInputs("lip-sync", payload)).toBeUndefined()
+    expect(payload).toMatchObject({ audioDurationSec: decoded === "over" ? 15 : decoded, lipSyncBilledSeconds: billed })
+    expect(lipSyncBucketReserveId("lip-sync", payload)).toBe(row)
+  })
+
+  it("Volcengine: held for the audio's own whole second", async () => {
+    state.decoded = 12.4
+    const payload: Record<string, unknown> = { provider: "volcengine-lipsync", audioUrl: AUDIO, videoUrl: "https://cdn.test/face.mp4", audioDurationSec: 3 }
+    expect(await stampLipSyncInputs("lip-sync", payload)).toBeUndefined()
+    expect(payload).toMatchObject({ audioDurationSec: 12.4, lipSyncBilledSeconds: 13 })
+    expect(lipSyncBucketReserveId("lip-sync", payload)).toBe("volcengine-lipsync:13s")
+  })
+
   it("a bucketed model's refusal leaves no held seconds, and an unstamped bucketed run is never reserved on a guess", async () => {
     state.decoded = new AudioReadStoppedError("the file reports damage")
     const kling: Record<string, unknown> = { provider: "kling-avatar", audioUrl: AUDIO, lipSyncBilledSeconds: 15 }
@@ -520,7 +543,9 @@ describe("stampLipSyncInputs — the workflow run's twin", () => {
     expect(() => lipSyncBucketReserveId("lip-sync", kling)).toThrow(/without its measured audio/)
     // Every other job and model: no row of its own here.
     expect(lipSyncBucketReserveId("lip-sync", { provider: "omnihuman-2-0", lipSyncBilledSeconds: 11 })).toBeUndefined()
-    expect(lipSyncBucketReserveId("lip-sync", { provider: "infinitalk" })).toBeUndefined()
+    expect(lipSyncBucketReserveId("lip-sync", { provider: "minimax-h3" })).toBeUndefined()
+    // An InfiniTalk run with no measured audio is one too.
+    expect(() => lipSyncBucketReserveId("lip-sync", { provider: "infinitalk", resolution: "480p" })).toThrow(/without its measured audio/)
     expect(lipSyncBucketReserveId("video-sfx", { provider: "kling-avatar" })).toBeUndefined()
   })
 })

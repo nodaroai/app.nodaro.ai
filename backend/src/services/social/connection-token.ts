@@ -29,11 +29,14 @@ function isExpired(connection: Pick<TokenBearingConnection, "token_expires_at">)
 
 /** Refreshed this long before it expires: one publish can run for up to 9 minutes. */
 const REFRESH_MARGIN_MS = 10 * 60_000
+/** A large video takes YouTube up to 45 minutes, and its thumbnail is set after it. Renewing its token costs nothing. */
+const YOUTUBE_REFRESH_MARGIN_MS = 50 * 60_000
 
 /** Expired, or about to be on a connection that can renew itself. */
 function needsRefresh(connection: TokenBearingConnection): boolean {
   if (!connection.token_expires_at) return false
-  const margin = connection.refresh_token_encrypted ? REFRESH_MARGIN_MS : 0
+  const renewable = connection.platform === "youtube" ? YOUTUBE_REFRESH_MARGIN_MS : REFRESH_MARGIN_MS
+  const margin = connection.refresh_token_encrypted ? renewable : 0
   return new Date(connection.token_expires_at).getTime() <= Date.now() + margin
 }
 

@@ -1,10 +1,11 @@
 import { canonicalExposedFieldKey, flattenItems, mergeNodeInputOverrides } from "@nodaro/shared/apps"
 import { runningAllowedValues } from "@nodaro/shared/models"
 import { NODE_MAPPABLE_FIELDS, normalizeNodeModelParams } from "@nodaro/shared/nodes"
-import { appInputItems, leftOutValueKey, nodeProviders, ROUTE_HIDDEN_CHOICE_REASON, unitListCountOpens, unitListCountSettings, unitListOpenModels, withOpenListCount, type LeftOutChoice, type LeftOutChoices } from "@nodaro/render-rules"
+import { appInputItems, isAppSettingField, leftOutValueKey, nodeProviders, ROUTE_HIDDEN_CHOICE_REASON, unitListCountOpens, unitListCountSettings, unitListOpenModels, withOpenListCount, type LeftOutChoice, type LeftOutChoices } from "@nodaro/render-rules"
 import { extractAppInputSchema } from "../../lib/mcp/extract-app-inputs.js"
 import { ListingTooManyChoicesError } from "../../lib/listing-too-many-choices.js"
 import { isRouteCannotTakeRequestError } from "../../lib/video-route-refusal.js"
+import type { OfferedAppSettings, RunValues } from "../../lib/app-setting-corrections.js"
 import type { AppListingEstimate, EstimateEdge, EstimateNode } from "./credits.js"
 
 /**
@@ -18,7 +19,9 @@ import type { AppListingEstimate, EstimateEdge, EstimateNode } from "./credits.j
  * the user may leave out, however it reaches its video, at the dearer of the
  * runs that are given it and those that are not (listing-left-out-pictures.ts).
  * A field the user leaves as the creator saved it is priced so beside its
- * values, where those do not say what that runs (`savedRunsOtherwise`).
+ * values, where those do not say what that runs (`savedRunsOtherwise`; in an
+ * app, which moves a length, a size or a shape it does not offer, what that
+ * leaves: {@link AppRuns}).
  *
  * Each combination is normalized per model the way the run normalizes it
  * (`normalizeNodeModelParams`), so a value one model does not take is priced
@@ -81,6 +84,19 @@ export const LISTING_RANGE_MAX_COMBINATIONS = 256
  */
 export const LISTING_RANGE_MAX_TYPED_COMBINATIONS = 2 * LISTING_RANGE_MAX_COMBINATIONS
 
+/**
+ * The most values a listing compares to learn which fields of an app may run none of theirs ({@link appFieldDomains}),
+ * over all its nodes. A field past it is priced as one that may, which can only add a run to the "up to".
+ */
+export const LEFT_ALONE_VALUES_READ_AT_MOST = 1024 * LISTING_RANGE_MAX_COMBINATIONS
+
+/**
+ * The most nodes a listing prices again for a field left alone that then holds a value the app offers: the run that
+ * picks that value costs the same, and is priced with the offered ones as far as those go. Room for 128 nodes at each
+ * combination priced in full.
+ */
+const OFFERED_TOO_NODES_PRICED_AT_MOST = 128 * LISTING_RANGE_MAX_COMBINATIONS
+
 /** How long a listing computes at a stretch: too short for another request to notice, and longer than a small listing takes. */
 const LISTING_STRETCH_MS = 25
 
@@ -106,12 +122,28 @@ export interface ListingFieldDomain {
   /** Left as the creator saved it, the field runs something none of `values` says (`savedRunsOtherwise`): priced beside them (`asSavedSearches`). */
   readonly orAsSaved?: true
   /**
+   * With `orAsSaved`, in an app: only for a model or another setting picked beside it. A run that then holds one
+   * of `values` is one the app offers (`listingCeiling`).
+   */
+  readonly besideOthers?: true
+  /**
    * A domain the range explores for the "up to" alone (`listingOpenModelDomains`): the app offers no
    * list of its values, a run may leave the field unset or send any text, and no route's refusal
    * depends on it. It is never part of a left-out choice — neither its fields nor its values — so the
    * stored refusal and the comparison a run is held by read only the fields the app really offers.
    */
   readonly pricingOnly?: true
+}
+
+/**
+ * How an app's runs start from its saved settings: a length, a size or a shape its user is not offered moves to one
+ * they are (`offeredAppSettings`, lib/app-setting-corrections.ts), for whatever they set beside it.
+ */
+export interface AppRuns {
+  /** The app's nodes in a run given these values. */
+  readonly nodesOf: (values: RunValues) => ReadonlyArray<EstimateNode>
+  /** What a field holds in a run that sets its node's other fields to `beside` and leaves it alone. */
+  readonly leftAlone: OfferedAppSettings["leftAlone"]
 }
 
 /** A choice that leaves the field as the creator saved it: it writes nothing there. */
@@ -288,6 +320,39 @@ function savedRunsOtherwise(node: EstimateNode | undefined, field: string, expos
   return Object.keys(data).some((key) => key !== field && key !== "providers" && chosen[key] !== data[key])
 }
 
+/** The values an app offers for a field, as keys to look one up by. */
+const offeredKeys = (domain: ListingFieldDomain): ReadonlySet<string> => new Set(domain.values.map(leftOutValueKey))
+
+/** A field of an app, and how its node's other fields are gone through to learn what it holds left alone. */
+interface LeftAloneQuestion {
+  readonly domain: ListingFieldDomain
+  readonly beside: ReadonlyArray<ListingFieldDomain>
+  /** Those of them that name the model. */
+  readonly models: ReadonlyArray<number>
+  /** How often it is asked, at most. Counted, so that nothing is built where that is too often. */
+  readonly asked: number
+}
+
+function leftAloneQuestion(domain: ListingFieldDomain, onNode: ReadonlyArray<ListingFieldDomain>): LeftAloneQuestion {
+  const beside = onNode.filter((other) => other !== domain)
+  const models = beside.flatMap((other, i) => (other.model ? [i] : []))
+  const ofOthers = beside.reduce((sum, other) => (other.model ? sum : sum + other.values.length), 0)
+  return { domain, beside, models, asked: product([combinationCount(beside, models), 1 + ofOthers]) }
+}
+
+/**
+ * Whether a run that leaves a restricted field of an app alone may hold what none of the publisher's values is, for a
+ * model or another setting its user picks beside it: the model's own, where it takes none of them.
+ */
+function leftAloneRunsOtherwise({ domain, beside, models }: LeftAloneQuestion, leftAlone: AppRuns["leftAlone"]): boolean {
+  const offered = offeredKeys(domain)
+  const isOffered = (picks: Record<string, unknown>) => offered.has(leftOutValueKey(leftAlone(domain.nodeId, domain.field, picks)))
+  return combinations(beside, models).some((choice) => {
+    const model = Object.fromEntries([...choice].map(([i, value]) => [beside[i]!.field, value]))
+    return !isOffered(model) || beside.some((other) => !other.model && other.values.some((value) => !isOffered({ ...model, [other.field]: value })))
+  })
+}
+
 /** The exposed fields whose choice can move a price, each with every value it can take. */
 export function listingFieldDomains(
   snapshotSettings: Record<string, unknown> | null | undefined,
@@ -297,10 +362,7 @@ export function listingFieldDomains(
   const { fields, keyMap, typeById } = exposedFields(snapshotSettings, nodes)
   const nodeById = new Map(nodes.map((n) => [n.id, n] as const))
   const idOf = (nodeId: string, field: string) => `${nodeId}\u0000${canonicalExposedFieldKey(typeById.get(nodeId) ?? "", field)}`
-  const restricted = new Set(
-    flattenItems(appInputItems(snapshotSettings.presentationSettings as Parameters<typeof appInputItems>[0], []))
-      .flatMap((item) => (item.type === "field" && item.allowedValues ? [idOf(item.nodeId, item.field)] : [])),
-  )
+  const restricted = restrictedFields(snapshotSettings, idOf)
   const out: ListingFieldDomain[] = []
   const seen = new Set<string>()
   for (const f of fields) {
@@ -319,22 +381,77 @@ export function listingFieldDomains(
   return [...out.filter((d) => d.model), ...out.filter((d) => !d.model)]
 }
 
+/** The fields the publisher restricts to some values. */
+const restrictedFields = (snapshotSettings: Record<string, unknown>, idOf: (nodeId: string, field: string) => string): ReadonlySet<string> => new Set(
+  flattenItems(appInputItems(snapshotSettings.presentationSettings as Parameters<typeof appInputItems>[0], []))
+    .flatMap((item) => (item.type === "field" && item.allowedValues ? [idOf(item.nodeId, item.field)] : [])),
+)
+
+/**
+ * The same for an app, whose runs move a length, a size or a shape it does not offer: such a field, left alone beside a
+ * model that takes none of its values, runs that model's own (`besideOthers`). A field with more to ask about it than a
+ * listing prices combinations, or that comes after {@link LEFT_ALONE_VALUES_READ_AT_MOST}, counts as one that may.
+ */
+export async function appFieldDomains(
+  snapshotSettings: Record<string, unknown> | null | undefined,
+  nodes: ReadonlyArray<EstimateNode>,
+  runs: AppRuns,
+  takeTurn: () => Promise<void> = listingTurns(),
+): Promise<ListingFieldDomain[]> {
+  const domains = listingFieldDomains(snapshotSettings, nodes)
+  if (!snapshotSettings || domains.length === 0) return domains
+  const typeById = new Map(nodes.map((n) => [n.id, n.type] as const))
+  const idOf = (nodeId: string, field: string) => `${nodeId}\u0000${canonicalExposedFieldKey(typeById.get(nodeId) ?? "", field)}`
+  const restricted = restrictedFields(snapshotSettings, idOf)
+  const onNode = new Map<string, ListingFieldDomain[]>()
+  for (const d of domains) {
+    const beside = onNode.get(d.nodeId)
+    if (beside) beside.push(d)
+    else onNode.set(d.nodeId, [d])
+  }
+  let room = LEFT_ALONE_VALUES_READ_AT_MOST
+  const told: ListingFieldDomain[] = []
+  for (const d of domains) {
+    if (d.orAsSaved || !restricted.has(idOf(d.nodeId, d.field)) || !isAppSettingField(typeById.get(d.nodeId), d.field)) {
+      told.push(d)
+      continue
+    }
+    const question = leftAloneQuestion(d, onNode.get(d.nodeId)!)
+    const read = product([question.asked, d.values.length])
+    const isAsked = question.asked <= LISTING_RANGE_MAX_COMBINATIONS && read <= room
+    if (isAsked) {
+      room -= read
+      await takeTurn()
+    }
+    told.push(!isAsked || leftAloneRunsOtherwise(question, runs.leftAlone) ? { ...d, orAsSaved: true, besideOthers: true } : d)
+  }
+  return told
+}
+
 type Choice = ReadonlyMap<number, unknown>
 
-/** The nodes with `choice` written into them by the run's own merge, normalized per model as the run normalizes them. */
-function applyChoice(nodes: ReadonlyArray<EstimateNode>, domains: ReadonlyArray<ListingFieldDomain>, choice: Choice): EstimateNode[] {
-  const patches = new Map<string, Record<string, unknown>>()
+/** The nodes with a run's values written into them, by the run's own merge. */
+export function withRunValues(nodes: ReadonlyArray<EstimateNode>, values: RunValues | undefined): ReadonlyArray<EstimateNode> {
+  return nodes.map((n) => {
+    const given = n.id ? values?.[n.id] : undefined
+    return given ? { ...n, data: mergeNodeInputOverrides(n.type, n.data ?? {}, given) } : n
+  })
+}
+
+/** The values a run given `choice` is sent, by node and field. */
+function valuesIn(domains: ReadonlyArray<ListingFieldDomain>, choice: Choice): RunValues {
+  const values: Record<string, Record<string, unknown>> = {}
   for (const [i, value] of choice) {
     if (value === AS_SAVED) continue
     const d = domains[i]!
-    patches.set(d.nodeId, { ...(patches.get(d.nodeId) ?? {}), [d.field]: value })
+    values[d.nodeId] = { ...values[d.nodeId], [d.field]: value }
   }
-  const applied = nodes.map((n) => {
-    const patch = n.id ? patches.get(n.id) : undefined
-    return patch ? { ...n, data: mergeNodeInputOverrides(n.type, n.data ?? {}, patch) } : n
-  })
-  return normalizeNodeModelParams(applied).nodes as EstimateNode[]
+  return values
 }
+
+/** The graph a run given `choice` makes, normalized per model as the run normalizes it. */
+const applyChoice = (domains: ReadonlyArray<ListingFieldDomain>, choice: Choice, nodesOf: AppRuns["nodesOf"]): EstimateNode[] =>
+  normalizeNodeModelParams(nodesOf(valuesIn(domains, choice))).nodes as EstimateNode[]
 
 const PARTS = ["preview", "final", "previewPerMinute", "finalPerMinute", "previewPerItem", "finalPerItem"] as const
 
@@ -519,6 +636,8 @@ export async function listingCeiling(
     readonly openListKeys?: ListingOpenListKeys
     /** What ties the fields' prices together. Absent: anything may ({@link asSavedSearches}). */
     readonly reach?: ListingReach
+    /** For an app: `nodes` is how its runs start (`nodesOf` with no values). */
+    readonly runs?: AppRuns
   } = {},
 ): Promise<{ readonly ceiling: AppListingEstimate; readonly leftOut: LeftOutChoices | null; /** How many graphs were priced. */ readonly pricingRuns: number }> {
   const openLists = options.openListKeys?.size ? options.openListKeys : undefined
@@ -554,10 +673,11 @@ export async function listingCeiling(
   /** Every value a stored choice may hold in the field: those the app offers, and the saved one where a run may leave it there. */
   const heldValues = (d: ListingFieldDomain): ReadonlyArray<unknown> =>
     namesSaved && d.orAsSaved && !d.values.some((value) => leftOutValueKey(value) === leftOutValueKey(savedValue(d))) ? [...d.values, savedValue(d) ?? null] : d.values
+  const nodesOf = options.runs?.nodesOf ?? ((values: RunValues) => withRunValues(nodes, values))
   type Outcome = { readonly priced: AppListingEstimate } | { readonly refusal: LeftOutChoice } | { readonly hidden: true }
   /** One graph's price, the route's refusal of it (when the caller leaves such choices out), or that it is hidden right now. */
   const evaluateOne = async (choice: Choice, offeredChoice: Choice): Promise<Outcome> => {
-    const graph = applyChoice(nodes, domains, choice)
+    const graph = applyChoice(domains, choice, nodesOf)
     // The saved settings again, node for node: priced above, never twice.
     if (savedOpen && graph.length === nodes.length && graph.every((n, i) => n === nodes[i])) return { priced: savedOpen }
     try {
@@ -610,6 +730,33 @@ export async function listingCeiling(
     const before = known.get(keyOf(choice))
     return before === undefined ? evaluate(choice) : before
   }
+  const takeTurn = listingTurns()
+  const movedFields = offered.flatMap((i) => (domains[i]!.besideOthers ? [[i, new Map(domains[i]!.values.map((value) => [leftOutValueKey(value), value]))] as const] : []))
+  /** The choice the app offers that makes the same run: a field it leaves alone holds an offered value there. Undefined where none does. */
+  const offeredToo = (choice: Choice): Choice | undefined => {
+    const alone = movedFields.filter(([i]) => (choice.get(i) ?? AS_SAVED) === AS_SAVED)
+    if (alone.length === 0) return undefined
+    const dataById = new Map(nodesOf(valuesIn(domains, choice)).map((n) => [n.id, n.data] as const))
+    const held = alone.flatMap(([i, offeredByKey]) => {
+      const key = leftOutValueKey(dataById.get(domains[i]!.nodeId)?.[domains[i]!.field])
+      return offeredByKey.has(key) ? [[i, offeredByKey.get(key)] as const] : []
+    })
+    return held.length > 0 ? new Map([...choice, ...held]) : undefined
+  }
+  let offeredTooRoom = OFFERED_TOO_NODES_PRICED_AT_MOST
+  /** The price of a choice that leaves fields as saved; null too where it is one of the offered runs, past the room for those. */
+  const evaluateAsSaved = async (choice: Choice): Promise<AppListingEstimate | null> => {
+    if (known.has(keyOf(choice))) return evaluateOnce(choice)
+    const same = offeredToo(choice)
+    if (!same) return evaluateOnce(choice)
+    const before = known.get(keyOf(same))
+    if (before === undefined && offeredTooRoom >= nodes.length) {
+      offeredTooRoom -= nodes.length
+      return evaluateOnce(choice)
+    }
+    await takeTurn()
+    return before ?? null
+  }
   const result = () => ({
     ceiling: top,
     // A left-out choice names at least one field the app offers: with none, there is no choice to
@@ -646,7 +793,7 @@ export async function listingCeiling(
     for (const path of paths) {
       const withIt = ends.filter(({ choice }) => [...path.start].every(([i, way]) => choice.get(i) === way))
       await walk(path, (dearestIn(withIt) ?? dearestOffered).choice, async (choice) => {
-        const priced = await evaluateOnce(choice)
+        const priced = await evaluateAsSaved(choice)
         if (priced) tried.push({ choice, priced })
         return priced
       })

@@ -3,17 +3,13 @@ import { NODE_PROMPT_CANDIDATE_FIELDS } from "@nodaro/prompts/prompt-fields"
 import { NODE_MAPPABLE_FIELDS } from "@nodaro/shared/nodes"
 import { PARAMETER_NODE_TYPES } from "@nodaro/shared/catalogs"
 import { canonicalVarName, extractReferencedLabels } from "@nodaro/shared/workflow"
+import { APPEND_WIRED_CONSUMERS } from "@/lib/append-wired-consumers"
 import { getUpstreamNodes } from "@/lib/node-refs"
 import { referencedRefs, hasEmptyInjection } from "@/lib/prompt-ref-scan"
 // Canonical identity-source set (character/face/object/location) — reused so a
 // new identity type can't drift this detector. Identity sources inject their
 // reference/description regardless of any {ref}, so a wire from one is never "unused".
 import { IDENTITY_TYPES } from "@/lib/generate-image-handles"
-
-/** Consumers that APPEND the wired prompt to the typed one (`appendWired` in
- *  computeNodePrompt) instead of using it as a fallback — so a typed prompt
- *  never makes their wire dead. */
-const APPEND_WIRED_CONSUMERS: ReadonlySet<string> = new Set(["generate-image", "generate-video"])
 
 /** Why a prompt wire does nothing — the reason its grey edge names on hover.
  *  - `not-referenced`: the consumer's typed prompt takes precedence and never
@@ -29,7 +25,7 @@ export type UnusedPromptReason = "not-referenced" | "inject-off" | "replaced"
  *  no fieldMapping to the source, and a non-identity source. Mirrors execution-time
  *  precedence so it can't drift. Never flags a live edge.
  *
- *  Generate Image / Generate Video append the wire instead: there a wire is dead
+ *  The nodes of APPEND_WIRED_CONSUMERS append the wire instead: there a wire is dead
  *  only when Inject Prompt is off, or when a later wire replaces it (the
  *  resolver keeps the LAST unreferenced text source). */
 export function computeUnusedPromptEdges(
@@ -106,7 +102,7 @@ export function computeUnusedPromptEdges(
   return unused
 }
 
-/** An appended wire (Generate Image / Generate Video) is dead only when Inject
+/** An appended wire is dead only when Inject
  *  Prompt is off, or when a LATER wire replaces it: the input resolver keeps the
  *  last text source it reaches on `prompt`, skipping identity sources (they
  *  feed references), parameter pickers (their hint is added separately) and

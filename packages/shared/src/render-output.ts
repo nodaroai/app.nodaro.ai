@@ -335,7 +335,7 @@ function singlePick(clips: readonly unknown[], hop: RenderPlanHop): readonly unk
   const data = hop.edge.data as (SelectorFields & { itemIndex?: unknown }) | undefined
   const mode = outputModeOf(hop.edge.data)
   if (mode === "item") {
-    const expr = typeof data?.itemIndex === "string" ? data.itemIndex : "1"
+    const expr = typeof data?.itemIndex === "string" || typeof data?.itemIndex === "number" ? data.itemIndex : "1"
     return [clips[resolveIndex(expr, clips.length)] ?? clips[0]]
   }
   if (mode?.startsWith("item:")) return [clips[parseInt(mode.slice(5), 10)] ?? clips[0]]

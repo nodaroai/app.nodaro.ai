@@ -50,12 +50,15 @@ import { adminOnlyDetail } from "./admin-only-detail.js"
  * `whileNothingBilled` as ONE PostgREST `or=(…)` filter: (no cost or a cost
  * not above zero) AND (no ledger, a ledger with no call count, or zero
  * calls), written out as the six `and(…)` pairs — one `or` with nested
- * `and`s is the form other queries here already send; two `or` filters on one
- * query are not.
+ * `and`s, the form other queries here already send. The cancel of a run that
+ * was already dead asks the same of its row (`cancel-dead-text-call.ts`).
  */
-const NOTHING_BILLED_FILTER = (["provider_cost.is.null", "provider_cost.lte.0"] as const)
+export const NOTHING_BILLED_FILTER = (["provider_cost.is.null", "provider_cost.lte.0"] as const)
   .flatMap((cost) => (["llm_billing.is.null", "llm_billing->>calls.is.null", "llm_billing->>calls.eq.0"] as const).map((ledger) => `and(${cost},${ledger})`))
   .join(",")
+
+/** The columns {@link NOTHING_BILLED_FILTER} reads: a write that carries it and returns its rows returns these as well (the reason: `UNSENT_FILTER_COLUMNS`, stop-rule.ts). */
+export const NOTHING_BILLED_COLUMNS = "provider_cost, llm_billing"
 
 export const FAILABLE_STATUSES: readonly string[] = IN_FLIGHT_JOB_STATUSES.filter((s) => !isParkedJobStatus(s))
 
@@ -190,7 +193,8 @@ export async function markJobFailedDetailed(jobId: string, input: MarkJobFailedI
   const programTextReplaced = shown === PROGRAM_FAILURE_MESSAGE && shown !== input.error_message
   const detail = input.error_detail ?? (programTextReplaced ? adminOnlyDetail(redactProviderDetail(input.error_message)) : input.error_detail)
   const request = await requestLinksForFailure(jobId, shown, detail)
-  const { data, error } = await withServerOutput("id, user_id", (cols) => {
+  const returned = input.whileNothingBilled ? `id, user_id, ${NOTHING_BILLED_COLUMNS}` : "id, user_id"
+  const { data, error } = await withServerOutput(returned, (cols) => {
     const flip = supabase
       .from("jobs")
       .update({

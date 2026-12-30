@@ -19,7 +19,8 @@
 //      provider router counts against the first provider in the capability's
 //      chain (providers/base-chain.ts, the chain buildRoutingDecision builds)
 //      whose registered `supportedModels` for that capability lists the job's
-//      model — the router's own walk, so a retired KIE key
+//      model, and which takes the pictures the job sends (Kling 3 Omni runs in
+//      two places) — the router's own walk, so a retired KIE key
 //      (topaz-image-upscale) never attributes to KIE. The model is resolved as
 //      the handler resolves it, default included;
 //   4. a provider-lane job that calls no AI provider at pickup → UNATTRIBUTED,
@@ -59,7 +60,7 @@ import {
   isGrokExtendProvider,
 } from "@nodaro/shared/models"
 import { baseProviderChain } from "../../providers/base-chain.js"
-import type { ProviderCapability } from "../../providers/provider.interface.js"
+import type { ProviderCapability, ProviderRun } from "../../providers/provider.interface.js"
 import { providerRegistry } from "../../providers/registry.js"
 import { resolveModel } from "../llm/params.js"
 import { laneForCallNow } from "../llm/router.js"
@@ -138,9 +139,9 @@ type Data = Record<string, unknown>
 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v.length > 0 ? v : undefined)
 
-/** The first provider in the capability's chain that serves `model`, as the router walks it. */
-function routedProvider(capability: ProviderCapability, model: string): string | null {
-  return baseProviderChain(capability).find((id) => providerRegistry.supportsModel(id, capability, model)) ?? null
+/** The first provider in the capability's chain that serves `model` (and takes `run` of it, where one is given), as the router walks it. */
+function routedProvider(capability: ProviderCapability, model: string, run?: ProviderRun): string | null {
+  return baseProviderChain(capability).find((id) => providerRegistry.supportsModel(id, capability, model, run)) ?? null
 }
 
 /**
@@ -153,8 +154,8 @@ export function providerServingModel(capability: ProviderCapability, model: stri
   return routedProvider(capability, model)
 }
 
-const route = (capability: ProviderCapability, model: string | undefined): string | null =>
-  model ? routedProvider(capability, model) : null
+const route = (capability: ProviderCapability, model: string | undefined, run?: ProviderRun): string | null =>
+  model ? routedProvider(capability, model, run) : null
 
 /** generate-image / reference-board: the model the handler resolves, swapped to its image-to-image sibling for an edit of a base. */
 function generateImageProvider(d: Data): string | null {
@@ -215,7 +216,7 @@ export const ROUTED_JOBS: Readonly<Record<string, (d: Data) => string | null>> =
   "reference-board": generateImageProvider,
   "image-to-image": (d) => route("image-generation", str(d.provider) ?? defaultImageModel("edit", str(d.aspectRatio))),
   "edit-image": (d) => route("image-editing", str(d.provider) ?? EDIT_IMAGE_DEFAULT_PROVIDER),
-  "image-to-video": (d) => route("image-to-video", str(d.provider) ?? IMAGE_TO_VIDEO_DEFAULT_PROVIDER),
+  "image-to-video": (d) => route("image-to-video", str(d.provider) ?? IMAGE_TO_VIDEO_DEFAULT_PROVIDER, d),
   "text-to-video": (d) => route("text-to-video", str(d.provider) ?? TEXT_TO_VIDEO_DEFAULT_PROVIDER),
   // No provider = a job queued before the default moved off Wan 2.6 (default-models.ts).
   "video-to-video": (d) => route("video-to-video", str(d.provider) ?? QUEUED_VIDEO_TO_VIDEO_PROVIDER),
@@ -236,8 +237,8 @@ export const ROUTED_JOBS: Readonly<Record<string, (d: Data) => string | null>> =
   "generate-location-motion": entityMotion(LOCATION_MOTION_DEFAULT_PROVIDER),
   "generate-object-motion": entityMotion(OBJECT_MOTION_DEFAULT_PROVIDER),
   "generate-creature-motion": entityMotion(CREATURE_MOTION_DEFAULT_PROVIDER),
-  // The clip is image-to-video; its dialogue track (ElevenLabs) is a side call.
-  "voiced-video": (d) => route("image-to-video", str(d.provider) ?? VOICED_VIDEO_DEFAULT_PROVIDER),
+  // The clip is image-to-video; its dialogue track (ElevenLabs) is a side call. Its handler reads no frame delivery setting.
+  "voiced-video": (d) => route("image-to-video", str(d.provider) ?? VOICED_VIDEO_DEFAULT_PROVIDER, { ...d, frameDelivery: undefined }),
   "extend-video": extendVideoProvider,
   "video-depth": videoDepthProvider,
   // A Gemini speech model runs as a KIE task (workers/handlers/audio-ai.ts); every other is directElevenLabsTTS.

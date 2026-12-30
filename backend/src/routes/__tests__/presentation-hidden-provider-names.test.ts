@@ -51,7 +51,26 @@ const NAMES = /\b(?:kie|replicate|fal)\b/i
 
 const failedNode = () => ({ status: "failed", error: "KIE task failed: timeout", errorDetail: "replicate.delivery returned 503", jobId: "j1" })
 const failedNodeShown = () => ({ status: "failed", error: "The provider task failed: timeout", jobId: "j1" })
-const completed = () => ({ status: "completed", output: { imageUrl: "https://cdn.example/x.png" }, jobId: "j2" })
+/** A node with no failure that ran once for each row of a list: beside its results, the task of each. */
+const completed = () => ({
+  status: "completed",
+  output: {
+    imageUrl: "https://cdn.example/x.png",
+    listResults: ["https://cdn.example/x.png", ""],
+    listResultTasks: [{ kieTaskId: "task-9", fallbackUsed: true }, null],
+  },
+  jobId: "j2",
+})
+/** The same node as its run's owner reads it where the details are hidden: each task under its public name. */
+const completedShown = () => ({
+  status: "completed",
+  output: {
+    imageUrl: "https://cdn.example/x.png",
+    listResults: ["https://cdn.example/x.png", ""],
+    listResultTasks: [{ providerTaskId: "task-9" }, null],
+  },
+  jobId: "j2",
+})
 
 /** The viewer's run as the answer carries it (the route's columns, in its select's order). */
 const executionRow = (status: "failed" | "completed" = "failed") => ({
@@ -147,7 +166,7 @@ describe("GET /v1/present/:token/status/:execId — where the deployment hides i
     const res = await poll(status, role)
     const body = res.json()
     expect(Object.keys(body)).toEqual(before)
-    expect(body.node_states).toEqual({ n1: failedNodeShown(), n2: completed() })
+    expect(body.node_states).toEqual({ n1: failedNodeShown(), n2: completedShown() })
     expect(body.error_message).toBe(status === "failed" ? "The provider prediction failed on 1 node" : null)
     const { node_states: _states, error_message: _error, ...rest } = executionRow(status)
     expect(body).toMatchObject(rest)

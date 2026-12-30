@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useState } from "react"
 import { FastForward, Play, Loader2, Trash2, RotateCcw, Save } from "lucide-react"
 import { useShallow } from "zustand/react/shallow"
 import { hasCredits } from "@/lib/edition"
@@ -14,6 +14,8 @@ import { RUN_BUTTON_CLASS } from "@/lib/run-button-style"
 import { NodeSettingsButton } from "./node-settings-button"
 import { shouldConfirmDiscard, suppressDiscardConfirm } from "@/lib/run-confirm-pref"
 import { nodeRunCount } from "@/components/editor/workflow-editor/node-run-count"
+import { unlikeRunsCanvas, useUnlikeRunsPrice } from "@/hooks/use-unlike-runs-credits"
+import type { PricedGraph } from "@/lib/priced-graph"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -31,7 +33,6 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Checkbox } from "@/components/ui/checkbox"
-import type { WorkflowNode, WorkflowEdge } from "@/types/nodes"
 
 interface RunNodeButtonProps {
   nodeId: string
@@ -61,24 +62,41 @@ interface RunNodeButtonProps {
  *  Stop menu shows an extra "Stop & keep" item for these. */
 const GRACEFUL_STOP_NODE_TYPES = new Set(["generate-video-pro"])
 
+interface RunCreditsProps {
+  readonly credits: number
+  /** A minimum, not the price: "from N". */
+  readonly isFrom: boolean
+  readonly isEstimate: boolean
+}
+
+/** The figure behind the button's label; none while it is 0. */
+function RunCredits({ credits, isFrom, isEstimate }: RunCreditsProps) {
+  const t = useT()
+  if (credits <= 0) return null
+  return (
+    <span className="ml-1 opacity-80">
+      {isFrom ? t("node.creditsFromSuffix", { n: creditUnits(credits), u: creditUnitLabel(t("credits.unitShort")) }) : formatCreditsSuffix(t, credits, isEstimate)}
+    </span>
+  )
+}
+
+/** The same for a node whose runs do not all cost the same: their sum. */
+function UnlikeRunsCredits({ nodeId, canvas, ...price }: RunCreditsProps & { readonly nodeId: string; readonly canvas: PricedGraph }) {
+  const { credits, approx } = useUnlikeRunsPrice(nodeId, canvas)
+  return <RunCredits {...price} credits={credits} isEstimate={price.isEstimate || approx} />
+}
+
 export function RunNodeButton({ nodeId, credits, creditsFrom, creditsEstimate, isRunning, onRun, runFromHere, disabled, disabledReason }: RunNodeButtonProps) {
   const t = useT()
   // Narrow subscription: only PRIMITIVES this button renders/derives from — the
-  // current job id, a primitive fingerprint of the edges feeding fan-out
-  // (incoming targets + outgoing sources for this node), plus this node's type
-  // and a fingerprint of the data fields that drive fan-out/repeat credit math.
-  // The full node object is read live from getState() inside the memo, so a
-  // mutation that touches unrelated node data (or another node entirely) no
-  // longer re-renders this button — it renders under 90+ node types, so this
-  // is the render-amplification fix.
-  const { currentJobId, nodeStatus, nodeType, nodeFingerprint, edgeFingerprint } = useWorkflowStore(
+  // current job id, the status, this node's type and how often one press runs it.
+  // That count changes with whatever drives the node, however far up: a row of a
+  // List, the mode of a wire, a result of a step before. The canvas is read once
+  // per change for all the buttons (`@/lib/run-counts`), and a change that leaves
+  // the count as it was re-renders none of them: one stands under 90+ node types.
+  // Runs that do not all cost the same are priced on that canvas instead (`RunCredits`).
+  const { currentJobId, nodeStatus, nodeType, runCount, unlikeRuns } = useWorkflowStore(
     useShallow((s) => {
-      let fp = ""
-      for (const e of s.edges) {
-        if (e.target === nodeId || e.source === nodeId) {
-          fp += `${e.id}\x01${e.source}\x01${e.target}\x01${e.sourceHandle ?? ""}\x01${e.targetHandle ?? ""}\x02`
-        }
-      }
       const node = s.nodes.find((n) => n.id === nodeId)
       const d = node?.data as Record<string, unknown> | undefined
       return {
@@ -88,27 +106,15 @@ export function RunNodeButton({ nodeId, credits, creditsFrom, creditsEstimate, i
         // "running" — not only once the caller's `isRunning` prop turns true.
         nodeStatus: d?.executionStatus as string | undefined,
         nodeType: node?.type,
-        // Credit math reads the whole `data` (nodeRunCount), so fingerprint
-        // it wholesale to guarantee no missed field; `undefined` (node gone)
-        // keeps the memo from running.
-        nodeFingerprint: node ? JSON.stringify(d ?? {}) : undefined,
-        edgeFingerprint: fp,
+        runCount: node && credits ? nodeRunCount(node, s.nodes, s.edges) : 1,
+        unlikeRuns: credits && !runFromHere ? unlikeRunsCanvas(node, s.nodes, s.edges) : undefined,
       }
     }),
   )
 
-  const runCount = useMemo(() => {
-    if (nodeFingerprint === undefined || !credits || credits <= 0) return 1
-    // Fan-out genuinely needs the full graph (it walks upstream list sources),
-    // so read live arrays at compute time. The memo re-runs (via the dep array)
-    // when THIS node's data changes (provider/model swaps drive credit display)
-    // or its edges change (edgeFingerprint).
-    const { nodes, edges } = useWorkflowStore.getState()
-    const node = nodes.find((n) => n.id === nodeId)
-    return node ? nodeRunCount(node as WorkflowNode, nodes as WorkflowNode[], edges as WorkflowEdge[]) : 1
-  }, [nodeId, nodeType, nodeFingerprint, credits, edgeFingerprint])
-
-  const totalCredits = (credits ?? 0) * runCount
+  const price = { credits: (credits ?? 0) * runCount, isFrom: creditsFrom === true, isEstimate: creditsEstimate === true }
+  const creditsText = !hasCredits() ? null
+    : unlikeRuns ? <UnlikeRunsCredits nodeId={nodeId} canvas={unlikeRuns} {...price} /> : <RunCredits {...price} />
 
   // Confirm dialog state. `confirmAction` holds the pending discard action;
   // the dialog is open iff it's non-null. `dontAskAgain` mirrors the checkbox.
@@ -233,9 +239,7 @@ export function RunNodeButton({ nodeId, credits, creditsFrom, creditsEstimate, i
             >
               <Loader2 className="w-3 h-3 animate-spin" />
               {t("node.stop")}
-              {hasCredits() && credits !== undefined && credits > 0 && (
-                <span className="ml-1 opacity-80">{creditsFrom ? t("node.creditsFromSuffix", { n: creditUnits(totalCredits), u: creditUnitLabel(t("credits.unitShort")) }) : formatCreditsSuffix(t, totalCredits, creditsEstimate === true)}</span>
-              )}
+              {creditsText}
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-52" onClick={(e) => e.stopPropagation()}>
@@ -276,11 +280,7 @@ export function RunNodeButton({ nodeId, credits, creditsFrom, creditsEstimate, i
     >
       <Icon className="w-3 h-3" />
       {label}
-      {hasCredits() && credits !== undefined && credits > 0 && (
-        <span className="ml-1 opacity-80">
-          {creditsFrom ? t("node.creditsFromSuffix", { n: creditUnits(totalCredits), u: creditUnitLabel(t("credits.unitShort")) }) : formatCreditsSuffix(t, totalCredits, creditsEstimate === true)}
-        </span>
-      )}
+      {creditsText}
     </button>
     </>
   )

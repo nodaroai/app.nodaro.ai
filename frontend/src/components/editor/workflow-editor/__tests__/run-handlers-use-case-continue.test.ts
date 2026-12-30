@@ -109,7 +109,7 @@ describe("a Tighten Episode Continue is that run's option, never node data", () 
     expect(await run({ usecaseContinue: CONTINUE })).toBe(true)
     expect(mockExecuteNode).toHaveBeenCalledTimes(1)
     const args = mockExecuteNode.mock.calls[0]!
-    expect(args[8]).toEqual({ usecaseContinue: CONTINUE })
+    expect(args[7]).toEqual({ usecaseContinue: CONTINUE })
     expect(wroteContinuation()).toBe(false)
   })
 

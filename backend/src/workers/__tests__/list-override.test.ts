@@ -7,10 +7,10 @@ describe("overrideInputWithListItem", () => {
     expect(inputs.overridePrompt).toBe("a cat")
     expect(inputs.prompt).toBe("a cat")
   })
-  it("does NOT set overridePrompt for a URL item", () => {
+  // Its file lands with the wire, on the input the wire is on (resolveNodeInputs).
+  it("writes nothing for a link to a file", () => {
     const inputs: Record<string, unknown> = {}
     overrideInputWithListItem(inputs as never, "https://x/y.mp4")
-    expect(inputs.overridePrompt).toBeUndefined()
-    expect(inputs.videoUrl).toBe("https://x/y.mp4")
+    expect(inputs).toEqual({})
   })
 })

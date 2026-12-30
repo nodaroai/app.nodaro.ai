@@ -4,6 +4,10 @@ begin;
 do $$
 declare
   buyer uuid := gen_random_uuid();
+  recent uuid := gen_random_uuid();
+  older uuid := gen_random_uuid();
+  member uuid := gen_random_uuid();
+  staff uuid := gen_random_uuid();
   result jsonb;
 begin
   insert into auth.users(id,email,raw_user_meta_data,aud,role)
@@ -30,6 +34,24 @@ begin
   result := public.pricing_report('pricing-proof',1);
   if not (result @> '{"B":{"visitors":1,"newSubscribers":1,"topUps":1,"revenue":17,"steps":{"upgrade":1}}}') then
     raise exception 'Bad pricing totals %', result;
+  end if;
+  if not (result @> '{"B":{"viewers":{"guests":1,"newAccounts":0,"existingAccounts":0,"subscribers":0}}}') then
+    raise exception 'A linked guest must still count once as a guest %', result;
+  end if;
+  insert into auth.users(id,email,raw_user_meta_data,aud,role)
+    select id,id::text || '@example.invalid','{}','authenticated','authenticated'
+    from unnest(array[recent,older,member,staff]) as u(id);
+  update public.profiles set created_at=now()-interval '24 hours' where id=recent;
+  update public.profiles set created_at=now()-interval '25 hours' where id=older;
+  update public.profiles set role='admin' where id=staff;
+  insert into public.subscriptions(user_id,tier,status,stripe_subscription_id,current_period_start,current_period_end)
+    values(member,'pro','active','sub_viewer_proof',now(),now()+interval '1 month');
+  insert into public.pricing_observations(runtime_env,revision,variant,participant,user_id,step)
+    select 'pricing-proof',1,'A',id,id,'shown' from unnest(array[recent,older,member,staff]) as u(id);
+  update public.subscriptions set status='canceled' where user_id=member;
+  result := public.pricing_report('pricing-proof',1);
+  if not (result @> '{"A":{"visitors":3,"viewers":{"guests":0,"newAccounts":1,"existingAccounts":1,"subscribers":1}}}') then
+    raise exception 'Expected three non-admin viewers grouped as of first view %', result;
   end if;
   raise notice 'ALL BEHAVIOR ASSERTIONS PASSED';
 end $$;

@@ -1,5 +1,5 @@
 import { supabase } from "../supabase.js"
-import { finishesWhenStopped, followedLane, withUnsentFilters, type StopRuleRow } from "../stop-rule.js"
+import { UNSENT_FILTER_COLUMNS, finishesWhenStopped, followedLane, withUnsentFilters, type StopRuleRow } from "../stop-rule.js"
 import { videoRouteSchemaReady } from "../video-route-schema.js"
 import { refundReservedCreditsForJob } from "../credits-job-lifecycle.js"
 import { withdrawFromLane } from "../concurrency-lanes/withdraw.js"
@@ -519,7 +519,7 @@ export async function cancelInFlightChildJobs(
       const seen = row.provider_call_started_at
       cas = typeof seen === "string" ? cas.eq("provider_call_started_at", seen) : cas.is("provider_call_started_at", null)
     }
-    const { data: upd, error: updErr } = await cas.select("id")
+    const { data: upd, error: updErr } = await cas.select(`id, ${UNSENT_FILTER_COLUMNS}`)
 
     if (updErr || !upd || upd.length === 0) {
       if (renderCandidate && !updErr) {

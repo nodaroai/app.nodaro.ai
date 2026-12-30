@@ -163,7 +163,7 @@ interface MakeSupabaseOpts {
   scenes: Array<{ id: string; entity_key: string; scene_node_data?: SceneNodeData }>
   initialStageStatus?: string
   initialStageOutput?: Record<string, unknown>
-  pipelineConfig?: Record<string, unknown>
+  pipelineConfig?: Record<string, unknown> | null
   pipelineMode?: "manual" | "auto" | "guided"
   targetDurationSeconds?: number
   /** Optional ShowrunnerPlan stub returned by loadShowrunnerPlan. Defaults to
@@ -237,7 +237,7 @@ function makeSupabase(opts: MakeSupabaseOpts) {
             eq: () => ({
               single: async () => ({
                 data: {
-                  config: opts.pipelineConfig ?? {},
+                  config: opts.pipelineConfig === undefined ? {} : opts.pipelineConfig,
                   mode: opts.pipelineMode ?? "manual",
                   target_duration_seconds: opts.targetDurationSeconds ?? 60,
                 },
@@ -461,7 +461,27 @@ describe("runAnimateAudioEditStage — Phase 1C.2 sub-step chain", () => {
 
     expect(observed[0]?.mode).toBe("parallel")
     expect(observed[0]?.runImageCritic).toBe(false)
-    expect(observed[0]?.lipSyncEnabled).toBe(true)
+    expect(observed[0]?.lipSyncEnabled).toBe(false)
+  })
+
+  it.each([
+    ["turns it on", { lipsync_enabled: true }, true],
+    ["turns it off", { lipsync_enabled: false }, false],
+    ["names no choice, as one saved before there was one", { music_enabled: true }, false],
+    ["was saved with no settings at all", null, false],
+  ])("lip sync in a film that %s", async (_film, pipelineConfig, on) => {
+    ;(runSceneInternalPipeline as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: false, reason: "stop here" })
+    await runAnimateAudioEditStage({
+      supabase: makeSupabase({
+        scenes: [{ id: "scene-1", entity_key: "scene_01", scene_node_data: makeSceneNodeData(1) }],
+        pipelineConfig,
+        pipelineMode: "auto",
+      }),
+      pipelineId: "p1",
+      userId: "u1",
+      userTier: "pro",
+    })
+    expect(vi.mocked(runSceneInternalPipeline).mock.calls[0]![2]).toMatchObject({ lipSyncEnabled: on })
   })
 
   it("is a no-op when the stage is already awaiting_approval", async () => {
@@ -1186,5 +1206,45 @@ describe("runAnimateAudioEditStage — another user's urls reach neither the Edi
       compositeUrl: string
     }>
     expect(mergeScenes.map((s) => s.compositeUrl)).toEqual([ownerUrl("video", "mp4", "-scene-1")])
+  })
+})
+
+describe("runAnimateAudioEditStage — each scene is made with the lines the script gives it", () => {
+  const FATHER = { cast_key: "father", line: "Where were you?" }
+  const DAUGHTER = { cast_key: "daughter", line: "At school." }
+  const showrunnerPlan = { scenes: [{ scene_index: 1, dialogue: [FATHER] }, { scene_index: 2, dialogue: [DAUGHTER, FATHER] }, { scene_index: 3 }] }
+
+  const speaking = (idx: number, line: string | null): SceneNodeData => {
+    const data = makeSceneNodeData(idx, 1)
+    return { ...data, shots: [{ ...data.shots[0]!, dialogue_line: line }] }
+  }
+  const film = (lines: readonly (string | null)[]) =>
+    lines.map((line, i) => ({ id: `scene-${i + 1}`, entity_key: `scene_0${i + 1}`, scene_node_data: speaking(i + 1, line) }))
+  /** The lines each scene was made with. */
+  async function plannedLines(supabase: ReturnType<typeof makeSupabase>) {
+    ;(runSceneInternalPipeline as ReturnType<typeof vi.fn>).mockImplementation(async (_ctx: unknown, scene: { id: string; metadata: { scene_node_data: SceneNodeData } }) => ({
+      ok: true,
+      composite_video_url: `https://r2/${scene.id}.mp4`,
+      per_shot_results: [],
+      updated_metadata: buildUpdatedMetadata(scene.metadata.scene_node_data, `https://r2/${scene.id}.mp4`),
+    }))
+    await runAnimateAudioEditStage({ supabase: supabase as never, pipelineId: "p1", userId: "u1", userTier: "pro" })
+    expect(failStage).not.toHaveBeenCalled()
+    return Object.fromEntries(
+      (runSceneInternalPipeline as ReturnType<typeof vi.fn>).mock.calls.map(([, scene, options]) => [scene.id, options.plannedLines]),
+    )
+  }
+
+  it("found by the scene's number", async () => {
+    expect(await plannedLines(makeSupabase({ scenes: film([FATHER.line, DAUGHTER.line, "Sit down."]), showrunnerPlan, pipelineMode: "auto" }))).toEqual({
+      "scene-1": [FATHER],
+      "scene-2": [DAUGHTER, FATHER],
+      "scene-3": [],
+    })
+  })
+
+  it("a film whose script cannot be read is made without them", async () => {
+    const supabase = makeSupabase({ scenes: film([FATHER.line]), pipelineMode: "auto" })
+    expect(await plannedLines(supabase)).toEqual({ "scene-1": [] })
   })
 })

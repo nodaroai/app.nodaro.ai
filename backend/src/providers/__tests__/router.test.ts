@@ -718,8 +718,8 @@ describe("chain order is preserved", () => {
     await generateImage("p", "m")
 
     expect(registryMocks.supportsModel).toHaveBeenCalledTimes(2)
-    expect(registryMocks.supportsModel).toHaveBeenNthCalledWith(1, "kie", "image-generation", "m")
-    expect(registryMocks.supportsModel).toHaveBeenNthCalledWith(2, "replicate", "image-generation", "m")
+    expect(registryMocks.supportsModel).toHaveBeenNthCalledWith(1, "kie", "image-generation", "m", undefined)
+    expect(registryMocks.supportsModel).toHaveBeenNthCalledWith(2, "replicate", "image-generation", "m", undefined)
   })
 })
 

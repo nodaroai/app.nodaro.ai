@@ -15,7 +15,6 @@ const node = (data: Record<string, unknown> = {}) =>
 function kit(over: Partial<UnitExecKit> = {}): UnitExecKit {
   return {
     inputs: {},
-    overrideMediaUrl: undefined,
     userId: "user-1",
     runProcessingNode: vi.fn(async (start: () => Promise<{ jobId: string }>) => { await start(); return "https://r2.test/base.png" }),
     runJsonNode: vi.fn(),
@@ -40,8 +39,8 @@ describe("split-into-layers executor", () => {
     expect(k.runProcessingNode).toHaveBeenCalledWith(expect.any(Function), "generatedImageUrl", definition.label)
   })
 
-  it("a list fan-out's item wins over the wired image; with neither, the image uploaded on the node", async () => {
-    await executor.execute(node(), kit({ inputs: { imageUrl: "https://media.test/wired.png" }, overrideMediaUrl: "https://media.test/item.png" }))
+  it("the image its input brings this run, a list's item included; without one, the image uploaded on the node", async () => {
+    await executor.execute(node(), kit({ inputs: { imageUrl: "https://media.test/item.png" } }))
     expect(m.splitIntoLayersApi).toHaveBeenLastCalledWith(expect.objectContaining({ imageUrl: "https://media.test/item.png" }), "user-1")
     await executor.execute(node({ imageUrl: "https://media.test/own.png" }), kit())
     expect(m.splitIntoLayersApi).toHaveBeenLastCalledWith(expect.objectContaining({ imageUrl: "https://media.test/own.png" }), "user-1")

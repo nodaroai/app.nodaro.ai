@@ -31,17 +31,34 @@ export function collectAncestorRefs<N extends GenericNode, E extends GenericEdge
 ): string[] {
   if (visited.has(nodeId)) return []
   visited.add(nodeId)
+  // Each made once: a chain of texts may be as long as the workflow.
+  const nodeById = new Map<string, N>()
+  for (const node of nodes) if (!nodeById.has(node.id)) nodeById.set(node.id, node)
+  const sourcesInto = new Map<string, string[]>()
+  for (const { source, target } of edges) {
+    const sources = sourcesInto.get(target)
+    if (sources) sources.push(source)
+    else sourcesInto.set(target, [source])
+  }
+
   const refs: string[] = []
-  const incoming = edges.filter((e) => e.target === nodeId)
-  for (const edge of incoming) {
-    const src = nodes.find((n) => n.id === edge.source)
+  // The sources still to look at, the next one last: what is behind a text comes in the place of the text.
+  const ahead: string[] = []
+  const follow = (id: string) => {
+    const sources = sourcesInto.get(id) ?? []
+    for (let i = sources.length - 1; i >= 0; i--) ahead.push(sources[i]!)
+  }
+  follow(nodeId)
+  for (let id = ahead.pop(); id !== undefined; id = ahead.pop()) {
+    const src = nodeById.get(id)
     if (!src) continue
     if (IMAGE_REF_TYPES.has(src.type)) {
       const url = getImageUrl(src)
       if (url?.trim()) refs.push(url.trim())
     }
-    if (PASSTHROUGH_TYPES.has(src.type)) {
-      refs.push(...collectAncestorRefs(src.id, nodes, edges, getImageUrl, visited))
+    if (PASSTHROUGH_TYPES.has(src.type) && !visited.has(id)) {
+      visited.add(id)
+      follow(id)
     }
   }
   return refs

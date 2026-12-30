@@ -16,6 +16,7 @@ import {
   COPILOT_KINDS,
   ASYNC_RECOVERABLE_KINDS,
   isReconcileRecoverable,
+  recoveryKindOf,
   MAX_ATTEMPTS,
 } from "../types.js"
 import { TOPAZ_RHEA_MAX_WAIT_MS, TOPAZ_RHEA_STALE_MARGIN_MS } from "../../topaz-rhea-timeouts.js"
@@ -87,6 +88,29 @@ describe("ProviderKind registry", () => {
   it("isAsyncKind is the inverse of isSyncKind for all values", () => {
     for (const kind of PROVIDER_KIND_VALUES) {
       expect(isAsyncKind(kind)).toBe(!isSyncKind(kind))
+    }
+  })
+})
+
+describe("recoveryKindOf — where a saved job's task is read", () => {
+  const omni = { provider: "kling-3-omni", duration: 5 }
+
+  it("a Kling 3 Omni run saved as kie-standard is a Replicate prediction, and is read there", () => {
+    expect(recoveryKindOf({ provider_kind: "kie-standard", input_data: omni })).toBe("replicate-prediction")
+  })
+
+  it("a Kling 3 Omni run saved under any other kind is read where it says", () => {
+    expect(recoveryKindOf({ provider_kind: "kie-kling3", input_data: omni })).toBe("kie-kling3")
+    expect(recoveryKindOf({ provider_kind: "replicate-prediction", input_data: omni })).toBe("replicate-prediction")
+    expect(recoveryKindOf({ provider_kind: "pre-task", input_data: omni })).toBe("pre-task")
+    expect(recoveryKindOf({ provider_kind: null, input_data: omni })).toBeNull()
+  })
+
+  it("every other job is read under the kind it was saved with", () => {
+    for (const kind of PROVIDER_KIND_VALUES) {
+      expect(recoveryKindOf({ provider_kind: kind, input_data: { provider: "kling-3.0" } }), kind).toBe(kind)
+      expect(recoveryKindOf({ provider_kind: kind, input_data: null }), kind).toBe(kind)
+      expect(recoveryKindOf({ provider_kind: kind }), kind).toBe(kind)
     }
   })
 })

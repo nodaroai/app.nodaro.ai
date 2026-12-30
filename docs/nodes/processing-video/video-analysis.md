@@ -61,7 +61,8 @@ You provide the source one of three ways:
   video input, for example the Telegram Account Trigger's **Video link** or a
   Text node. The wire must carry just the link: a lone `http(s)` link is read,
   any other text on that wire is ignored, and the node then asks for a video
-  or a link. A message that carries a video file (a Telegram bot trigger's
+  or a link. A [List](../input/list.md) of links on an **Each** wire gives one
+  analysis per link. A message that carries a video file (a Telegram bot trigger's
   video message) is analyzed as the file.
 - **Social Search posts** — connect a Social Search's posts (its JSON output)
   to the video input. A post that came with its own video file (Instagram, X,

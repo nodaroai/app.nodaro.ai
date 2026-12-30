@@ -64,6 +64,10 @@ const uploadData = z.object({
   sizeBytes: z.number().int(),
   metadata: z.record(z.string(), z.unknown()).nullable(),
   r2Key: z.string(),
+  storedImage: z
+    .object({ url: z.string(), width: z.number().int(), height: z.number().int() })
+    .optional()
+    .describe("An image whose stored file was measured when it was uploaded: its pixel size (EXIF orientation applied) and the address it describes."),
 })
 
 openApiRegistry.registerPath({

@@ -70,7 +70,7 @@ import { videoQueue } from "../../lib/queue.js"
 import { reserveCreditsForJob } from "../../middleware/credit-guard.js"
 import { EMPTY_PRICE_NOTES } from "../../lib/price-notes.js"
 import { STATIC_CREDIT_COSTS } from "../../ee/billing/credits.js"
-import { kling3OmniRender } from "../../providers/replicate/kling-omni-cost.js"
+import { kling3OmniRender } from "../../providers/kling3-omni-render.js"
 import { videoAIHandlers } from "../../workers/handlers/video-ai.js"
 
 const USER = "00000000-0000-4000-8000-000000000001"

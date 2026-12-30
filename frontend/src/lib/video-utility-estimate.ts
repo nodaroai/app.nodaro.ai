@@ -36,13 +36,13 @@ import {
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
 import { unitQuoteCredits, unitQuoteIdFor } from "@/lib/unit-quote"
 import { maskCompositeUnits } from "@nodaro/shared/media"
-import { combineVideosRunFields, fanInClipCount, GENERATE_VIDEO_PRO_DEFAULT_MAX_DURATION_SEC, loopVideoRunFields, maskCompositeLeadSec, measuredWireLengthSec, runWireFps, videoDepthClipSec, videoMaskClipSec, videoSfxClipSec, dubbingQuotedMinutes, dubbingSourceHandle, VIDEO_UTILITY_READING, trimVideoRunFields, videoOverlayBaseSec, videoOverlayBaseWireSec, videoOverlayQuotesVideo, videoUtilityUnitsOf, videoUtilityUnitsOfRuns, type MeasuredInputStepType, type MeasuredWireLengthOptions, type VideoUtilityStepType, measuringStepReadOptions, measuredInputStepId, type MeasuringStepId } from "@nodaro/render-rules"
+import { combineVideosRunFields, GENERATE_VIDEO_PRO_DEFAULT_MAX_DURATION_SEC, loopVideoRunFields, maskCompositeLeadSec, measuredWireLengthSec, runWireFps, videoDepthClipSec, videoMaskClipSec, videoSfxClipSec, dubbingQuotedMinutes, dubbingSourceHandle, VIDEO_UTILITY_READING, trimVideoRunFields, videoOverlayBaseSec, videoOverlayBaseWireSec, videoOverlayQuotesVideo, videoUtilityUnitsOf, videoUtilityUnitsOfRuns, type MeasuredInputStepType, type MeasuredWireLengthOptions, type VideoUtilityStepType, measuringStepReadOptions, measuredInputStepId, type MeasuringStepId, withSettingsWired } from "@nodaro/render-rules"
 import { applyDefaultVideoSelection, NODARO_VIDEO_UPSCALE_PROVIDER, type TopazVideoResolution } from "@nodaro/shared/models"
 import { drivingAudioQuoteId, isDrivingAudioLipSyncProvider, takesDrivingAudio } from "@nodaro/shared/credits"
 import { referenceModalityForHandle } from "@nodaro/shared/workflow"
-import { withWiredSettings } from "@nodaro/shared/nodes"
 import { aiAvatarAudioSourceId, aiAvatarPlaysAudio, lipSyncAudioSourceId, LIP_SYNC_AUDIO_WIRE_READ_OPTIONS, lipSyncRateQuotedAudioSec, NEMOTRON_WIRE_READ_OPTIONS, nodaroVideoUpscaleModeEstimateUnits, nodaroVideoUpscaleDecidedMode, NODARO_VIDEO_UPSCALE_TRANSPARENT_MODE_ID, nodaroVideoUpscaleRefusesLength, topazLegacyFactorOf, topazQuotedTarget, topazVideoQuoteUnits, topazWiredSource, type TopazWiredSource } from "@nodaro/render-rules"
 import { readPlan } from "@/lib/apply-edl-estimate"
+import { runCounter } from "@/lib/run-counts"
 import { isModelModeUnavailable, servedUgcClipCeilingSec } from "@/lib/surface-availability"
 import { getCombineUpstreamClipRuns, getUpstreamDuration, type WireDurationReader } from "@/lib/upstream-duration"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
@@ -344,8 +344,8 @@ export function estimateVideoUtilityBaseCredits(
       ))
     case "combine-videos": {
       // Each wire's clips, counted: a Bundle from a fanned-out source hands it every run's clip
-      // (`fanInClipCount`, the count the server's estimate reads), priced per wire, never clip by clip.
-      const wireFanInCount = (e: WorkflowEdge) => fanInClipCount(e, nodes, edges, rerunIds)
+      // (`itemsOnWire`, the count the server's estimate reads), priced per wire, never clip by clip.
+      const wireFanInCount = runCounter(nodes, edges, rerunIds).itemsOnWire
       return credits(videoUtilityUnitsOfRuns(
         node.type,
         // The fields the workflow run prices by, with its defaults — never per-join `transitions` it does not send.
@@ -357,9 +357,10 @@ export function estimateVideoUtilityBaseCredits(
       // Block count = edges wired into the "video" handle (the `blocks` array
       // driver — see execute-node.ts). No inputs wired yet still prices the
       // 1-block floor (never shows the unreachable N=0 value).
+      const { itemsOnWire } = runCounter(nodes, edges, rerunIds)
       const wired = edges
         .filter((e) => e.target === node.id && e.targetHandle === "video")
-        .reduce((n, e) => n + fanInClipCount(e, nodes, edges, rerunIds), 0)
+        .reduce((n, e) => n + itemsOnWire(e), 0)
       return assembleNarratedVideoCredits(Math.max(1, wired))
     }
     default:
@@ -551,7 +552,7 @@ export function topazVideoQuotedTarget(
   edges: ReadonlyArray<WorkflowEdge>,
   rerunIds: ReadonlySet<string> = new Set(),
 ): { resolution: TopazVideoResolution; legacyFactor?: string } {
-  const data = (withWiredSettings(node, nodes, edges).data ?? {}) as Record<string, unknown>
+  const data = (withSettingsWired(node, nodes, edges).data ?? {}) as Record<string, unknown>
   const { resolution, legacyFactor } = topazQuotedTarget(data, topazVideoQuotedSource(node, nodes, edges, rerunIds))
   return legacyFactor === undefined ? { resolution } : { resolution, legacyFactor }
 }
@@ -584,7 +585,7 @@ export function nodaroVideoUpscaleRefusedSec(
 ): number | undefined {
   if (node.type !== "video-upscale") return undefined
   // As it runs: a wired Settings input can set the provider.
-  const data = (withWiredSettings(node, nodes, edges).data ?? {}) as Record<string, unknown>
+  const data = (withSettingsWired(node, nodes, edges).data ?? {}) as Record<string, unknown>
   if (data.provider !== NODARO_VIDEO_UPSCALE_PROVIDER) return undefined
   const knownOf = (sourceId: string) => measuredWireLengthSec(sourceId, nodes, edges, rerunIds, { planOutputOf: readPlan, knownOnly: true })
   const sec = edges.filter((e) => e.target === node.id).map((e) => knownOf(e.source)).find((v) => v !== undefined)
@@ -606,7 +607,7 @@ export function videoUpscalePricingUnits(
   rerunIds: ReadonlySet<string> = new Set(),
 ): number {
   // Priced as it runs: a wired Settings input can set the provider and the target.
-  const data = (withWiredSettings(node, nodes, edges).data ?? {}) as Record<string, unknown>
+  const data = (withSettingsWired(node, nodes, edges).data ?? {}) as Record<string, unknown>
   // Nodaro Video Upscale: a quarter of its tier's four-second row per billed
   // second of the clip, at the length the graph gives (else 10 s), at most the
   // longest clip a run takes — the rule the server's run estimate reads
@@ -624,7 +625,7 @@ export function videoUpscalePricingUnits(
  * The length, in seconds, of the audio a Lip Sync priced by its audio's length
  * is QUOTED on, or `undefined` when it is not known yet: the audio the
  * editor's own Run of the node plays (`lipSyncAudioSourceId`, decided
- * 2026-11-13: the dropdown-selected node, else the last wired `audio`) as the
+ * 2026-11-13: of the wired nodes the dropdown-selected one, else the last) as the
  * measured walk reads it ({@link measuredInputReader}: an upload at the length
  * the platform recorded for it, the container slack on audio a node makes in
  * the run, and a voice made again in the run at the take it holds — a
@@ -642,7 +643,7 @@ export function lipSyncQuotedAudioSec(
   edges: ReadonlyArray<WorkflowEdge>,
   rerunIds: ReadonlySet<string> = new Set(),
 ): number | undefined {
-  const source = lipSyncAudioSourceId(node, nodes, edges, "editor")
+  const source = lipSyncAudioSourceId(node, nodes, edges)
   return source === undefined ? undefined : measuredInputReader("lip-sync", nodes, edges, rerunIds, LIP_SYNC_AUDIO_WIRE_READ_OPTIONS)(source)
 }
 
@@ -650,7 +651,7 @@ export function lipSyncQuotedAudioSec(
  * The length, in seconds, of the audio an AI Avatar in audio mode is QUOTED
  * on, or `undefined` when it is not known (the 120-second default, a minimum):
  * the audio the editor's own Run of the node plays (`aiAvatarAudioSourceId`:
- * its last wired `audio`) as the measured walk reads it, with the step's
+ * the picked node where it is wired, else the last wired `audio`) as the measured walk reads it, with the step's
  * slack (`AI_AVATAR_PLANNED_CLIP_SLACK_SEC`) — the server's estimate reads the
  * same walk for the audio its run plays. Never a length the node carries. The
  * run measures the real audio before it holds.
@@ -662,7 +663,7 @@ export function aiAvatarQuotedAudioSec(
   rerunIds: ReadonlySet<string> = new Set(),
 ): number | undefined {
   if (!aiAvatarPlaysAudio(node.data)) return undefined
-  const source = aiAvatarAudioSourceId(node, nodes, edges, "editor")
+  const source = aiAvatarAudioSourceId(node, nodes, edges)
   return source === undefined ? undefined : measuredWireReader(nodes, edges, rerunIds, "ai-avatar")(source)
 }
 
@@ -679,7 +680,7 @@ function rateModelQuotedAudioSec(
   edges: ReadonlyArray<WorkflowEdge>,
   rerunIds: ReadonlySet<string>,
 ): number | undefined {
-  const source = lipSyncAudioSourceId(node, nodes, edges, "editor")
+  const source = lipSyncAudioSourceId(node, nodes, edges)
   const plays = source !== undefined
   const options = centiseconds ? { ...LIP_SYNC_AUDIO_WIRE_READ_OPTIONS, decodedAudioLength: "aac-frames" as const } : LIP_SYNC_AUDIO_WIRE_READ_OPTIONS
   // The server's estimate reads the same rule (`lipSyncRateQuotedAudioSec`), with its own run's audio.
@@ -700,7 +701,7 @@ export function lipSyncPricingUnits(
   edges: ReadonlyArray<WorkflowEdge>,
   rerunIds: ReadonlySet<string> = new Set(),
 ): number {
-  const rate = lipSyncAudioRateOf((withWiredSettings(node, nodes, edges).data as { provider?: unknown } | undefined)?.provider)
+  const rate = lipSyncAudioRateOf((withSettingsWired(node, nodes, edges).data as { provider?: unknown } | undefined)?.provider)
   if (!rate) return 1
   return lipSyncEstimateSeconds(rate, rateModelQuotedAudioSec(rate.centiseconds, node, nodes, edges, rerunIds), LIP_SYNC_UNMEASURED_ESTIMATE_SECONDS)
 }
@@ -716,7 +717,7 @@ export function lipSyncQuoteIsEstimate(
   edges: ReadonlyArray<WorkflowEdge>,
   rerunIds: ReadonlySet<string> = new Set(),
 ): boolean {
-  const provider = (withWiredSettings(node, nodes, edges).data as { provider?: unknown } | undefined)?.provider
+  const provider = (withSettingsWired(node, nodes, edges).data as { provider?: unknown } | undefined)?.provider
   if (isLipSyncChargedAtRunCost(provider)) return true
   // An audio-to-video model (LTX 2.5 Fast) quoted before its voice's length is known: the longest clip it can hold.
   if (isDrivingAudioLipSyncProvider(provider)) return lipSyncQuotedAudioSec(node, nodes, edges, rerunIds) === undefined
@@ -757,7 +758,7 @@ export function motionTransferRateQuote(
   edges: ReadonlyArray<WorkflowEdge>,
   rerunIds: ReadonlySet<string> = new Set(),
 ): ReturnType<typeof motionTransferEstimatePrice> {
-  const data = (withWiredSettings(node, nodes, edges).data ?? {}) as Record<string, unknown>
+  const data = (withSettingsWired(node, nodes, edges).data ?? {}) as Record<string, unknown>
   const provider = typeof data.provider === "string" && data.provider !== "" ? data.provider : "kling"
   return motionTransferEstimatePrice(provider, data.resolution, data.characterOrientation, motionTransferQuotedSec(node, nodes, edges, rerunIds))
 }
@@ -846,17 +847,15 @@ export function videoToVideoQuotedSec(
  * row and units of its clip's length as the graph gives it, else the model's
  * longest clip with `lengthKnown: false` so the caller shows it as an
  * estimate; at the size it sends (HappyHorse Edit: 720p unless 1080p is
- * named). `rowOf` gives Wan 2.7 VideoEdit's flat row and rate. Undefined for
- * every other model.
+ * named). Undefined for every other model.
  */
 export function videoToVideoQuote(
   node: WorkflowNode,
   nodes: ReadonlyArray<WorkflowNode>,
   edges: ReadonlyArray<WorkflowEdge>,
-  rowOf: (id: string) => number | undefined,
   rerunIds: ReadonlySet<string> = new Set(),
 ): (V2vClipPrice & { readonly lengthKnown: boolean }) | undefined {
-  const data = (withWiredSettings(node, nodes, edges).data ?? {}) as Record<string, unknown>
+  const data = (withSettingsWired(node, nodes, edges).data ?? {}) as Record<string, unknown>
   const provider = data.provider
   if (!isClipPricedV2vProvider(provider)) return undefined
   return videoToVideoEstimatePrice(
@@ -864,7 +863,6 @@ export function videoToVideoQuote(
     videoToVideoSentResolution(provider, data.v2vResolution),
     data.videoEditDuration,
     videoToVideoQuotedSec(node, nodes, edges, rerunIds, provider),
-    rowOf,
   )
 }
 
@@ -1016,7 +1014,7 @@ export function nodaroVideoUpscaleEstimateMode(
   rerunIds: ReadonlySet<string> = new Set(),
   transparentRuns: boolean = nodaroTransparentRunsHere(),
 ): "transparent" | "sharp" {
-  const data = (withWiredSettings(node, nodes, edges).data ?? {}) as Record<string, unknown>
+  const data = (withSettingsWired(node, nodes, edges).data ?? {}) as Record<string, unknown>
   if (data.mode === "transparent" || data.mode === "sharp") return data.mode
   const source = topazVideoQuotedSource(node, nodes, edges, rerunIds)
   const sec = topazVideoQuotedSourceSec(node, nodes, edges, rerunIds)

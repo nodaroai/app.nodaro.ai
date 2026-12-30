@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { SocialCalendarRunBody } from "@nodaro/render-rules"
 
 type Row = Record<string, unknown>
-const m = vi.hoisted(() => ({ accounts: [] as Row[], posts: [] as Row[], deleted: [] as unknown[], rpc: vi.fn(), probe: vi.fn(), owned: true }))
+const m = vi.hoisted(() => ({ accounts: [] as Row[], posts: [] as Row[], deleted: [] as unknown[], rpc: vi.fn(), probe: vi.fn(), owned: true, notMine: "" }))
 
 // Placing the posts is the database's (supabase/tests/social-calendar.behavior.sql proves it):
 // here it answers as it would for an empty calendar, and what it was sent is checked.
@@ -30,7 +30,7 @@ vi.mock("../../../lib/supabase.js", () => ({
 }))
 vi.mock("../../../lib/social-calendar-column.js", () => ({ socialCalendarExists: async () => true, socialCalendarReady: () => true }))
 vi.mock("../../../providers/video/ffmpeg-utils.js", () => ({ probeVideoOverlayBaseSource: m.probe }))
-vi.mock("../../../lib/key-ownership.js", () => ({ keysProvablyOwnedBy: async (_: string, keys: string[]) => new Set(m.owned ? keys : []) }))
+vi.mock("../../../lib/key-ownership.js", () => ({ keysProvablyOwnedBy: async (_: string, keys: string[]) => new Set(m.owned ? keys.filter((key) => key !== m.notMine) : []) }))
 vi.mock("../../../lib/storage.js", () => ({ r2KeyFromOurUrl: (url: string) => url.replace("https://m.test/", ""), r2Url: (key: string) => `https://m.test/${key}` }))
 vi.mock("../providers/registry.js", () => ({ getProvider: () => ({}) }))
 
@@ -55,6 +55,7 @@ beforeEach(() => {
   m.posts = []
   m.deleted = []
   m.owned = true
+  m.notMine = ""
   m.rpc.mockReset().mockImplementation(async (_name: string, args: { p_posts: Row[] }) => ({
     data: { outcome: "saved", posts: args.p_posts.map((p) => ({ connection_id: p.connection_id, status: p.status, scheduled_at: (p.slots as string[] | null)?.[0] ?? null })) },
     error: null,
@@ -93,6 +94,15 @@ describe("runSocialCalendar", () => {
   it("keeps what a moved step had chosen", async () => {
     await runSocialCalendar(body({ mode: "auto", accounts: [{ id: "yt", when: "usual", settings: { privacy: "private" } }] }), source)
     expect(sent()[0]!.payload).toMatchObject({ privacy: "private", title: "Hello" })
+  })
+
+  it("sets a moved step's thumbnail, and only the person's own", async () => {
+    const thumbnailUrl = "https://m.test/t.png"
+    const moved = body({ accounts: [{ id: "yt", when: "usual", settings: { thumbnailUrl } }], videos: ["https://m.test/wide.mp4"] })
+    await runSocialCalendar(moved, source)
+    expect(sent()[0]!.payload).toMatchObject({ thumbnailUrl })
+    m.notMine = "t.png"
+    await expect(runSocialCalendar(moved, source)).rejects.toThrow(/thumbnail is not in your library/)
   })
 
   it("reports the posts as they are saved, not as this attempt planned them", async () => {

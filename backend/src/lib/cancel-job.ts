@@ -12,6 +12,8 @@
  *   - its paid call already out (the stop rule, `lib/stop-rule.ts`: a
  *     task, a send mark or a synchronous call's start) → in_flight: it
  *     finishes, is delivered and is charged, never refunded;
+ *   - its text call had already stopped responding (`cancel-dead-text-call.ts`)
+ *     → cancelled there, its credits returned;
  *   - otherwise: best-effort queue removal, CAS flip to `cancelled` on live
  *     statuses only (never the parked one — a row parked while we emptied the
  *     queue re-enters the withdrawal instead of being flipped), refund ONLY
@@ -19,7 +21,8 @@
  *     and the analysis child id if any. A use-case wrapper's hidden run is
  *     cancelled with it.
  */
-import { finishesWhenStopped, stopsAtSegmentBoundary, unstartedSegmentJob, withUnsentFilters, STOP_RULE_COLUMNS, STOP_RULE_COLUMNS_BEFORE_MIGRATION } from "./stop-rule.js"
+import { finishesWhenStopped, stopsAtSegmentBoundary, unstartedSegmentJob, withUnsentFilters, STOP_RULE_COLUMNS, STOP_RULE_COLUMNS_BEFORE_MIGRATION, UNSENT_FILTER_COLUMNS } from "./stop-rule.js"
+import { cancelDeadTextCalls } from "./cancel-dead-text-call.js"
 import { isMissingColumnError } from "./postgrest-errors.js"
 import { supabase } from "./supabase.js"
 import { tryRemoveFromQueue } from "./queue.js"
@@ -490,6 +493,11 @@ export async function cancelOwnedJob(jobId: string, userId: string): Promise<Can
   // refunded — not in recovery, not a background scrape (decided 2026-12-05).
   if (finishesWhenStopped(video)) return { kind: "in_flight" }
 
+  // A run whose text call had already stopped responding is dead, not in
+  // flight: cancelled and its credits returned, in one write on its stamps.
+  // One that beat, answered or recorded a cost goes on below, as every other.
+  if ((await cancelDeadTextCalls([{ ...video, id: jobId }], userId)).length > 0) return { kind: "cancelled", analysisJobId }
+
   // D10, BEFORE the flip: a billed metered hold is committed, not refunded. One
   // that cannot be committed yet stays with the reconcile sweep — the job is
   // left sweepable (not flipped), and the user keeps what was paid for.
@@ -511,7 +519,7 @@ export async function cancelOwnedJob(jobId: string, userId: string): Promise<Can
   // above is not flipped, and the re-read below answers in_flight for it.
   flip = withUnsentFilters(flip, sendMarker)
   if (unstartedSegmentJob(video)) flip = flip.in("status", ["queued", "pending"])
-  const { data: flipped, error: updateError } = await flip.select("id")
+  const { data: flipped, error: updateError } = await flip.select(`id, ${UNSENT_FILTER_COLUMNS}`)
   if (updateError) throw updateError
   if (!flipped || flipped.length === 0) {
     // Zero rows is now two different facts. Re-read once: a row that got PARKED

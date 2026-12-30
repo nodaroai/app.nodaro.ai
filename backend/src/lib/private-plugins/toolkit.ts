@@ -2506,9 +2506,9 @@ export function buildToolkit(opts: BuildToolkitOptions = {}): PluginToolkit {
       // `kind` is narrowed to the reconcile `ProviderKind` union at the call
       // boundary — the video-analysis handler only ever passes `"pre-task"`
       // (a valid member); the cast keeps the contract's `string` param without
-      // importing the union type here. The stream heartbeat's own kind is
-      // refused by the stamps themselves (persistence.ts): no plugin can make a
-      // job's hold returnable without a heartbeat.
+      // importing the union type here. The heartbeat's own kind is refused by
+      // the stamps themselves (persistence.ts): no plugin can make a job's hold
+      // returnable without a heartbeat.
       markProviderCallStart: (jobId, kind) =>
         markProviderCallStart(jobId, kind as Parameters<typeof markProviderCallStart>[1]),
       markProviderCallStartIfLive: (jobId, kind) =>

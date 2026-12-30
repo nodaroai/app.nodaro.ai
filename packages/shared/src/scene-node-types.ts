@@ -127,9 +127,10 @@ export const ShotSpecSchema = z.object({
   audio_asset_id: z.string().uuid().optional(),
   audio_url: z.string().url().optional(),
 
-  // Stage 7 step 5 (lip-sync) writes these when lipsync_enabled and the shot
-  // has dialogue. The lipsynced clip replaces the shot's video_url in the
-  // step-6 combine call.
+  // Stage 7 step 5 (lip-sync) writes these when the lips in the shot's clip
+  // follow its line: the lipsynced clip (lipsync_enabled, the shot has
+  // dialogue), which replaces the shot's video_url in the step-6 combine call,
+  // or the clip of a video model that was given the line's voice.
   lipsynced_asset_id: z.string().uuid().optional(),
   lipsynced_url: z.string().url().optional(),
 

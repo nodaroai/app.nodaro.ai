@@ -90,6 +90,8 @@ Both pickers return empty when HeyGen is not configured for the deployment; an "
 - Script (optional) — verbatim spoken text wired from a text producer (text mode)
 - Audio (optional, required when `speechMode = audio`) — pre-recorded audio track
 
+With several nodes wired to one input, the run takes the one picked in the settings panel, or the last one wired when none is picked. A [List](../input/list.md) wired to any of these inputs gives each run the picture, script or audio in its own row, on that input.
+
 **Outputs:**
 - Generated video URL
 
@@ -119,7 +121,7 @@ Examples (Avatar IV, 720p): a **30-second** clip = **990 credits**<!-- credits: 
 - audio a node makes in this run at a length known before the run: that length plus 0.15 seconds, since a made file runs a little past its planned length and the hold counts every started second. A Voice Changer of a 9.9-second recording is quoted at the 15-second hold, 495 credits<!-- credits: heygen-avatar-iv:720p:15s -->. After a Dubbing or an Audio Isolation, whose files run further past their input, a quarter second;
 - a node that does not run in this run: the length recorded with the result it hands on.
 
-When nothing can tell the audio's length before the run (a voice made in this run by Text to Speech or Text to Dialogue, an upload whose length was not recorded, a link set on the node itself, audio an app's user supplies), the price is the 2-minute hold, 3,960 credits<!-- credits: heygen-avatar-iv:720p:120s --> on Avatar IV at 720p. That is a minimum, not the price: the run measures the audio and holds its own length's amount, so a longer audio needs that balance when the run reaches this node. A workflow, app or API run plays the last wired audio, or, with none wired, the audio picked in the node's settings; the editor's own Run of the node plays the last wired audio.
+When nothing can tell the audio's length before the run (a voice made in this run by Text to Speech or Text to Dialogue, an upload whose length was not recorded, a link set on the node itself, audio an app's user supplies), the price is the 2-minute hold, 3,960 credits<!-- credits: heygen-avatar-iv:720p:120s --> on Avatar IV at 720p. That is a minimum, not the price: the run measures the audio and holds its own length's amount, so a longer audio needs that balance when the run reaches this node. Every run plays the audio picked in the node's settings when that node is wired in, else the last wired audio, or, with none wired, the picked one.
 
 ## Graceful Degradation
 

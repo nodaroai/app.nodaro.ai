@@ -7,7 +7,7 @@
  * decide what a reference IS.
  */
 import { SCENE3D_LIMITS } from "@nodaro/shared/scene3d"
-import type { Scene3DNodeReference } from "@/types/nodes"
+import type { Scene3DNodeReference, WorkflowEdge } from "@/types/nodes"
 import type { MessageKey } from "@/lib/i18n"
 
 export const SCENE3D_REFERENCE_ROLES = ["appearance", "layout", "motion"] as const
@@ -30,9 +30,9 @@ export type ResolveReferencesParams = {
   nodeId: string
   /** Explicit/imported references; live wires replace matching IDs. */
   references?: readonly Scene3DNodeReference[]
-  edges: ReadonlyArray<{ source: string; target: string; targetHandle?: string | null }>
-  /** The upstream node's primary output (a URL for a media producer). */
-  outputOf: (sourceNodeId: string) => string | undefined
+  edges: readonly WorkflowEdge[]
+  /** What the wire brings this run (a URL for a media producer). */
+  outputOf: (edge: WorkflowEdge) => string | undefined
   /** Per-source-node role chosen in the config panel. Missing → `appearance`. */
   roles?: Record<string, string>
   /** Per-source-node object binding chosen in the config panel. */
@@ -53,7 +53,7 @@ export function resolveScene3DReferences(params: ResolveReferencesParams): Scene
   for (const edge of edges) {
     if (edge.target !== nodeId || edge.targetHandle !== "references") continue
     if (seen.has(edge.source)) continue
-    const url = outputOf(edge.source)
+    const url = outputOf(edge)
     if (!url || !(url.startsWith("http") || url.startsWith("/"))) continue
     seen.add(edge.source)
     const role = roles?.[edge.source]

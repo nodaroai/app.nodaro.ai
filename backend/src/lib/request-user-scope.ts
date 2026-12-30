@@ -99,6 +99,16 @@ export function currentRequestUserId(): string | null {
   return holder.userId
 }
 
+/**
+ * The scope of the request this code runs in, as an opaque key: one object per
+ * request, never the request. For a module that keeps something of its own per
+ * request without opening a store for it (a WeakMap keyed by this object: what
+ * it keeps goes when the scope does). Null outside a request.
+ */
+export function currentRequestScope(): object | null {
+  return requests.getStore() ?? null
+}
+
 function userIdOf(req: FastifyRequest): string | null {
   const userId = req.userId
   return typeof userId === "string" && userId.length > 0 ? userId : null

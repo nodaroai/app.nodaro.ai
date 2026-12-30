@@ -21,6 +21,7 @@ import { bypassTeleports } from "@nodaro/render-rules"
 import { buildImageAssembleInput } from "./build-image-assemble-input"
 import { assembleVideoPrompt } from "@/lib/video-prompt-assembly"
 import { resolveNodeInputs } from "@/components/editor/workflow-editor/node-input-resolver"
+import { isQuotedForFramesWithReferences } from "@/components/editor/workflow-editor/video-run-start"
 import { assembleAudioPrompt, AUDIO_PROMPT_NODE_TYPES, AUDIO_STYLE_FOLD_TYPES } from "@/lib/audio-prompt-assembly"
 import { collectAudioStyleHints } from "@/lib/audio-style-hints"
 import { getSnippetMedia, promptFieldCarriesAffixes } from "@/lib/prompt-fields"
@@ -624,7 +625,11 @@ export function useFinalPromptSegments(args: UseFinalPromptSegmentsArgs): UseFin
       // Need the node (its type + data drive composition) AND a node type to
       // dispatch on. Missing either → fall through to the provider-less path.
       if (consumerNode && consumerNode.type) {
+        // A model that makes a run with frames and reference images apart (Kling
+        // 3 Omni) has a limit, and a place for the negative, of that run's own.
+        const framesWithReferences = isQuotedForFramesWithReferences(videoProvider, consumerNode, nodes, edges)
         const composed = assembleVideoPrompt(consumerNode.type, {
+          framesWithReferences,
           node: consumerNode,
           nodes,
           edges,
@@ -639,7 +644,7 @@ export function useFinalPromptSegments(args: UseFinalPromptSegmentsArgs): UseFin
         })
         // Negative routing: native (Kling/Wan families) → prompt unchanged,
         // negative rides a native param; non-native → folded in as `\nAvoid: …`.
-        const negResult = applyVideoNegativePrompt(composed, resolvedNeg, videoProvider)
+        const negResult = applyVideoNegativePrompt(composed, resolvedNeg, videoProvider, framesWithReferences)
         const promptText = negResult.prompt ?? ""
         const negativeRouting: NegativeRouting = !resolvedNeg
           ? null

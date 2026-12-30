@@ -1,8 +1,8 @@
 /**
  * POST /v1/lip-sync on every model priced by the length of its audio — the
  * per-second-rate model (OmniHuman 2.0) and the models priced by a length
- * bucket (decided 2026-11-13: Kling AI Avatar (Pro), OmniHuman 1.5, HeyGen
- * Lipsync Precision, Sync Lipsync 2 Pro / v3, Volcengine). The route measures
+ * bucket (decided 2026-11-13: Kling AI Avatar (Pro), InfiniTalk, OmniHuman 1.5,
+ * HeyGen Lipsync Precision, Sync Lipsync 2 Pro / v3, Volcengine). The route measures
  * the audio before the credit guard and holds — and the job records — the
  * length it measured, never the `audioDurationSec` a request names (MCP's
  * `lip_sync` and the SDK reach this route). The figure the editor quotes for
@@ -104,7 +104,11 @@ const USER = "00000000-0000-4000-8000-000000000001"
 const LENGTH_PRICED = LIP_SYNC_PROVIDERS.filter((p) => lipSyncAudioPricingOf(p) !== undefined)
 const VIDEO_FACED = new Set(["heygen-lipsync-precision", "lipsync-2-pro", "sync-lipsync-v3", "volcengine-lipsync"])
 /** The models with a price row for every whole second of audio. */
-const WHOLE_SECOND = new Set(["kling-avatar", "kling-avatar-pro"])
+const WHOLE_SECOND = new Set(["kling-avatar", "kling-avatar-pro", "infinitalk", "volcengine-lipsync"])
+/** The row `seconds` of audio are held on: InfiniTalk's at the 720p it renders when a request names no size. */
+const rowOf = (provider: string, seconds: number) => `${provider}${provider === "infinitalk" ? ":720p" : ""}:${seconds}s`
+/** The length a job on `provider` records for audio that plays 42 s: InfiniTalk takes 15 s of it. */
+const recordedOf42 = (provider: string) => (provider === "infinitalk" ? 15 : 42)
 const body = (provider: string, over: Record<string, unknown> = {}) => ({
   provider,
   ...(VIDEO_FACED.has(provider) ? { videoUrl: "https://cdn.test/face.mp4" } : { imageUrl: "https://cdn.test/face.png" }),
@@ -149,7 +153,7 @@ describe("POST /v1/lip-sync — every model priced by its audio's length holds t
 
   it("covers the per-second-rate models and every bucketed one", () => {
     expect(LENGTH_PRICED).toEqual([
-      "kling-avatar", "kling-avatar-pro", "omnihuman-1-5", "longcat-avatar-1-6", "omnihuman-2-0", "latentsync",
+      "kling-avatar", "kling-avatar-pro", "infinitalk", "omnihuman-1-5", "longcat-avatar-1-6", "omnihuman-2-0", "latentsync",
       "heygen-lipsync-precision", "lipsync-2-pro", "sync-lipsync-v3", "volcengine-lipsync",
     ])
   })
@@ -165,9 +169,9 @@ describe("POST /v1/lip-sync — every model priced by its audio's length holds t
     // The job's own reservation reads the same row as the guard: the hold is one figure.
     expect(vi.mocked(reserveCreditsForJob).mock.calls[0]![3]).toBe(want.identifier)
     const row = vi.mocked(insertJob).mock.calls[0]![1] as { input_data: Record<string, unknown> }
-    expect(row.input_data).toMatchObject({ audioDurationSec: 42, lipSyncBilledSeconds: want.held })
+    expect(row.input_data).toMatchObject({ audioDurationSec: recordedOf42(provider), lipSyncBilledSeconds: want.held })
     const queued = vi.mocked(videoQueue.add).mock.calls[0]![1] as Record<string, unknown>
-    expect(queued).toMatchObject({ provider, audioDurationSec: 42, lipSyncBilledSeconds: want.held })
+    expect(queued).toMatchObject({ provider, audioDurationSec: recordedOf42(provider), lipSyncBilledSeconds: want.held })
     // What the editor quotes once it knows the audio plays 42 s is what is held.
     const rate = lipSyncAudioRateOf(provider)
     if (rate) expect(unitQuoteCreditId(rate.rateId, lipSyncEstimateSeconds(rate, 42))).toBe(`${rate.rateId}:${want.held}u`)
@@ -175,14 +179,14 @@ describe("POST /v1/lip-sync — every model priced by its audio's length holds t
   })
 
   it.each(LENGTH_PRICED.filter((p) => lipSyncAudioPricingOf(p)?.kind === "bucket"))(
-    "%s: a request naming 400 s for audio that plays 10 s is held on 10 s (Kling AI Avatar's own second, the others' 15 s bucket), and one naming none on the same",
+    "%s: a request naming 400 s for audio that plays 10 s is held on 10 s (its own second where every second has a row, else the 15 s bucket), and one naming none on the same",
     async (provider) => {
       state.audio = 10
       for (const over of [{ audioDurationSec: 400 }, {}]) {
         state.guardCalls = []
         const res = await app.inject({ method: "POST", url: "/v1/lip-sync", payload: body(provider, over) })
         expect(res.statusCode).toBe(200)
-        expect(state.guardCalls).toEqual([{ identifier: `${provider}:${WHOLE_SECOND.has(provider) ? 10 : 15}s`, base: undefined }])
+        expect(state.guardCalls).toEqual([{ identifier: rowOf(provider, WHOLE_SECOND.has(provider) ? 10 : 15), base: undefined }])
       }
     },
   )
@@ -205,7 +209,25 @@ describe("POST /v1/lip-sync — every model priced by its audio's length holds t
     expect(res.json().error.code).toBe("insufficient_credits")
     expect(state.downloads).toBe(0)
     expect(state.guardCalls).toEqual([])
-    expect(state.floorAsked).toEqual([provider === "longcat-avatar-1-6" ? "longcat-avatar-1-6:720p:per-second:1u" : lipSyncAudioRateOf(provider) ? "omnihuman-2-0:per-second:4u" : `${provider}:${WHOLE_SECOND.has(provider) ? 1 : 15}s`])
+    expect(state.floorAsked).toEqual([provider === "longcat-avatar-1-6" ? "longcat-avatar-1-6:720p:per-second:1u" : lipSyncAudioRateOf(provider) ? "omnihuman-2-0:per-second:4u" : rowOf(provider, WHOLE_SECOND.has(provider) ? 1 : 15)])
+  })
+
+  it("InfiniTalk is held on the row of the size it renders, for each length of its audio", async () => {
+    for (const [resolution, size] of [["480p", "480p"], ["720p", "720p"], ["1080p", "720p"], [undefined, "720p"]] as const) {
+      for (const [plays, held] of [[3, 3], [9.2, 10], [15.04, 15], [42, 15]] as const) {
+        state.audio = plays
+        state.guardCalls = []
+        vi.mocked(insertJob).mockClear()
+        vi.mocked(reserveCreditsForJob).mockClear()
+        const res = await app.inject({ method: "POST", url: "/v1/lip-sync", payload: body("infinitalk", { ...(resolution ? { resolution } : {}), audioDurationSec: 1 }) })
+        const name = `${resolution} ${plays} s`
+        expect(res.statusCode, name).toBe(200)
+        expect(state.guardCalls, name).toEqual([{ identifier: `infinitalk:${size}:${held}s`, base: undefined }])
+        expect(vi.mocked(reserveCreditsForJob).mock.calls[0]![3], name).toBe(`infinitalk:${size}:${held}s`)
+        const row = vi.mocked(insertJob).mock.calls[0]![1] as { input_data: Record<string, unknown> }
+        expect(row.input_data.lipSyncBilledSeconds, name).toBe(held)
+      }
+    }
   })
 
   it.each(LENGTH_PRICED.filter((p) => lipSyncAudioPricingOf(p)?.kind === "bucket"))("%s: a request with no face input is a 400 before any download", async (provider) => {
@@ -242,7 +264,7 @@ describe("POST /v1/lip-sync — every model priced by its audio's length holds t
   })
 
   it("a model whose price reads no length is never measured: its job is what it was", async () => {
-    for (const provider of ["infinitalk", "seedance-2", "minimax-h3"]) {
+    for (const provider of ["seedance-2", "minimax-h3"]) {
       state.guardCalls = []
       vi.mocked(videoQueue.add).mockClear()
       const res = await app.inject({ method: "POST", url: "/v1/lip-sync", payload: body(provider, { audioDurationSec: 12 }) })

@@ -379,12 +379,14 @@ test("inPositionOrder: units by position.after over the (alphabetical) legacy li
   assert.match(contractsSource(units, new Set(["legacy-a", "legacy-b"])), /UNIT_USE_CASE_TYPES = \[\n {2}"z-tighten", \/\/ unit:z-tighten\n {2}"a-chapters", \/\/ unit:a-chapters\n\] as const/)
 })
 
-test("listOutputsSource: one row per list output, in position order, with its run rule, its listLimit, and the media take pip", () => {
-  const u = (type, after, outputs, defaultData = {}) => ({ type, manifest: { type, label: type, position: { after }, execution: { kind: "worker" }, defaultData, handles: { inputs: [], outputs } } })
+test("listOutputsSource: one row per list output, in position order, with its run rule, its listLimit, the media take pip and the JSON outputs lined up with it; then every other JSON output", () => {
+  const u = (type, after, outputs, defaultData = {}, kind = "worker") => ({ type, manifest: { type, label: type, position: { after }, execution: { kind }, defaultData, handles: { inputs: [], outputs } } })
   const units = [
     u("b-split", "a-plain", [
       { id: "base", kind: "image", from: "generatedImageUrl" },
       { id: "layers", kind: "image", from: "generatedLayerUrls", list: true, listRule: "layer-split-layers", listLimit: 99, listReads: ["provider", "maxLayers"] },
+      { id: "layerData", kind: "look", from: "generatedLayerData", alignedWith: "layers" },
+      { id: "json", kind: "look", from: "generatedJson" },
     ], { maxLayers: 9 }),
     u("a-plain", "legacy-a", [{ id: "out", kind: "image", from: "generatedImageUrl" }]),
     u("c-frames", "b-split", [{ id: "frames", kind: "image", from: "generatedFrameUrls", list: true }]),
@@ -392,13 +394,18 @@ test("listOutputsSource: one row per list output, in position order, with its ru
       { id: "first", kind: "image", from: "generatedImageUrl" },
       { id: "cuts", kind: "image", from: "generatedCutUrls", list: true, listRule: "object-segment-cutouts", listLimit: 6, listReads: ["names"] },
     ], { names: [] }),
+    u("e-map", "d-cut", [{ id: "json", kind: "look", from: "generatedJson" }, { id: "edl", kind: "look", from: "generatedEdl" }]),
+    // A use-case node hands on the result of its last step, read by its own reader.
+    u("f-case", "e-map", [{ id: "media", kind: "video" }, { id: "json", kind: "look" }], {}, "use-case"),
   ]
   const src = listOutputsSource(units, new Set(["legacy-a"]))
   // The rule keys are typed by the registry they name (UNIT_LIST_RULES).
   assert.match(src, /\nimport type \{ UnitListRule \} from "\.\/unit-list-rules"\n/)
-  assert.match(src, /UNIT_LIST_OUTPUTS: ReadonlyArray<\{ readonly type: string; readonly pip: string; readonly from: string; readonly rule\?: UnitListRule; readonly limit\?: number; readonly reads\?: readonly string\[\]; readonly take\?: string \}> = \[\n/)
+  assert.match(src, /UNIT_LIST_OUTPUTS: ReadonlyArray<\{ readonly type: string; readonly pip: string; readonly from: string; readonly rule\?: UnitListRule; readonly limit\?: number; readonly reads\?: readonly string\[\]; readonly take\?: string; readonly aligned\?: readonly string\[\] \}> = \[\n/)
   // The media take is the first output; a unit whose first output is the list has none.
-  assert.match(src, /= \[\n {2}\{ type: "b-split", pip: "layers", from: "generatedLayerUrls", rule: "layer-split-layers", limit: 99, reads: \["provider", "maxLayers"\], take: "base" \}, \/\/ unit:b-split\n {2}\{ type: "c-frames", pip: "frames", from: "generatedFrameUrls" \}, \/\/ unit:c-frames\n {2}\{ type: "d-cut", pip: "cuts", from: "generatedCutUrls", rule: "object-segment-cutouts", limit: 6, reads: \["names"\], take: "first" \}, \/\/ unit:d-cut\n\]\n$/)
+  assert.match(src, /= \[\n {2}\{ type: "b-split", pip: "layers", from: "generatedLayerUrls", rule: "layer-split-layers", limit: 99, reads: \["provider", "maxLayers"\], take: "base", aligned: \["layerData"\] \}, \/\/ unit:b-split\n {2}\{ type: "c-frames", pip: "frames", from: "generatedFrameUrls" \}, \/\/ unit:c-frames\n {2}\{ type: "d-cut", pip: "cuts", from: "generatedCutUrls", rule: "object-segment-cutouts", limit: 6, reads: \["names"\], take: "first" \}, \/\/ unit:d-cut\n\]\n/)
+  // A JSON output that lines up with a list is in its row; `alone` says that the unit has no other kind of output.
+  assert.match(src, /UNIT_FIRST_RUN_JSON: ReadonlyArray<\{ readonly type: string; readonly pip: string; readonly alone\?: true \}> = \[\n {2}\{ type: "b-split", pip: "json" \}, \/\/ unit:b-split\n {2}\{ type: "e-map", pip: "json", alone: true \}, \/\/ unit:e-map\n {2}\{ type: "e-map", pip: "edl", alone: true \}, \/\/ unit:e-map\n\]\n$/)
   assert.doesNotMatch(src, /a-plain/)
 })
 

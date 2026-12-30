@@ -1,4 +1,6 @@
 import { BadBodyError } from "../providers/types.js"
+import { readLinkPreview, readPreviewPicture, webAddress } from "../link-preview.js"
+import { LINKEDIN_MAX_PHOTOS } from "../post-rules.js"
 import type { PlatformPublisher, PublishRequest, PublishResult } from "./index.js"
 import { publishSteps, UPLOAD_TIMEOUT_MS, type PublishMedia, type PublishSteps, type UploadState } from "./publish-steps.js"
 
@@ -106,27 +108,89 @@ async function uploadVideo(steps: PublishSteps, accessToken: string, owner: stri
   return value.video
 }
 
-/** Upload the post's picture or video and wait until it can be posted. Returns its URN. */
-async function uploadMedia(steps: PublishSteps, accessToken: string, owner: string, request: PublishRequest): Promise<string> {
-  const isVideo = request.action === "post-video"
-  const media = await steps.download(request.mediaUrl, isVideo ? VIDEO_MAX_BYTES : IMAGE_MAX_BYTES)
-  const urn = isVideo
-    ? await uploadVideo(steps, accessToken, owner, media)
-    : await uploadImage(steps, accessToken, owner, media)
-
-  const asset = `${REST}/${isVideo ? "videos" : "images"}/${encodeURIComponent(urn)}`
+/** Wait until an uploaded picture or video can be posted. */
+async function untilReady(steps: PublishSteps, accessToken: string, kind: "images" | "videos", urn: string): Promise<void> {
+  const asset = `${REST}/${kind}/${encodeURIComponent(urn)}`
   await steps.waitUntilReady({ state: "processing", waitMs: POLL_INTERVAL_MS }, async () =>
     assetState(await steps.jsonBefore(asset, { headers: headersFor(accessToken) })),
   )
+}
+
+/** Upload the post's picture or video and wait until it can be posted. Returns its URN. */
+async function uploadMedia(steps: PublishSteps, accessToken: string, owner: string, request: PublishRequest): Promise<string> {
+  const isVideo = request.action === "post-video"
+  const media = await steps.download(request.mediaUrl ?? request.mediaItems?.[0]?.url, isVideo ? VIDEO_MAX_BYTES : IMAGE_MAX_BYTES)
+  const urn = isVideo
+    ? await uploadVideo(steps, accessToken, owner, media)
+    : await uploadImage(steps, accessToken, owner, media)
+  await untilReady(steps, accessToken, isVideo ? "videos" : "images", urn)
   return urn
+}
+
+/** Upload several pictures, one at a time, then wait for them all. Returns their URNs in order. */
+async function uploadPictures(steps: PublishSteps, accessToken: string, owner: string, urls: readonly string[]): Promise<string[]> {
+  const urns: string[] = []
+  for (const url of urls) {
+    urns.push(await uploadImage(steps, accessToken, owner, await steps.download(url, IMAGE_MAX_BYTES)))
+  }
+  for (const urn of urns) await untilReady(steps, accessToken, "images", urn)
+  return urns
+}
+
+/** The picture of a link's card, uploaded. Undefined when there is none to show: the card goes out without it. */
+async function uploadThumbnail(steps: PublishSteps, accessToken: string, owner: string, url: string | undefined): Promise<string | undefined> {
+  if (!url) return undefined
+  try {
+    const media = await readPreviewPicture(url, steps.timeFor(UPLOAD_TIMEOUT_MS))
+    if (!media) return undefined
+    const urn = await uploadImage(steps, accessToken, owner, media)
+    await untilReady(steps, accessToken, "images", urn)
+    return urn
+  } catch {
+    return undefined
+  }
+}
+
+/** The card of a link. LinkedIn does not read the page of a post made through its API. */
+async function articleOf(steps: PublishSteps, accessToken: string, owner: string, linkUrl: string): Promise<Record<string, unknown>> {
+  const page = webAddress(linkUrl)
+  if (!page) throw new BadBodyError("The link of this LinkedIn post is not a web address.")
+  const preview = await readLinkPreview(page, steps.timeFor(UPLOAD_TIMEOUT_MS))
+  const thumbnail = await uploadThumbnail(steps, accessToken, owner, preview.pictureUrl)
+  return {
+    source: page.href,
+    title: preview.title,
+    ...(preview.description ? { description: preview.description } : {}),
+    ...(thumbnail ? { thumbnail } : {}),
+  }
+}
+
+/** What is shown with the text: pictures, a video, or a link's card on a post without media. */
+async function contentOf(steps: PublishSteps, accessToken: string, author: string, request: PublishRequest): Promise<Record<string, unknown> | undefined> {
+  if (request.action === "post-text") {
+    return request.linkUrl ? { article: await articleOf(steps, accessToken, author, request.linkUrl) } : undefined
+  }
+  const items = request.mediaItems ?? []
+  if (items.length <= 1) return { media: { id: await uploadMedia(steps, accessToken, author, request) } }
+  if (request.action !== "post-image" || items.length > LINKEDIN_MAX_PHOTOS || items.some((item) => item.type !== "photo")) {
+    throw new BadBodyError(`A post on LinkedIn can have up to ${LINKEDIN_MAX_PHOTOS} pictures, or one video.`)
+  }
+  const urns = await uploadPictures(steps, accessToken, author, items.map((item) => item.url))
+  return { multiImage: { images: urns.map((id) => ({ id })) } }
+}
+
+/** The person whose account this is. */
+function authorOf(metadata: Record<string, unknown>): string {
+  const author = metadata.person_urn
+  if (typeof author !== "string" || !author) {
+    throw new BadBodyError("This LinkedIn connection is incomplete. Reconnect the account in Integrations.")
+  }
+  return author
 }
 
 export const linkedinPublisher: PlatformPublisher = {
   async publish(accessToken: string, request: PublishRequest, metadata: Record<string, unknown>): Promise<PublishResult> {
-    const author = metadata.person_urn
-    if (typeof author !== "string" || !author) {
-      throw new BadBodyError("This LinkedIn connection is incomplete. Reconnect the account in Integrations.")
-    }
+    const author = authorOf(metadata)
     const { action } = request
     if (action !== "post-text" && action !== "post-image" && action !== "post-video") {
       throw new BadBodyError(`LinkedIn does not support the action ${action}.`)
@@ -135,7 +199,7 @@ export const linkedinPublisher: PlatformPublisher = {
     if (action === "post-text" && !text) throw new BadBodyError("A LinkedIn text post needs text.")
 
     const steps = publishSteps(NETWORK, metadata)
-    const mediaUrn = action === "post-text" ? undefined : await uploadMedia(steps, accessToken, author, request)
+    const content = await contentOf(steps, accessToken, author, request)
     const res = await steps.callToPost(`${REST}/posts`, {
       method: "POST",
       headers: headersFor(accessToken),
@@ -144,7 +208,7 @@ export const linkedinPublisher: PlatformPublisher = {
         commentary: linkedinText(text),
         visibility: "PUBLIC",
         distribution: { feedDistribution: "MAIN_FEED", targetEntities: [], thirdPartyDistributionChannels: [] },
-        ...(mediaUrn ? { content: { media: { id: mediaUrn } } } : {}),
+        ...(content ? { content } : {}),
         lifecycleState: "PUBLISHED",
         isReshareDisabledByAuthor: false,
       }),
@@ -154,5 +218,20 @@ export const linkedinPublisher: PlatformPublisher = {
       success: true,
       ...(postUrn ? { platformPostId: postUrn, platformPostUrl: `https://www.linkedin.com/feed/update/${postUrn}/` } : {}),
     }
+  },
+
+  /** `postId` is the urn the post was created with (a share or a ugcPost), which is what `object` takes. */
+  async comment(accessToken, { postId, text }, metadata) {
+    const res = await publishSteps(NETWORK, metadata).callToPost(
+      `${REST}/socialActions/${encodeURIComponent(postId)}/comments`,
+      {
+        method: "POST",
+        headers: headersFor(accessToken),
+        body: JSON.stringify({ actor: authorOf(metadata), object: postId, message: { text } }),
+      },
+      { what: "comment", forbidden: "LinkedIn did not let this app add the comment. The post itself is up: add the comment there yourself." },
+    )
+    const commentId = res.headers.get("x-restli-id")
+    return { success: true, ...(commentId ? { platformPostId: commentId } : {}) }
   },
 }

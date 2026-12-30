@@ -28,6 +28,28 @@ import { s3, withObjectAcl } from "./storage.js"
 import { storageTransferOptions } from "./storage-timeouts.js"
 import { checkStorageQuota, reserveStorageIfWithinLimit, type FileCategory } from "../utils/file-validation.js"
 import { processAudio, processImage, processVideo, type FileMetadata } from "../utils/thumbnail.js"
+import { imageDimensionsOf } from "./image-dimensions.js"
+
+/**
+ * The pixel size of one stored picture, with the address it describes
+ * (decided 2026-12-29; `StoredImageSize` in @nodaro/shared): measured from the
+ * bytes this lane stored at `url`, by the reader the price of a run that
+ * follows its source's size is decided by (`lib/image-dimensions.ts`: the
+ * size a browser shows, EXIF orientation applied). The upload's answer and
+ * the Media record both carry it, so an estimate can name the size a run will
+ * measure for this exact address, and for no other.
+ */
+export interface StoredImageRecord {
+  readonly url: string
+  readonly width: number
+  readonly height: number
+}
+
+/** The record of the picture whose bytes were just stored at `url`, or null when nothing reads their size. Never throws. */
+export async function storedImageRecord(url: string, bytes: Buffer): Promise<StoredImageRecord | null> {
+  const size = await imageDimensionsOf(bytes).catch(() => undefined)
+  return size ? { url, width: size.width, height: size.height } : null
+}
 
 /** The refusal every upload lane answers with when the file does not fit (HTTP 413). */
 export type StorageLimitBody = {
@@ -187,10 +209,17 @@ export interface RecordedUploadedMedia {
   /** The thumbnail's object key, when one was stored. */
   thumbnailKey: string | null
   metadata: FileMetadata | null
+  /** An image whose bytes this lane held: the stored file's own size. Null for any other file, and for a lane that never held the bytes. */
+  storedImage: StoredImageRecord | null
 }
 
 /** Postgres' unique violation: the fixed id is already recorded. */
 const UNIQUE_VIOLATION = "23505"
+
+function withoutStoredImage(metadata: Record<string, unknown>): Record<string, unknown> {
+  const { storedImage: _theirs, ...rest } = metadata
+  return rest
+}
 
 /**
  * The `assets` row an upload lane writes (exported for the tests that hold
@@ -199,7 +228,7 @@ const UNIQUE_VIOLATION = "23505"
  */
 export function uploadedMediaRow(
   input: RecordMediaBase,
-  file: { sizeBytes: number; metadata: FileMetadata | null; thumbnailUrl: string | null },
+  file: { sizeBytes: number; metadata: FileMetadata | null; thumbnailUrl: string | null; storedImage?: StoredImageRecord | null },
 ): Record<string, unknown> {
   return {
     ...(input.assetId ? { id: input.assetId } : {}),
@@ -212,21 +241,29 @@ export function uploadedMediaRow(
     r2_url: input.publicUrl,
     upload_source: "manual_upload",
     ...input.sourceColumns,
+    // `storedImage` is this record's alone: whatever arrived under that key is
+    // dropped, and the stored file's own size is kept only when it names this
+    // record's file.
     metadata: {
-      ...(file.metadata ?? {}),
-      thumbnail_url: file.thumbnailUrl,
-      original_filename: sanitizeUploadFilename(input.originalFilename) || null,
-      ...(input.recordMetadata ?? {}),
+      ...withoutStoredImage({
+        ...(file.metadata ?? {}),
+        thumbnail_url: file.thumbnailUrl,
+        original_filename: sanitizeUploadFilename(input.originalFilename) || null,
+        ...(input.recordMetadata ?? {}),
+      }),
+      ...(file.storedImage && file.storedImage.url === input.publicUrl ? { storedImage: file.storedImage } : {}),
     },
   }
 }
 
 /** Thumbnail and metadata from the bytes (best-effort: a failure logs and records none). */
-async function readUploadedBytes(input: RecordUploadedMediaInput): Promise<Pick<RecordedUploadedMedia, "thumbnailUrl" | "thumbnailKey" | "metadata">> {
+async function readUploadedBytes(input: RecordUploadedMediaInput): Promise<Pick<RecordedUploadedMedia, "thumbnailUrl" | "thumbnailKey" | "metadata" | "storedImage">> {
   const { category, buffer } = input
   let thumbnailUrl: string | null = null
   let thumbnailKey: string | null = null
   let metadata: FileMetadata | null = null
+  // The size of the stored file itself: `buffer` is what the lane wrote at `publicUrl`.
+  const storedImage = category === "image" ? await storedImageRecord(input.publicUrl, buffer) : null
   try {
     if (category === "image") {
       const result = await processImage(buffer)
@@ -249,7 +286,7 @@ async function readUploadedBytes(input: RecordUploadedMediaInput): Promise<Pick<
     // Log but don't fail the upload - metadata/thumbnail are nice-to-have
     console.error(`[upload] Metadata extraction failed for ${category}:`, err)
   }
-  return { thumbnailUrl, thumbnailKey, metadata }
+  return { thumbnailUrl, thumbnailKey, metadata, storedImage }
 }
 
 /**
@@ -260,14 +297,14 @@ async function readUploadedBytes(input: RecordUploadedMediaInput): Promise<Pick<
  */
 export async function recordUploadedMedia(input: RecordUploadedMediaInput | RecordStoredMediaInput): Promise<RecordedUploadedMedia> {
   const read = "stored" in input
-    ? { thumbnailUrl: input.stored.thumbnailUrl, thumbnailKey: input.stored.thumbnailKey, metadata: input.stored.metadata }
+    ? { thumbnailUrl: input.stored.thumbnailUrl, thumbnailKey: input.stored.thumbnailKey, metadata: input.stored.metadata, storedImage: null }
     : await readUploadedBytes(input)
-  const { thumbnailUrl, thumbnailKey, metadata } = read
+  const { thumbnailUrl, thumbnailKey, metadata, storedImage } = read
   const sizeBytes = "stored" in input ? input.stored.sizeBytes : input.buffer.length
 
   const { data: asset, error: insertError } = await supabase
     .from("assets")
-    .insert(uploadedMediaRow(input, { sizeBytes, metadata, thumbnailUrl }))
+    .insert(uploadedMediaRow(input, { sizeBytes, metadata, thumbnailUrl, storedImage }))
     .select("id")
     .single()
 
@@ -276,12 +313,12 @@ export async function recordUploadedMedia(input: RecordUploadedMediaInput | Reco
       // A retried completion raced the first one past the lookup: the record
       // is the first one's, when it is this person's.
       const existing = await findUploadedMedia(input.userId, input.assetId).catch(() => null)
-      if (existing) return { assetId: existing.id, duplicate: true, thumbnailUrl, thumbnailKey, metadata }
+      if (existing) return { assetId: existing.id, duplicate: true, thumbnailUrl, thumbnailKey, metadata, storedImage }
     }
     console.error("[upload] Failed to create asset record:", insertError)
-    return { assetId: null, duplicate: false, thumbnailUrl, thumbnailKey, metadata }
+    return { assetId: null, duplicate: false, thumbnailUrl, thumbnailKey, metadata, storedImage }
   }
-  return { assetId: (asset as { id: string }).id, duplicate: false, thumbnailUrl, thumbnailKey, metadata }
+  return { assetId: (asset as { id: string }).id, duplicate: false, thumbnailUrl, thumbnailKey, metadata, storedImage }
 }
 
 /** The person's Media file recorded for the object at `r2Key`, if any (the large-upload lane's take-over of a record a build before fixed ids wrote). */

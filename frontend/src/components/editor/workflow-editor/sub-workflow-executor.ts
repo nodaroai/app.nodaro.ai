@@ -1,6 +1,7 @@
 import { toast } from "sonner"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { runGraph } from "./run-graph"
+import { wireReader } from "@/lib/wire-in-run"
 import type { WorkflowNode, WorkflowEdge } from "@/types/nodes"
 import { isNodeOf, nodeOf } from "@/lib/workflow-node"
 import { buildExecutionLevels, extractNodeOutput } from "./execution-graph"
@@ -41,6 +42,8 @@ export async function executeSubWorkflow(
   ctx: ExecutionContext,
   executingRouteKeys: Set<string> = new Set(),
   depth: number = 0,
+  /** The row of the list that makes this run. It is this node's own: the nodes inside have none of it. */
+  row?: number,
 ): Promise<void> {
   const { updateNodeData } = useWorkflowStore.getState()
   const { nodes: parentNodes, edges: parentEdges } = runGraph()
@@ -135,14 +138,13 @@ export async function executeSubWorkflow(
       // Inject port values into the input node at creation time (no mutation)
       if (n.id === inputNode.id) {
         const injected: Record<string, string> = {}
+        const onWire = wireReader(parentNodes, parentEdges, row)
         for (const port of data.routeSnapshot!.inputPorts) {
           const parentEdge = parentEdges.find(
             (e) => e.target === node.id && e.targetHandle === `in_${port.id}`,
           )
           if (!parentEdge) continue
-          const sourceNode = parentNodes.find((nd) => nd.id === parentEdge.source)
-          if (!sourceNode) continue
-          const output = extractNodeOutput(sourceNode, parentEdge.sourceHandle ?? undefined)
+          const output = onWire(parentEdge)
           if (output) injected[port.id] = output
         }
         nodeData = {

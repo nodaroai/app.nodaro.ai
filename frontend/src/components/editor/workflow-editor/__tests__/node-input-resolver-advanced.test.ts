@@ -16,6 +16,11 @@ vi.mock("@/lib/prompt-builder", () => ({
 vi.mock("../execution-graph", () => ({
   extractNodeOutput: vi.fn(),
 }))
+// The reader of a wire asks for what a node shows here, which the module above registers.
+vi.mock("@/lib/node-output-reader", async (original) => ({
+  ...(await original<typeof import("@/lib/node-output-reader")>()),
+  readNodeOutput: (node: WorkflowNode, pip?: string) => extractNodeOutput(node, pip),
+}))
 
 import {
   resolveNodeInputs,
@@ -23,7 +28,7 @@ import {
   getListInputForNode,
 } from "../node-input-resolver"
 import { extractNodeOutput } from "../execution-graph"
-import type { CharacterDefinition, WorkflowEdge } from "@/types/nodes"
+import type { CharacterDefinition, WorkflowEdge, WorkflowNode } from "@/types/nodes"
 import { workflowNode as makeNode } from "@/test-utils/typed-mocks"
 import { retiredNodeType } from "@/test-utils/typed-mocks-workflow-editor"
 
@@ -1049,17 +1054,18 @@ describe("resolveNodeInputs — list edge output mode routing", () => {
     expect(inputs.prompt).toBe("cherry")
   })
 
-  it("falls back to first item when item index is out of range", () => {
+  // The older spelling of Item N, and so its rule: a number past the end is the last item.
+  it("an item past the end of the list is its last one, however the wire spells it", () => {
     mockExtractNodeOutput.mockImplementation((node) => {
       if (node.type === "list") return "apple"
       return undefined
     })
     const listNode = makeNode("l1", "list", { items: "apple\nbanana\ncherry" })
     const target = makeNode("gen1", "generate-image")
-    const edges = [makeEdgeWithData("l1", "gen1", { outputMode: "item:10" })]
-
-    const inputs = resolveNodeInputs(target, [listNode, target], edges)
-    expect(inputs.prompt).toBe("apple")
+    for (const pick of [{ outputMode: "item:10" }, { outputMode: "item", itemIndex: "11" }]) {
+      const inputs = resolveNodeInputs(target, [listNode, target], [makeEdgeWithData("l1", "gen1", pick)])
+      expect(inputs.prompt).toBe("cherry")
+    }
   })
 
   it("routes list's image-url column to referenceImageUrls on generate-image (regression: was landing in prompt)", () => {

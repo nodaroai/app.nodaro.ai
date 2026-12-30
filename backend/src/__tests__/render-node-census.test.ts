@@ -51,6 +51,9 @@ type Entry = readonly [file: string, key: string, why: string]
 const ALLOWLIST: readonly Entry[] = [
   // ── Registration tables ───────────────────────────────────────────────────
   ["backend/src/lib/video-source-context.ts", `"apply-edl"`, "registration: Apply EDL's job reads its sources' kept originals (VIDEO_SOURCE_JOB_NAMES, one row per editing node)"],
+  // ── Cases of the engines' tests ──────────────────────────────────────────
+  ["packages/render-rules/fixtures/list-run-cases.ts", 'about("the transcript of a render that ran once per row, on Each into Add Captions, beside a clip", [node("cut", "apply-edl"', "test data: the render that a case wires"],
+  ["packages/render-rules/fixtures/list-run-generated.ts", `"apply-edl"`, "test data: what each node type needs to be ready to run"],
   // ── Price rows (the sites read the registry's creditId, C4) ───────────────
   ["backend/src/ee/billing/credits.ts", `"apply-edl"`, "pricing row (STATIC_CREDIT_COSTS)"],
   ["backend/src/ee/billing/credits.ts", `"apply-edl:proxy"`, "pricing row (STATIC_CREDIT_COSTS)"],

@@ -6,11 +6,11 @@ import type { LlmModelDef } from "@nodaro/shared/llm-models"
 import { config } from "../config.js"
 import type { LlmServingLane } from "../pricing/llm-cost.js"
 import { callGeminiDirect as callGeminiDirectUnguarded, streamGeminiDirect as streamGeminiDirectUnguarded } from "../gemini/client.js"
-import { guardLaneAccount } from "../llm-errors.js"
 import { assertModelStillServed, deriveParams, resolveModel } from "./params.js"
 import { anthropicKeySet } from "./anthropic-availability.js"
 import { callKie, streamKie } from "./kie-lane.js"
 import { callAnthropicDirect, streamAnthropicDirect } from "./anthropic-lane.js"
+import { laneCall } from "./lane-call.js"
 import { kieFallback, streamWithDirectFallback, streamWithFallback, withDirectFallback, withFallback } from "./lane-fallback.js"
 import {
   advancedModeRefusalOf,
@@ -275,11 +275,12 @@ function geminiDirectAvailable(model: LlmModelDef): boolean {
 // ---------------------------------------------------------------------------
 
 /*
- * Every lane adapter is reached ONLY through these wrappers, so a refusal of
- * the platform's own account (balance/quota gone, key refused —
- * `llm-platform-exhaustion.ts`) is an `LlmPlatformExhaustedError` on every
- * path: the person reads the capacity sentence, never the vendor's reply, and
- * the routing below can tell it from any other failure.
+ * Every lane adapter is reached ONLY through these wrappers, each a `laneCall`
+ * (./lane-call.ts), so a refusal of the platform's own account (balance/quota
+ * gone, key refused — `llm-platform-exhaustion.ts`) is an
+ * `LlmPlatformExhaustedError` on every path: the person reads the capacity
+ * sentence, never the vendor's reply, and the routing below can tell it from
+ * any other failure. It is also where the call is watched for its job.
  */
 
 // The KIE and direct-Anthropic wrappers live beside their adapters (./kie-lane.ts,
@@ -288,7 +289,7 @@ function geminiDirectAvailable(model: LlmModelDef): boolean {
 type GeminiParams = Parameters<typeof callGeminiDirectUnguarded>[2]
 
 function callGeminiDirect(model: LlmModelDef, req: LlmRequest, params: GeminiParams): Promise<LlmResponse> {
-  return guardLaneAccount({ lane: "direct", provider: "google", modelId: model.id }, () => callGeminiDirectUnguarded(model, req, params))
+  return laneCall({ lane: "direct", provider: "google", modelId: model.id }, () => callGeminiDirectUnguarded(model, req, params))
 }
 
 /**
@@ -303,7 +304,7 @@ export function callGeminiDirectLane(model: LlmModelDef, req: LlmRequest): Promi
 function streamGeminiDirect(
   model: LlmModelDef, req: LlmRequest, params: GeminiParams, onToken: (chunk: string) => void, signal?: AbortSignal,
 ): Promise<LlmResponse> {
-  return guardLaneAccount(
+  return laneCall(
     { lane: "direct", provider: "google", modelId: model.id },
     () => streamGeminiDirectUnguarded(model, req, params, onToken, signal),
   )

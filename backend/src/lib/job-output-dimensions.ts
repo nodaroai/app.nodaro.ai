@@ -20,6 +20,18 @@
  * Only ABSENT fields are written: a lane that records its own size
  * (image-overlay) keeps it, and no existing field changes type.
  *
+ * THE STORED FILES' OWN RECORD (decided 2026-12-29). The same output also
+ * gains `storedImages`: one `{ url, width, height }` for `imageUrl` and for
+ * each entry of `imageUrls` whose stored file was measured here, and no entry
+ * for one that was not. Unlike the fields above it is written by this stamp
+ * ALONE: whatever a lane put under that key is dropped on every path through
+ * it (an output with no image, nothing measured, a failed read), so a reader may take an entry for the size of the
+ * stored file at that exact address, from the reader the price of a run that
+ * follows its source's size is decided by (`lib/image-dimensions.ts`). The
+ * editor keeps each entry on the result row of that address
+ * (`StoredImageSize` in @nodaro/shared), which is what lets an estimate name
+ * the size a later run will measure.
+ *
  * WHERE THE SIZE COMES FROM — the stored file, never the provider's copy: the
  * free-tier watermark and the oversized-image WebP re-encode rewrite the file
  * (dropping any EXIF orientation with it), and the size must describe what a
@@ -88,15 +100,24 @@ function isUrl(value: unknown): value is string {
   return typeof value === "string" && value.length > 0
 }
 
-/** The urls a stamp of `out` must measure, or null when it adds nothing. */
-function whatToMeasure(out: Record<string, unknown>): { primary?: string; list?: readonly string[] } | null {
+/** One entry of `storedImages`: a stored file this stamp measured. */
+export interface StoredOutputImage {
+  readonly url: string
+  readonly width: number
+  readonly height: number
+}
+
+/**
+ * What a stamp of `out` measures, or null for an output that publishes no
+ * image: `published` is every address it publishes (the record of each is
+ * written), `primary` and `list` the ones whose older fields are still absent.
+ */
+function whatToMeasure(out: Record<string, unknown>): { primary?: string; list?: readonly string[]; published: readonly string[] } | null {
   if (!isUrl(out.imageUrl)) return null
   const primary = out.width === undefined && out.height === undefined ? out.imageUrl : undefined
-  const list =
-    out.images === undefined && Array.isArray(out.imageUrls) && out.imageUrls.length > 0 && out.imageUrls.every(isUrl)
-      ? (out.imageUrls as readonly string[])
-      : undefined
-  return primary || list ? { primary, list } : null
+  const all = Array.isArray(out.imageUrls) && out.imageUrls.length > 0 && out.imageUrls.every(isUrl) ? (out.imageUrls as readonly string[]) : undefined
+  const list = out.images === undefined ? all : undefined
+  return { primary, list, published: [...new Set([out.imageUrl, ...(all ?? [])])] }
 }
 
 /** The key of one of OUR stored objects that could be an image, or null (foreign, video, audio). */
@@ -199,27 +220,43 @@ async function measure(urls: readonly string[], deadlineMs: number): Promise<Rea
  */
 export async function withImageDimensions<T>(output: T, opts: ImageDimensionsOptions = {}): Promise<T> {
   if (!isRecord(output)) return output
+  // `storedImages` is this stamp's alone: whatever arrived under that key is
+  // dropped first, so no exit below (no image, nothing measured, a failure)
+  // can hand a lane's own value on.
+  const lane = withoutStoredImages(output)
   try {
-    const want = whatToMeasure(output)
-    if (!want) return output
-    const urls = [...new Set([...(want.primary ? [want.primary] : []), ...(want.list ?? [])])]
-    const sizes = await measure(urls, opts.deadlineMs ?? OUTPUT_DIMENSIONS_DEADLINE_MS)
+    const want = whatToMeasure(lane)
+    if (!want) return lane as T
+    const sizes = await measure(want.published, opts.deadlineMs ?? OUTPUT_DIMENSIONS_DEADLINE_MS)
     const primary = want.primary ? sizes.get(want.primary) : undefined
     const images: readonly OutputImage[] | undefined = want.list?.map((url) => {
       const size = sizes.get(url)
       return size ? { url, width: size.width, height: size.height } : { url }
     })
     const anyImageSized = images?.some((image) => image.width !== undefined) ?? false
-    if (!primary && !anyImageSized) return output
+    // Only what was measured here.
+    const storedImages: readonly StoredOutputImage[] = want.published.flatMap((url) => {
+      const size = sizes.get(url)
+      return size ? [{ url, width: size.width, height: size.height }] : []
+    })
+    if (!primary && !anyImageSized && storedImages.length === 0) return lane as T
     return {
-      ...output,
+      ...lane,
       ...(primary ? { width: primary.width, height: primary.height } : {}),
       ...(anyImageSized ? { images } : {}),
-    }
+      ...(storedImages.length > 0 ? { storedImages } : {}),
+    } as T
   } catch (err) {
     console.warn(`[job-output-dimensions] image size not stamped: ${err instanceof Error ? err.message : String(err)}`)
-    return output
+    return lane as T
   }
+}
+
+/** `out` itself when it carries no `storedImages`, else a copy without it. */
+function withoutStoredImages(out: Record<string, unknown>): Record<string, unknown> {
+  if (!("storedImages" in out)) return out
+  const { storedImages: _theirs, ...rest } = out
+  return rest
 }
 
 /**

@@ -306,6 +306,19 @@ describe("POST /v1/quote equals what the run reserves on the same body", () => {
     }
   })
 
+  it("a Kling 3 Omni clip: the price of a frame with reference images, or of the frame or the images alone", async () => {
+    const [clip, clipWithBoth] = ["kling-3-omni:5s:720p:audio", "kling-3-omni:frame-refs:5s:720p:audio"] as const
+    storedRows.set(clip, 26).set(clipWithBoth, 56)
+    const frame = { imageUrl: "https://cdn.example.com/image.png" }
+    const references = { referenceImageUrls: ["https://cdn.example.com/ref.png"] }
+    for (const [pictures, id, base] of [[frame, clip, 26], [references, clip, 26], [{ ...frame, ...references }, clipWithBoth, 56]] as const) {
+      vi.clearAllMocks()
+      const { quote, identifier, reserved } = await quoteThenRun("generate-video", { prompt: "a street at dusk", provider: "kling-3-omni", duration: 5, ...pictures })
+      expect([quote.identifier, identifier]).toEqual([id, id])
+      expect([quote.reserve, reserved]).toEqual([mk(base), mk(base)])
+    }
+  })
+
   it("a plain text-to-video run", async () => {
     const { quote, identifier, reserved } = await quoteThenRun("text-to-video", { prompt: "a quiet street at dawn" })
     expect(quote.identifier).toBe(identifier)
@@ -555,15 +568,27 @@ describe("POST /v1/quote equals what the run reserves on the same body", () => {
   })
 
   it.each([
-    [4, "wan-videoedit", 19],
-    [5, "wan-videoedit:1080p:per-4s", Math.ceil((19 * 5) / 4)],
-  ])("video-to-video on Wan 2.7 VideoEdit, a %i s clip: the larger of the flat row and the rate (%s)", async (sec, id, base) => {
-    clipRead.sec = sec
-    const { quote, identifier, reserved } = await quoteThenRun("video-to-video", { videoUrl: CLIP, prompt: "make it noir", provider: "wan-videoedit" })
-    expect(identifier).toBe(id)
-    expect(quote.identifier).toBe(id)
-    expect(quote.reserve).toBe(reserved)
-    expect(reserved).toBe(mk(base))
+    [2, undefined, "wan-videoedit:2s:1080p"],
+    [4.2, undefined, "wan-videoedit:5s:1080p"],
+    [5.04, "1080p", "wan-videoedit:5s:1080p"],
+    [10, "1080p", "wan-videoedit:10s:1080p"],
+    [2, "720p", "wan-videoedit:2s:720p"],
+    [8, "720p", "wan-videoedit:8s:720p"],
+    [10.04, "720p", "wan-videoedit:10s:720p"],
+  ])("video-to-video on Wan 2.7 VideoEdit, a %f s clip at %s: the row of the seconds it delivers (%s)", async (sec, resolution, id) => {
+    // Each row reads a price of its own, so a quote of another second would show.
+    const base = 100 + Number(id.split(":")[1]!.slice(0, -1))
+    storedRows.set(id, base)
+    try {
+      clipRead.sec = sec
+      const { quote, identifier, reserved } = await quoteThenRun("video-to-video", { videoUrl: CLIP, prompt: "make it noir", provider: "wan-videoedit", ...(resolution ? { resolution } : {}) })
+      expect(identifier).toBe(id)
+      expect(quote.identifier).toBe(id)
+      expect(quote.reserve).toBe(reserved)
+      expect(reserved).toBe(mk(base))
+    } finally {
+      storedRows.delete(id)
+    }
   })
 
   it("video-to-video on HappyHorse Edit, a clip past 60 s: the quote refuses it as the run does", async () => {

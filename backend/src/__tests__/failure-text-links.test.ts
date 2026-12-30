@@ -74,6 +74,7 @@ const DIRECT_WRITERS: Record<string, { readonly count: number; readonly kind: "f
   "routes/character-training.ts": { count: 2, kind: "replaced", why: "a training dispatch that failed before its job could be claimed" },
   "routes/replicate-training-webhook.ts": { count: 1, kind: "replaced", why: "a training the provider reports cancelled" },
   "lib/reconcile/cancel-inflight-jobs.ts": { count: 1, kind: "fixed", why: "an attempt a resumed run superseded" },
+  "lib/cancel-dead-text-call.ts": { count: 2, kind: "fixed", why: "a run that had already stopped responding when it was cancelled, and that its credits came back" },
   "lib/reconcile/hold-expiry.ts": { count: 1, kind: "fixed", why: "a hold that expired" },
   "lib/content-check-charge.ts": { count: 1, kind: "fixed", why: "a result the content check refused" },
   "services/workflow-engine/node-executor.ts": { count: 1, kind: "fixed", why: "a component's timeout (a number of minutes)" },

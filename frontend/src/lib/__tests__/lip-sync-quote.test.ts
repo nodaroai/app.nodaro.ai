@@ -29,7 +29,7 @@ import { getExactPricingUnits, NO_RERUNS } from "@/components/editor/workflow-ed
 import { estimateRunCreditLines } from "@/components/editor/workflow-editor/estimate-run-credits"
 import { getModelIdentifier } from "@/components/editor/config-panels/helpers"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
-import { buildLipSyncCreditId, getLipSyncMaxAudioSeconds } from "@nodaro/shared/credits"
+import { buildLipSyncCreditId, getLipSyncMaxAudioSeconds, lipSyncPricedLengths } from "@nodaro/shared/credits"
 
 const node = (id: string, type: string, data: Record<string, unknown>) =>
   ({ id, type, position: { x: 0, y: 0 }, data: { label: id, ...data } }) as WorkflowNode
@@ -116,8 +116,20 @@ describe("the bucket a Lip Sync priced by its audio's length is quoted at", () =
   it.each(BUCKETED)("%s: with the audio's length known (the audio node the Run plays), its bucket", (provider) => {
     const x = node("x", "lip-sync", { provider })
     expect(getModelIdentifier(x, [audioWire("a")], [x, upload(42)])).toBe(buildLipSyncCreditId(provider, 42))
-    // Kling AI Avatar has a price for every whole second; the others' first tier is 15 s.
-    expect(getModelIdentifier(x, [audioWire("a")], [x, upload(12)])).toBe(`${provider}:${provider.startsWith("kling-avatar") ? 12 : 15}s`)
+    // Kling AI Avatar and Volcengine have a price for every whole second; the others' first tier is 15 s.
+    const bySecond = lipSyncPricedLengths(provider)[0] === 1
+    expect(bySecond).toBe(provider.startsWith("kling-avatar") || provider === "volcengine-lipsync")
+    expect(getModelIdentifier(x, [audioWire("a")], [x, upload(12)])).toBe(`${provider}:${bySecond ? 12 : 15}s`)
+  })
+
+  it.each([["480p", "480p"], ["720p", "720p"], [undefined, "720p"]] as const)("InfiniTalk at %s: its audio's own second at %s, 15 s for longer audio or a length nobody knows", (resolution, size) => {
+    const x = node("x", "lip-sync", { provider: "infinitalk", ...(resolution ? { resolution } : {}), audioDurationSec: 1 })
+    expect(getModelIdentifier(x, [audioWire("a")], [x, upload(3)])).toBe(`infinitalk:${size}:3s`)
+    expect(getModelIdentifier(x, [audioWire("a")], [x, upload(9.2)])).toBe(`infinitalk:${size}:10s`)
+    expect(getModelIdentifier(x, [audioWire("a")], [x, upload(42)])).toBe(`infinitalk:${size}:15s`)
+    // The length the node itself carries is never trusted.
+    expect(getModelIdentifier(x, [], [x])).toBe(`infinitalk:${size}:15s`)
+    expect(getModelIdentifier(x)).toBe(`infinitalk:${size}:15s`)
   })
 
   it.each(BUCKETED)("%s: a length the Lip Sync node itself carries is never trusted — with no audio node, the top bucket", (provider) => {
@@ -152,15 +164,17 @@ describe("the bucket a Lip Sync priced by its audio's length is quoted at", () =
     expect(getModelIdentifier(x, [wire("l"), wire("s")], [x, short, long])).toBe("kling-avatar:10s")
   })
 
-  it("an audio picked in the node's settings is the one the editor's Run plays, over any wire", () => {
+  // A picked audio that is not wired used to win over the wired one in the editor's own Run; now every run plays the wire.
+  it("an audio picked in the node's settings is played where it is wired, or where no audio is", () => {
     const short = node("s", "upload-audio", { url: "https://m.test/s.mp3", metadata: { durationSeconds: 10 } })
     const long = node("l", "upload-audio", { url: "https://m.test/l.mp3", metadata: { durationSeconds: 240 } })
     const wire = (source: string): WorkflowEdge => ({ id: `${source}-x`, source, target: "x", targetHandle: "audio" }) as WorkflowEdge
     const picked = node("x", "lip-sync", { provider: "kling-avatar", selectedAudioNodeId: "l" })
-    expect(getModelIdentifier(picked, [wire("s")], [picked, short, long])).toBe("kling-avatar:240s")
+    expect(getModelIdentifier(picked, [wire("l"), wire("s")], [picked, short, long])).toBe("kling-avatar:240s")
+    expect(getModelIdentifier(picked, [wire("s")], [picked, short, long])).toBe("kling-avatar:10s")
     expect(getModelIdentifier(picked, [], [picked, short, long])).toBe("kling-avatar:240s")
     const pickedShort = node("x", "lip-sync", { provider: "kling-avatar", selectedAudioNodeId: "s" })
-    expect(getModelIdentifier(pickedShort, [wire("l")], [pickedShort, short, long])).toBe("kling-avatar:10s")
+    expect(getModelIdentifier(pickedShort, [wire("s"), wire("l")], [pickedShort, short, long])).toBe("kling-avatar:10s")
   })
 
   it("a Text to Speech feeding Kling Avatar is quoted at its last take (12 s), also when it runs again in the run", () => {
@@ -175,8 +189,9 @@ describe("the bucket a Lip Sync priced by its audio's length is quoted at", () =
   })
 
   it("a model whose price reads no length is never quoted on a length bucket", () => {
-    for (const provider of ["infinitalk"]) {
-      expect(getModelIdentifier(node("x", "lip-sync", { provider, audioDurationSec: 42 })), provider).not.toMatch(/:\d+s$/)
+    for (const [provider, id] of [["minimax-h3", "minimax-h3:8s"], ["seedance-2", "seedance-2:8s:720p"]] as const) {
+      const x = node("x", "lip-sync", { provider, resolution: "720p", audioDurationSec: 42 })
+      expect(getModelIdentifier(x, [audioWire("a")], [x, upload(42)]), provider).toBe(id)
     }
   })
 })

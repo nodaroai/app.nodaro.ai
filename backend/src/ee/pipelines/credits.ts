@@ -9,9 +9,9 @@ import { blockedReservationRefusal } from "../../lib/access-blocks.js"
 import { allowanceEnforcementActive, deploymentPayerActive } from "../../lib/deployment-payer.js"
 import type { BillingContext } from "../../lib/billing-context.js"
 import { attemptAutoRecharge, autoRechargeTargetFor } from "../billing/auto-recharge.js"
-import { CHAT_STAGES, CHAT_TURN_CAPS, TIER_MAX_PIPELINE_COST_CREDITS, ShowrunnerPlanSchema, type PipelineFormat, type PipelineMode, type VideoCriticFrameMode } from "@nodaro/shared/pipeline"
+import { CHAT_STAGES, CHAT_TURN_CAPS, TIER_MAX_PIPELINE_COST_CREDITS, SceneNodeDataSchema, ShowrunnerPlanSchema, filmLipSyncEnabled, type PipelineFormat, type PipelineMode, type SceneNodeData, type VideoCriticFrameMode } from "@nodaro/shared/pipeline"
 import { buildVideoCreditModelIdentifier, creditsToUsd, usdToCredits, sunoCreditType } from "@nodaro/shared/credits"
-import { DEFAULT_SUNO_MODEL } from "@nodaro/shared/models"
+import { canonicalVideoProvider, DEFAULT_SUNO_MODEL, pricedOutputDurationSec, pricesFramesWithReferencesApart } from "@nodaro/shared/models"
 // ee-to-ee static import — allowed (only core/backend/src/lib/** is barred from
 // statically importing ee/**). Direct precedent: scene-helper-credits.ts
 // (same directory) statically imports this same module for the same reason —
@@ -19,6 +19,11 @@ import { DEFAULT_SUNO_MODEL } from "@nodaro/shared/models"
 import { chargedCredits, getChargedPriceTable, getModelCreditCostFromDB } from "../billing/credits.js"
 import { speechLengthPricingEnabled } from "../../lib/config.js"
 import { speechLineEstimate } from "../../lib/speech-estimate.js"
+import { generatedVoiceLength, slowScriptChars } from "../../lib/video-output-length.js"
+import { continuedShotId, sceneContinuationProblem, sceneContinuesShots } from "./shot-continuation.js"
+import { continuedShotCredits } from "./shot-continuation-price.js"
+import { PIPELINE_LIP_SYNC_PROVIDER, pipelineLipSyncPricing, shotLipSyncAudioSec } from "./shot-lip-sync-price.js"
+import { filmAudioMode, type PlannedLine } from "./shot-speech.js"
 // Type-only — erased at compile time, so this can't form a runtime import
 // cycle with seed-pipeline.ts's own (dynamic, function-body) import of this
 // file's `estimateUpfrontCredits`/`reservePipelineCredits`.
@@ -437,6 +442,16 @@ const DIALOGUE_TTS_CREDIT_IDENTIFIER = "elevenlabs-turbo"
 const PIPELINE_MUSIC_CREDIT_IDENTIFIER = sunoCreditType(DEFAULT_SUNO_MODEL, "suno-generate")
 
 /**
+ * The length each shot of a planned scene is asked for (`shot_count_hint` at
+ * least 1). Rounding mirrors pipelineAnimateShot.ts's own
+ * `Math.max(1, Math.round(duration))` before it builds the same composite
+ * identifier for the real reservation.
+ */
+function plannedShotSeconds(scene: { duration_seconds: number; shot_count_hint: number }): number {
+  return Math.max(1, Math.round(scene.duration_seconds / scene.shot_count_hint))
+}
+
+/**
  * One scene's contribution to the `animation` breakdown line: one video-gen
  * credit per anticipated shot, priced at that shot's approximate duration
  * (`duration_seconds / shot_count_hint`, snapped to the model's nearest
@@ -466,17 +481,85 @@ export async function estimateSceneAnimationCredits(
   videoModel: string,
 ): Promise<number> {
   if (scene.shot_count_hint <= 0) return 0
-  // Rounding mirrors pipelineAnimateShot.ts's own `Math.max(1, Math.round(duration))`
-  // before it builds the same composite identifier for the real reservation.
-  const perShotSeconds = Math.max(1, Math.round(scene.duration_seconds / scene.shot_count_hint))
   const identifier = buildVideoCreditModelIdentifier(
     videoModel,
-    perShotSeconds,
+    plannedShotSeconds(scene),
     /* sound */ undefined,
     "image-to-video",
+    /* mode/videoSize */ undefined,
+    /* resolution */ undefined,
+    /* hasVideoRef */ false,
+    // A shot starts from its frame, with the pictures of its cast and its place beside it.
+    /* framesWithReferences */ pricesFramesWithReferencesApart(videoModel),
   )
   const pricing = await getModelCreditCostFromDB(identifier)
   return pricing.creditCost * scene.shot_count_hint
+}
+
+/**
+ * The ready scenes a film is started from, by scene index: each is made with
+ * its own model, whatever the film's is. A scene that cannot be made as it is
+ * set (`sceneContinuationProblem`: it is refused before anything is charged)
+ * and one `createSeededPipeline` would not take are left to the plan.
+ */
+function readyScenes(scenes: SeededPipelineEstimateInput["scenes"]): ReadonlyMap<number, SceneNodeData> {
+  const byIndex = new Map<number, SceneNodeData>()
+  for (const { sceneIndex, sceneNodeData } of scenes ?? []) {
+    const parsed = SceneNodeDataSchema.safeParse(sceneNodeData)
+    if (parsed.success && !sceneContinuationProblem(parsed.data)) byIndex.set(sceneIndex, parsed.data)
+  }
+  return byIndex
+}
+
+/**
+ * The `animation` of a scene that continues its shots, from the shots
+ * themselves, on the scene's own model: a shot made from an earlier one's clip
+ * holds that clip's seconds beside its own (`continuedShotCredits`), and any
+ * other what it holds in every scene (services/pipeline-animate-shot.ts).
+ */
+async function estimateContinuingSceneCredits(scene: SceneNodeData): Promise<number> {
+  const model = canonicalVideoProvider(scene.video_model)
+  const clipSecById = new Map<string, number>()
+  let credits = 0
+  for (const shot of scene.shots) {
+    const durationSec = Math.max(1, Math.round(shot.duration_seconds))
+    const from = continuedShotId(scene, shot)
+    credits +=
+      from === undefined
+        ? (await getModelCreditCostFromDB(buildVideoCreditModelIdentifier(model, durationSec, /* sound */ undefined, "image-to-video"))).creditCost
+        : await continuedShotCredits({ videoModel: model, durationSec, clipSec: clipSecById.get(from) ?? Number.NaN })
+    // What the model renders for it, which is what the next shot goes on from.
+    clipSecById.set(shot.shot_id, pricedOutputDurationSec(model, durationSec))
+  }
+  return credits
+}
+
+/**
+ * One scene's contribution to the `lipSync` breakdown line: one run of the
+ * film's Lip Sync model per line scene-internal-pipeline.ts runs the step for.
+ * A `videoModel` that speaks says every line itself. One that is given the voice
+ * moves the lips to it, which leaves the lines of the characters who have no
+ * voice to give (`voiced`: those who have one). On any other model it is every
+ * line. A run is held at the length of the audio it sends
+ * (`shotLipSyncAudioSec`): the time the line takes to say
+ * (`generatedVoiceLength`), or the length the model renders for the shot.
+ */
+async function estimateSceneLipSyncCredits(
+  scene: { duration_seconds: number; shot_count_hint: number; dialogue: ReadonlyArray<PlannedLine> },
+  videoModel: string,
+  voiced: ReadonlySet<string>,
+): Promise<number> {
+  const mode = filmAudioMode(videoModel)
+  if (scene.shot_count_hint <= 0 || mode === "native_speech") return 0
+  const clipSec = pricedOutputDurationSec(videoModel, plannedShotSeconds(scene))
+  let credits = 0
+  for (const { cast_key: speaker, line } of scene.dialogue) {
+    if (mode === "audio_driven" && voiced.has(speaker)) continue
+    const speechSec = generatedVoiceLength({ chars: line.length, exact: true, cap: Infinity, slowChars: slowScriptChars(line) })?.fixedSec ?? 0
+    const { modelIdentifier } = pipelineLipSyncPricing(PIPELINE_LIP_SYNC_PROVIDER, undefined, shotLipSyncAudioSec({ speechSec, clipSec }))
+    credits += (await getModelCreditCostFromDB(modelIdentifier)).creditCost
+  }
+  return credits
 }
 
 /**
@@ -499,11 +582,19 @@ export async function estimateSceneAnimationCredits(
  *     — real per-shot durations don't exist until the Scene Director runs).
  *     `buildVideoCreditModelIdentifier` snaps that duration to the model's
  *     nearest priced tier, exactly like the real per-shot animate call does
- *     (services/pipeline-animate-shot.ts).
+ *     (services/pipeline-animate-shot.ts). A scene in `input.scenes` is priced
+ *     on its own model, and one that continues its shots from those shots: each
+ *     one made from an earlier shot's clip pays that clip's seconds too.
  *   - `speech` — one TTS job (`elevenlabs-turbo`) per planned dialogue line
  *     (`plan.scenes[].dialogue.length` summed): the flat row per line, or —
  *     while length pricing is on — each line's own price on the model's unit
  *     row (`speechLineEstimate`), summed.
+ *   - `lipSync` — with `config.lipsync_enabled` on, one Lip Sync run per
+ *     planned dialogue line, unless the scene's model speaks the line or is
+ *     given the character's voice (then 0, as with it off or not named): the
+ *     film's own Lip Sync model (`PIPELINE_LIP_SYNC_PROVIDER`) at the length of
+ *     the shot, or of the line when it takes longer to say. A character the
+ *     plan does not mark as speaking has no voice to give.
  *   - `music` — one Suno credit (the default version's key) when `config.music_enabled` is
  *     not `false`, else 0.
  *
@@ -526,17 +617,18 @@ export async function estimateSceneAnimationCredits(
  * `DEFAULT_SHOT_VIDEO_MODEL`, the cheapest well-supported eligible model. A
  * pricier eligible model can cost roughly 6-8x that floor per shot, so an
  * unpinned run's real `animation` spend can land well above this number —
- * pin `video_model` in `config` for a tighter upfront number.
+ * pin `video_model` in `config` for a tighter upfront number. `lipSync` is
+ * estimated on that same model, which makes no speech of its own: a shot the
+ * Director gives to a model that does is not lip-synced.
  *
  * Either way, every child job re-reserves its OWN real cost at run time (this
  * function never reserves or spends anything itself — it's a pure read).
  *
  * `input.scenes` (pre-built SceneNodeData, when the caller already has a full
- * shot list) is accepted for type parity with `SeededPipelineInput` /
- * `createSeededPipeline` but not yet consulted here — today's estimate is
- * derived entirely from `plan` + `config`. A future refinement could prefer
- * real per-shot durations/dialogue/model picks from `scenes` when present for
- * a tighter number.
+ * shot list) is read for each scene's own video model, and for the shots of a
+ * scene that continues them; the rest is estimated from `plan` + `config`. A
+ * future refinement could prefer real per-shot durations/dialogue from `scenes`
+ * when present for a tighter number.
  *
  * @param _supabase Accepted for signature parity with `reservePipelineCredits`/
  *   `refundPipelineCredits` and so A3 can wire every `tk.pipelines.*` method
@@ -551,6 +643,7 @@ export async function estimateSeededPipelineCredits(
   const plan = ShowrunnerPlanSchema.parse(input.plan)
   const config = (input.config ?? {}) as Record<string, unknown>
   const musicEnabled = (config.music_enabled as boolean | undefined) ?? true
+  const lipsyncEnabled = filmLipSyncEnabled(config)
 
   const shotCount = plan.scenes.reduce((sum, scene) => sum + scene.shot_count_hint, 0)
   const dialogueLineCount = plan.scenes.reduce((sum, scene) => sum + scene.dialogue.length, 0)
@@ -561,7 +654,7 @@ export async function estimateSeededPipelineCredits(
     mode: "auto", // seeded pipelines always run auto (seed-pipeline.ts hardcodes this)
     musicEnabled,
     narrationEnabled: (config.narration_enabled as boolean | undefined) ?? true,
-    lipsyncEnabled: (config.lipsync_enabled as boolean | undefined) ?? true,
+    lipsyncEnabled,
     videoCriticFrameCount: config.video_critic_frame_count as VideoCriticFrameMode | undefined,
   })
 
@@ -571,10 +664,21 @@ export async function estimateSeededPipelineCredits(
   const imagePricing = await getModelCreditCostFromDB(imageModel)
   const keyframes = shotCount * imagePricing.creditCost
 
+  // A ready scene is made with its own model, the rest with the film's; a retired
+  // one with the model that took its place.
+  const ready = readyScenes(input.scenes)
+  const modelOf = (sceneIndex: number) => canonicalVideoProvider(ready.get(sceneIndex)?.video_model ?? videoModel)
+
   // One video-credit lookup per scene (shots within a scene share the same
-  // approximate duration), summed by that scene's shot count.
+  // approximate duration), summed by that scene's shot count — or, for a scene
+  // that continues its shots, one per shot.
   const perSceneAnimationCredits = await Promise.all(
-    plan.scenes.map((scene) => estimateSceneAnimationCredits(scene, videoModel)),
+    plan.scenes.map((scene) => {
+      const made = ready.get(scene.scene_index)
+      return made && sceneContinuesShots(made)
+        ? estimateContinuingSceneCredits(made)
+        : estimateSceneAnimationCredits(scene, modelOf(scene.scene_index))
+    }),
   )
   const animation = perSceneAnimationCredits.reduce((sum, credits) => sum + credits, 0)
 
@@ -600,13 +704,20 @@ export async function estimateSeededPipelineCredits(
     }
   }
 
+  // Who has a voice: Stage 2 matches one for the characters the plan marks as speaking.
+  const voiced = new Set(plan.cast.filter((c) => c.has_dialogue).map((c) => c.key))
+  const perSceneLipSyncCredits = lipsyncEnabled
+    ? await Promise.all(plan.scenes.map((scene) => estimateSceneLipSyncCredits(scene, modelOf(scene.scene_index), voiced)))
+    : []
+  const lipSync = perSceneLipSyncCredits.reduce((sum, credits) => sum + credits, 0)
+
   let music = 0
   if (musicEnabled) {
     const musicPricing = await getModelCreditCostFromDB(PIPELINE_MUSIC_CREDIT_IDENTIFIER)
     music = musicPricing.creditCost
   }
 
-  const breakdown: Record<string, number> = { pipelineUpfront, keyframes, animation, speech, music }
+  const breakdown: Record<string, number> = { pipelineUpfront, keyframes, animation, speech, lipSync, music }
   const totalCredits = Object.values(breakdown).reduce((sum, credits) => sum + credits, 0)
   return { totalCredits, breakdown }
 }

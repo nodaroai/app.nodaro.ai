@@ -302,6 +302,8 @@ describe("renderPlanClipKey — the clip a row reads is picked by every selector
 
   it("an item wire names the clip at its index; its range / list selector does not apply", () => {
     expect(renderPlanClipKey("render", nodes, wire({ outputMode: "item", itemIndex: "2" }), planList, undefined)).toBe("2000-3000")
+    // Written through the API as a number: the engines read the same clip.
+    expect(renderPlanClipKey("render", nodes, wire({ outputMode: "item", itemIndex: 2 }), planList, undefined)).toBe("2000-3000")
     expect(renderPlanClipKey("render", nodes, wire({ outputMode: "item", itemIndex: "last" }), planList, undefined)).toBe("6000-7000")
     expect(renderPlanClipKey("render", nodes, wire({ outputMode: "item", itemIndex: "9" }), planList, undefined)).toBe("6000-7000")
     expect(renderPlanClipKey("render", nodes, wire({ outputMode: "item", itemIndex: "1", ...pick("3,4") }), planList, undefined)).toBe("0-1000")

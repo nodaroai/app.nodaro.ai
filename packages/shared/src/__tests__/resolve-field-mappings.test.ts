@@ -108,3 +108,18 @@ describe("fieldKeyFromHandle", () => {
   it("strips the field- prefix", () => { expect(fieldKeyFromHandle("field-style")).toBe("style") })
   it("returns null for non-field handles", () => { expect(fieldKeyFromHandle("prompt")).toBeNull() })
 })
+
+describe("resolveFieldMappings — the output a mapping names", () => {
+  const outputs = (id: string, pip?: string | null) => (pip === "none" ? undefined : pip === "blank" ? "" : `${id}/${pip ?? "main"}`)
+  const resolved = (sourceHandle?: string) => resolveFieldMappings({ duration: "8", fieldMappings: { duration: { sourceNodeId: "s", sourceHandle } } }, undefined, ["duration"], outputs).duration
+
+  it("is read by its pip, else as the source's own", () => {
+    expect(resolved("seconds")).toBe("s/seconds")
+    expect(resolved()).toBe("s/main")
+  })
+
+  it("keeps the saved value for an output that is not there, and takes a blank one", () => {
+    expect(resolved("none")).toBe("8")
+    expect(resolved("blank")).toBe("")
+  })
+})

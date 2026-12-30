@@ -51,9 +51,6 @@ import {
   VIDEO_DURATION_AUTO,
 } from "@nodaro/shared/model-catalog"
 import {
-  withWiredSettings,
-} from "@nodaro/shared/nodes"
-import {
   characterReferencesFromWired,
   characterVideoUrls,
   uiResolutionFill,
@@ -63,24 +60,27 @@ import {
 } from "@nodaro/shared/video"
 import { wiredCharacterVideoUrls } from "@nodaro/shared/entities"
 import { hasFeature } from "@nodaro/shared/model-catalog"
-import { bypassTeleports, drivingPictureOf, EXTEND_VIDEO_DEFAULT_PROVIDER, isRoutableVideoModel, routedRunBillsReferenceVideoSeconds, routeTakesReferenceTaskType, seedanceTaskTypeAsRun, videoEditRunSize, wiredReferenceVideoSec } from "@nodaro/render-rules"
+import { bypassTeleports, EXTEND_VIDEO_DEFAULT_PROVIDER, isRoutableVideoModel, outputMedium, routedRunBillsReferenceVideoSeconds, routeTakesReferenceTaskType, seedanceTaskTypeAsRun, videoEditRunSize, wiredReferenceVideoSec, withSettingsWired } from "@nodaro/render-rules"
 import { computeNodePrompt } from "@nodaro/prompts/prompt-fields"
 import { editVideoProSpan } from "@/lib/edit-video-pro-span"
 import { buildNodeRefMap } from "@/lib/node-refs"
 import { expandWiredCharacterRefsForVideo } from "@/lib/video-prompt-assembly"
-import { framesOfOwnRun, getListFanOutForNode, referencePicturesInHandOrder, referencePicturesInServerOrder, resolveNodeInputs, wiredReferencePictures } from "@/components/editor/workflow-editor/node-input-resolver"
+import { framesOfRun, getListFanOutForNode, referencePicturesOfRun, resolveNodeInputs, type FrontendResolvedInputs } from "@/components/editor/workflow-editor/node-input-resolver"
 import { pricedGraph } from "@/lib/priced-graph"
-import { NO_RERUNS, runsInBrowser } from "@/lib/run-engine"
+import { itemsOnWireOf, runCounter } from "@/lib/run-counts"
+import { NO_RERUNS, runPricedOf } from "@/lib/run-engine"
 import { seedanceRefQuoteKey } from "@/lib/seedance-ref-quote-key"
 import { routeTaskTypeSwitchesNow } from "@/lib/surface-availability"
 import { sendsReferenceVideo } from "@/lib/audio-reference-handles"
-import { picturesSentAtMost, withPicturesToCome } from "@/lib/video-pictures-sent"
+import { picturesSentAtMost, picturesToCome, withPicturesToCome } from "@/lib/video-pictures-sent"
 import { videoSelectionSent } from "@/lib/video-selection-sent"
 import { videoSoundAsked } from "@/lib/video-sound"
 
 export { SEEDANCE_REF_QUOTE_PREFIX, seedanceRefQuoteKey, isSeedanceRefQuoteKey, parseSeedanceRefQuoteKey } from "@/lib/seedance-ref-quote-key"
 
 const VIDEO_GENERATION_TYPES = new Set(["generate-video", "image-to-video", "text-to-video"])
+/** The other nodes the server may price by the clip or the sound their run sends. */
+const QUOTED_BY_ONE_FILE: ReadonlySet<string> = new Set(["video-to-video", "edit-video-pro", "lip-sync", "extend-video"])
 
 /**
  * The prompt a run quote is asked with. A video run's price never follows its
@@ -131,6 +131,102 @@ function sentResolution(provider: string, stored: unknown): { resolution?: strin
 }
 
 /**
+ * What the wires bring the run that is priced: the one the node stands for in a
+ * priced view (`runPricedOf`), else the first that its lists make, and without a
+ * list the one there is.
+ */
+function inputsOfRun(node: WorkflowNode, nodes: WorkflowNode[], edges: WorkflowEdge[]): FrontendResolvedInputs {
+  const lists = getListFanOutForNode(node, nodes, edges)
+  const priced = runPricedOf(node)
+  const row = priced ? priced.row : lists?.rowIndices[0]
+  return resolveNodeInputs(node, nodes, edges, row, row === undefined ? undefined : lists?.wireIds)
+}
+
+/** The nodes that pass on what others made, and make nothing of their own. */
+const HANDS_ON = new Set(["group", "collect", "list", "filter-list", "sort-list", "merge-lists", "deduplicate", "selector"])
+
+/** Whether a wire's node hands on what a run of `rerunIds` makes anew: its own, or that of a node it passes on. */
+function bringsNew(wire: WorkflowEdge, nodes: readonly WorkflowNode[], edges: readonly WorkflowEdge[], rerunIds: ReadonlySet<string>): boolean {
+  if (rerunIds.size === 0) return false
+  const met = new Set([wire.source])
+  // A Set hands out what is added to it while it is walked.
+  for (const id of met) {
+    if (rerunIds.has(id)) return true
+    const type = nodes.find((n) => n.id === id)?.type
+    if (!HANDS_ON.has(type ?? "")) continue
+    for (const edge of edges) if (edge.target === id) met.add(edge.source)
+    if (type === "group") for (const one of nodes) if (one.parentId === id) met.add(one.id)
+  }
+  return false
+}
+
+/** The most runs whose clips are told apart: more than a node has groups. */
+const CLIPS_TOLD_APART = 64
+/** The runs whose clips are priced one by one: as many as a node has groups (`groupsOf`, `@nodaro/render-rules`). */
+const CLIPS_PRICED_APART = 32
+
+/**
+ * Whether the runs that a priced view stands for get a clip or a sound off this
+ * wire that no price has seen: the server alone knows how long one is, so the
+ * clips of a list behind the last run told apart may be longer than all before.
+ */
+function unseenOnWire(node: WorkflowNode, nodes: ReadonlyArray<WorkflowNode>, rawEdges: ReadonlyArray<WorkflowEdge>, rerunIds: ReadonlySet<string>): (wire: WorkflowEdge) => boolean {
+  if (!runPricedOf(node)?.isRest) return () => false
+  const { runsOnWire } = runCounter(nodes, rawEdges, rerunIds)
+  return (wire) => runsOnWire(rawEdges.find((e) => e.id === wire.id) ?? wire) > CLIPS_PRICED_APART
+}
+
+/**
+ * What tells the runs of a node apart that the server prices one by one: the clip
+ * each sends, on a model charged by its sound that sound, and on MiniMax H3 how
+ * many pictures. Undefined where no list brings any of these: one quote is then
+ * the price of every run. `runsOnWire`: how often the list on a wire runs the node.
+ */
+export function runsQuotedApart(
+  storedNode: WorkflowNode,
+  nodes: ReadonlyArray<WorkflowNode>,
+  rawEdges: ReadonlyArray<WorkflowEdge>,
+  rerunIds: ReadonlySet<string>,
+  runsOnWire: (wire: WorkflowEdge) => number,
+): ((row: number | undefined) => string) | undefined {
+  const isGeneration = VIDEO_GENERATION_TYPES.has(storedNode.type ?? "")
+  if (!isGeneration && !QUOTED_BY_ONE_FILE.has(storedNode.type ?? "")) return undefined
+  const into = rawEdges.filter((e) => e.target === storedNode.id && runsOnWire(e) > 1)
+  if (into.length === 0) return undefined
+  const graphNodes = nodes as WorkflowNode[]
+  const edges = bypassTeleports(graphNodes, rawEdges as WorkflowEdge[])
+  const node = withSettingsWired(storedNode, graphNodes, edges) as WorkflowNode
+  const data = node.data as Record<string, unknown>
+  const provider = isGeneration ? applyDefaultVideoSelection({ provider: data.provider as string | undefined }).provider : undefined
+  const isAudio = (e: WorkflowEdge) => referenceModalityForHandle(e.targetHandle) === "audio"
+  const byAudio = storedNode.type === "lip-sync" || audioSoundtrackActive({
+    provider,
+    audioSoundtrack: typeof data.audioSoundtrack === "boolean" ? data.audioSoundtrack : undefined,
+    audioRefCount: edges.filter((e) => e.target === node.id && isAudio(e)).length,
+  })
+  const byPictures = isMinimaxH3Provider(provider)
+  const isRead = (e: WorkflowEdge) => !isGeneration || byPictures || (isAudio(e) ? byAudio : referenceModalityForHandle(e.targetHandle) === "video")
+  if (!into.some(isRead) || seedanceRefQuoteKeyFor(storedNode, nodes, rawEdges, rerunIds) === undefined) return undefined
+
+  const lists = getListFanOutForNode(node, graphNodes, edges)
+  // A clip that the run makes anew is known to none of its runs.
+  const readable = edges.filter((e) => e.target !== node.id || !bringsNew(e, graphNodes, edges, rerunIds))
+  const told = new Set<string>()
+  return (row) => {
+    // The groups are full long before. The runs left over are asked as runs with a clip not known (`unseenOnWire`).
+    if (told.size >= CLIPS_TOLD_APART) return ""
+    const inputs = resolveNodeInputs(node, graphNodes, readable, row, row === undefined ? undefined : lists?.wireIds)
+    const sends = JSON.stringify([
+      isGeneration ? inputs.referenceVideoUrls : inputs.videoUrl,
+      byAudio && (isGeneration ? inputs.referenceAudioUrls?.[0] : inputs.audioUrl),
+      byPictures && [framesOfRun(node, inputs, provider).startFrameUrl !== undefined, referencePicturesOfRun(node, inputs, provider)?.length],
+    ])
+    told.add(sends)
+    return sends
+  }
+}
+
+/**
  * The quote request for `storedNode`, or undefined when its price does not
  * follow reference clips (not a Seedance 2 model, no reference video wired).
  * `rerunIds`: the nodes a run re-executes — a clip whose source re-runs is not
@@ -147,7 +243,7 @@ export function seedanceRefQuoteRequest(
   const isGeneration = VIDEO_GENERATION_TYPES.has(type)
   if (!isGeneration && type !== "video-to-video") return undefined
   const edges = bypassTeleports(nodes as WorkflowNode[], rawEdges as WorkflowEdge[]) as WorkflowEdge[]
-  const node = withWiredSettings(storedNode, nodes as WorkflowNode[], edges) as WorkflowNode
+  const node = withSettingsWired(storedNode, nodes as WorkflowNode[], edges) as WorkflowNode
   const data = node.data as Record<string, unknown>
 
   // The clip wires the run reads: a reference-video handle on a generation
@@ -205,22 +301,19 @@ export function seedanceRefQuoteRequest(
   if (!billsClips && !(forRun && isRoutableVideoModel(provider))) return undefined
 
   // Resolve only the wires whose clip is already what the run will send.
-  const stale = new Set(clipEdges.filter((e) => rerunIds.has(e.source)).map((e) => e.id))
+  const isUnseen = unseenOnWire(storedNode, nodes, rawEdges, rerunIds)
+  const isNew = (e: WorkflowEdge) => isUnseen(e) || bringsNew(e, nodes as WorkflowNode[], edges, rerunIds)
+  const stale = new Set(clipEdges.filter(isNew).map((e) => e.id))
   const readable = edges.filter((e) => !stale.has(e.id))
-  const isOwnRun = runsInBrowser(rerunIds)
+  const onlyWire = (wire: WorkflowEdge) => edges.filter((e) => e.target !== node.id || e.id === wire.id)
   const isBare = (wire: WorkflowEdge) => {
-    const { startFrameUrl, endFrameUrl, imageUrl, referenceImageUrls } = resolveNodeInputs(node, nodes as WorkflowNode[], [wire])
+    const { startFrameUrl, endFrameUrl, imageUrl, referenceImageUrls } = inputsOfRun(node, nodes as WorkflowNode[], onlyWire(wire))
     return !startFrameUrl && !endFrameUrl && !imageUrl && !referenceImageUrls?.length
   }
   const found = withPicturesToCome(node.id, nodes, readable, rerunIds, isBare) as { nodes: WorkflowNode[]; edges: WorkflowEdge[] }
-  const inputs = resolveNodeInputs(node, found.nodes, found.edges)
-  // A picture of the list that runs the node is a run's start frame, whatever input the list is wired to.
-  const driving = isGeneration ? getListFanOutForNode(node, found.nodes, found.edges)?.items.find((item) => drivingPictureOf(item)) : undefined
-  const imageMode = type === "image-to-video" || (type === "generate-video" && Boolean(driving || inputs.startFrameUrl || inputs.imageUrl || inputs.endFrameUrl))
-  const frames = isOwnRun
-    ? framesOfOwnRun(node, found.nodes, found.edges, inputs, driving)
-    // An older Image to Video node may hold its start picture itself: a workflow run sends it.
-    : { startFrameUrl: driving ?? (inputs.startFrameUrl || inputs.imageUrl || (type === "image-to-video" ? (data.imageUrl as string | undefined) : undefined)), endFrameUrl: inputs.endFrameUrl }
+  const inputs = inputsOfRun(node, found.nodes, found.edges)
+  const imageMode = type === "image-to-video" || (type === "generate-video" && Boolean(inputs.startFrameUrl || inputs.imageUrl || inputs.endFrameUrl))
+  const frames = framesOfRun(node, inputs, provider)
   // The size and length of the clip the Run makes of what the node stores.
   const resolution = isGeneration ? sentResolution(provider, data.resolution).resolution : videoEditRunSize(provider, data)
   const duration = isGeneration ? videoSelectionSent(imageMode ? "image-to-video" : "text-to-video", data).duration : VIDEO_DURATION_AUTO
@@ -251,11 +344,18 @@ export function seedanceRefQuoteRequest(
     ? (inputs.referenceVideoUrls ?? []).filter((u): u is string => typeof u === "string" && u.length > 0)
     : inputs.videoUrl ? [inputs.videoUrl] : []
   // A clip not produced yet moves the price only where the price follows the clips.
-  const unknown = billsClips ? Math.max(0, clipEdges.length - wiredUrls.length) : 0
+  const itemsOnWire = itemsOnWireOf(nodes, rawEdges, rerunIds)
+  const bringsNone = (wire: WorkflowEdge) => {
+    if (stale.has(wire.id)) return true
+    const alone = inputsOfRun(node, nodes as WorkflowNode[], onlyWire(wire))
+    return !(isGeneration ? alone.referenceVideoUrls?.some(Boolean) : alone.videoUrl)
+  }
+  const drawn = (wire: WorkflowEdge) => rawEdges.find((e) => e.id === wire.id) ?? wire
+  const unknown = !billsClips ? 0 : clipEdges.filter(bringsNone).reduce((sum, wire) => sum + Math.max(1, itemsOnWire(drawn(wire))), 0)
   const pricedWiredUrls = subjectsPriced ? wiredUrls : wiredUrls.filter((u) => !runSubjectClips.includes(u))
   const urls = [...pricedWiredUrls, ...subjectClips.filter((c) => !pricedWiredUrls.includes(c))]
   if (urls.length === 0 && unknown === 0 && !soundtrack && !(forRun && asksServerWithoutClips(provider))) return undefined
-  const soundtrackAudioUrl = soundtrack
+  const soundtrackAudioUrl = soundtrack && !audioEdges.some(isNew)
     ? (inputs.referenceAudioUrls ?? []).find((u): u is string => typeof u === "string" && u.length > 0)
     : undefined
 
@@ -268,13 +368,23 @@ export function seedanceRefQuoteRequest(
   let runQuote: SeedanceRefEstimateRequest["runQuote"]
   if (forRun && routable && unknown === 0) {
     const runType = !isGeneration ? "video-to-video" : imageMode ? "generate-video" : "text-to-video"
+    const isPricedByPictures = isMinimaxH3Provider(provider)
+    // A wire that hands on several pictures (a Group, a Bundle) may have some of them now and get the others in the run.
+    const handsOnPictures = (e: WorkflowEdge) => {
+      const source = found.nodes.find(({ id }) => id === e.source)
+      return !!source && (HANDS_ON.has(source.type ?? "") || outputMedium(source, e.sourceHandle) === "image")
+    }
+    const missing = !isPricedByPictures ? [] : found.edges
+      .filter((e) => e.target === node.id && referenceModalityForHandle(e.targetHandle) === "image" && handsOnPictures(e) && bringsNew(drawn(e), nodes, edges, rerunIds))
+      .flatMap((e) => {
+        const alone = inputsOfRun(node, found.nodes, found.edges.filter((one) => one.target !== node.id || one.id === e.id))
+        return picturesToCome(e, Math.max(0, itemsOnWire(drawn(e)) - (referencePicturesOfRun(node, alone, provider)?.length ?? 0)))
+      })
     const wired = {
       startFrame: imageMode ? frames.startFrameUrl : undefined,
-      references: (isOwnRun
-        ? referencePicturesInHandOrder(node, found.nodes, found.edges, imageMode ? "image-to-video" : "text-to-video", provider)
-        : referencePicturesInServerOrder(node, found.nodes, found.edges, provider)) ?? wiredReferencePictures(inputs, provider),
+      references: missing.length > 0 ? [...(referencePicturesOfRun(node, inputs, provider) ?? []), ...missing] : referencePicturesOfRun(node, inputs, provider),
     }
-    const pictures = isMinimaxH3Provider(provider) ? picturesSentAtMost(storedNode, pricedGraph(nodes, rawEdges), wired, imageMode && isOwnRun) : wired
+    const pictures = isPricedByPictures ? picturesSentAtMost(storedNode, pricedGraph(nodes, rawEdges), wired, false) : wired
     const params: Record<string, unknown> = {
       provider, prompt: QUOTE_PROMPT_STAND_IN,
       ...(resolution ? { resolution } : {}), ...(isGeneration && duration !== undefined ? { duration } : {}),
@@ -309,7 +419,7 @@ export function seedanceRefQuoteRequest(
     } : {}),
     ...(unknown > 0 ? { unknownReferenceVideos: unknown } : {}),
     ...(soundtrack ? (soundtrackAudioUrl ? { soundtrackAudioUrl } : { unknownSoundtrack: true }) : {}),
-    // Gemini Omni Video and Flash 1.2 bill the stretch of the clip the node's trim keeps.
+    // The Gemini Omni models bill the stretch of the clip the node's trim keeps.
     ...(geminiOmniBillsSourceClip(provider) && typeof data.videoTrimStart === "number" ? { videoTrimStart: data.videoTrimStart } : {}),
     ...(geminiOmniBillsSourceClip(provider) && typeof data.videoTrimEnd === "number" ? { videoTrimEnd: data.videoTrimEnd } : {}),
     ...(dynamicRange ? { dynamicRange } : {}),
@@ -365,7 +475,7 @@ export function sendsPricedReferenceVideo(
   if (clipEdges.length === 0 || audioSoundtrackActive({ provider, audioSoundtrack, audioRefCount: into("audio").length })) return true
   const subjectClips = characterSubjectClips(node.id, nodes, edges, provider)
   if (subjectClips.length === 0) return true
-  if (clipEdges.some((e) => rerunIds.has(e.source))) return true
+  if (clipEdges.some((e) => bringsNew(e, nodes as WorkflowNode[], edges, rerunIds))) return true
   const inputs = resolveNodeInputs(node, nodes as WorkflowNode[], edges)
   const wiredUrls = (inputs.referenceVideoUrls ?? []).filter((u): u is string => typeof u === "string" && u.length > 0)
   if (wiredUrls.length < clipEdges.length) return true
@@ -375,6 +485,19 @@ export function sendsPricedReferenceVideo(
 /** Whether an Extend Video provider is charged for the seconds of the source it sends (its sent-second weight is above 0). */
 function chargesSecondsSent(provider: string): boolean {
   return isSeedanceExtendPricedBySecondsSent(provider) && seedanceExtendSentSecondWeight(provider) > 0
+}
+
+/**
+ * The wires of a node that is priced by its one file, less those whose file no
+ * price has seen (`unseenOnWire`). The server gives no price without the file, so
+ * the node then shows none, rather than that of another file.
+ */
+function seenWires(node: WorkflowNode, nodes: ReadonlyArray<WorkflowNode>, rawEdges: ReadonlyArray<WorkflowEdge>, edges: WorkflowEdge[], rerunIds: ReadonlySet<string>): WorkflowEdge[] {
+  const isUnseen = unseenOnWire(node, nodes, rawEdges, rerunIds)
+  const file = node.type === "lip-sync" ? "audioUrl" : "videoUrl"
+  const unseen = new Set(edges.filter((e) => e.target === node.id && isUnseen(e)
+    && inputsOfRun(node, nodes as WorkflowNode[], edges.filter((one) => one.target !== node.id || one.id === e.id))[file]).map((e) => e.id))
+  return unseen.size === 0 ? edges : edges.filter((e) => !unseen.has(e.id))
 }
 
 /** The node's quote key, or undefined when its price does not follow reference clips. */
@@ -388,13 +511,13 @@ export function seedanceRefQuoteKeyFor(
     const data = node.data as Record<string, unknown>
     const provider = typeof data.provider === "string" ? data.provider : "seedance-2"
     const graphEdges = bypassTeleports(nodes as WorkflowNode[], edges as WorkflowEdge[]) as WorkflowEdge[]
-    const inputs = resolveNodeInputs(node, nodes as WorkflowNode[], graphEdges)
+    const inputs = inputsOfRun(node, nodes as WorkflowNode[], seenWires(node, nodes, edges, graphEdges, rerunIds))
     const prompt = computeNodePrompt("edit-video-pro", data, { refMap: buildNodeRefMap(node.id, nodes, graphEdges), wired: inputs.prompt, appendWired: true })
     const params = { provider, prompt: prompt || inputs.prompt, videoUrl: inputs.videoUrl, ...editVideoProSpan(data), referenceImageUrls: inputs.referenceImageUrls, generateAudio: data.generateAudio }
     return seedanceRefQuoteKey({ provider, referenceVideoUrls: [], runQuote: { type: "edit-video-pro", params } })
   }
   if (node.type === "lip-sync" || node.type === "extend-video") {
-    const effective = withWiredSettings(node, nodes as WorkflowNode[], edges as WorkflowEdge[]) as WorkflowNode
+    const effective = withSettingsWired(node, nodes as WorkflowNode[], edges as WorkflowEdge[]) as WorkflowNode
     const data = effective.data as Record<string, unknown>
     // An Extend Video naming no model runs the node's default.
     const provider = data.provider ?? (node.type === "extend-video" ? EXTEND_VIDEO_DEFAULT_PROVIDER : undefined)
@@ -402,7 +525,7 @@ export function seedanceRefQuoteKeyFor(
     // above 0: HappyWan's two and, since 2026-12-20, Muse Video 2.0's) waits on
     // the source's length like Seedance's; a weight of 0 would price without it.
     if (typeof provider !== "string" || !(node.type === "lip-sync" ? isSeedance2Provider(provider) : isSeedanceExtendProvider(provider) || chargesSecondsSent(provider))) return undefined
-    const inputs = resolveNodeInputs(effective, nodes as WorkflowNode[], bypassTeleports(nodes as WorkflowNode[], edges as WorkflowEdge[]) as WorkflowEdge[])
+    const inputs = inputsOfRun(effective, nodes as WorkflowNode[], seenWires(node, nodes, edges, bypassTeleports(nodes as WorkflowNode[], edges as WorkflowEdge[]) as WorkflowEdge[], rerunIds))
     const params: Record<string, unknown> = {
       provider, prompt: QUOTE_PROMPT_STAND_IN, resolution: data.resolution,
       ...(node.type === "lip-sync" ? { imageUrl: inputs.imageUrl, audioUrl: inputs.audioUrl, seed: data.seed }

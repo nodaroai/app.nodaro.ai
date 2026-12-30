@@ -3,6 +3,7 @@ import { useWorkflowStore } from "@/hooks/use-workflow-store";
 import { getJobStatusLean, getExecutionEstimate, cancelJob } from "@/lib/api";
 import { estimateDurationSec, estimateModelKey } from "@/lib/execution-estimate-key";
 import { calculateProgress } from "@nodaro/shared/workflow"
+import { noteJobStoredImages } from "@/lib/stored-image-sizes"
 import { BACKGROUND_SCRAPE_POLL_BUDGET_MS } from "@nodaro/render-rules"
 
 /** How long a job polled here is waited for when its caller names no budget. */
@@ -355,7 +356,7 @@ function handleJobCompleted(
     ? (allUrlsRaw.filter((u) => typeof u === "string" && u.length > 0) as string[])
     : [];
 
-  const newResults: GeneratedResult[] =
+  const builtResults: GeneratedResult[] =
     variantUrls.length > 1
       ? buildVariantResults(variantUrls, jobId, {
           thumbnailUrl,
@@ -364,6 +365,9 @@ function handleJobCompleted(
           perVariantFields: sunoVariantFields(job.output_data as Record<string, unknown> | undefined),
         })
       : [buildSingleResult(url as string, jobId, { thumbnailUrl, extraFields: resultExtra })];
+  // The stored files' sizes the server stamped on the job: kept for this session's estimates, never on the node.
+  noteJobStoredImages(job.output_data);
+  const newResults = builtResults;
 
   if (newResults[0]) onMediaTake?.(nodeId, newResults[0]);
 

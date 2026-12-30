@@ -2,6 +2,7 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useT, type MessageKey } from "@/lib/i18n"
 import type { SocialPostData } from "@/types/nodes"
+import { InstagramCollaboratorsField } from "./instagram-collaborators-field"
 import { CheckRow } from "./tiktok-post-settings"
 
 /** The categories a video can be uploaded to, by YouTube's own numbers. */
@@ -30,7 +31,7 @@ interface Props {
   readonly onUpdate: (patch: Partial<SocialPostData>) => void
 }
 
-/** What a post says about itself: that AI made it, and on YouTube its category and audience. */
+/** What a post says about itself: that AI made it, on YouTube and X that it was paid for, on YouTube its category and audience, and on Instagram who shares it. */
 export function PostDisclosureSettings({ platform, data, onUpdate }: Props) {
   const t = useT()
   return (
@@ -66,6 +67,18 @@ export function PostDisclosureSettings({ platform, data, onUpdate }: Props) {
         checked={data.aiGenerated !== false}
         onChange={(aiGenerated) => onUpdate({ aiGenerated })}
       />
+      {(platform === "youtube" || platform === "x") && (
+        <CheckRow
+          id={`${platform}-paidPromotion`}
+          label={t("cfgext.paidPromotion")}
+          hint={t("cfgext.paidPromotionHint")}
+          checked={data.paidPromotion === true}
+          onChange={(paidPromotion) => onUpdate({ paidPromotion })}
+        />
+      )}
+      {platform === "instagram" && data.action !== "post-story" && (
+        <InstagramCollaboratorsField value={data.collaborators} onChange={(collaborators) => onUpdate({ collaborators })} />
+      )}
     </div>
   )
 }

@@ -2406,7 +2406,10 @@ bills that call whatever we do): the cancel answers
 Library and is charged. A running LLM job priced per model (metered) whose call
 has started answers the same and is charged only what it used. A job stopped
 before its call starts is refunded, except for what an earlier attempt of the
-same job already used (a retry after a billed attempt): that is charged.
+same job already used (a retry after a billed attempt): that is charged. A text
+call that had already stopped responding when you cancel it, with no cost
+recorded, is cancelled and refunded in full, on a deployment that
+[returns the credits of interrupted requests](./api-integration.md#model-catalog).
 
 ```ts
 const { cancelled } = await client.jobs.cancel(jobId)
@@ -4328,7 +4331,10 @@ Cancels an execution. Three modes:
   charged. A running LLM job priced per model (metered) is cancelled too, but
   charged what the provider already billed for it, and the rest of its hold is
   refunded. One stopped before its call starts is refunded, except for what an
-  earlier attempt of the same job already used, which is charged.
+  earlier attempt of the same job already used, which is charged. One whose call
+  had already stopped responding, with no cost recorded, is refunded in full, on
+  a deployment that
+  [returns the credits of interrupted requests](./api-integration.md#model-catalog).
 - **`mode: "after_current"`** — sets the execution to `"stopping"` so in-flight
   nodes finish (and land on the canvas + My Library) before the run stops.
 - **`mode: "discard"`** — stops scheduling new nodes WITHOUT cancelling in-flight
@@ -4726,10 +4732,9 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 > **Gemini Omni Flash** (`gemini-omni-flash`) is the faster sibling of
 > `gemini-omni-video` on an identical request shape — same 4 / 6 / 8 / 10
 > `duration` menu (8 s when omitted), same 720p / 1080p / 4K tiers, same
-> 16:9 / 9:16-only aspect, same 7-unit input quota. Both edit up to 10 s of a
-> source video (`videoTrimStart` / `videoTrimEnd` pick the stretch); on
-> `gemini-omni-video` the edit is charged for the seconds of that stretch, on
-> `gemini-omni-flash` it is one price.
+> 16:9 / 9:16-only aspect, same 7-unit input quota, same price. Both edit up to
+> 10 s of a source video (`videoTrimStart` / `videoTrimEnd` pick the stretch),
+> and the edit is charged for the seconds of that stretch.
 > **Gemini Omni Flash 1.2** (`gemini-omni-flash-1-2`) is priced per second: any
 > whole-second `duration` from 3 to 15, 360p / 720p / 1080p / 4K, and `auto` beside
 > 16:9 and 9:16. Up to 2 `characterReferences` (no `voice`, never with a start or
@@ -4742,8 +4747,10 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 > frames become prompt-directed `Image N` references; the resolver picks the
 > mode, no toggle). Reference videos are billed `unit × (input + output)`
 > duration — the runtime ffprobes each `referenceVideoUrls` clip and scales the
-> per-second `-ref` rate by the input-video plus output duration. Per-resolution
-> rates are in the [Generate Video node docs](nodes/ai-video/generate-video.md).
+> per-second `-ref` rate by the input-video plus output duration. `seedance-2`
+> and `seedance-2-fast` have one price for the whole run instead, which counts
+> both. Per-resolution rates and those prices are in the
+> [Generate Video node docs](nodes/ai-video/generate-video.md#credit-pricing).
 
 > **Text to Speech provider default.** `run("text-to-speech", …)` and
 > `runAndWait("text-to-speech", …)` default `provider` to `elevenlabs-v4`
@@ -6911,6 +6918,25 @@ output. In manual/guided mode, drive it with `pendingApprovals()` +
 const { id } = await client.pipelines.create({ /* PipelineInput */ })
 ```
 
+Lip sync is off unless you ask for it: each spoken line it is used on is charged
+([price](./nodes/generative/generative-pipeline.md#lip-sync)). Turn it on in
+`config`:
+
+```ts
+const { id } = await client.pipelines.create({
+  pipeline_type: "story_to_video",
+  root_node_id: "film",
+  story_prompt: "A lighthouse keeper finds a letter.",
+  target_duration_seconds: 30,
+  format: "short_film",
+  output_resolution: "720p",
+  language: "en",
+  mode: "auto",
+  video_critic_frame_count: "first_last",
+  config: { lipsync_enabled: true },
+})
+```
+
 #### `get(id)`
 
 ```ts
@@ -7306,7 +7332,8 @@ render of a whole episode), `perMinuteCredits` is above 0: the price is then
 `estimatedCredits` plus `perMinuteCredits` per minute of the recording (both
 optional on `PublishedApp`). When the app has a list input its user fills,
 `perItemCredits` is above 0: each item beyond the creator's saved items adds
-that many credits.
+that many credits. So does each further line of a text input that fills a list,
+where every line is a run of its own; with several such inputs it is the dearest.
 
 The listed price is a range when a choice the app's user has can cost more:
 `maxEstimatedCredits` (with `maxPerMinuteCredits` and `maxPerItemCredits`) is
@@ -7351,6 +7378,11 @@ run(slug: string, inputs?: Record<string, unknown>, opts?: RunAppOptions): Promi
 Triggers an app run. `inputs` keys must match the app's input-schema field
 names. Returns `{ executionId, status, runId? }` — poll via
 `client.executions.get(executionId)`.
+
+An input you leave out runs at the value the app was saved with. When that is a
+length, a size or an aspect ratio the app does not offer, it runs at one the app
+does, as on the app's page (a few settings keep their saved value; see
+[A saved length, size or aspect ratio the app does not offer](./embed-app-guide.md#a-saved-length-size-or-aspect-ratio-the-app-does-not-offer)).
 
 An app that takes a video link (an exposed
 [Video URL](./nodes/input/youtube-video.md) node) is run with the link as the
@@ -10367,8 +10399,8 @@ const current = plans.find((p) => p.id === effectiveTier) // undefined: pay-as-y
 
 | Method | Returns | Notes |
 |--------|---------|-------|
-| `plans()` | `Promise<BillingPlansResult>` | `GET /v1/billing/plans`. **Public** — no credential needed, the same answer for every caller where the deployment sells to its users; elsewhere only its billing account (signed in) gets the list. `{ data: BillingPlan[], offSale?: BillingPlan[], topUps: BillingTopUp[], topUpRange, tax?, stripePublishableKey }`; `tax` (`{ label, percent }`) is the sales tax added to every price at checkout, absent where there is none; `offSale` lists plans no longer sold that subscriptions still renew on; `stripePublishableKey` (`string \| null`) is the Stripe publishable key to mount the embedded Checkout form with (`uiMode: "embedded"`), `null` when the deployment has none: use the Checkout page. Nodaro Cloud only (`NotFoundError` on a self-hosted instance). Throws `ForbiddenError` on a deployment that does not sell to its users (the server's code is `self_serve_disabled`), and a `NodaroError` with `status` 503 and `code` `stripe_not_configured`, or `plan_prices_unavailable` for a moment. |
-| `pricingPage()` | `Promise<PricingPage>` | `GET /v1/billing/pricing-page`. **Public**, the same rule as `plans()`; cached for a minute, sent gzipped, 60 requests a minute per address. Everything a pricing page draws in one call: the paid `plans` (prices, price ids, monthly `credits`, `struck` prices — only ever above the actual price — and `features`: watermark, private creations, every model, the video length limit, runs at once, storage), the `freePlan` to compare with, the `packs` and the `customAmount` (`pricingPageCustomCredits` from `@nodaro/shared/pricing-page` computes what an amount buys), the `cardModels` in the administrator's order (with `planPlace` and `packPlace`) and every active model in `tableModels`, each with its `maker`, `kind` (and, for a tool, `resultKind`: what one result of it is, `"image"`, `"video"`, `"audio"` or `null`), `name` and `note` (a wording for every page language plus only the languages worded otherwise: read one with `pricingPageTextIn`), its `setting` (`from`, `PricingPageStartsFrom`: on a request that names no setting charged differently from text and from an image, which one the row prices) and `unit` (a voice model priced by length per minute of voice, its `unit.estimate`, `PricingPageVoiceMinuteEstimate`, saying a minute is 1,000 characters), the `credits` a run is charged, and `perPlan` / `perPack` counts (credits over price, rounded down); the `startingValues` of "What do you make?" (`source` `"usage"` or `"admin"`) and the `facts` the page states. The types (`PricingPage` and its parts) are exported by the SDK. Nodaro Cloud only; `ForbiddenError` (`self_serve_disabled`) and a 503 `NodaroError` (`stripe_not_configured`, `plan_prices_unavailable`, `price_list_unavailable`) as for `plans()`. Field by field: [API integration § 12c](./api-integration.md#12c-plans-and-prices-cloud-edition). |
+| `plans()` | `Promise<BillingPlansResult>` | `GET /v1/billing/plans`. **Public** — no credential needed where the deployment sells to its users. Offers may vary by visitor and account. Where self-service is disabled, only the deployment’s billing account (signed in) gets the list. `{ data: BillingPlan[], offSale?: BillingPlan[], topUps: BillingTopUp[], topUpRange, tax?, stripePublishableKey }`; `tax` (`{ label, percent }`) is the sales tax added to every price at checkout, absent where there is none; `offSale` lists plans no longer sold that subscriptions still renew on; `stripePublishableKey` (`string \| null`) is the Stripe publishable key to mount the embedded Checkout form with (`uiMode: "embedded"`), `null` when the deployment has none: use the Checkout page. Nodaro Cloud only (`NotFoundError` on a self-hosted instance). Throws `ForbiddenError` on a deployment that does not sell to its users (the server's code is `self_serve_disabled`), and a `NodaroError` with `status` 503 and `code` `stripe_not_configured`, or `plan_prices_unavailable` for a moment. |
+| `pricingPage()` | `Promise<PricingPage>` | `GET /v1/billing/pricing-page`. **Public**, the same rule as `plans()`; honor the response’s `Cache-Control` header, with gzip available, 60 requests a minute per address. Everything a pricing page draws in one call: the paid `plans` (prices, price ids, monthly `credits`, `struck` prices — only ever above the actual price — and `features`: watermark, private creations, every model, the video length limit, runs at once, storage), the `freePlan` to compare with, the `packs` and the `customAmount` (`pricingPageCustomCredits` from `@nodaro/shared/pricing-page` computes what an amount buys), the `cardModels` in the administrator's order (with `planPlace` and `packPlace`) and every active model in `tableModels`, each with its `maker`, `kind` (and, for a tool, `resultKind`: what one result of it is, `"image"`, `"video"`, `"audio"` or `null`), `name` and `note` (a wording for every page language plus only the languages worded otherwise: read one with `pricingPageTextIn`), its `setting` (`from`, `PricingPageStartsFrom`: on a request that names no setting charged differently from text and from an image, which one the row prices) and `unit` (a voice model priced by length per minute of voice, its `unit.estimate`, `PricingPageVoiceMinuteEstimate`, saying a minute is 1,000 characters), the `credits` a run is charged, and `perPlan` / `perPack` counts (credits over price, rounded down); the `startingValues` of "What do you make?" (`source` `"usage"` or `"admin"`) and the `facts` the page states. The types (`PricingPage` and its parts) are exported by the SDK. Nodaro Cloud only; `ForbiddenError` (`self_serve_disabled`) and a 503 `NodaroError` (`stripe_not_configured`, `plan_prices_unavailable`, `price_list_unavailable`) as for `plans()`. Field by field: [API integration § 12c](./api-integration.md#12c-plans-and-prices-cloud-edition). |
 | `subscription()` | `Promise<BillingSubscriptionResult>` | `GET /v1/billing/subscription`. `{ data: BillingSubscription \| null, effectiveTier }` — `data` is `null` when the account never subscribed. `effectiveTier` is the tier its entitlements follow: usually a `BillingPlan` `id`; `"payg"` (no subscription, credits bought); or a tier not on sale, such as `"enterprise"`. Needs a signed-in session, a personal API token without a workflow limit, or an app's OAuth token (a workflow-limited key gets `ForbiddenError`). Nodaro Cloud only. |
 | `surface()` | `Promise<BillingSurface>` | `GET /v1/billing/surface`. Public, every edition: whether the deployment meters usage at all (`providerId` is `"none"` when it does not) and the unit costs display in (`displayUnit`). |
 | `account()` | `Promise<BillingAccountSummary \| null>` | `GET /v1/billing/account`. The caller's `plan`, `balance` and `dailyAllowance` as the deployment's billing provider reports them, in its `unit`, plus optional fields a provider may add ([§ 12b](./api-integration.md#12b-billing-surface)). `null` when the provider could not answer — not a zero balance. Every edition. |
@@ -10739,6 +10771,7 @@ library, and logging or tracing the request. Tests under jsdom or happy-dom
 | `mimeType` | `string` | Final MIME type after server normalization — the CANONICAL type, which may differ from the one the browser declared (`audio/vnd.dlna.adts` → `audio/aac`, `application/octet-stream` + `clip.mp4` → `video/mp4`). See [Direct uploads](./api-integration.md#direct-uploads). |
 | `sizeBytes` | `number` | Stored byte size. |
 | `r2Key` | `string` | R2 object key. |
+| `storedImage` | `{ url, width, height }` (optional) | An image stored by a direct upload: the stored file's own pixel size (EXIF orientation applied) with the address it describes, always `url`. Absent for a video or audio file, an image whose size could not be read and a large upload sent straight to storage. An answer that returns an earlier upload (a retry with the same key, `byKey`) carries what the first answer carried. It is an answer about that stored file: a `storedImage` written into a workflow's node data is read by nothing. |
 
 ```ts
 const result = await client.uploads.upload(file)
@@ -11481,6 +11514,11 @@ node with `client.nodes`.
 networks(): Promise<SocialNetwork[]>
 connections(): Promise<SocialConnection[]>
 setPostingHours(connectionId: string, postingHours: PostingHour[]): Promise<void>
+collabInvites(connectionId: string): Promise<CollabInvite[]>
+answerCollabInvite(connectionId: string, inviteId: string, accept: boolean): Promise<void>
+setCollabAutoAccept(connectionId: string, usernames: string[]): Promise<void>
+audienceCountries(): Promise<AudienceCountry[]>
+recommendedTime(connectionId: string, input: { country, action, postId? }): Promise<RecommendedTime | null>
 posts(params?: ListScheduledPostsParams): Promise<ScheduledPost[]>
 savePost(input: SaveScheduledPostInput): Promise<ScheduledPost>
 savePosts(posts: SaveScheduledPostInput[]): Promise<{ groupId: string; scheduledPosts: ScheduledPost[] }>
@@ -11493,6 +11531,11 @@ cancelPost(id: string): Promise<void>
 | `networks()` | `GET /v1/social/providers` |
 | `connections()` | `GET /v1/social/connections` |
 | `setPostingHours()` | `PUT /v1/social/connections/:id/posting-hours` |
+| `collabInvites()` | `GET /v1/social/connections/:id/collab-invites` |
+| `answerCollabInvite()` | `POST /v1/social/connections/:id/collab-invites/:inviteId` |
+| `setCollabAutoAccept()` | `PUT /v1/social/connections/:id/collab-auto-accept` |
+| `audienceCountries()` | `GET /v1/social/audience-countries` |
+| `recommendedTime()` | `GET /v1/social/connections/:id/recommended-time` |
 | `posts()` | `GET /v1/social/scheduled-posts` |
 | `savePost()` | `POST /v1/social/scheduled-posts` |
 | `savePosts()` | `POST /v1/social/scheduled-posts/batch` (up to 30, all saved or none) |
@@ -12292,7 +12335,7 @@ back only the fields it changes.
 | Method | Endpoint | Notes |
 |--------|----------|-------|
 | `get()` | `GET /v1/user/settings` | `UserSettings`: `{ tier, publicOutputs, privateOutputsAllowed?, privateOutputsEndedByPlanAt?, promptTemplates, textTemplates, preferredLocale, mcpPreferences, showRecentNodes, showMostUsedNodes, variableDisplayMode, nodeDoubleClickAction, monthlyStatementEmail }`. `UnauthorizedError` when signed out. |
-| `update(patch)` | `PATCH /v1/user/settings` | Only the fields sent change; answers the settings as saved (without `tier`). `promptTemplates` and `textTemplates` replace the stored value whole (send the full map or list; a template key the server does not know, or a value equal to the default, is dropped), `mcpPreferences` merges one axis at a time, and `null` clears one of its fields (`UserMcpPreferencesPatch`: `update({ mcpPreferences: { image: { model: null } } })`), so the MCP tools fall back to their own default for it. `publicOutputs: false` needs the Starter plan or above on Nodaro Cloud (`ForbiddenError`) and also takes every existing item out of the public gallery in the same transaction, then makes one more pass after that commits for an item that finished generating during it; other people can then no longer see or use those items. The answer's optional `hiddenFromGallery` (`UserSettingsSaved`) is the total (`0` for any other patch; absent from a server that predates it). When either pass fails `update()` throws a `NodaroError` with status 500 (503 where the deployment's database does not support it yet), no other field of the patch is written, and sending `false` again is safe. `publicOutputs: true` republishes nothing; so does the server's own return to `true` when the account's plan drops from one with private mode to one without (Free or Basic, a cancelled or expired subscription): new results are public again, and items made while private stay private (one created before the switch back, a generation still running then included, never turns public). `privateOutputsAllowed` says whether the plan may switch outputs to private, and `privateOutputsEndedByPlanAt` when a plan drop returned the outputs to public (while still on such a plan; `null` otherwise). An invalid value is a `NodaroError` with status 400 (`validation_error`), and so is a patch with nothing to change; `NotFoundError` with no profile row. `preferredLocale` is one of the languages Nodaro ships (`UserSettingsLocale`). |
+| `update(patch)` | `PATCH /v1/user/settings` | Only the fields sent change; answers the settings as saved (without `tier`). `promptTemplates` and `textTemplates` replace the stored value whole (send the full map or list; a template key the server does not know, or a value equal to the default, is dropped), `mcpPreferences` merges one axis at a time, and `null` clears one of its fields (`UserMcpPreferencesPatch`: `update({ mcpPreferences: { image: { model: null } } })`), so the MCP tools fall back to their own default for it. `publicOutputs: false` requires a plan with private creations on Nodaro Cloud (`ForbiddenError`) and also takes every existing item out of the public gallery in the same transaction, then makes one more pass after that commits for an item that finished generating during it; other people can then no longer see or use those items. The answer's optional `hiddenFromGallery` (`UserSettingsSaved`) is the total (`0` for any other patch; absent from a server that predates it). When either pass fails `update()` throws a `NodaroError` with status 500 (503 where the deployment's database does not support it yet), no other field of the patch is written, and sending `false` again is safe. `publicOutputs: true` republishes nothing; so does the server's own return to `true` when the account's plan drops from one with private mode to one without (Free or Basic, a cancelled or expired subscription): new results are public again, and items made while private stay private (one created before the switch back, a generation still running then included, never turns public). `privateOutputsAllowed` says whether the plan may switch outputs to private, and `privateOutputsEndedByPlanAt` when a plan drop returned the outputs to public (while still on such a plan; `null` otherwise). An invalid value is a `NodaroError` with status 400 (`validation_error`), and so is a patch with nothing to change; `NotFoundError` with no profile row. `preferredLocale` is one of the languages Nodaro ships (`UserSettingsLocale`). |
 
 ```ts
 // The monthly statement toggle on a billing screen.
@@ -13417,7 +13460,7 @@ not two.
 
 ### Uploads
 
-- `UploadResult` — `{ url, assetId, thumbnailUrl, category, filename, mimeType, sizeBytes, r2Key }` (see `upload()` table above)
+- `UploadResult` — `{ url, assetId, thumbnailUrl, category, filename, mimeType, sizeBytes, r2Key, storedImage? }` (see `upload()` table above)
 - `UploadByKeyOptions` — `uploads.byKey`'s options: `{ signal? }`
 - `ImportUrlResult` — `uploads.importUrl`'s answer: `{ url, thumbnailUrl, assetId, mimeType, sizeBytes, filename, width, height }` (see `importUrl()` table above)
 

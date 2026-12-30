@@ -6,6 +6,7 @@ import { useNavigate, useParams } from "react-router-dom"
 import {
   PIPELINE_PINNABLE_IMAGE_MODELS,
   PIPELINE_PINNABLE_VIDEO_MODELS,
+  PIPELINE_LIP_SYNC_DEFAULT,
   type PipelineEvent,
   type PipelineMode,
   type PipelinePinnableImageModel,
@@ -15,7 +16,7 @@ import {
   type SubGateName
 } from "@nodaro/shared/pipeline"
 import { getFeaturedEntities } from "@nodaro/shared/entities"
-import { estimateFilmCredits, filmClipCost, FILM_KEYFRAME_CREDIT_ID } from "@nodaro/shared/credits"
+import { estimateFilmCredits, filmClipCost, filmLipSyncLineCost, FILM_KEYFRAME_CREDIT_ID } from "@nodaro/shared/credits"
 import { STYLE_PRESETS, getStylePreset } from "@nodaro/prompts/presets"
 import { pipelinesApi, type PipelineRecord } from "@/lib/pipelines-api"
 import {
@@ -33,6 +34,7 @@ import { buildSceneGraphFromPipeline } from "@remotion-pkg/lib/build-scene-graph
 import type { SceneGraph } from "@remotion-pkg/scene-graph"
 import { SceneGraphPlayerPreview } from "@/components/editor/scene-graph-player-preview"
 import { ComposerSpec } from "@/components/pipeline/composer-spec"
+import { FilmLipSyncSwitch } from "@/components/pipeline/film-lip-sync-switch"
 import { ClipEditor } from "@/components/pipeline/clip-editor"
 import { CinemaTopBar, FlowGraphModal } from "@/components/pipeline/cinema-top-bar"
 import { AiDirectorPanel } from "@/components/pipeline/ai-director-panel"
@@ -351,6 +353,8 @@ function PipelinePrompt({ onOpen }: { onOpen: (id: string) => void }) {
   // engine choose). Per-step overrides land on each gate in a follow-up.
   const [imageModel, setImageModel] = useState("")
   const [videoModel, setVideoModel] = useState("")
+  // Lip sync is charged for each spoken line: only when turned on here.
+  const [lipSync, setLipSync] = useState<boolean>(PIPELINE_LIP_SYNC_DEFAULT)
 
   useEffect(() => {
     pipelinesApi
@@ -384,7 +388,7 @@ function PipelinePrompt({ onOpen }: { onOpen: (id: string) => void }) {
         config: {
           music_enabled: true,
           narration_enabled: false,
-          lipsync_enabled: false,
+          lipsync_enabled: lipSync,
           // Co-pilot/Director skip the script critic and show the draft at the
           // gate (Edit / Regenerate / Run-critic there); AI Director runs the
           // full critic chain unattended.
@@ -413,7 +417,7 @@ function PipelinePrompt({ onOpen }: { onOpen: (id: string) => void }) {
       setErrorRefusal(walletRefusalOf(e))
       setBusy(false)
     }
-  }, [prompt, busy, onOpen, autonomy, styleId, duration, imageModel, videoModel, t])
+  }, [prompt, busy, onOpen, autonomy, styleId, duration, imageModel, videoModel, lipSync, t])
 
   // Approximate cost preview (display only — actual credits are charged per
   // job at generation time). base + per-shot × shots, model-driven, at the
@@ -421,8 +425,14 @@ function PipelinePrompt({ onOpen }: { onOpen: (id: string) => void }) {
   const clipId = filmClipCost(videoModel || undefined).clip.creditId
   const { data: clipCredits } = useModelCreditCost(clipId)
   const { data: keyframeCredits } = useModelCreditCost(FILM_KEYFRAME_CREDIT_ID)
-  const cost = estimateFilmCredits(duration, videoModel || undefined, (id) =>
-    id === clipId ? clipCredits : id === FILM_KEYFRAME_CREDIT_ID ? keyframeCredits : undefined)
+  const lipSyncLine = filmLipSyncLineCost(videoModel || undefined)
+  const { data: lipSyncCredits } = useModelCreditCost(lipSyncLine.creditId)
+  const charged: Readonly<Record<string, number | undefined>> = {
+    [clipId]: clipCredits,
+    [FILM_KEYFRAME_CREDIT_ID]: keyframeCredits,
+    [lipSyncLine.creditId]: lipSyncCredits,
+  }
+  const cost = estimateFilmCredits(duration, videoModel || undefined, (id) => charged[id], { lipSync })
 
   return (
     <div className="flex h-full flex-col items-center gap-8 overflow-y-auto p-8">
@@ -563,6 +573,7 @@ function PipelinePrompt({ onOpen }: { onOpen: (id: string) => void }) {
             </select>
           </label>
         </div>
+        <FilmLipSyncSwitch className="mt-3" videoModel={videoModel} checked={lipSync} onChange={setLipSync} />
         <div className="mt-3 flex items-baseline justify-between rounded-md border border-dashed bg-card/50 px-3 py-2">
           <span className="text-xs text-muted-foreground">{t("pipe.estimatedCost")}</span>
           <span className="text-sm text-foreground">
@@ -573,6 +584,9 @@ function PipelinePrompt({ onOpen }: { onOpen: (id: string) => void }) {
             </span>
           </span>
         </div>
+        {hasCredits() && lipSync && lipSyncLine.lines === "all" && (
+          <p className="mt-1 text-xs text-muted-foreground">{t("pipe.lipSyncEstimate")}</p>
+        )}
         {error && <p className="mt-2 text-xs text-red-400">{error}</p>}
         {error && <WalletRefusalNote refusal={errorRefusal} className="mt-2" />}
         <button

@@ -7,8 +7,8 @@ import { describe, it, expect, vi } from "vitest"
 vi.mock("@/components/editor/workflow-editor/execution-graph", () => ({
   extractNodeOutput: () => "",
 }))
-vi.mock("@/components/editor/workflow-editor/node-input-resolver", () => ({
-  extractNodeOutputAsList: () => [],
+vi.mock("@/lib/output-list", () => ({
+  outputListOf: () => undefined,
 }))
 
 import { computeMissingPromptRefs } from "../missing-prompt-refs"

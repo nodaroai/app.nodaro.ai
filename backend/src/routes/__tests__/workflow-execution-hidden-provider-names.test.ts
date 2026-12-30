@@ -121,11 +121,29 @@ const RUN_ERROR_SHOWN = "The provider prediction failed on 1 node"
 const failedNode = () => ({ status: "failed", error: "KIE task failed: timeout", errorDetail: "replicate.delivery returned 503", jobId: "j1" })
 /** The same node as every reader reads it where the details are hidden. */
 const failedNodeShown = () => ({ status: "failed", error: "The provider task failed: timeout", jobId: "j1" })
-/** A node with no failure: never read. */
-const completed = () => ({ status: "completed", output: { imageUrl: "https://cdn.example/x.png" }, jobId: "j2" })
+/** A node with no failure that ran once for each row of a list: beside its results, the task of each. */
+const completed = () => ({
+  status: "completed",
+  output: {
+    imageUrl: "https://cdn.example/x.png",
+    listResults: ["https://cdn.example/x.png", ""],
+    listResultTasks: [{ kieTaskId: "task-9", fallbackUsed: true }, null],
+  },
+  jobId: "j2",
+})
+/** The same node as its run's owner reads it where the details are hidden: each task under its public name. */
+const completedShown = () => ({
+  status: "completed",
+  output: {
+    imageUrl: "https://cdn.example/x.png",
+    listResults: ["https://cdn.example/x.png", ""],
+    listResultTasks: [{ providerTaskId: "task-9" }, null],
+  },
+  jobId: "j2",
+})
 
 const nodeStates = () => ({ n1: failedNode(), n2: completed() })
-const nodeStatesShown = () => ({ n1: failedNodeShown(), n2: completed() })
+const nodeStatesShown = () => ({ n1: failedNodeShown(), n2: completedShown() })
 
 function executionRow(status = "failed", states: Record<string, unknown> = nodeStates()) {
   return {
@@ -382,6 +400,7 @@ describe("GET /v1/executions?viewAll=true — the task on another person's run",
   /** A run's states as saved: each node's output copies its job's task (one beside the backup-model flag), an Extend Video's inputs its upstream's. */
   const taskStates = () => ({
     gen: { status: "completed", jobId: "j3", output: { videoUrl: "https://cdn.example/v1.mp4", kieTaskId: "task-1" } },
+    each: { status: "completed", jobId: "j5", output: { videoUrl: "https://cdn.example/v3.mp4", listResults: ["https://cdn.example/v3.mp4"], listResultTasks: [{ kieTaskId: "task-3", fallbackUsed: true }] } },
     ext: {
       status: "completed",
       jobId: "j4",
@@ -410,10 +429,11 @@ describe("GET /v1/executions?viewAll=true — the task on another person's run",
     const { body, nodeStates } = await listAs(OTHER_USER_ID)
     expect(nodeStates).toEqual({
       gen: { status: "completed", jobId: "j3", output: { videoUrl: "https://cdn.example/v1.mp4" } },
+      each: { status: "completed", jobId: "j5", output: { videoUrl: "https://cdn.example/v3.mp4", listResults: ["https://cdn.example/v3.mp4"] } },
       ext: { status: "completed", jobId: "j4", output: { videoUrl: "https://cdn.example/v2.mp4" } },
     })
     expect(body).not.toMatch(TASK_KEYS)
-    expect(body).not.toMatch(/task-[12]/)
+    expect(body).not.toMatch(/task-[123]|listResultTasks/)
   })
 
   it("hidden: the run's owner keeps each task as providerTaskId, in the admin view and in their own list", async () => {
@@ -422,6 +442,7 @@ describe("GET /v1/executions?viewAll=true — the task on another person's run",
       const { nodeStates } = await listAs(TEST_USER_ID, url)
       expect(nodeStates.gen!.output).toEqual({ videoUrl: "https://cdn.example/v1.mp4", providerTaskId: "task-1" })
       expect(nodeStates.ext!.output).toEqual({ videoUrl: "https://cdn.example/v2.mp4", providerTaskId: "task-2" })
+      expect(nodeStates.each!.output).toMatchObject({ listResultTasks: [{ providerTaskId: "task-3" }] })
     }
   })
 

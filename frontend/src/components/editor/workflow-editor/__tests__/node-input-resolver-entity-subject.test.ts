@@ -41,7 +41,9 @@ const ROUTED_BEFORE_THE_ENTITY_BRANCH = ["image-overlay"]
 /** Targets the entity's image never reaches. */
 const NOT_REACHED = [
   "content-ideas", "deduplicate", "filter-list", "image-collage", "merge-lists", "reduce", "selector",
-  "slideshow", "sort-list", "speaker-frames", "telegram-account-send", "ugc-finish-clips", "video-overlay",
+  "slideshow", "sort-list", "speaker-frames",
+  // They gather what their wires bring (`inputs.inputs`) and read no reference images.
+  "combine-text", "extract-field", "split-text", "telegram-account-send", "ugc-finish-clips", "video-overlay",
 ]
 const outcomeOf = (type: string): Outcome =>
   LEGACY_ENTITY_SUBJECT_TARGETS.includes(type) || UNIT_ENTITY_SUBJECT_TARGETS.includes(type) || ROUTED_BEFORE_THE_ENTITY_BRANCH.includes(type) ? "subject"

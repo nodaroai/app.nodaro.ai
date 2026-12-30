@@ -15,13 +15,16 @@ describe("the file an account gets", () => {
   it("falls back to the only video, then to a picture where the network takes one", () => {
     expect(file("tiktok", [WIDE])).toBe(WIDE)
     expect(file("x", [PICTURE])).toBe(PICTURE)
-    expect(file("tiktok", [PICTURE])).toBeNull()
+    expect(file("tiktok", [PICTURE])).toBe(PICTURE)
+    expect(file("youtube", [PICTURE])).toBeNull()
   })
   it("names the post as the network does", () => {
     expect(calendarAction("youtube", TALL)).toBe("upload-short")
     expect(calendarAction("youtube", WIDE)).toBe("upload-video")
     expect(calendarAction("instagram", TALL)).toBe("post-reel")
     expect(calendarAction("linkedin", null)).toBe("post-text")
+    expect(calendarAction("tiktok", PICTURE)).toBe("post-image")
+    expect(calendarAction("tiktok", TALL)).toBe("post-video")
   })
 })
 
@@ -53,6 +56,15 @@ describe("choices kept from a publishing step", () => {
     expect(calendarPayload("facebook", "Text", { aiGenerated: false })).toEqual({ caption: "Text", aiGenerated: false })
     expect(calendarPayload("linkedin", "Text")).toEqual({ caption: "Text" })
     expect(calendarPayload("x", "Text", { aiGenerated: false })).toEqual({ caption: "Text", aiGenerated: false })
+  })
+  it("a first comment, who can reply and a link card go only where they exist", () => {
+    const settings = { replySettings: "following", linkUrl: "https://a.test", firstComment: "more", firstCommentDelayMinutes: 5 } as const
+    expect(calendarPayload("x", "Text", settings)).toEqual({ caption: "Text", aiGenerated: true, replySettings: "following", firstComment: "more", firstCommentDelayMinutes: 5 })
+    expect(calendarPayload("linkedin", "Text", settings)).toEqual({ caption: "Text", linkUrl: "https://a.test", firstComment: "more", firstCommentDelayMinutes: 5 })
+    for (const platform of ["youtube", "instagram", "facebook", "tiktok"]) {
+      for (const key of Object.keys(settings)) expect(calendarPayload(platform, "Text", settings)).not.toHaveProperty(key)
+    }
+    expect(draftReason("x", "hi", false, { firstComment: "{Write link}" })).toBe("step-name")
   })
   it("its title is enough for YouTube", () => {
     expect(draftReason("youtube", "", false, { title: "Mine" })).toBeNull()

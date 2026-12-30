@@ -1,7 +1,7 @@
 /**
  * The editor's estimate and the listing a published app, component or
- * template stores count a node's runs with ONE rule (decided 2026-10-07):
- * `@nodaro/render-rules`' `nodeFanOut` — a Repeat count, a List's items, a
+ * template stores count a node's runs with ONE rule (decided 2026-10-07),
+ * `@nodaro/render-rules`' `graphRunsOf`: a Repeat count, a List's items, a
  * Content Ideas' ideas (5 when no count is set), a Social Search's posts and a
  * clips plan's clips. The listing's half is
  * backend/src/ee/billing/__tests__/listing-fan-outs.test.ts.
@@ -13,8 +13,8 @@ import { describe, it, expect } from "vitest"
 import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { nodeFanOut } from "@nodaro/render-rules"
 import { getFanOutMultiplier } from "@/components/editor/workflow-editor/types"
+import "@/components/editor/workflow-editor/video-run-start"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
 
 const n = (id: string, type: string, data: Record<string, unknown> = {}): WorkflowNode =>
@@ -47,16 +47,17 @@ const CASES: Case[] = [
     target: "sf",
     runs: 1,
   },
+  // The longest list drives, whichever was wired first: the first one used to be counted (2).
+  { name: "a List of two wired before a List of four", nodes: [n("a", "list", { items: "a\nb" }), n("b", "list", { items: "1\n2\n3\n4" }), n("img", "generate-image")], edges: [e("a", "img"), { ...e("b", "img"), targetHandle: "style" } as WorkflowEdge], target: "img", runs: 4 },
   { name: "Choose Best on a List: once over every item", nodes: [n("l", "list", { items: "a\nb\nc" }), n("rd", "reduce")], edges: [e("l", "rd")], target: "rd", runs: 1 },
-  // The ESTIMATE's count, not the engines': both engines run a fan-in node once on ANY
-  // wire (their `isFanInNodeType` early return). The estimate skips only the folding
-  // wire, so on another Each wire it still multiplies — an over-quote, the safe side.
+  // Both engines run a fan-in node once on ANY wire (`isFanInNodeType`), and so does the count:
+  // it used to say 2 here, a run more than was made.
   {
-    name: "the estimate still counts a List on a wire the node does not fold (Speaker Frames' transcript): an over-quote, the engines run it once",
+    name: "a List on a wire a fan-in node does not fold (Speaker Frames' transcript): still once",
     nodes: [n("l", "list", { items: "a\nb" }), n("sf", "speaker-frames")],
     edges: [{ ...e("l", "sf"), targetHandle: "transcript" } as WorkflowEdge],
     target: "sf",
-    runs: 2,
+    runs: 1,
   },
 ]
 
@@ -66,7 +67,6 @@ describe("the editor's estimate counts a node's runs with the listing's rule", (
     const reruns = new Set(c.nodes.map((x) => x.id))
     const node = c.nodes.find((x) => x.id === c.target)!
     expect(getFanOutMultiplier(node, c.nodes, c.edges, reruns)).toBe(c.runs)
-    expect(nodeFanOut(node, c.nodes, c.edges, reruns)).toBe(c.runs)
   })
 })
 

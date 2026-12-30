@@ -20,7 +20,7 @@ The dropdown in the node's quick toolbar renders the model as a single locked op
 |---|---|---|---|---|
 | `video` | target | Video producers (Generate Video, Upload Video, Video to Video, Extend Video, ...) | yes | The source clip to retake. The node probes its `duration` on load to size the scrubber. |
 | `prompt` | target | Text producers + visual pickers | no | Drives the new content for the selected window. Combined with FieldMappings from connected pickers. |
-| `look` | target | Look-family pickers (Setting / Lens / Lighting / Mood / Style / Color Look / Camera Motion / ...) | no | Look-family pickers inject prompt fragments and, where supported, structured camera-motion enums. |
+| `look` | target | Look-family pickers (Setting / Lens / Lighting / Mood / Style / Color Look / Camera Motion / ...) | no | Look-family pickers inject prompt fragments and, where supported, structured camera-motion enums. The words of a connected Text follow the prompt. |
 
 **Output:** a single `video` source handle. The output is a full-length clip — same total duration as the source — with the selected window replaced.
 

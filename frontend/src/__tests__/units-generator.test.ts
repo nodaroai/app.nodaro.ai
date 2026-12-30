@@ -46,7 +46,7 @@ afterAll(() => { if (tree) rmSync(tree, { recursive: true, force: true }) })
 describe("gen:units on the fixture unit", () => {
   it("validates and emits", () => {
     expect(result.errors).toEqual([])
-    expect(result.outputs.size).toBe(35) // 18 aggregates, 5 projections (fixture-case has no labels), 7 dicts, the docs index, the contracts, the kept lengths, the use-case rows, the list outputs
+    expect(result.outputs.size).toBe(36) // 18 aggregates, 5 projections (fixture-case has no labels), 7 dicts, the docs index, the contracts, the kept lengths, the use-case rows, the list outputs, the file inputs
   })
 
   it("every output matches its golden", async () => {

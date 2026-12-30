@@ -5,6 +5,7 @@ import { supabase } from "./supabase.js"
 import { RELEASE_CLAIM_LUA, RENEW_CLAIM_LUA, SETTLE_CLAIM_LUA } from "./large-upload-claim.js"
 import { RESTRICTED_ASSET_COLUMN } from "./content-restrictions-column.js"
 import { withoutCompanions } from "./asset-companions.js"
+import { asStoredImageSize, type StoredImageSize } from "@nodaro/shared/workflow"
 import type { FileCategory } from "../utils/file-validation.js"
 import type { FileMetadata } from "../utils/thumbnail.js"
 
@@ -127,7 +128,8 @@ export function sentMetadata(sent: SentFile): Record<string, unknown> {
 }
 
 /** The row's metadata keys that are the record's, not the file's: never part of the answer's `metadata`. */
-const RECORD_KEYS = new Set(["thumbnail_url", "original_filename", "sent_size_bytes", "sent_sha256", "sent_request_bytes"])
+// `storedImage` is answered beside the metadata, as the first answer had it, never inside it.
+const RECORD_KEYS = new Set(["thumbnail_url", "original_filename", "sent_size_bytes", "sent_sha256", "sent_request_bytes", "storedImage"])
 
 /** The `data` `POST /v1/upload` answers. */
 export interface UploadAnswerData {
@@ -140,6 +142,8 @@ export interface UploadAnswerData {
   readonly sizeBytes: number
   readonly metadata: FileMetadata | null
   readonly r2Key: string
+  /** An image whose stored file was measured when it was uploaded: that size, with the address it describes (`url`). */
+  readonly storedImage?: StoredImageSize
 }
 
 export type KeyedUpload =
@@ -176,6 +180,7 @@ export function keyedUploadOf(row: KeyedRow): KeyedUpload {
   }
   const fileMetadata = Object.fromEntries(Object.entries(stored).filter(([k]) => !RECORD_KEYS.has(k)))
   const thumbnail = stored.thumbnail_url
+  const storedImage = asStoredImageSize(stored.storedImage)
   return {
     kind: "stored",
     data: {
@@ -189,6 +194,8 @@ export function keyedUploadOf(row: KeyedRow): KeyedUpload {
       // The first answer's metadata was null when it could not be read: the row then keeps none of the file's own.
       metadata: Object.keys(fileMetadata).length > 0 ? (fileMetadata as unknown as FileMetadata) : null,
       r2Key: row.r2_key,
+      // The first answer's record of the stored picture, when the row kept one for this very file.
+      ...(storedImage && storedImage.url === row.r2_url ? { storedImage } : {}),
     },
     sent: {
       sizeBytes: num(stored.sent_size_bytes),

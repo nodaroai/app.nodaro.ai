@@ -40,7 +40,13 @@ Variable — determined by the nodes inside the component and the settings you c
 
 The cost counts each picture the component asks for as given. Some video models charge more for a video made from text than for one made from a picture (see [Generate Video](../ai-video/generate-video.md#a-start-picture-and-the-price-shown)), so a component that asks you for the picture of one is listed as a range: from a run that is given its pictures, up to one that is not. A picture you cannot leave out has one price: the creator's own inside the component, or a sample saved in an input, which a run uses when you leave that input empty. A text the component asks for counts as given too. Where that text fills a column of a [List](../input/list.md) inside the component, a run without it makes one run for each cell saved in that column, and the "up to" figure counts that run.
 
-On your canvas the node shows the figure that fits: while one of its picture inputs is empty, its cost, its **Run** button, the total of every run it is part of and the credit check before a run use what a run without that picture costs. An input with a wire into it counts as given. An app that holds a component prices it the same way on its page, once you are signed in.
+On your canvas the node shows the figure that fits what you give it: its cost, its **Run** button, the total of every run it is part of and the credit check before a run all use it. An input with a wire into it counts as given, and one that is empty as left out: while a picture input is empty, the figure is what a run without that picture costs.
+
+A text is priced as what it says, whether it comes from a [Text](../input/text-prompt.md) node or is typed into the component. Where it fills a List inside the component, each of its lines is a run of its own; where a voice reads it, its length counts. A text that another step has still to write is not known before the run: it counts as one line, or as the text its creator saved in that input.
+
+When you change a text, the node shows the higher of its last price and the component's own until the new one arrives. If the new price cannot be had before a run, the confirmation says that the price is not checked and that the run may cost more.
+
+An app that holds a component prices it the same way on its page, with what its user typed, once you are signed in.
 
 ## Common Use Cases
 

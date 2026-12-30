@@ -62,7 +62,8 @@ describe("a use-case node's json pip into a text or prompt input — the server'
       const node: SimpleNode = { id: "t", type: r.target, data: { label: r.target } }
       const edges: SimpleEdge[] = [{ id: "e", source: "s", target: "t", sourceHandle: "json", targetHandle: r.handle }]
       const inputs = resolveNodeInputs(node, edges, seeded(src), [src, node])
-      expect(inputs.prompt ?? null).toBe(r.prompt)
+      // Combine Text gathers its texts instead of taking one as a prompt.
+      expect(inputs.prompt ?? inputs.inputs?.join("") ?? null).toBe(r.prompt)
       expect(inputs.videoUrl).toBeUndefined()
     })
   }

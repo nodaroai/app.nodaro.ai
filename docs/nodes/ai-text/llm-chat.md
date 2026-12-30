@@ -5,7 +5,7 @@
 
 The Generate Text - Any LLM node (`llm-chat`; labeled "Prompt" from September 2026 until October 2026, and "Generate Text" before that) generates text from a prompt using a selectable LLM, with optional system instructions. It supports real-time token streaming and can reference upstream node outputs in its prompt via field mappings, making it a flexible text-generation and transformation step in any workflow.
 
-It can also accept **reference inputs** on the multi-modal **References** handle (its own fuchsia pip) — an image, video, audio clip, **or text** — for multimodal prompting (e.g. "describe this image", "summarize this clip"). Image/video/audio references are routed to the model as reference media (video and audio require a model that reads them — see [Multimodal inputs](#multimodal-inputs)); a **text** reference is merged into the prompt as added context.
+It can also accept **reference inputs** on the multi-modal **References** handle (its own fuchsia pip) — an image, video, audio clip, **or text** — for multimodal prompting (e.g. "describe this image", "summarize this clip"). Image/video/audio references are routed to the model as reference media (video and audio require a model that reads them — see [Multimodal inputs](#multimodal-inputs)); a **text** reference is merged into the prompt as added context. A List's column of pictures, clips or sounds wired to **Prompt** is looked at the same way: each run looks at the file of its own row.
 
 This node is the result of merging the former **AI Agent** (image-prompt fan-out) and **LLM Chat** nodes into one. Existing AI Agent / LLM Chat nodes are auto-migrated to Prompt on workflow load. The legacy `/v1/ai-writer/*` routes remain available for back-compat; the node itself now runs on `/v1/llm-chat/*`.
 
@@ -204,6 +204,8 @@ A run is charged for the tokens it actually used — its prompt (instructions, u
 **Gemini 4 Argon** runs on Google's own API on every call — it has no aggregator route and no fallback — so it is always charged at that lane's rate, at every effort, with or without Advanced mode. On a self-hosted install it needs `GEMINI_API_KEY`; without it the run fails with a *provider unavailable* error rather than going elsewhere.
 
 **Failures and stopping.** A failed call the provider still billed — a refusal, an answer cut off at the cap, an answer that could not be used — is charged for that usage, and the error says how much. A failure the provider did not bill is refunded. If you **stop** a streaming run, it is charged for its prompt and the text produced before you stopped it: a run on Claude Sonnet 5.5 with a 4,000-character prompt (about 1,000 tokens), stopped after 3,200 characters of answer (about 800 tokens), is charged 3 credits<!-- credits-llm-rate: claude-sonnet-5.5:kie@1000/800 -->. A run stopped before the request reached the provider is refunded.
+
+**A run that stopped responding.** If the server running a request stops before the run is done, the run can no longer finish. After a while it is closed by itself, marked as interrupted, and its credits are returned, unless what it used was already recorded: then it is charged for that. The same happens when you cancel it once it has shown no sign of life for 40 minutes: the run's details then say that its credits were returned. Whether interrupted runs are refunded is a setting of the deployment's administrator (Admin → Settings → Interrupted text runs); where it is off, such a run is charged its hold.
 
 ## Reasoning effort
 

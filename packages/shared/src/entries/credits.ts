@@ -14,9 +14,11 @@ export {
   VIDEO_CLIP_CREDITS,
   DEFAULT_VIDEO_CLIP_COST,
   filmClipCost,
+  FILM_LIP_SYNC_PROVIDER,
+  filmLipSyncLineCost,
   estimateFilmCredits,
 } from "../film-pricing.js"
-export type { VideoClipCost, FilmCreditEstimate } from "../film-pricing.js"
+export type { VideoClipCost, FilmLipSyncLineCost, FilmCreditEstimate } from "../film-pricing.js"
 export {
   buildCreditModelIdentifier,
   resolveImageGenCreditIdentifier,
@@ -180,6 +182,8 @@ export {
   WAN_VIDEOEDIT_MIN_SEC,
   WAN_VIDEOEDIT_MAX_SEC,
   WAN_VIDEOEDIT_FLOOR_CREDIT_ID,
+  wanVideoEditCreditId,
+  wanVideoEditAskedSeconds,
   V2V_CLIP_RATES,
   V2V_CLIP_RATE_IDS,
   isClipPricedV2vProvider,

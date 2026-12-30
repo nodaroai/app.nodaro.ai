@@ -1014,6 +1014,33 @@ describe("preview↔run parity — over the model's limit", () => {
     })
   }
 
+  it("Kling 3 Omni with a start frame and a reference image keeps the longer prompt of such a run, in run and preview alike", async () => {
+    const prose = PROSE.repeat(20).slice(0, 3067).trim()
+    const reference = workflowNode("ref-1", "upload-image", { label: "Ref", imageUrl: "http://ref.png" })
+    const genVidNode = makeNode("generate-video", { provider: "kling-3-omni", prompt: prose, direction: { cameraMotion: "dolly-in" }, negativePrompt: "blurry, low quality" })
+    const frameNode = workflowNode("frame-1", "upload-image", { label: "Frame", imageUrl: "http://frame.png" })
+    mockNodes = [frameNode, reference, genVidNode]
+    mockEdges = [
+      { id: "e-frame", source: "frame-1", target: "n1", targetHandle: "startFrame" },
+      { id: "e-ref", source: "ref-1", target: "n1", targetHandle: "imageReferences" },
+    ]
+    mockRunVideoGeneration.mockResolvedValue(undefined)
+    const run = async (inputs: Record<string, unknown>) => {
+      mockRunVideoGeneration.mockClear()
+      mockResolveNodeInputs.mockReturnValue(inputs)
+      await executeNode(genVidNode, makeCtx())
+      return mockRunVideoGeneration.mock.calls[0][8] as string
+    }
+    const preview = (framesWithReferences: boolean) => assembleVideoPrompt("generate-video", { ...assemblerArgs(genVidNode), negativePrompt: "blurry, low quality", framesWithReferences })
+    const together = await run({ startFrameUrl: "http://frame.png", referenceImageUrls: ["http://ref.png"] })
+    expect(together.length).toBeGreaterThan(3072)
+    expect(together).toContain(getCameraMotionTerm("dolly-in"))
+    expect(preview(true)).toBe(together)
+    const alone = await run({ startFrameUrl: "http://frame.png" })
+    expect(alone.length).toBeLessThanOrEqual(3072)
+    expect(preview(false)).toBe(alone)
+  })
+
   it("a folded negative takes its room from the limit, in run and preview alike", async () => {
     const negativePrompt = "blurry, low quality, watermark"
     const { runPrompt, runProvider } = await runWithFrame("kling", [], [], { negativePrompt })
@@ -1399,12 +1426,18 @@ describe("unnamed Character nodes — the editor's Run names them as the workflo
     expect(subjects.map((s) => s.name)).toEqual(["Character 2", "Character 1"])
   })
 
+  /** The pictures of these nodes' wires, each kept with the wire it came by. */
+  const picturesOf = (pictures: Array<[string, unknown]>) => ({
+    referenceImageUrls: pictures.map(([, url]) => url),
+    wiredPictures: pictures.map(([id, url]) => ({ wireId: wire(id).id, sourceId: id, targetHandle: null, url })),
+  })
+
   async function imageRun(chars: ReturnType<typeof character>[]) {
     const node = makeNode("generate-image", { prompt: "a portrait in the rain", provider: "nano-banana-pro" })
     mockNodes = [...chars, node]
     mockEdges = chars.map((c) => wire(c.id))
     // What the editor's resolver hands a Character's wire: its portrait.
-    mockResolveNodeInputs.mockReturnValue({ referenceImageUrls: chars.map((c) => c.data.sourceImageUrl) })
+    mockResolveNodeInputs.mockReturnValue(picturesOf(chars.map((c) => [c.id, c.data.sourceImageUrl])))
     mockRunImageGeneration.mockResolvedValue(undefined)
     await executeNode(node, makeCtx())
     expect(mockRunImageGeneration).toHaveBeenCalledTimes(1)
@@ -1437,7 +1470,7 @@ describe("unnamed Character nodes — the editor's Run names them as the workflo
       const char = character("u1", extra)
       mockNodes = [char, node]
       mockEdges = [wire("u1")]
-      mockResolveNodeInputs.mockReturnValue({ referenceImageUrls: ["http://u1/result.png"] })
+      mockResolveNodeInputs.mockReturnValue(picturesOf([["u1", "http://u1/result.png"]]))
       mockRunImageGeneration.mockResolvedValue(undefined)
       await executeNode(node, makeCtx())
       const [, prompt, , refs] = mockRunImageGeneration.mock.calls[0] as [string, string, unknown, string[]]

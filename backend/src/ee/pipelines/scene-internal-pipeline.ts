@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
-import { isSeedance2Provider, getVideoAudioCapability } from "@nodaro/shared/models"
+import { canonicalVideoProvider, isSeedance2Provider } from "@nodaro/shared/models"
 import { VIDEO_CRITIC_MAX_RETRIES, VIDEO_CRITIC_METADATA_KEYS, VIDEO_CRITIC_MIN_ADHERENCE_SCORE, type SceneNodeData, type ShotSpec, type VideoCriticFrameMode, type VideoCriticShotFields, type VideoCriticVerdict } from "@nodaro/shared/pipeline"
 import {
   allocateReferenceSlots,
@@ -19,6 +19,8 @@ import { pipelineEvents } from "./events.js"
 import { settledWithLimit } from "../../lib/settled-with-limit.js"
 import { ownedSceneNodeData } from "../../lib/pipeline-asset-ownership.js"
 import { buildCriticFeedbackPrompt, runCriticRetryLoop } from "./_critic-retry.js"
+import { continuedShotId, sceneContinuationProblem, sceneContinuesShots } from "./shot-continuation.js"
+import { filmAudioMode, sceneSpeaksALine, shotSpeakers, type PlannedLine } from "./shot-speech.js"
 
 /**
  * Shared context for the scene-internal pipeline. Mirrors the
@@ -52,6 +54,9 @@ export interface SceneInternalPipelineOptions {
    *
    * Parallel mode: shots run concurrently via `settledWithLimit`; no
    * continuity chain, no last_frame extraction, no Image Critic gate.
+   *
+   * A scene with a shot made from an earlier one's clip (Method 3) is made
+   * shot by shot whatever the mode says: that clip has to exist first.
    */
   mode: "sequential" | "parallel"
   /** When true and a shot has `dialogue_line`, lipsync the speech onto the
@@ -62,6 +67,10 @@ export interface SceneInternalPipelineOptions {
    *  in sequential mode, false in parallel mode (Stage 7 wires this from
    *  the discriminator). */
   runImageCritic: boolean
+  /** The lines the plan gives this scene, with who says each. A shot's line is
+   *  spoken in that character's voice; without them, in the voice of the first
+   *  of the scene's `cast_keys`. */
+  plannedLines?: ReadonlyArray<PlannedLine>
 }
 
 export interface SceneInternalPipelineShotResult extends VideoCriticShotFields {
@@ -92,6 +101,12 @@ export interface SceneInternalPipelineShotResult extends VideoCriticShotFields {
    *  to `ShotSpec.actual_audio_duration_sec` for the Editor LLM's
    *  no-cut-zone computation. */
   actual_audio_duration_sec?: number | null
+  /** The shot's clip, when its lips were moved to its line (by a lip sync, or
+   *  by a model that was given the voice), and that clip's asset. Absent on
+   *  every other shot. Stage 7 persists both to `ShotSpec`: the scene's join
+   *  and the finished film keep the sound of a clip that speaks. */
+  lipsynced_url?: string
+  lipsynced_asset_id?: string
   // Phase 1D.2c-b-ii — Video Critic verdict fields are inherited from
   // `VideoCriticShotFields`. Present only when the Video Critic actually ran
   // (i.e. ctx.stageId + videoCriticFrameMode were provided AND frame
@@ -142,7 +157,8 @@ const SHOT_PARALLEL_CONCURRENCY = 4
  *            selection (Step 3) just walks `priorLastFrameUrl ?? keyframe_url`.
  *   Step 3 — Animate. Sequential mode chains last_frame → start frame and
  *            optionally gates each shot N>0 with the Image Critic. Parallel
- *            mode fans shots out via settledWithLimit(4).
+ *            mode fans shots out via settledWithLimit(4). A scene that
+ *            continues its shots goes shot by shot in either mode.
  *   Step 4 — Dialogue audio. For each shot with `dialogue_line`, synthesize
  *            speech. Failures are non-blocking (shot keeps its silent video).
  *   Step 5 — Lip-sync. Only when `lipSyncEnabled` AND the shot has dialogue
@@ -218,23 +234,35 @@ export async function runSceneInternalPipeline(
     }
   }
 
+  // A shot that cannot go on from the clip it names fails its scene, so it is
+  // found before anything of the scene is made: the lines spoken and the shots
+  // before it would be paid for and thrown away.
+  const cannotContinue = sceneContinuationProblem(ownedData)
+  if (cannotContinue) {
+    const reason = `animate_failed:video_continuation:${cannotContinue.shotId}:${cannotContinue.problem}`
+    console.warn(`[scene-internal-pipeline] scene=${sceneEntity.id} is not made: ${reason}`)
+    return { ok: false, reason }
+  }
+
   // ─── Voice + dialogue-mode resolution ─────────────────────────────────────
   // Resolved BEFORE animate because the audio_driven path (Seedance 2.0) needs
-  // the character voice up front. Voice selection is a partial fix — full
-  // per-shot speaker resolution needs a ShotSpec.speaker_key field (separate
-  // PR). For now: single-cast → that voice; multi-cast → first cast member's
-  // voice; none → undefined (worker falls back to the ElevenLabs default).
+  // the character voice up front. A line is said by the character the plan
+  // gives it to (`shotSpeakers`), and one the plan does not have by the first
+  // cast member. No voice of their own → undefined (worker falls back to the
+  // ElevenLabs default), never another character's.
+  const speakers = shotSpeakers(sceneData.shots, options.plannedLines ?? [])
+  const firstCastKey = (sceneData.cast_keys ?? [])[0]
   const voiceByEntityKey = await loadCastVoiceMap(
     ctx.supabase,
     ctx.pipelineId,
-    sceneData.cast_keys ?? [],
+    [...new Set([...(sceneData.cast_keys ?? []), ...speakers.values()])],
   )
-  const sceneDefaultVoice =
-    (sceneData.cast_keys ?? []).length > 0
-      ? voiceByEntityKey[(sceneData.cast_keys ?? [])[0]!]
-      : undefined
+  const voiceOf = (shot: ShotSpec): string | undefined => {
+    const speaker = speakers.get(shot.shot_id) ?? firstCastKey
+    return speaker === undefined ? undefined : voiceByEntityKey[speaker]
+  }
 
-  const sceneAudioMode = getVideoAudioCapability(sceneData.video_model).mode
+  const sceneAudioMode = filmAudioMode(sceneData.video_model)
   // #63 native-speech (VEO 3.x): bake the line + audio during animate, revoice
   // after. audio_driven (Seedance 2.0): synth the character voice FIRST and feed
   // it as the model's reference audio so it lip-syncs the dialogue in-model.
@@ -248,9 +276,9 @@ export async function runSceneInternalPipeline(
   // NEEDS LIVE VERIFICATION that Seedance-2 reference_audio actually drives
   // lip-sync (untested from dev).
   const shotReferenceAudio: Record<string, string> = {}
-  if (modelLipSyncsToAudio && sceneDefaultVoice) {
+  if (modelLipSyncsToAudio) {
     const ttsTasks = sceneData.shots
-      .filter((shot): shot is ShotSpec & { dialogue_line: string } => !!shot.dialogue_line)
+      .filter((shot): shot is ShotSpec & { dialogue_line: string } => !!shot.dialogue_line && !!voiceOf(shot))
       .map((shot) => async (): Promise<void> => {
         try {
           const speech = await pipelineGenerateSpeech({
@@ -259,7 +287,7 @@ export async function runSceneInternalPipeline(
             pipelineEntityId: sceneEntity.id,
             userId: ctx.userId,
             text: shot.dialogue_line,
-            voice: sceneDefaultVoice,
+            voice: voiceOf(shot),
           })
           if (speech.assetUrl) shotReferenceAudio[shot.shot_id] = speech.assetUrl
         } catch (err) {
@@ -274,7 +302,7 @@ export async function runSceneInternalPipeline(
 
   // ─── Step 3: animate ──────────────────────────────────────────────────────
   const shotResultsResult =
-    options.mode === "sequential"
+    options.mode === "sequential" || sceneContinuesShots(ownedData)
       ? await animateSequential(ctx, sceneEntity, ownedData, options, shotReferenceAudio)
       : await animateParallel(ctx, sceneEntity, ownedData, shotReferenceAudio)
   if (!shotResultsResult.ok) {
@@ -306,6 +334,8 @@ export async function runSceneInternalPipeline(
     actual_audio_duration_sec?: number | null
     lipsync_asset_id?: string | null
     lipsync_asset_url?: string | null
+    /** The lips in the shot's clip follow its line. */
+    lips_follow_line?: boolean
   }
   const dialogueTasks = sceneData.shots
     .filter((shot): shot is ShotSpec & { dialogue_line: string } => !!shot.dialogue_line)
@@ -315,7 +345,7 @@ export async function runSceneInternalPipeline(
       // to add. Talking shots that didn't get pre-TTS (no resolved voice / TTS
       // failed) fall through to the TTS + lip-sync path below.
       if (modelLipSyncsToAudio && shotReferenceAudio[shot.shot_id]) {
-        return { shot_id: shot.shot_id, has_dialogue: true }
+        return { shot_id: shot.shot_id, has_dialogue: true, lips_follow_line: true }
       }
       // #63 native-speech path — the model already spoke the line + synced the
       // mouth during animate. Revoice the clip to the character's saved voice
@@ -324,10 +354,11 @@ export async function runSceneInternalPipeline(
       // animate clip via the shared lipsync_asset_* fields (the apply loop below
       // swaps shotVideoUrls/Assets off them). Without a resolved character voice
       // we keep the model's baked voice as-is. Failure is non-blocking.
+      const voice = voiceOf(shot)
       if (modelBakesSpeech) {
         const update: DialogueUpdate = { shot_id: shot.shot_id, has_dialogue: true }
         const animatedVideoUrl = shotVideoUrls[shot.shot_id]
-        if (!sceneDefaultVoice || !animatedVideoUrl) return update
+        if (!voice || !animatedVideoUrl) return update
         try {
           const revoice = await pipelineVoiceChange({
             supabase: ctx.supabase,
@@ -335,7 +366,7 @@ export async function runSceneInternalPipeline(
             pipelineEntityId: sceneEntity.id,
             userId: ctx.userId,
             videoUrl: animatedVideoUrl,
-            voiceId: sceneDefaultVoice,
+            voiceId: voice,
             removeBackgroundNoise: false,
           })
           update.lipsync_asset_id = revoice.assetId ?? null
@@ -360,14 +391,13 @@ export async function runSceneInternalPipeline(
           text: shot.dialogue_line,
           // Pass voice only when we resolved one — omitting falls through to
           // the worker's default.
-          ...(sceneDefaultVoice ? { voice: sceneDefaultVoice } : {}),
+          ...(voice ? { voice } : {}),
         })
         audioUrl = speech.assetUrl
         // Phase 1C.2 — real audio duration from the rendered R2 audio (probed
-        // by `pipelineGenerateSpeech` with ffprobe). Null when the probe
-        // failed; the lip-sync wrapper's `buildLipSyncCreditId` falls back to
-        // the worst-case 5-min bucket in that case, which the worker reconciles
-        // via `commitJobCredits` once KIE returns actual costTime.
+        // by `pipelineGenerateSpeech` with ffprobe), null when the probe
+        // failed: what the shot's results carry. The lip-sync step below is
+        // held on its own measurement of the line, never on this one.
         audioDurationSec = speech.audioDurationSec
       } catch (err) {
         // Step-4 failures are non-blocking — log + continue without audio.
@@ -396,12 +426,12 @@ export async function runSceneInternalPipeline(
           userId: ctx.userId,
           videoUrl: animatedVideoUrl,
           audioUrl,
-          audioDurationSec: audioDurationSec ?? undefined,
         })
         update.lipsync_asset_id = lipsync.assetId ?? null
         update.lipsync_asset_url = lipsync.assetUrl
+        update.lips_follow_line = true
       } catch (err) {
-        // Lip-sync failure is also non-blocking — fall back to silent video.
+        // Lip-sync failure is also non-blocking — the shot keeps its own clip.
         console.warn(
           `[scene-internal-pipeline] lipsync failed for scene=${sceneEntity.id} shot=${shot.shot_id}:`,
           err instanceof Error ? err.message : err,
@@ -442,6 +472,10 @@ export async function runSceneInternalPipeline(
         next.video_asset_id = update.lipsync_asset_id
       }
     }
+    if (update.lips_follow_line) {
+      next.lipsynced_url = shotVideoUrls[update.shot_id]
+      next.lipsynced_asset_id = shotVideoAssets[update.shot_id]
+    }
     shotResults[idx] = next
   }
 
@@ -477,6 +511,10 @@ export async function runSceneInternalPipeline(
         pipelineEntityId: sceneEntity.id,
         userId: ctx.userId,
         videoUrls: orderedUrls,
+        // The join's own crossfade draws out every clip's sound but the last
+        // one's, and with it a voice away from the lips: a scene with a clip
+        // that speaks is joined with each clip's sound as it is.
+        ...(sceneSpeaksALine({ video_model: sceneData.video_model, shots: shotResults }) ? { audioMode: "keep" as const } : {}),
       })
       composite = { assetId: result.assetId, assetUrl: result.assetUrl }
     } catch (err) {
@@ -501,8 +539,10 @@ export async function runSceneInternalPipeline(
   const nextShots = sceneData.shots.map((s) => {
     const r = shotResults.find((x) => x.shot_id === s.shot_id)
     if (!r) return s
+    // Which clip speaks is told anew each time the scene is made.
+    const { lipsynced_url: _url, lipsynced_asset_id: _assetId, ...planned } = s
     return {
-      ...s,
+      ...planned,
       video_asset_id: r.video_asset_id ?? s.video_asset_id,
       video_url: r.video_url ?? s.video_url,
       last_frame_asset_id: r.last_frame_asset_id ?? s.last_frame_asset_id,
@@ -511,6 +551,8 @@ export async function runSceneInternalPipeline(
       ...(r.actual_audio_duration_sec != null
         ? { actual_audio_duration_sec: r.actual_audio_duration_sec }
         : {}),
+      ...(r.lipsynced_url ? { lipsynced_url: r.lipsynced_url } : {}),
+      ...(r.lipsynced_asset_id ? { lipsynced_asset_id: r.lipsynced_asset_id } : {}),
       // Phase 1D.2c-b-ii — Video Critic per-shot metadata. Always surface
       // `video_critic_failed` once the critic ran so the per-shot UI can
       // render a pass / fail badge; the score + findings fields are
@@ -560,6 +602,11 @@ interface AnimateBranchResult {
  * Stage 7b-pre gate; a blocking continuity_break verdict short-circuits the
  * whole scene. Each shot's last frame is extracted post-animate (best-effort
  * — extraction failure doesn't fail the shot, just empties the chain).
+ *
+ * In a scene that continues its shots (Method 3, `shot-continuation.ts`) the
+ * chain is the one the shots name, not their order: a shot goes on from the
+ * last frame of the shot it names, and one that names none starts fresh, from
+ * its own keyframe.
  */
 async function animateSequential(
   ctx: SceneInternalPipelineContext,
@@ -576,8 +623,7 @@ async function animateSequential(
   // #63 — does this scene's video model bake spoken dialogue natively (VEO 3.x)?
   // When so, a shot's `dialogue_line` is folded into the animate prompt + audio
   // enabled so the model speaks + lip-moves; the dialogue step then revoices.
-  const modelBakesSpeech =
-    getVideoAudioCapability(sceneData.video_model).mode === "native_speech"
+  const modelBakesSpeech = filmAudioMode(sceneData.video_model) === "native_speech"
 
   // J2a — fetch pipeline_entities + assets ONCE for the whole scene.
   // Without this, allocateReferenceSlots pays 2 DB queries per shot:
@@ -597,14 +643,22 @@ async function animateSequential(
   const shotLastFrameUrlById: Record<string, string> = {}
   let priorLastFrameUrl: string | null = null
   let priorLastFrameAssetId: string | null = null
+  const continuesShots = sceneContinuesShots(sceneData)
 
   for (let i = 0; i < sceneData.shots.length; i++) {
     const shot = sceneData.shots[i]! as ShotSpec
+    const continuedFrom = continuedShotId(sceneData, shot)
+    if (continuesShots) {
+      priorLastFrameUrl = continuedFrom === undefined ? null : (shotLastFrameUrlById[continuedFrom] ?? null)
+      priorLastFrameAssetId = null
+    }
 
     // Stage 7b-pre — continuity_break gate. Only when N>0, the shot opts
-    // into a continuity link, and the caller enables the critic.
+    // into a continuity link, and the caller enables the critic. The keyframe of
+    // a shot made from an earlier one's clip is not judged: the shot does not use it.
     if (
       i > 0 &&
+      continuedFrom === undefined &&
       shot.continuity_with_previous &&
       priorLastFrameUrl &&
       options.runImageCritic &&
@@ -669,9 +723,8 @@ async function animateSequential(
     )
 
     // Phase 1C.3 Method 3 — resolve continuation refs from the cached maps
-    // when this shot opts into video_continuation. The shot's
-    // `extends_shot_id` references a shot earlier in the same scene (Shot
-    // List Critic gates cross-scene extends).
+    // when this shot goes on from an earlier one of the scene (checked before
+    // the scene started, `sceneContinuationProblem`).
     //
     // Branch by model: VEO needs the prior clip's KIE taskId (for the native
     // /extend-video endpoint); Seedance 2 needs the prior clip's R2 URL
@@ -680,13 +733,10 @@ async function animateSequential(
     let priorClipKieTaskId: string | undefined
     let resolvedPriorClipUrl: string | undefined
     let resolvedPriorLastFrameUrl: string | undefined
-    if (
-      sceneData.shot_input_mode === "video_continuation" &&
-      shot.extends_shot_id
-    ) {
-      if (isSeedance2Provider(sceneData.video_model)) {
-        resolvedPriorClipUrl = shotVideoUrls[shot.extends_shot_id]
-        resolvedPriorLastFrameUrl = shotLastFrameUrlById[shot.extends_shot_id]
+    if (continuedFrom !== undefined) {
+      if (isSeedance2Provider(canonicalVideoProvider(sceneData.video_model))) {
+        resolvedPriorClipUrl = shotVideoUrls[continuedFrom]
+        resolvedPriorLastFrameUrl = shotLastFrameUrlById[continuedFrom]
         if (!resolvedPriorClipUrl || !resolvedPriorLastFrameUrl) {
           return {
             ok: false,
@@ -696,7 +746,7 @@ async function animateSequential(
           }
         }
       } else {
-        priorClipKieTaskId = shotKieTaskIdById[shot.extends_shot_id]
+        priorClipKieTaskId = shotKieTaskIdById[continuedFrom]
         if (!priorClipKieTaskId) {
           return {
             ok: false,
@@ -779,7 +829,13 @@ async function animateSequential(
       priorLastFrameUrl,
       regenerate: async (feedbackPrompt: string) =>
         pipelineAnimateShot(
-          buildAnimateArgs({ ...shot, visual_keyframe_prompt: feedbackPrompt }),
+          buildAnimateArgs({
+            ...shot,
+            visual_keyframe_prompt: feedbackPrompt,
+            // A shot made from an earlier one's clip is asked for by its action,
+            // so the advice goes there, or the second try repeats the first.
+            ...(continuedFrom !== undefined ? { action: `${shot.action}\n\n${feedbackPrompt}` } : {}),
+          }),
         ),
     })
     animateResult = criticOutcome.finalAnimateResult
@@ -915,8 +971,7 @@ async function animateParallel(
   const sceneRefCtx = await prepareSceneRefContext(ctx.supabase, ctx.pipelineId, sceneData)
 
   // #63 — see animateSequential: native-speech models bake the dialogue line.
-  const modelBakesSpeech =
-    getVideoAudioCapability(sceneData.video_model).mode === "native_speech"
+  const modelBakesSpeech = filmAudioMode(sceneData.video_model) === "native_speech"
 
   const tasks = sceneData.shots.map((shot, i) => async () => {
     const typedShot = shot as ShotSpec
@@ -933,8 +988,8 @@ async function animateParallel(
       sceneRefCtx,
     )
     // Phase 1C.3 — Method 8 keyframe URLs from Stage 6's per-shot stash.
-    // Method 3 (video_continuation) is never picked in parallel mode (the
-    // Shot List Critic gates it) so we don't plumb priorClipKieTaskId here.
+    // No shot here goes on from an earlier clip (Method 3): a scene with one is
+    // made shot by shot, in animateSequential.
     const interpolationKeyframeUrls =
       sceneData.shot_input_mode === "frame_interpolation"
         ? (typedShot as ShotSpec & { interpolation_keyframe_urls?: string[] })
@@ -1432,8 +1487,9 @@ async function lookupKieTaskIdForJob(
 // ────────────────────────────────────────────────────────────────────────────
 
 /**
- * Load the Voice Matcher LLM output for every character entity referenced by
- * the scene's `cast_keys` and return a `{ entityKey: voiceId }` map.
+ * Load the Voice Matcher LLM output for every character entity given (the
+ * scene's `cast_keys` and whoever says its lines) and return a
+ * `{ entityKey: voiceId }` map.
  *
  * `voice_match` is written onto `pipeline_entities.metadata.voice_match` by
  * Stage 2 (characters) — only for cast members with `has_dialogue=true`. The

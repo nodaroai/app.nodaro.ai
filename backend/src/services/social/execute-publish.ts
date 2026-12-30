@@ -1,11 +1,13 @@
 import type { BillingContext } from "../../lib/billing-context.js"
 import { supabase } from "../../lib/supabase.js"
 import { markReconnectNeeded, usableAccessToken } from "./connection-token.js"
+import { FIRST_COMMENT_ACTION } from "./actions.js"
 import { decryptToken } from "./encryption.js"
 import { discardPhotoCopies, fitRequestPhotos } from "./photo-fit.js"
-import type { PublishRequest } from "./platforms/index.js"
+import type { PublishRequest, SubmissionHooks } from "./platforms/index.js"
 import { getProvider } from "./providers/registry.js"
 import { BadBodyError, NotPublishedError, RefreshTokenError } from "./providers/types.js"
+import { isTiktokPhotoPost, tiktokPhotoCopies, tiktokPhotoUrls } from "./tiktok-photos.js"
 import { tiktokPlanProblem } from "./tiktok-plan.js"
 
 /**
@@ -60,6 +62,11 @@ export interface ExecutePublishInput {
   platform: string
   connectionId?: string
   request: PublishRequest
+  /**
+   * Only with the internal first-comment action: the network's id of the post
+   * the request's `caption` goes under.
+   */
+  commentOn?: string
   /** Per-request metadata merged over the connection's (e.g. telegram chatId/parseMode). */
   extraMetadata?: Record<string, unknown>
   /**
@@ -85,6 +92,8 @@ export interface ExecutePublishSuccess {
   platformPostUrl?: string
   /** Taken by the network, which was still processing it (TikTok). */
   processing?: boolean
+  /** The post is out, but not all that was asked for (a thumbnail YouTube refused). */
+  warning?: string
 }
 
 /**
@@ -116,6 +125,13 @@ export async function executePublish(input: ExecutePublishInput): Promise<Execut
   const provider = getProvider(input.platform)
   if (!provider) throw new NotConnectedError(`Unknown platform ${input.platform}`)
 
+  // A first comment goes out under its post or not at all, never as a post.
+  const isComment = input.request.action === FIRST_COMMENT_ACTION
+  const comment = { postId: input.commentOn ?? "", text: input.request.caption?.trim() ?? "" }
+  if (isComment && (!provider.publisher.comment || !comment.postId || !comment.text)) {
+    throw new BadBodyError("This comment has no post to go under. Nothing was sent.")
+  }
+
   // Load connection — by id if named, otherwise the user's default for this
   // platform. "Named none" is not an oversight: the Copilot is forbidden to
   // write a destination, so a node it built says which platform and leaves the
@@ -137,11 +153,14 @@ export async function executePublish(input: ExecutePublishInput): Promise<Execut
   }
 
   // Not for a post an earlier attempt already sent: that one is only followed.
-  if (input.platform === "tiktok" && !input.extraMetadata?.submittedPostId) {
+  const newTiktokPost = input.platform === "tiktok" && !input.extraMetadata?.submittedPostId
+  if (newTiktokPost) {
+    const pictureUrls = tiktokPhotoUrls(input.request)
     const problem = await tiktokPlanProblem({
       userId: input.userId,
       billingContext: input.billingContext,
       mediaUrl: input.request.mediaUrl,
+      ...(pictureUrls.length > 0 ? { pictureUrls } : {}),
       accountChecked: input.accountChecked,
     })
     if (problem) throw new BadBodyError(problem)
@@ -159,15 +178,24 @@ export async function executePublish(input: ExecutePublishInput): Promise<Execut
 
   // Photos over the network's byte limit are re-encoded to fit, BEFORE the
   // provider call: a failure here sent nothing, so it is never "unknown".
-  const fitted = await fitRequestPhotos(input.request, provider.photoMaxBytes, input.jobId, {
-    deadlineMs: publishDeadlineOf(metadata),
-  })
+  const fitOptions = { deadlineMs: publishDeadlineOf(metadata) }
+  const fitted = newTiktokPost && isTiktokPhotoPost(input.request)
+    ? await tiktokPhotoCopies(input.request, input.jobId, fitOptions)
+    : await fitRequestPhotos(input.request, provider.photoMaxBytes, input.jobId, fitOptions)
+
+  // Recorded before the comment is sent, so a run cut off after this never sends it again.
+  if (isComment) await (metadata as SubmissionHooks).onSending?.()
 
   // The provider call. From here on a failure is an UNKNOWN outcome — the
   // platform may have accepted the post before the error surfaced.
   let result
+  // Whether the network may still download the copies: TikTok does so after it took the post.
+  let copiesInUse = false
   try {
-    result = await provider.publisher.publish(accessToken, fitted.request, metadata)
+    result = isComment
+      ? await provider.publisher.comment!(accessToken, comment, metadata)
+      : await provider.publisher.publish(accessToken, fitted.request, metadata)
+    copiesInUse = result.processing === true
   } catch (err) {
     // A publisher that already CLASSIFIED its failure knows more than this
     // catch does — rethrow untouched. Wrapping a proven non-publish as
@@ -179,13 +207,16 @@ export async function executePublish(input: ExecutePublishInput): Promise<Execut
       await markReconnectNeeded(connection.id, true)
       throw err
     }
+    copiesInUse = newTiktokPost
     const msg = err instanceof Error ? err.message : "Publish failed"
+    if (isComment) throw new UnknownOutcomeError(`The comment MAY have been added, so it is not sent again. Check the post: ${msg}`, err)
     throw new UnknownOutcomeError(`Publish outcome unknown — the post MAY have been published: ${msg}`, err)
   } finally {
-    // The network fetched the copy during the call; nothing reads it after.
+    // The network fetched the copy during the call; nothing reads it after,
+    // unless it is still processing: the daily age sweep deletes those.
     // Not awaited: the answer for a post that went out never waits on storage
     // (it never throws, and the daily age sweep backs it up).
-    void discardPhotoCopies(fitted.copies, input.jobId)
+    if (!copiesInUse) void discardPhotoCopies(fitted.copies, input.jobId)
   }
 
   if (!result.success) {
@@ -198,5 +229,6 @@ export async function executePublish(input: ExecutePublishInput): Promise<Execut
     platformPostId: result.platformPostId,
     platformPostUrl: result.platformPostUrl,
     ...(result.processing ? { processing: true } : {}),
+    ...(result.warning ? { warning: result.warning } : {}),
   }
 }

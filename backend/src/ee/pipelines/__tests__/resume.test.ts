@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest"
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 
 // Hoist the credits mock so resume.ts picks it up at import time.
 vi.mock("../credits.js", () => ({
@@ -37,6 +37,10 @@ interface SupabaseFixture {
 function makeSupabase(opts: {
   stage: StageFixture | null
   reservationUsageLogId?: string | null
+  /** The install recorded on the film; none by default. */
+  runtimeEnv?: string | null
+  /** The database does not have `pipelines.runtime_env` yet. */
+  noOwnerColumn?: boolean
 }): { client: unknown; fixture: SupabaseFixture } {
   const fixture: SupabaseFixture = {
     stage: opts.stage,
@@ -70,8 +74,12 @@ function makeSupabase(opts: {
       }
       if (table === "pipelines") {
         return {
-          select: () => ({
+          select: (columns: string) => ({
             eq: () => ({
+              maybeSingle: async () =>
+                opts.noOwnerColumn && columns.includes("runtime_env")
+                  ? { data: null, error: { code: "42703", message: "column pipelines.runtime_env does not exist" } }
+                  : { data: { id: "p1", runtime_env: opts.runtimeEnv ?? null }, error: null },
               single: async () => ({
                 data: { reservation_usage_log_id: fixture.reservationUsageLogId ?? null },
                 error: null,
@@ -176,5 +184,34 @@ describe("resumeActiveOrchestrators", () => {
       }),
     )
     expect(job.remove).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("resumeActiveOrchestrators on a database two installs share", () => {
+  beforeEach(() => vi.stubEnv("RUNTIME_ENV", "staging"))
+  afterEach(() => vi.unstubAllEnvs())
+
+  const atCap = { id: "s1", stage_name: "characters", resume_count: 3 }
+
+  it("a film that has moved to another install is neither counted, failed nor refunded", async () => {
+    for (const stage of [atCap, { ...atCap, resume_count: 1 }]) {
+      const { client, fixture } = makeSupabase({ stage, runtimeEnv: "production" })
+      const job = makeJob("p1")
+      const result = await resumeActiveOrchestrators(client as never, { getJobs: vi.fn(async () => [job]) } as never)
+      expect(result).toEqual({ resumed: 0, failed: 0 })
+      expect(fixture.pipelineUpdates).toEqual([])
+      expect(fixture.stageUpdates).toEqual([])
+      expect(fixture.attemptInserts).toEqual([])
+      expect(refundPipelineCredits).not.toHaveBeenCalled()
+    }
+  })
+
+  it("its own film, one with no recorded owner, and any film before the column exists are judged as before", async () => {
+    for (const owner of [{ runtimeEnv: "staging" }, { runtimeEnv: null }, { noOwnerColumn: true }]) {
+      const { client, fixture } = makeSupabase({ stage: atCap, ...owner })
+      const result = await resumeActiveOrchestrators(client as never, { getJobs: vi.fn(async () => [makeJob("p1")]) } as never)
+      expect(result).toEqual({ resumed: 0, failed: 1 })
+      expect(fixture.pipelineUpdates).toEqual([{ status: "failed", failure_reason: "resume_limit_exceeded" }])
+    }
   })
 })

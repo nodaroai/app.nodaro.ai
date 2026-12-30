@@ -39,6 +39,7 @@ beforeEach(() => {
   replies = {
     "/creator_info/query/": [() => ok(CREATOR)],
     "/video/init/": [() => ok({ publish_id: "pub-1" })],
+    "/content/init/": [() => ok({ publish_id: "pub-2" })],
     "/status/fetch/": [() => ok({ status: "PROCESSING_DOWNLOAD" }), posted],
   }
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
@@ -220,4 +221,46 @@ describe("publicPostId", () => {
     expect(publicPostId(`{"data":{"publicaly_available_post_id": [ ${POST_ID} ]}}`)).toBe(POST_ID)
     expect(publicPostId(`{"data":{"publicaly_available_post_id":[]}}`)).toBeUndefined()
   })
+})
+
+describe("a picture post", () => {
+  const mediaItems = [1, 2].map((n) => ({ type: "photo" as const, url: `https://media.example.com/${n}.jpg` }))
+  const pictures = (over: Record<string, unknown> = {}) => publish({ action: "post-image", mediaUrl: undefined, mediaItems, ...over })
+  const sent = () => calls.find((c) => c.path === "/content/init/")?.body
+
+  it("is sent with the first picture as its cover, no duet or stitch, and the label beside the post's own fields", async () => {
+    const { value } = await pictures()
+    expect(sent()).toEqual({
+      media_type: "PHOTO", post_mode: "DIRECT_POST", is_aigc: true,
+      post_info: {
+        description: "Hi", privacy_level: "PUBLIC_TO_EVERYONE", disable_comment: true, auto_add_music: false,
+        brand_organic_toggle: false, brand_content_toggle: false,
+      },
+      source_info: { source: "PULL_FROM_URL", photo_cover_index: 0, photo_images: mediaItems.map((m) => m.url) },
+    })
+    expect(value?.platformPostUrl).toBe(`https://www.tiktok.com/@maker/photo/${POST_ID}`)
+    expect(probeMock).not.toHaveBeenCalled()
+  })
+
+  it("takes its own title and description over the caption", async () => {
+    await pictures({ tiktok: { privacy: "private", title: "T", description: "D", allowComment: true, aiGenerated: false } })
+    expect(sent()).toMatchObject({ is_aigc: false, post_info: { title: "T", description: "D", disable_comment: false, privacy_level: "SELF_ONLY" } })
+  })
+
+  it("asks for the same choices as a video", async () => {
+    const { error } = await pictures({ tiktok: { privacy: "public", discloseContent: true } })
+    expect(error).toBeInstanceOf(BadBodyError)
+    expect(sent()).toBeUndefined()
+  })
+
+  it("says which file failed in a picture's words", async () => {
+    replies["/status/fetch/"] = [() => ok({ status: "FAILED", fail_reason: "picture_size_check_failed" })]
+    const { error } = await pictures()
+    expect(error?.message).toBe("TikTok did not accept the size of one of the pictures.")
+  })
+})
+
+it("sends the moment chosen for a video's cover, the first one included", async () => {
+  await publish({ tiktok: { privacy: "public", coverMs: 0 } })
+  expect(sentPost()).toMatchObject({ video_cover_timestamp_ms: 0 })
 })

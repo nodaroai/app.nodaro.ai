@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest"
 
 vi.mock("@/lib/supabase.js", () => ({ supabase: { from: vi.fn() } }))
 
-const { usageByBaseModelKey } = await import("../admin-credit-audit.js")
+const { buildModelMap, usageByBaseModelKey } = await import("../admin-credit-audit.js")
+const { KLING_3_OMNI_IMAGE_MODEL, KLING_3_OMNI_REFERENCE_MODEL } = await import("../../../providers/kie/models.js")
 
 describe("credit audit (actual mode) — sums what runs were CHARGED", () => {
   it("counts a run settled below its hold at its charge, not its hold", () => {
@@ -19,5 +20,11 @@ describe("credit audit (actual mode) — sums what runs were CHARGED", () => {
   it("a legacy commit without credits_charged counts its hold", () => {
     const usage = usageByBaseModelKey([{ action: "flux", credits_used: 20, credits_charged: null, status: "committed" }])
     expect(usage.get("flux")?.totalCredits).toBe(20)
+  })
+})
+
+describe("credit audit — the model a provider's task record names", () => {
+  it.each([KLING_3_OMNI_IMAGE_MODEL, KLING_3_OMNI_REFERENCE_MODEL])("%s is read as Kling 3 Omni", (task) => {
+    expect(buildModelMap().get(task)?.map((m) => m.ourKey)).toEqual(["kling-3-omni"])
   })
 })

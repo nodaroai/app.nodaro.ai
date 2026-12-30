@@ -118,10 +118,10 @@ describe("Split into Chunks whose start a deployment's wallet declined", () => {
     wired.inputs = { videoUrl: VIDEO }
     const offer = { offer: "upgrade", actionUrl: "https://wallet.example.test/plans" }
     m.splitMediaApi.mockImplementation(() => Promise.reject(declined(offer)))
-    for (const item of [0, 1, 2]) await executeNode(node, ctx(), undefined, VIDEO, item, "list-run-a").catch(() => undefined)
+    for (const item of [0, 1, 2]) await executeNode(node, ctx(), undefined, item, "list-run-a").catch(() => undefined)
     expect(m.toastError).toHaveBeenCalledTimes(1)
     // Another run offers again, once.
-    for (const item of [0, 1]) await executeNode(node, ctx(), undefined, VIDEO, item, "list-run-b").catch(() => undefined)
+    for (const item of [0, 1]) await executeNode(node, ctx(), undefined, item, "list-run-b").catch(() => undefined)
     expect(m.toastError).toHaveBeenCalledTimes(2)
     m.splitMediaApi.mockImplementation(() => Promise.resolve({ jobId: "c0ffee00-0000-4000-8000-0000000000aa" }))
   })

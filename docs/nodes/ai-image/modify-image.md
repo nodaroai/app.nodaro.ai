@@ -26,6 +26,8 @@ For non-prompt utility operations (pure upscaling, background removal) use [Upsc
 - `mask` — *optional* inpainting mask (white = edit, black = preserve). Shown, and sent, on the models that take a mask: GPT Image 2.6 Flare and Sunburst (the default included), Nano Banana 3, Ideogram Edit and FLUX Fill. Wire one from a [Generate Mask](./generate-mask.md) or [Paint Mask](./paint-mask.md) node, or paint in place with the Mask Painter in the settings panel.
 - `videoReference` — *optional* one video the model reads as a reference, on Nano Banana 3 only. See [Video reference on Nano Banana 3](#video-reference-on-nano-banana-3).
 
+A [List](../input/list.md) wired to any input gives each run the value in its own row, on that input: a list of pictures on `mask` or on the references leaves the source image as it is wired.
+
 **Outputs:**
 - `image` — the modified image URL.
 

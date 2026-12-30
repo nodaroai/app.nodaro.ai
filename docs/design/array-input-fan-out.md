@@ -143,14 +143,16 @@ inputValues[loopNodeId] = {
 
 **Execution flow:**
 
-1. **Detect** — In `node-executor.ts`, before executing a node, call `getListInputForNode()`. If items[] returned and edge outputMode is "each", enter fan-out loop.
-2. **Iterate** — For each item: build payload with `overridePrompt` (text) or `overrideMediaUrl` (URL-like), execute via same node-executor path. Sequential within node. Check `ctx.cancelled` before each iteration.
+1. **Detect** — In `node-executor.ts`, before executing a node, read the lists on its **Each** wires. The one with the most values sets the rows; when it holds more than one, enter the fan-out loop. A node that gathers a list (`FAN_IN_TARGETS`) never fans out: it runs once on all of it.
+2. **Iterate** — For each item: build payload with every input read at that item's row — a file lands on the input its wire is connected to — and with `overridePrompt` where the item is text for the prompt, execute via same node-executor path. Sequential within node. Check `ctx.cancelled` before each iteration.
 3. **Collect** — Store results in existing `nodeStates[nodeId].output.listResults[]`. Set `output.text` / `output.url` to first result for backwards compatibility.
 4. **Downstream** — Already implemented: `input-resolver.ts` resolves from `listResults` based on edge outputMode:
-   - `"each"` → downstream also fans out, **zipped by index** (item[i] → downstream iteration[i], producing N results not N×N)
-   - `"all"` → `listResults.join(", ")`
-   - `"last"` → `listResults[listResults.length - 1]`
-   - `"item:N"` → `listResults[N]`
+   - `"each"` → downstream also fans out, **zipped by index** (item[i] → downstream iteration[i], producing N results not N×N); a shorter list starts over
+   - `"all"` → every value, after the wire's range: files one by one on the input they are wired to, texts joined
+   - `"last"` → the result the source shows; of a source that shows none, its last value
+   - `"item"` with `itemIndex` → that one value, counted from 1 without the empty ones (`"item:N"`, the older spelling, counts from 0)
+
+**One reading for both run engines:** `readWire` and `gatherWire` (`packages/render-rules/src/wire-reading.ts`) say what a wire hands a run, and `wire-landing.ts` beside it says where it lands. The server and the editor each place it among their own inputs. A case file (`packages/render-rules/fixtures/list-run-cases.ts`) and generated canvases hold the two to the same answer (`list-runs-parity.test.ts` in both).
 
 **Edge outputMode in app mode:** Edge data (including outputMode) is frozen in the workflow snapshot at publish time. App users have no access to edge configuration. The published app uses whatever outputMode the creator set in the editor.
 
@@ -178,6 +180,19 @@ These fields are on `NodeExecutionState` (the per-node status in `node_states` J
 - Frontend DAG executor unchanged — existing fan-out keeps working
 - 15min per-node timeout (`NODE_TIMEOUT_MS`) applies to all iterations combined
 - Per-iteration credit charging (each iteration is a separate job)
+
+**What an estimate counts:** one counter (`packages/render-rules/src/run-counter.ts`) answers how often a node runs and how many items a Bundle edge hands it, for the server's estimate, a listing, and every price in the editor. It reads the graph as the engine that will make the run plans it:
+- the list with the most values drives the node, whichever edge was drawn first; blank rows make no run;
+- the runs are its items times the node's Repeat;
+- a node that ran N times hands N results on, so the count carries through the steps after it;
+- a node behind a clips plan that keeps no clip does not run;
+- a list step (Filter, Sort, Merge Lists, Deduplicate, Selector) is counted from the lists wired into it, by the executors' own rules (`list-step-rows.ts`). Where what it keeps depends on the items' values, or on the length of a list that is itself not known exactly, the count is the most it can hand on: never fewer than the run makes;
+- how many items a range or a list expression names is counted in arithmetic (`selected-count.ts`), so an expression that names a long list many times over costs no more than reading it;
+- where a list is only written during the run, its length is what the node holds now, at least one, and the count is marked open.
+
+Both engines read a graph alike, so there is one reading for both kinds of run. The counter also says which runs get the same inputs (`groups`, `run-groups.ts`): for each group how many runs it has, which wires bring them nothing, the settings a list fills in for them, and for a video what it starts from. Every row a person wrote is read; lists that the run still makes are counted and never written out. A node has 32 groups at most. The runs past them, and those that nothing tells apart before the run, are one last group that says which values their settings may have and starts from the dearest start among them, so it is never priced below a run in it. `dearestStart` is one start for the whole node, for its menus and default size, never for a price.
+
+A price asks the groups: each is priced as one run on the canvas as that run has it, without the wires that bring it nothing and with the settings its row fills in, times its runs, and the last group at the dearest run it may hold (`creditsOfRuns`, `group-prices.ts`). In the editor `frontend/src/lib/priced-groups.ts` makes that view of the canvas, and tells runs further apart by the clip or the sound the server prices one by one. A node whose runs all get the same is priced on the canvas as it is, with no price request more.
 
 ### 6. Output Display
 
@@ -228,9 +243,9 @@ Default is "individual" for backwards compatibility — existing published apps 
 - Loop: at least 1 row, every cell in every row must be non-empty (text must have content, URLs must be valid)
 
 **Credit estimate in app mode:**
-- `getFanOutMultiplier()` already exists in frontend — reads list length dynamically
+- The run counter (`runCounterOf`, `packages/render-rules/src/run-counter.ts`) reads how many runs each node makes, for the editor's figures and the server's estimate
 - Credit estimate updates reactively as items are added/removed (recalculates on each render)
-- Estimate covers immediate fan-out node only, not full downstream chain (too complex, matches current editor behavior)
+- Estimate counts every node the run makes, the ones after the fan-out node too, each run at its own price
 
 **Progress during fan-out:**
 - Output card shows "3/10 generated" progress (reads `iterationCompleted` / `iterationTotal` from nodeStates)

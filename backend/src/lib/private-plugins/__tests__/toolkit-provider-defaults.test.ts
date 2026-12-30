@@ -82,7 +82,8 @@ describe("tk.providers.defaultFor", () => {
   it("names the provider of the platform's own chain that runs the model, as the host names it", async () => {
     const tk = buildToolkit()
     expect(await tk.providers.defaultFor!("image-to-video", "minimax")).toEqual({ id: "kie", label: "KIE.ai" })
-    expect(await tk.providers.defaultFor!("image-to-video", "kling-3-omni")).toEqual({ id: "replicate", label: "Replicate" })
+    expect(await tk.providers.defaultFor!("video-upscale", "topaz")).toEqual({ id: "replicate", label: "Replicate" })
+    expect(await tk.providers.defaultFor!("image-to-video", "kling-3-omni")).toEqual({ id: "kie", label: "KIE.ai" })
   })
 
   it("null for what no provider of the chain runs, and for a value that is not a name", async () => {

@@ -1,17 +1,20 @@
 // @test-units-by-name it prices image nodes and hands them the saved lists of the units it names, never a unit's own price
+// @test-watches docs/location-platform.md
 /**
  * The estimate of an image node counts the pictures its run sends, for the
  * models priced by them. The run is the real one up to its price: its wires are
  * resolved, a List runs the node once per row, and the hold is the price of the
  * id its payload asks for.
  */
+import { readFileSync } from "node:fs"
 import { describe, expect, it, vi } from "vitest"
 
 vi.mock("@/lib/reference-format.js", () => ({ backendHybridRoles: () => true }))
 
-import { bypassTeleports } from "@nodaro/render-rules"
+import { bypassTeleports, LOCATION_VARIANT_BUCKETS } from "@nodaro/render-rules"
 import { planFanOut } from "@nodaro/shared/workflow"
 import { CreditsService, STATIC_CREDIT_COSTS, type EstimateNode } from "../../../ee/billing/credits.js"
+import { applyInputOverridesToNodes } from "../../../workers/apply-input-overrides.js"
 import { resolveFanOutIterationInputs } from "../../../workers/fan-out-inputs.js"
 import { isSourceNode } from "../execution-graph.js"
 import { getListFanOutForNode, resolveNodeInputs } from "../input-resolver.js"
@@ -54,11 +57,12 @@ const kira = (name: string | undefined = "Kira"): Source => ({
   nodes: [{ id: "kira", type: "character", data: { ...(name ? { characterName: name } : {}), sourceImageUrl: pic("kira"), expressions: ["smile", "frown", "laugh"].map((view) => ({ name: view, url: pic(`kira-${view}`) })) } }],
   out: { source: "kira", sourceHandle: "characterRef" },
 })
-const harbour = (photos: number): Source => ({
+const harbour = (photos: number, data: Record<string, unknown> = {}): Source => ({
   nodes: [{ id: "harbour", type: "location", data: {
     locationName: "Harbour", sourceImageUrl: pic("harbour"),
     weather: [{ name: "rain", url: pic("harbour-rain") }],
-    referencePhotos: ["wide", "interior", "exterior", "detail"].slice(0, photos).map((kind) => ({ kind, url: pic(`harbour-${kind}`) })),
+    referencePhotos: ["wide", "interior", "exterior", "detail", "moodBoard"].slice(0, photos).map((kind) => ({ kind, url: pic(`harbour-${kind}`) })),
+    ...data,
   } }],
   out: { source: "harbour", sourceHandle: "locationRef" },
 })
@@ -109,8 +113,8 @@ function estimated({ nodes, edges }: Graph, beside: readonly string[] = []): num
   return credits
 }
 
-/** The price id of each of the node's runs. */
-function runsOf({ nodes, edges }: Graph): string[] {
+/** What each of the node's runs sends. */
+function payloadsOf({ nodes, edges }: Graph) {
   const node = nodes.find((n) => n.id === ID)!
   const nodeStates: Record<string, NodeExecutionState> = {}
   for (const n of nodes) {
@@ -120,11 +124,13 @@ function runsOf({ nodes, edges }: Graph): string[] {
   }
   const plan = planFanOut(getListFanOutForNode(node, edges, nodeStates, nodes), node.type, node.data)
   const inputs = plan ? plan.items.map((_, i) => resolveFanOutIterationInputs(node, plan, i, edges, nodeStates, nodes)) : [resolveNodeInputs(node, edges, nodeStates, nodes)]
-  return inputs.map((each) => buildPayload(node, "job", each, "usage", { nodes, edges, nodeStates }).modelIdentifier!)
+  return inputs.map((each) => buildPayload(node, "job", each, "usage", { nodes, edges, nodeStates }))
 }
+/** The price id of each of them. */
+const runsOf = (made: Graph): string[] => payloadsOf(made).map(({ modelIdentifier }) => modelIdentifier!)
 
-/** What its runs hold when each is quoted at the dearest. */
-const held = (ids: readonly string[]) => Math.max(...ids.map((id) => STATIC_CREDIT_COSTS[id]!)) * ids.length
+/** What its runs hold together. It was every run at the dearest of them: the estimate said so when only one row had the most pictures. */
+const held = (ids: readonly string[]) => ids.reduce((sum, id) => sum + STATIC_CREDIT_COSTS[id]!, 0)
 const refsOf = (id: string) => Number(/:(\d+)ref$/.exec(id)?.[1] ?? 0)
 
 /** The pictures the dearest run sends, once the estimate is found to be its hold. */
@@ -173,10 +179,14 @@ describe("a wire that brings several pictures is counted for each of them", () =
     }
   })
 
+  it("a picture on a Modify Image's Prompt is one more to look at, beside the one on Image", () => {
+    expect(sentAsEstimated("modify-image", {}, [upload("a"), "prompt"], [upload("b"), "prompt"])).toBe(3)
+  })
+
   it.each(NODES)("of a scene with the characters and places that stand on the canvas: %s", (type) => {
     expect(sentAsEstimated(type, {}, [scene, "references"])).toBe(1 + beside(type))
-    // On a Modify Image its own picture takes the source's place.
-    expect(sentAsEstimated(type, {}, [scene, "assets"])).toBe(3)
+    // On a Modify Image its own picture took the place of the source; it is a reference now, beside the picture on Image.
+    expect(sentAsEstimated(type, {}, [scene, "assets"])).toBe(3 + beside(type))
   })
 })
 
@@ -230,9 +240,12 @@ describe("a character is counted for every view its prompt mentions", () => {
   it("and for all of them past the rows that are read one by one", () => {
     const rows = [...Array.from({ length: 20_000 }, (_, i) => [`@kira:1:look-${i}`]), [NAMED]]
     const list: Source = { nodes: [{ id: "rows", type: "list", data: { columns: [{ handleId: "p", type: "text" }], rows } }], out: { source: "rows", sourceHandle: "p" } }
-    // The three views and, for a look it has no picture of, the portrait.
-    const most = estimated(graph("generate-image", { prompt: `${NAMED} @kira:1` }, [[kira(), "assets"]]))
-    expect(estimated(graph("generate-image", { prompt: "a street" }, [[kira(), "assets"], [list, "prompt"]]))).toBe(rows.length * most)
+    // The three views and, for a look it has no picture of, the portrait. Rows that are read cost what they send; the rest cost the most.
+    const [one, most] = [NAMED.split(" ")[0]!, `${NAMED} @kira:1`].map((prompt) => estimated(graph("generate-image", { prompt }, [[kira(), "assets"]]))) as [number, number]
+    const priced = estimated(graph("generate-image", { prompt: "a street" }, [[kira(), "assets"], [list, "prompt"]]))
+    expect(priced).toBeGreaterThanOrEqual((rows.length - 1_000) * most + 1_000 * one)
+    expect(priced).toBeLessThanOrEqual(rows.length * most)
+    // (It was all of them at the most.)
   })
 
   it("in a prompt of a million characters, beside a List of a thousand rows", () => {
@@ -278,7 +291,7 @@ describe("a character is counted for every view its prompt mentions", () => {
 describe("a place is counted with its reference photos", () => {
   it("on a Modify Image always, on a Generate Image beside a character", () => {
     expect(sentAsEstimated("modify-image", {}, [harbour(3), "assets"])).toBe(5)
-    expect(sentAsEstimated("modify-image", { prompt: "make it @harbour:1:weather/rain" }, [harbour(3), "assets"])).toBe(6)
+    expect(sentAsEstimated("modify-image", { prompt: "make it rain" }, [harbour(3), "assets"])).toBe(6)
     expect(sentAsEstimated("generate-image", {}, [harbour(3), "assets"])).toBe(1)
     expect(sentAsEstimated("generate-image", {}, [harbour(3), "assets"], [kira(), "assets"])).toBe(5)
   })
@@ -313,6 +326,141 @@ describe("a place is counted with its reference photos", () => {
     expect(sentAsEstimated("generate-image", {}, [starred, "assets"])).toBe(1)
     expect(sentAsEstimated("generate-image", { prompt: "@cup:1 on a table" }, [starred, "assets"])).toBe(2)
     expect(sentAsEstimated("generate-image", { prompt: "@cup:1 on a table" }, [cup(), "assets"])).toBe(1)
+  })
+})
+
+describe("a place that is named goes with the picture named, never with a reference photo", () => {
+  const MODELS = [
+    ...["gpt-image-2-6-flare-i2i", "kling-image-4-i2i", "flux-2-pro"].map((model) => ["modify-image", model] as const),
+    ...["gpt-image-2-6-flare", "kling-image-4", "flux-2-pro"].map((model) => ["generate-image", model] as const),
+  ]
+
+  /**
+   * What the node's one run says, and which pictures of the place it sends, once
+   * every other picture wired to it is found to go too and the estimate to be
+   * its hold, for as many pictures as it sends.
+   */
+  function sent(type: string, provider: string, place: Source, data: Record<string, unknown>, ...wired: ReadonlyArray<readonly [Source, string]>) {
+    // A Generate Image takes the place apart beside a character only.
+    const beside = type === "generate-image" ? ["kira", "style"] : ["source", "style"]
+    const made = graph(type, { provider, ...data }, [[place, "assets"], ...(type === "generate-image" ? [[kira(), "assets"] as const] : []), [upload("style"), "references"], ...wired])
+    const { payload, modelIdentifier } = payloadsOf(made)[0]!
+    const names = [payload.imageUrl, ...((payload.referenceImageUrls ?? []) as string[])].flatMap((url) => (typeof url === "string" ? /([^/]+)\.png$/.exec(url)![1]! : []))
+    const pictures = names.filter((name) => name.startsWith("harbour"))
+    expect(names.filter((name) => !pictures.includes(name)), modelIdentifier).toEqual(beside)
+    expect(estimated(made), modelIdentifier).toBe(held([modelIdentifier!]))
+    expect(refsOf(modelIdentifier!), modelIdentifier).toBe(names.length)
+    return { says: payload.prompt as string, pictures }
+  }
+
+  it.each(MODELS.flatMap(([type, model]) => [0, 1, 2, 5].map((photos) => [type, model, photos] as const)))("%s on %s, %i photos", (type, model, photos) => {
+    const run = (prompt: string) => sent(type, model, harbour(photos), { prompt })
+    for (const [prompt, pictures] of [
+      ["the boats of @harbour:1", ["harbour"]],
+      ["the boats of @harbour:1:weather/rain", ["harbour-rain"]],
+      ["@harbour:1 as it is, @harbour:2:weather/rain beside it", ["harbour", "harbour-rain"]],
+      // The words describe the variant: it stands for the place, whose own picture its wire brings.
+      ["the boats of @harbour:1 in the rain", ["harbour-rain", "harbour"]],
+    ] as const) {
+      const named = run(prompt)
+      expect(named.pictures, prompt).toEqual(pictures)
+      expect(named.says, prompt).not.toMatch(/@harbour|wide-angle reference/)
+    }
+    // Not named, it goes with every photo. FLUX.2 [pro] takes four pictures, too few for those.
+    if (model !== "flux-2-pro" || photos === 0) {
+      expect(run("a street").pictures).toEqual(["harbour", ...["harbour-wide", "harbour-interior", "harbour-exterior", "harbour-detail", "harbour-moodBoard"].slice(0, photos)])
+    }
+  })
+
+  it.each(MODELS)("whatever else it has a picture for: %s on %s", (type, model) => {
+    const neon = (url: string) => ({ lighting: [{ name: "neon", url: pic(url) }] })
+    const looks = Object.fromEntries(["timeOfDay", "seasons", "angles"].map((bucket) => [bucket, ["one", "two", "three"].map((name) => ({ name, url: pic(`harbour-${bucket}-${name}`) }))]))
+    const picked = (variant: string): Source => {
+      const place = harbour(1, neon("harbour-neon"))
+      applyInputOverridesToNodes(place.nodes, { harbour: { selectedVariant: variant } })
+      return place
+    }
+    for (const [what, place, plain, rain, neonLight] of [
+      ["more variants than the model takes pictures", harbour(1, { ...looks, ...neon("harbour-neon") }), "harbour", "harbour-rain", "harbour-neon"],
+      ["the main picture is a variant's", harbour(1, { sourceImageUrl: pic("harbour-rain"), ...neon("harbour-neon") }), "harbour-rain", "harbour-rain", "harbour-neon"],
+      ["two variants have one picture", harbour(1, neon("harbour-rain")), "harbour", "harbour-rain", "harbour-rain"],
+      ["its card shows a variant", harbour(1, { defaultAssetUrl: pic("harbour-rain"), ...neon("harbour-neon") }), "harbour", "harbour-rain", "harbour-neon"],
+      ["the user of an app picks a variant", picked("weather/rain"), "harbour-rain", "harbour-rain", "harbour-neon"],
+    ] as const) {
+      for (const [mention, ...pictures] of [["@harbour:1", plain], ["@harbour:1:weather/rain", rain], ["@harbour:1:lighting/neon", neonLight], ["@harbour:1 and @harbour:2:weather/rain", plain, rain]] as const) {
+        const run = sent(type, model, place, { prompt: `the boats of ${mention}` })
+        expect(run.pictures, `${what}: ${mention}`).toEqual([...new Set(pictures)])
+        expect(run.says, `${what}: ${mention}`).not.toContain("@harbour")
+      }
+    }
+  })
+
+  it.each([["modify-image", "gpt-image-2-6-flare-i2i"], ["generate-image", "gpt-image-2-6-flare"]])("also where its main picture is a variant's of another place: %s", (type, model) => {
+    const pier: Source = { nodes: [{ id: "pier", type: "location", data: { locationName: "Pier", sourceImageUrl: pic("harbour-rain") } }], out: { source: "pier", sourceHandle: "locationRef" } }
+    for (const [prompt, pictures] of [["the boats of @pier:1", ["harbour-rain", "harbour"]], ["the boats of @harbour:1 at @pier:1", ["harbour", "harbour-rain"]]] as const) {
+      const run = sent(type, model, harbour(0), { prompt }, [pier, "assets"])
+      expect(run.pictures, prompt).toEqual(pictures)
+      expect(run.says, prompt).not.toContain("@pier")
+    }
+  })
+
+  it.each([["modify-image", "gpt-image-2-6-flare-i2i"], ["generate-image", "gpt-image-2-6-flare"]])("in a wired text, whatever the typed one describes: %s", (type, model) => {
+    const run = (typed: string | undefined, told: string) => sent(type, model, harbour(2), { prompt: typed }, [text("told", told), "prompt"]).pictures
+    expect(run(undefined, "the boats of @harbour:1")).toEqual(["harbour"])
+    expect(run("in the rain", "the boats of @harbour:1:weather/rain")).toEqual(["harbour-rain"])
+  })
+
+  // No mention can say a name without a Latin letter or a digit: the run lists no variant of such a name, and sends its
+  // picture only where the place's wire brings it, the one its card shows.
+  it.each(MODELS)("and with the picture its card shows, of a variant no mention can say: %s on %s", (type, model) => {
+    const rain = { name: "rain", url: pic("harbour-rain") }, geshem = { name: "גשם", url: pic("harbour-geshem") }
+    const shown = (...weather: readonly object[]) => harbour(0, { weather, defaultAssetUrl: geshem.url })
+    for (const prompt of ["a street", "the boats of @harbour:1"]) {
+      expect(sent(type, model, shown(geshem), { prompt }).pictures, prompt).toEqual(["harbour", "harbour-geshem"])
+      // On a card that shows another picture it stays out.
+      expect(sent(type, model, harbour(0, { weather: [geshem] }), { prompt }).pictures, prompt).toEqual(["harbour"])
+    }
+    // FLUX.2 [pro] takes four pictures, too few for these.
+    if (model !== "flux-2-pro") expect(sent(type, model, shown(geshem, rain), { prompt: "the boats of @harbour:1:weather/rain" }).pictures).toEqual(["harbour-rain", "harbour-geshem"])
+  })
+
+  // A place of such a name, or of none, is never named: each variant that has a name to say goes with it.
+  it.each(MODELS.flatMap(([type, model]) => [0, 1, 2, 5].map((photos) => [type, model, photos] as const)))("a place no mention can say goes with its variants too: %s on %s, %i photos", (type, model, photos) => {
+    const withPhotos = ["harbour-wide", "harbour-interior", "harbour-exterior", "harbour-detail", "harbour-moodBoard"].slice(0, photos)
+    // FLUX.2 [pro] takes four pictures, too few for those.
+    if (model === "flux-2-pro" && photos > 0) return
+    for (const locationName of ["נמל", ""]) {
+      const run = (prompt: string, data: Record<string, unknown> = {}) => sent(type, model, harbour(photos, { locationName, ...data }), { prompt }).pictures
+      expect(run("a street"), locationName).toEqual(["harbour", "harbour-rain", ...withPhotos])
+      expect(run("a street", { defaultAssetUrl: pic("harbour-rain") }), locationName).toEqual(["harbour", "harbour-rain", ...withPhotos])
+      expect(run("a street", { weather: [{ name: "גשם", url: pic("harbour-geshem") }] }), locationName).toEqual(["harbour", ...withPhotos])
+      // The words describe the variant: it stands for the place, whose own picture its wire brings.
+      expect(run("a street in the rain"), locationName).toEqual(["harbour-rain", ...withPhotos, "harbour"])
+    }
+  })
+
+  it.each(MODELS.filter(([, model]) => model !== "flux-2-pro"))("in each shape and each bucket that the location page names: %s on %s", (type, model) => {
+    const page = readFileSync(new URL("../../../../../docs/location-platform.md", import.meta.url), "utf8")
+    const pattern = page.slice(page.indexOf("**Pattern C"), page.indexOf("**Pattern D"))
+    const shapes = [...pattern.matchAll(/^\| `@old-library(:1[^`]*)` \|/gm)].map(([, shape]) => shape!)
+    expect(shapes).toEqual([":1", ":1:layout", ":1:weather/rain", ":1:weather/rain:style"])
+    for (const shape of shapes) {
+      expect(sent(type, model, harbour(3), { prompt: `the boats of @harbour${shape}` }).pictures, shape).toEqual([shape.includes("/") ? "harbour-rain" : "harbour"])
+    }
+    const buckets = /asset buckets \(([^)]*)\)/.exec(pattern)![1]!.match(/\w+/g)!
+    for (const bucket of LOCATION_VARIANT_BUCKETS) {
+      const place = harbour(3, { weather: [], [bucket]: [{ name: "one", url: pic("harbour-one") }] })
+      const run = sent(type, model, place, { prompt: `the boats of @harbour:1:${bucket}/one` })
+      // What the run cannot read of a mention stays in the text.
+      expect(run.says.includes("/one"), bucket).toBe(!buckets.includes(bucket))
+      if (buckets.includes(bucket)) expect(run.pictures, bucket).toEqual(["harbour-one"])
+    }
+  })
+
+  it("but a mention that gives a variant and a role is none on a Modify Image, which reads no roles", () => {
+    const prompt = "the boats of @harbour:1:weather/rain:lighting"
+    expect(sent("generate-image", "gpt-image-2-6-flare", harbour(1), { prompt }).pictures).toEqual(["harbour-rain"])
+    expect(sent("modify-image", "gpt-image-2-6-flare-i2i", harbour(1), { prompt }).pictures).toEqual(["harbour-rain", "harbour-wide", "harbour"])
   })
 })
 
@@ -368,9 +516,14 @@ describe("a picture that passes through Routers", () => {
 })
 
 describe("on any graph", () => {
+  /** A place, and a variant of it on its card, that no mention can say. */
+  const namal: Source = {
+    nodes: harbour(1, { locationName: "נמל", angles: [{ name: "גשם", url: pic("harbour-geshem") }], defaultAssetUrl: pic("harbour-geshem") }).nodes.map((node) => ({ ...node, id: "namal" })),
+    out: { source: "namal", sourceHandle: "locationRef" },
+  }
   const SOURCES: ReadonlyArray<readonly [Source, string]> = [
     [upload("a"), ""], [upload("b"), ""], [layers("l", BUNDLE), ""], [panels("sheet"), ""], [stills("render"), ""], [scene, ""], [written("w", 2), ""],
-    [text("t", "a plain street"), ""], [kira(), "@kira:1:smile and @kira:1"], [harbour(4), "@harbour:1:weather/rain"], [harbour(2), "in the rain"], [cup({ defaultAssetUrl: pic("cup-star") }), "@cup:1"],
+    [text("t", "a plain street"), ""], [kira(), "@kira:1:smile and @kira:1"], [harbour(4), "@harbour:1:weather/rain"], [harbour(2), "in the rain"], [cup({ defaultAssetUrl: pic("cup-star") }), "@cup:1"], [namal, "in the rain"],
   ]
   /** Numbers that look drawn, the same on every run of the test. */
   const drawn = (seed: number) => {

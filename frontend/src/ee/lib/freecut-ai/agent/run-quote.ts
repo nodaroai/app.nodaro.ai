@@ -20,7 +20,7 @@
  * (decided 2026-12-13). The person's own price line is unchanged.
  */
 import { DEFAULT_SUNO_MODEL } from "@nodaro/shared/models"
-import { sunoCreditType, startedLengthUnits, videoToVideoBilledSeconds, videoToVideoClipRateOf, WAN_VIDEOEDIT_FLOOR_CREDIT_ID, isClipPricedV2vProvider } from "@nodaro/shared/credits"
+import { sunoCreditType, startedLengthUnits } from "@nodaro/shared/credits"
 import { editPlanReserveCreditId } from "@nodaro/shared/edl"
 import { SPEAKER_FRAMES_CREDIT_ID, speakerFramesBareVideoFrames, speakerFramesBlocks } from "@nodaro/render-rules"
 import { unitQuoteIdFor } from "@/lib/unit-quote"
@@ -30,7 +30,7 @@ import { BROLL_IMAGE_MODEL, brollCount } from "../run/broll"
 import { CREATIVE_EFFORT, CREATIVE_MODEL } from "../run/creative"
 import { LISTEN_PROVIDER } from "../run/listen"
 import { PACK_RATE_ID, packUnits } from "../run/pack"
-import { PICTURE_MAX_SECONDS, PICTURE_MAX_SHOTS, PICTURE_MODEL } from "../run/picture"
+import { PICTURE_CREDIT_ID, PICTURE_MAX_SECONDS, PICTURE_MAX_SHOTS } from "../run/picture"
 import type { AgentRunPlan } from "./run-plan"
 
 export type QuotePartCode = "read" | "choose" | "listen" | "pack" | "mistakes" | "music" | "broll" | "picture" | "faces" | "cameras"
@@ -79,8 +79,6 @@ export interface QuoteFacts {
   readonly framed: boolean
   /** Edit Plan is charged per started minute on this server (`editPlanPerMinuteReported`). */
   readonly perMinute: boolean
-  /** The charged prices of the two ids a changed shot can be held under, once known (the panel's price list). */
-  readonly pictureRows: { readonly floor?: number; readonly rate?: number }
 }
 
 const MUSIC_CREDIT_ID = sunoCreditType(DEFAULT_SUNO_MODEL, "suno-generate")
@@ -113,28 +111,6 @@ const CHOOSES: readonly EditStep[] = ["broll", "titles", "zoom"]
 const wholeRun = (rateId: string, units: number): string => unitQuoteIdFor(rateId, units) ?? rateId
 const fixed = (creditId: string, count = 1): PartPrice => ({ kind: "fixed", items: [{ creditId, count }] })
 
-/**
- * The id a changed shot's video job is held under, at its longest: a model
- * priced by its clip's length is charged the larger of its flat row and its
- * rate, so the one with the higher charged price is the ceiling. Unknown while
- * either price is not loaded.
- */
-export function pictureCreditId(rows: QuoteFacts["pictureRows"]): string | undefined {
-  if (!isClipPricedV2vProvider(PICTURE_MODEL)) return PICTURE_MODEL
-  const rate = pictureRateId()
-  if (!rate) return PICTURE_MODEL
-  if (rows.floor === undefined || rows.rate === undefined) return undefined
-  return rows.rate > rows.floor ? rate : WAN_VIDEOEDIT_FLOOR_CREDIT_ID
-}
-
-/** The whole-shot id of the changed shot's rate, at its longest (none for a model with no rate). */
-export function pictureRateId(): string | undefined {
-  if (!isClipPricedV2vProvider(PICTURE_MODEL)) return undefined
-  const rate = videoToVideoClipRateOf(PICTURE_MODEL, undefined)
-  if (!rate) return undefined
-  return wholeRun(rate.rateId, videoToVideoBilledSeconds(PICTURE_MODEL, PICTURE_MAX_SECONDS, "0") / rate.rateSeconds)
-}
-
 /** Why a step of the plan cannot run here, or null. */
 function whyNot(step: EditStep, facts: QuoteFacts): string | null {
   if (ABILITY_OF[step].needs === "edit-ops-2" && !facts.capabilities.includes("edit-ops-2")) return "editor_update"
@@ -142,7 +118,7 @@ function whyNot(step: EditStep, facts: QuoteFacts): string | null {
   return null
 }
 
-/** The quote of `plan` on the video `facts` describe; `quote_unavailable` while a price it needs is not loaded yet. */
+/** The quote of `plan` on the video `facts` describe; `quote_unavailable` while the video's length is not known. */
 export function quoteOf(plan: AgentRunPlan, facts: QuoteFacts): TabQuoteAnswer | "quote_unavailable" {
   const { seconds } = facts.video
   if (!(seconds > 0)) return "quote_unavailable"
@@ -165,10 +141,8 @@ export function quoteOf(plan: AgentRunPlan, facts: QuoteFacts): TabQuoteAnswer |
     else if (step === "music") parts.push({ part: "music", price: fixed(MUSIC_CREDIT_ID) })
     else if (step === "broll") parts.push({ part: "broll", price: fixed(BROLL_IMAGE_MODEL, brollCount(seconds, plan.brollCount)) })
     else if (step === "picture") {
-      const video = pictureCreditId(facts.pictureRows)
-      if (!video) return "quote_unavailable"
       const shots = Math.min(PICTURE_MAX_SHOTS, Math.max(1, plan.pictureShots ?? 1))
-      parts.push({ part: "picture", price: { kind: "fixed", items: [{ creditId: wholeRun(TRIM_ID, PICTURE_TRIM_UNITS), count: shots }, { creditId: video, count: shots }] } })
+      parts.push({ part: "picture", price: { kind: "fixed", items: [{ creditId: wholeRun(TRIM_ID, PICTURE_TRIM_UNITS), count: shots }, { creditId: PICTURE_CREDIT_ID, count: shots }] } })
     } else if (step === "phone" || step === "layout" || (step === "clips" && !facts.framed)) {
       // One face-tracking job for all of them (vertical clips need it only while the phone framing is not known yet).
       if (!parts.some((p) => p.part === "faces")) parts.push({ part: "faces", price: fixed(tracking) })

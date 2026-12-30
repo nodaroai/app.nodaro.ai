@@ -13,13 +13,15 @@ import { markJobFailedDetailed } from "../lib/job-failure.js"
 import { walletCreditsHint, walletRefusalOfFailedStates, type WalletCreditsHint } from "../lib/reserve-errors.js"
 import { parentExecutionIdOf } from "../lib/concurrency-lanes/parent-execution.js"
 import { importViaOf } from "../lib/import-via.js"
-import { mergeNodeInputOverrides, type ComponentMetadata } from "@nodaro/shared/apps"
-import { componentPictureInputIds } from "../lib/component-picture-inputs.js"
+import type { UseCaseViewerFlags } from "@nodaro/render-rules"
+import type { ComponentMetadata } from "@nodaro/shared/apps"
+import { componentRunOf, type ComponentRun } from "../lib/component-picture-inputs.js"
+import { perMinuteOf, selectWithPerMinute } from "../lib/listing-per-minute-columns.js"
 import { collectComponentOutputs } from "./_collect-component-outputs.js"
 import { JOB_POLL_INTERVAL_MS, POLL_ABSOLUTE_TIMEOUT_MS } from "../services/workflow-engine/types.js"
 import { BudgetedDeadline, executionBudgetExcessMs, executionMayDispatchBudgetedJob } from "../lib/execution-budget.js"
 import { executionQueuedMs } from "../lib/concurrency-lanes/execution-wait.js"
-import { estimateWorkflowCreditsDetailed, type EstimateEdge, type EstimateNode } from "../ee/billing/credits.js"
+import { estimateWorkflowCreditsDetailed, type EstimateEdge } from "../ee/billing/credits.js"
 import { existingDraftsFor } from "../ee/billing/existing-drafts-option.js"
 import { refuseIfRunUnpriced } from "../lib/llm-unpriced-refusal.js"
 import { isEstimateRefusal, replyIfEstimateRefused } from "../lib/estimate-refusal.js"
@@ -63,6 +65,11 @@ const bodySchema = z.object({
    *  (see below); shape-guarded, never trusted from the type alone. */
   billingContext: z.unknown().optional(),
 })
+
+/** What a run of a component costs its caller, with the inputs that run is given counted as filled. Refuses what the run would refuse. */
+function estimateComponentRun(run: ComponentRun, edges: readonly EstimateEdge[], viewer: UseCaseViewerFlags, userId: string | undefined) {
+  return estimateWorkflowCreditsDetailed(run.nodes, edges, { ...viewer, ...existingDraftsFor(userId), givenInputIds: run.given })
+}
 
 /**
  * What a component's wrapper job says (`jobs.error_message`) when its inner run
@@ -510,10 +517,22 @@ export async function componentExecuteRoutes(app: FastifyInstance) {
   const estimateSchema = z.object({
     appSlug: z.string().min(1),
     pinnedVersion: z.number().int().min(0).optional(),
+    /** What is set on its nodes ("<nodeId>:<field>"), and what is typed into its inputs, or known of them ("<input id>:<fieldKey>"). */
     exposedSettings: z.record(z.string(), z.unknown()).optional(),
-    /** The picture inputs the run leaves empty (`ComponentHandle.id`); absent, all of them. */
+    /** The picture and text inputs the run leaves empty (`ComponentHandle.id`); absent, all of them that no setting fills. */
     emptyInputs: z.array(z.string()).optional(),
   })
+
+  type PricedComponentRow = {
+    snapshot_nodes: Array<{ id?: string; type?: string; data?: Record<string, unknown>; parentId?: string | null }> | null
+    snapshot_edges: EstimateEdge[] | null
+    component_metadata: ComponentMetadata | null
+    creator_id: string
+    monetization_enabled: boolean | null
+    monetization_flat_fee: number | null
+    monetization_percent: number | null
+    per_minute_credits?: number | null
+  }
 
   app.post("/v1/component/estimate-credits", async (req: FastifyRequest, reply: FastifyReply) => {
     const parsed = estimateSchema.safeParse(req.body ?? {})
@@ -523,60 +542,49 @@ export async function componentExecuteRoutes(app: FastifyInstance) {
 
     const { appSlug, pinnedVersion, exposedSettings, emptyInputs } = parsed.data
 
-    let query = supabase
-      .from("published_apps")
-      .select("snapshot_nodes, snapshot_edges, component_metadata, creator_id, monetization_enabled, monetization_flat_fee, monetization_percent")
-      .eq("slug", appSlug)
-      .eq("publish_type", "component")
-      .eq("is_active", true)
-      .is("deleted_at", null)
-
-    if (pinnedVersion && pinnedVersion > 0) {
-      query = query.eq("version", pinnedVersion)
-    } else {
-      query = query.order("version", { ascending: false }).limit(1)
-    }
-
-    const { data: app } = await query.single()
+    const { data: app } = await selectWithPerMinute<PricedComponentRow>(
+      "published_apps",
+      "snapshot_nodes, snapshot_edges, component_metadata, creator_id, monetization_enabled, monetization_flat_fee, monetization_percent",
+      (columns) => {
+        const query = supabase
+          .from("published_apps")
+          .select(columns)
+          .eq("slug", appSlug)
+          .eq("publish_type", "component")
+          .eq("is_active", true)
+          .is("deleted_at", null)
+        return (pinnedVersion && pinnedVersion > 0 ? query.eq("version", pinnedVersion) : query.order("version", { ascending: false }).limit(1)).single()
+      },
+      "listed",
+    )
     // Someone else's component is not priced by its name on a deployment that
     // does not allow public work: the same rule as its run (componentWithheld).
     if (!app || componentWithheld(req, app.creator_id)) {
       return reply.status(404).send({ error: { code: "not_found", message: "Component not found" } })
     }
 
-    const nodes = (app.snapshot_nodes ?? []) as Array<{ id?: string; type?: string; data?: Record<string, unknown>; parentId?: string | null }>
-    const edges = (app.snapshot_edges ?? []) as EstimateEdge[]
-    const overrides = exposedSettings ?? {}
+    const nodes = app.snapshot_nodes ?? []
+    const edges = app.snapshot_edges ?? []
 
-    // Each exposed-setting override ("<nodeId>:<field>") lands on its node's
-    // data by the merge its run applies; the workflow estimate then prices the
-    // result. The same estimate a published app quotes, at the prices a run is
-    // charged — this route used to keep its own sum of base prices, which
-    // quoted below the charge.
-    const priced: EstimateNode[] = nodes.map((node) => {
-      const nodeId = node.id ?? ""
-      const own = Object.fromEntries(Object.entries(overrides).flatMap(([key, value]) => {
-        const sep = key.indexOf(":")
-        return sep >= 0 && key.slice(0, sep) === nodeId ? [[key.slice(sep + 1), value]] : []
-      }))
-      return { id: nodeId, type: node.type ?? "", data: mergeNodeInputOverrides(node.type, node.data ?? {}, own), parentId: node.parentId }
-    })
+    // Each value lands on its node's data by the merge its run applies; the workflow estimate then prices the result.
+    // The same estimate a published app quotes, at the prices a run is charged: this route used to keep its own sum of
+    // base prices, which quoted below the charge. The pictures and the words it asks for are priced as given: the
+    // workflow around it fills them in. A run that leaves some out may cost more, a video made from text, or one for
+    // each row a List was saved with: priced beside it.
+    const metadata = app.component_metadata
+    const run = componentRunOf(nodes, metadata, exposedSettings ?? {}, [])
+    const leftOut = componentRunOf(nodes, metadata, exposedSettings ?? {}, emptyInputs)
 
     // A use-case node is priced on the recordings and framing source the caller's run reads (decided 2026-10-19/20),
     // and a finalize of a Seedance draft the caller already has at its exact price (decided 2026-11-13).
-    const viewer = await usecaseViewerEstimateFor(priced, req.userId)
-    // Its picture inputs are priced as given, as its listing prices them: the workflow around it fills them in.
-    // A video whose picture is left out runs from text, which some models charge more for: priced beside it.
-    const metadata = app.component_metadata as ComponentMetadata | null
-    const pictureInputNodeIds = componentPictureInputIds(metadata)
-    const stillGiven = emptyInputs ? componentPictureInputIds(metadata, emptyInputs) : new Set<string>()
-    let estimate: Awaited<ReturnType<typeof estimateWorkflowCreditsDetailed>>
+    const viewer = await usecaseViewerEstimateFor(run.nodes, req.userId)
+    let estimate: Awaited<ReturnType<typeof estimateComponentRun>>
     let withoutPictures = 0
     try {
-      estimate = await estimateWorkflowCreditsDetailed(priced, edges, { ...viewer, ...existingDraftsFor(req.userId), pictureInputNodeIds })
-      if (stillGiven.size < pictureInputNodeIds.size) {
+      estimate = await estimateComponentRun(run, edges, viewer, req.userId)
+      if (leftOut.given.size < run.given.size) {
         try {
-          withoutPictures = (await estimateWorkflowCreditsDetailed(priced, edges, { ...viewer, ...existingDraftsFor(req.userId), pictureInputNodeIds: stillGiven })).credits
+          withoutPictures = (await estimateComponentRun(leftOut, edges, viewer, req.userId)).credits
         } catch (err) {
           // Refused only without them: such a run has no price.
           if (!isEstimateRefusal(err)) throw err
@@ -593,12 +601,14 @@ export async function componentExecuteRoutes(app: FastifyInstance) {
     // prices, for the caller to add to the one it runs at: only where this caller's run pays one.
     const creatorFee = { flatFee: app.monetization_flat_fee ?? 0, percent: app.monetization_percent ?? 0 }
     const paysFee = app.monetization_enabled === true && app.creator_id !== req.userId && (creatorFee.flatFee > 0 || creatorFee.percent > 0)
-    // The price without those pictures is present only when it is higher. A metered LLM line makes the
-    // figure an estimate (`≈`, spec §8.5); present only then.
+    // The price without those inputs is present only when it is higher. A metered LLM line makes the
+    // figure an estimate (`≈`, spec §8.5); present only then. Neither figure knows how long a recording
+    // is that the run is given: said where the listing charges each of its minutes.
     return reply.send({
       estimatedCredits: estimate.credits,
       ...(withoutPictures > estimate.credits ? { estimatedCreditsWithoutPictures: withoutPictures } : {}),
       ...(estimate.estimate ? { estimatedCreditsIsEstimate: true } : {}),
+      ...(perMinuteOf(app, "per_minute_credits") > 0 ? { estimatedCreditsGrowWithLength: true } : {}),
       ...(paysFee ? { creatorFee } : {}),
     })
   })

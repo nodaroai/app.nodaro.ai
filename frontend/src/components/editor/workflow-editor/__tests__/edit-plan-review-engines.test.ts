@@ -23,6 +23,7 @@ vi.mock("@/hooks/use-workflow-store", () => ({
 
 import { extractNodeOutput } from "../execution-graph"
 import { extractNodeOutputAsList, getListFanOutForNode, resolveNodeInputs } from "../node-input-resolver"
+import "../video-run-start"
 import { PRODUCER_FAN_OUT, getFanOutMultiplier, NO_RERUNS } from "../types"
 import { persistedEdlPlan, resolveApplyEdlEstimateMinutes } from "@/lib/apply-edl-estimate"
 import fixture from "../../../../../../backend/src/services/workflow-engine/__tests__/fixtures/edit-plan-review.json"

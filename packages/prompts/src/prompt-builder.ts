@@ -571,6 +571,59 @@ function resolveLocationRole(
 }
 
 /**
+ * What a location mention finds, in either format: a variant by its bucket and
+ * name (`@old-library:1:weather/rain`; a name the location lacks finds nothing,
+ * never the location itself), and the location (`@old-library:1`) by its main
+ * image. Its reference photos carry the same `locationSlug` and no variant
+ * either, so one of them is found only where the list holds no main image of it.
+ */
+function locationsByMention(refs: readonly ConnectedReference[]): {
+  readonly bySlug: ReadonlyMap<string, ConnectedReference>
+  readonly find: (token: LocationMentionTokenInfo) => ConnectedReference | undefined
+} {
+  const bySlug = new Map<string, ConnectedReference>()
+  const byVariant = new Map<string, ConnectedReference>()
+  // Of two entries with one name the later is found, so the photos are read first.
+  const photos = refs.filter((r) => r.locationReferencePhotoKind)
+  const others = refs.filter((r) => !r.locationReferencePhotoKind)
+  for (const r of [...photos, ...others]) {
+    if (!r.locationSlug) continue
+    if (r.locationVariantBucket && r.locationVariantSlug) {
+      byVariant.set(`${r.locationSlug}:${r.locationVariantBucket}/${r.locationVariantSlug}`, r)
+    } else {
+      bySlug.set(r.locationSlug, r)
+    }
+  }
+  return {
+    bySlug,
+    find: ({ locationSlug, bucket, variant }) =>
+      bucket && variant ? byVariant.get(`${locationSlug}:${bucket}/${variant}`) : bySlug.get(locationSlug),
+  }
+}
+
+/**
+ * The references of a location that no run attaches because the prompt names the
+ * location: a mention sends what it finds, alone. One that gives a role is a
+ * mention in the hybrid format only, and a name shared with a character is the
+ * character's.
+ */
+function leftOutByMentions(
+  prompt: string,
+  refs: readonly ConnectedReference[],
+  isHybrid: boolean,
+): ReadonlySet<ConnectedReference> {
+  const { find } = locationsByMention(refs)
+  const characters = new Set(refs.map((r) => r.characterSlug))
+  const slugs = [...new Set(refs.flatMap((r) => r.locationSlug ?? []))].filter((slug) => !characters.has(slug))
+  const found = new Set(
+    findLocationMentionTokens(prompt, slugs).flatMap((t) => (t.role && !isHybrid ? [] : find(t) ?? [])),
+  )
+  const named = new Set([...found].map((r) => r.locationSlug))
+  return new Set(refs.filter((r) =>
+    r.source === "wired-location" && r.locationSlug && named.has(r.locationSlug) && !found.has(r)))
+}
+
+/**
  * Resolve `@oldlibrary:1:weather/rain` mentions in the prompt against the
  * pre-expanded `wired-location` ConnectedReferences (from
  * `expandWiredLocationRefs` / `expandLocationNodeIntoRefs`). Mirrors
@@ -597,20 +650,7 @@ export function resolveLocationMentions(
   tokens: readonly LocationMentionTokenInfo[],
   refs: readonly ConnectedReference[],
 ): ResolveLocationMentionsResult {
-  // Build lookup maps: canonical (no variant) and per-(bucket/variant).
-  const bySlug = new Map<string, ConnectedReference>()
-  const byVariant = new Map<string, ConnectedReference>()
-  for (const r of refs) {
-    if (!r.locationSlug) continue
-    if (!r.locationVariantBucket || !r.locationVariantSlug) {
-      bySlug.set(r.locationSlug, r)
-    } else {
-      byVariant.set(
-        `${r.locationSlug}:${r.locationVariantBucket}/${r.locationVariantSlug}`,
-        r,
-      )
-    }
-  }
+  const { bySlug, find } = locationsByMention(refs)
 
   const additionalUrls: string[] = []
   const mentionedLocationSlugs = new Set<string>()
@@ -634,9 +674,7 @@ export function resolveLocationMentions(
     // always modes and are unaffected.)
     if (t.role) continue
 
-    const match = t.bucket && t.variant
-      ? byVariant.get(`${t.locationSlug}:${t.bucket}/${t.variant}`)
-      : bySlug.get(t.locationSlug)
+    const match = find(t)
     if (!match) continue
 
     additionalUrls.push(match.url)
@@ -760,16 +798,7 @@ function resolveLocationMentionsHybrid(
   refs: readonly ConnectedReference[],
   existingUrls: readonly string[],
 ): ResolveLocationMentionsHybridResult {
-  const bySlug = new Map<string, ConnectedReference>()
-  const byVariant = new Map<string, ConnectedReference>()
-  for (const r of refs) {
-    if (!r.locationSlug) continue
-    if (!r.locationVariantBucket || !r.locationVariantSlug) {
-      bySlug.set(r.locationSlug, r)
-    } else {
-      byVariant.set(`${r.locationSlug}:${r.locationVariantBucket}/${r.locationVariantSlug}`, r)
-    }
-  }
+  const { find } = locationsByMention(refs)
 
   const additionalUrls: string[] = []
   const mentionedLocationSlugs = new Set<string>()
@@ -783,11 +812,9 @@ function resolveLocationMentionsHybrid(
   const matched: MentionedReference[] = []
 
   for (const t of tokens) {
-    // Variant-first, canonical-fallback-FREE (ternary, NOT `??`) — identical to
-    // the legacy resolver so the matched URL set never diverges between formats.
-    const match = t.bucket && t.variant
-      ? byVariant.get(`${t.locationSlug}:${t.bucket}/${t.variant}`)
-      : bySlug.get(t.locationSlug)
+    // The legacy resolver's own lookup, so the matched URL set never diverges
+    // between formats.
+    const match = find(t)
     if (!match || !match.url) continue
     additionalUrls.push(match.url)
     mentionedLocationSlugs.add(t.locationSlug)
@@ -2313,11 +2340,17 @@ function buildImagePromptInternal(config: BuildImagePromptConfig, marks?: Assemb
         // (canonicals, manual refs, extra-refs) take the budget first;
         // variants fill what remains as mention candidates. Survivors keep
         // their original relative order, so slot numbering is unchanged for
-        // every graph that fit the budget before.
-        const nonVariants = connectedReferences.filter((r) => !r.variantSlug || r.isExtraRef === true)
-        const variants = connectedReferences.filter((r) => r.variantSlug && r.isExtraRef !== true)
+        // every graph that fit the budget before. What a mention leaves out of
+        // its location takes none of the budget: it is never attached. It stays
+        // listed beside what the mention finds, for the location's name.
+        const leftOut = leftOutByMentions(config.prompt, connectedReferences, isHybrid)
+        const attachable = connectedReferences.filter((r) => !leftOut.has(r))
+        const nonVariants = attachable.filter((r) => !r.variantSlug || r.isExtraRef === true)
+        const variants = attachable.filter((r) => r.variantSlug && r.isExtraRef !== true)
         const kept = new Set([...nonVariants, ...variants].slice(0, structuredBudget))
-        connectedReferences = connectedReferences.filter((r) => kept.has(r))
+        const locationsKept = new Set([...kept].map((r) => r.source === "wired-location" && r.locationSlug))
+        connectedReferences = connectedReferences.filter((r) =>
+          kept.has(r) || (leftOut.has(r) && locationsKept.has(r.locationSlug)))
       }
     }
   }

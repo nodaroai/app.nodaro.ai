@@ -18,7 +18,6 @@
     "frontend/src/lib/model-search.ts -> frontend/src/components/editor/config-panels/model-options.ts",
     "frontend/src/lib/multi-provider/intersect-model-options.ts -> frontend/src/components/editor/config-panels/model-options.ts",
     "frontend/src/lib/node-refs.ts -> frontend/src/components/editor/workflow-editor/execution-graph.ts",
-    "frontend/src/lib/node-refs.ts -> frontend/src/components/editor/workflow-editor/node-input-resolver.ts",
     "frontend/src/lib/prompt-context.ts -> frontend/src/components/editor/config-panels/prompt-helper-styles.ts",
     "frontend/src/lib/provider-node-models.ts -> frontend/src/components/editor/config-panels/model-options.ts",
     "frontend/src/lib/reconcile-completed-jobs.ts -> frontend/src/components/editor/workflow-editor/triggered-run-follow.ts",

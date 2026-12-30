@@ -5,6 +5,7 @@ import { ImportShareCard } from "./import-share-card"
 import { ImportSourcesCard } from "./import-sources-card"
 import { CostShortfallAutoPauseCard } from "./cost-shortfall-auto-pause-card"
 import { EmailOptInCountriesCard } from "./email-optin-countries-card"
+import { InterruptedTextRunsCard } from "./interrupted-text-runs-card"
 import { SelfHostedNotice } from "./self-hosted-notice"
 import { useUpdateSettingMutation } from "@/hooks/queries/use-app-settings-queries"
 import { useProviderDetailsHidden } from "@/hooks/use-provider-details-hidden"
@@ -122,6 +123,13 @@ export default function AdminSettingsPage() {
   const [saving, setSaving] = useState(false)
   const [saveSuccess, setSaveSuccess] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  // The "saved" note goes by itself; its timer ends with the page.
+  useEffect(() => {
+    if (!saveSuccess) return
+    const timer = setTimeout(() => setSaveSuccess(false), 3000)
+    return () => clearTimeout(timer)
+  }, [saveSuccess])
 
   useEffect(() => {
     if (settings) {
@@ -271,7 +279,6 @@ export default function AdminSettingsPage() {
 
     if (allSuccess && updates.length > 0) {
       setSaveSuccess(true)
-      setTimeout(() => setSaveSuccess(false), 3000)
     }
 
     setSaving(false)
@@ -472,6 +479,10 @@ export default function AdminSettingsPage() {
         )}
 
         {!providerDetailsHidden && <CostShortfallAutoPauseCard />}
+
+        {/* Beside it: the other rule that decides about credits by itself. It
+            tells nothing about providers, so it shows on every deployment. */}
+        <InterruptedTextRunsCard />
 
         {/* Workflow Copilot — runtime pause. Its own card because it is not a
             display preference; it is the switch that stops an assistant that

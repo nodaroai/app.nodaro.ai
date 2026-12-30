@@ -4,18 +4,17 @@ import { IMAGE_SOURCE_TYPES, VIDEO_SOURCE_TYPES_FOR_RENDER, AUDIO_SOURCE_TYPES, 
 import { useWorkflowStore } from "@/hooks/use-workflow-store";
 import { runGraph } from "./run-graph";
 import { proShotStills } from "@/lib/scene3d/pro-media-result";
-import { collectAncestorRefs as sharedCollectAncestorRefs } from "@nodaro/shared/entities";
 import { isExpandedClone, aggregateByType, isAggregateableType, isCollectInEdge, parseGroupHandle, type AggregationBuckets, type Member } from "@nodaro/shared/workflow";
 import { PARAMETER_NODE_TYPES } from "@nodaro/shared/catalogs";
 import { getOutputType } from "@nodaro/shared/apps";
 import { ASPECT_RATIO_DIMENSIONS, sunoSeparateHandleUrl } from "@nodaro/shared/models";
 import { overlayVariantIdFromHandle } from "@nodaro/shared/media";
 import { featuredMetaAdOutputs, featuredInstagramOutputs, isTelegramAccountTriggerNamedHandle, telegramAccountTriggerOutputs, isSocialSearchPickFrozen, socialPostsFrom, socialPostsDigest, telegramPostsFrom } from "@nodaro/shared/social";
-import { resolveVideoLinkOutput } from "@nodaro/shared/video";
+import { listColumnMediaType, resolveVideoLinkOutput } from "@nodaro/shared/video";
 import type { Transcript } from "@nodaro/shared/edl";
-import { savedRenderOutput, isRenderNodeType, isRenderDataHandle, renderTranscriptOutputOf, RENDER_JSON_HANDLE, siteCaptureNodeOutputs } from "@nodaro/shared/nodes";
+import { loneMediaUrlKind, savedRenderOutput, isRenderNodeType, isRenderDataHandle, renderTranscriptOutputOf, RENDER_JSON_HANDLE, siteCaptureNodeOutputs } from "@nodaro/shared/nodes";
 import { UGC_NODE_TYPES, ugcPipValue } from "@nodaro/shared/ugc";
-import { drawnSourceId, firstListCell, savedDesignedVoiceId, savedStringList, splitMediaPickedPart } from "@nodaro/render-rules";
+import { drawnSourceId, drivingLinkMedium, firstListCell, outputMedium, picturesFurtherUp, sceneOutput, savedDesignedVoiceId, savedStringList, splitMediaPickedPart } from "@nodaro/render-rules";
 import { getParameterPromptHint } from "@nodaro/prompts/picker-catalogs"
 import { isUseCaseNodeType } from "@nodaro/render-rules"
 import type {
@@ -30,6 +29,7 @@ import { nodeOf } from "@/lib/workflow-node";
 import { usecaseSavedOutput } from "./use-case-io";
 import { entityActiveImageUrl } from "@/lib/entity-output-url";
 import { registerNodeOutputReader } from "@/lib/node-output-reader";
+import { outputListOf } from "@/lib/output-list";
 
 export function buildExecutionLevels(
   nodes: WorkflowNode[],
@@ -771,20 +771,8 @@ export function extractNodeOutput(node: WorkflowNode, sourceHandle?: string): st
   if (type === "creature") return entityActiveImageUrl(data);
   if (type === "location") return entityActiveImageUrl(data);
   if (type === "scene") {
-    // Phase 1B.2 pipeline-managed SceneNode — outputs are populated by the
-    // pipeline orchestrator in Phase 1C, not the workflow worker. Source
-    // handles: `video` (composite_video.url), `last_frame` (last_frame.url),
-    // `audio_track` (scene_audio_track.url). Defaults to `video` when no
-    // handle is specified. Returns undefined when the pipeline hasn't yet
-    // produced output (1B.2 ships with all fields null).
-    const asAssetRef = (v: unknown): string | undefined => {
-      if (!v || typeof v !== "object") return undefined;
-      const url = (v as { url?: unknown }).url;
-      return typeof url === "string" ? url : undefined;
-    };
-    if (sourceHandle === "last_frame") return asAssetRef(data.last_frame);
-    if (sourceHandle === "audio_track") return asAssetRef(data.scene_audio_track);
-    return asAssetRef(data.composite_video);
+    // A Scene of a production, by the pip its wire leaves from; nothing before the production made it.
+    return sceneOutput(data, sourceHandle);
   }
   if (type === "forced-alignment") {
     const alignment = data.alignmentResults as Array<{ word: string; start: number; end: number }> | undefined;
@@ -1262,10 +1250,18 @@ export function detectPreviewItemType(
   return "text"
 }
 
+/** The kind of file a lone link says it is by its ending. */
+const linkKind = (value: string): "image" | "video" | "audio" | undefined => {
+  const medium = drivingLinkMedium(value);
+  return medium === "image" && loneMediaUrlKind(value) !== "image" ? undefined : medium;
+};
+
 export function collectMediaAssets(
   node: WorkflowNode,
   allEdges: WorkflowEdge[],
   allNodes: WorkflowNode[],
+  /** What a wire brings this run, for a run that a list makes: its own file, of the kind of the wire's output. */
+  onWire?: (edge: WorkflowEdge) => string | undefined,
 ): Array<{
   id: string;
   type: "image" | "video" | "audio";
@@ -1287,9 +1283,12 @@ export function collectMediaAssets(
   for (const edge of incomingEdges) {
     const sourceNode = allNodes.find((n) => n.id === edge.source);
     if (!sourceNode) continue;
-    const output = extractNodeOutput(sourceNode);
+    const output = onWire ? onWire(edge) : extractNodeOutput(sourceNode);
     if (!output) continue;
-    const srcType = sourceNode.type ?? "";
+    // What the wire's output or the List's column is counts, or, in a column of words, what its link says.
+    const kinds = onWire ? [outputMedium({ type: sourceNode.type ?? "", data: sourceNode.data as Record<string, unknown> }, edge.sourceHandle), listColumnMediaType(sourceNode.type, sourceNode.data, edge.sourceHandle), linkKind(output)] : [];
+    const kind = kinds.find((one) => one === "image" || one === "video" || one === "audio");
+    const srcType = kind ? `upload-${kind}` : sourceNode.type ?? "";
     const srcData = sourceNode.data as Record<string, unknown>;
     const label = srcData.label as string | undefined;
     // Extract thumbnail: for images use the output URL itself, for videos check generatedResults or thumbnailUrl
@@ -1414,21 +1413,21 @@ export function buildAutoComposition(
   };
 }
 
+/** The pictures further upstream of a node without a reference of its own, for the run of a list's `row` where a list makes the runs. */
 export function collectAncestorRefs(
   nodeId: string,
   nodes: WorkflowNode[],
   edges: WorkflowEdge[],
-  visited = new Set<string>(),
+  row?: number,
 ): string[] {
-  return sharedCollectAncestorRefs(
-    nodeId,
-    nodes,
-    edges,
-    (src) => extractNodeOutput(src),
-    visited,
-  );
+  const graph = { nodes, edges, seen: new Map() };
+  return picturesFurtherUp(nodeId, graph, row, {
+    pictureOf: (source: WorkflowNode) => extractNodeOutput(source),
+    listOf: (source: WorkflowNode, pip) => outputListOf(source, pip, graph),
+  });
 }
 
 // The `src/lib` readers that may not import this module (it sits in the
 // editor's import cycle) read a node's output through this registration.
-registerNodeOutputReader(extractNodeOutput);
+registerNodeOutputReader(extractNodeOutput, (node, graph = runGraph()) =>
+  node.type === "group" ? computeGroupBuckets(node, [...graph.nodes]) : computeCollectBuckets(node, [...graph.nodes], [...graph.edges]));
