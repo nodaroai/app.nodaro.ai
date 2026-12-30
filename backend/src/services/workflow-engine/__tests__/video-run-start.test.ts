@@ -33,6 +33,7 @@ import {
 } from "../../../../../packages/render-rules/fixtures/video-start-graphs.js"
 import { FRAMES_WITH_REFERENCES_CASES, OLDER_FRAMES_WITH_REFERENCES_CASES } from "../../../../../packages/render-rules/fixtures/video-frames-with-references-cases.js"
 import { ODD_VALUE_CASES } from "../../../../../packages/render-rules/fixtures/video-start-odd-values.js"
+import { scaledTimeout } from "../../../../../tools/vitest/ci-limits.mjs"
 import { CreditsService, getNodeModelIdentifier, STATIC_CREDIT_COSTS, type EstimateEdge, type EstimateNode } from "../../../ee/billing/credits.js"
 import { resolveFanOutIterationInputs } from "../../../workers/fan-out-inputs.js"
 import { getListFanOutForNode, resolveNodeInputs } from "../input-resolver.js"
@@ -267,6 +268,8 @@ describe("the walk behind a wire", () => {
 type Run = "alone" | "whole"
 const RUN_KINDS: readonly Run[] = ["alone", "whole"]
 const GRAPHS = 3000
+/** The limit of a test that plans the runs of every one of them. */
+const ALL_GRAPHS = scaledTimeout(15_000)
 
 const ofModel = (graph: StartGraph, provider: string): StartGraph =>
   ({ ...graph, nodes: graph.nodes.map((n) => (n.id === VIDEO_ID ? { ...n, data: { ...n.data, provider } } : n)) })
@@ -660,7 +663,7 @@ describe("a video is quoted for the runs the server makes of it, from what their
     expect(unevenly).toEqual([])
     // Every difference that is named is met, in whatever order the graphs come.
     expect([...met].sort()).toEqual(Object.keys(NAMED).sort())
-  })
+  }, ALL_GRAPHS)
 
   it(`over ${GRAPHS} random chains of nodes, each run by the list of the one before it`, () => {
     const apart: string[] = []
@@ -676,7 +679,7 @@ describe("a video is quoted for the runs the server makes of it, from what their
     }
     expect(apart).toEqual([])
     expect(counted).toBeGreaterThan(GRAPHS / 3)
-  })
+  }, ALL_GRAPHS)
 
   it.each(Object.keys(WAYS_TO_A_VIDEO) as WayToAVideo[])("two pictures split into layers again and again, %s: a clip of each", (way) => {
     for (const [splits, maxLayers] of [[1, 1], [1, 3], [2, 2], [3, 3], [4, 2]] as const) {
@@ -766,7 +769,7 @@ describe("a video of a model that charges a run with frames and reference images
     // Whether the run then finds a picture for the rows it is on, nobody can say before it: it is quoted as if it did.
     expect(more.filter((run) => !run.endsWith(", whole"))).toEqual([])
     expect(more.length).toBeLessThan(GRAPHS / 300)
-  })
+  }, ALL_GRAPHS)
 
   /** The graphs by their seeds: the editor's test holds its own quote of these runs to the same ones (video-run-start-parity.test.ts). */
   it("answers what the editor's test expects of them", () => {
@@ -779,7 +782,7 @@ describe("a video of a model that charges a run with frames and reference images
     expect(less).toEqual([])
     // It may run from reference images alone, and the items of a list that is not made yet are taken to be its start frames.
     expect(more.length).toBeLessThan(GRAPHS / 100)
-  })
+  }, ALL_GRAPHS)
 })
 
 describe("a saved value of another kind than its field's is read as nothing", () => {

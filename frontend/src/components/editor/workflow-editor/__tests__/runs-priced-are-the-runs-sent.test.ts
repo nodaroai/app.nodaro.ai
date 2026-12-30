@@ -11,6 +11,7 @@ vi.mock("@/lib/supabase", () => ({ createClient: () => ({ auth: { getSession: as
 
 import { settingsProviderModels } from "@nodaro/shared/nodes"
 import { LIST_RUN_CASES } from "../../../../../../packages/render-rules/fixtures/list-run-cases"
+import { scaledTimeout } from "../../../../../../tools/vitest/ci-limits.mjs"
 import { computeLiveRunEstimate } from "@/hooks/use-live-run-estimate"
 import { pricedGraph } from "@/lib/priced-graph"
 import { groupsOfRuns } from "@/lib/priced-groups"
@@ -56,7 +57,7 @@ describe("the runs a price is added up from are the runs that are sent", () => {
       }
       if (priced.every(({ settings }) => settings.duration)) expect(sorted(priced.map(({ settings }) => settings.duration!)), engine).toEqual(sorted(bodies.map(({ duration }) => String(duration))))
     }
-  })
+  }, scaledTimeout(10_000))
 })
 
 /** A stand-in price of its own for every id, and for every quote by what it is asked for. */

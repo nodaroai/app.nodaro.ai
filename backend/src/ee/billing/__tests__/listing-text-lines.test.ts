@@ -308,5 +308,5 @@ describe("graphs of any shape", () => {
       }
     }
     expect(priced).toBeGreaterThan(75)
-  })
+  }, scaledTimeout(10_000))
 })

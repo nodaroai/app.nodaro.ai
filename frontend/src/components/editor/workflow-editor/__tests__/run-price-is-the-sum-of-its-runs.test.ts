@@ -11,6 +11,7 @@ vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), err
 vi.mock("@/lib/supabase", () => ({ createClient: () => ({ auth: { getSession: async () => ({ data: { session: null } }) } }) }))
 
 import { LIST_RUN_CASES } from "../../../../../../packages/render-rules/fixtures/list-run-cases"
+import { scaledTimeout } from "../../../../../../tools/vitest/ci-limits.mjs"
 import { isSeedanceRefQuoteKey, parseSeedanceRefQuoteKey } from "@/lib/seedance-ref-quote"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
 import { estimateRunCreditLines } from "../estimate-run-credits"
@@ -91,7 +92,7 @@ describe("the price of a node is the sum of the prices of its runs", () => {
     // A row that its node turns away before it starts costs nothing, and is still counted: the price may only be above.
     if (canvas.refused) expect(Math.min(...shown)).toBeGreaterThan(sum)
     else expect(shown).toEqual([sum, sum])
-  })
+  }, scaledTimeout(10_000))
 })
 
 describe("a batch whose takes are not equally long", () => {
