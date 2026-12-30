@@ -432,6 +432,7 @@ export { APP_IMPLICIT_INPUT_TYPES, appInputItems, appInputNodeIds, presentationI
 export {
   LEFT_OUT_CHOICES_SETTINGS_KEY,
   ROUTE_HIDDEN_CHOICE_REASON,
+  appOfferedValues,
   leftOutChoiceInGraph,
   leftOutChoiceOf,
   leftOutChoicePatterns,
@@ -447,6 +448,18 @@ export {
   type LeftOutPatternEntry,
   type LeftOutValueOf,
 } from "./app-left-out-choices"
+export { APP_SETTING_FIELDS, appSettingCorrection, isAppSettingField, type AppSetting, type AppSettingRun } from "./app-setting-choices"
+export {
+  isInSettingRange,
+  listCardCorrection,
+  menuCardCorrection,
+  settingMovePatch,
+  settingValueOf,
+  staleSettingPatch,
+  type SettingCard,
+  type SettingMenu,
+  type SettingOption,
+} from "./setting-correction"
 export {
   SPEAKER_FRAMES_BARE_VIDEO_SOURCE_ID,
   SPEAKER_FRAMES_CREDIT_ID,
@@ -688,6 +701,7 @@ export {
   usecaseListDrivenMessageOf,
 } from "./use-case-fan-out"
 export { clipPackNoneRenderedMessage, parseClipPackNoneRendered, usecaseCancelledMessage } from "./use-case-messages"
+export { DEAD_RUN_CANCELLED_MESSAGE, DEAD_RUN_RETURNED_MESSAGE } from "./dead-run-messages"
 export {
   expandUseCaseNodes,
   runsUseCaseRenderFinal,
@@ -1076,9 +1090,10 @@ export { graphRunsOf, videoWireSources, type GraphRuns, type VideoRuns } from ".
 export { runWireFrame, topazLegacyFactorOf, topazQuotedTarget, topazVideoQuoteUnits, topazWiredSource, withoutMediaShape, type TopazWiredSource, type VideoFrame } from "./topaz-video-quote.js"
 // What a Generate Video run starts from (the pictures its wires hand on) and the lane it is quoted in: one answer for the estimate, the listing and the editor's quotes.
 export { videoRunStarts, type VideoRunStart, type VideoStartGraphNode, type VideoStartReaders } from "./video-run-start"
-export { generateVideoQuoteLane, laneDefaultResolution, type VideoQuoteLane } from "./video-quote-lane"
+export { generateVideoQuoteLane, laneDefaultResolution, quotesFramesWithReferences, type VideoQuoteLane } from "./video-quote-lane"
 // The size and length that run renders for what the node stores (what every menu shows), those a menu offers, and what choosing a size writes.
 export { offersVideoLength, offersVideoSize, videoEditRunSize, videoRunLength, videoRunSize, videoSizeChoice, videoSizeShown, type VideoRunSettings } from "./video-quote-lane"
+export { draftLockedResolutions, hdrResolutionOptions, staleVideoHdrPatch } from "./video-size-choices"
 // How many items an app's page takes into a List its user fills.
 export { appListItemLimit } from "./app-list-limit"
 // Nodaro Image Upscale: the output's size, its price tier and the limits a run is refused past.
@@ -1431,6 +1446,7 @@ export {
   nodeHiddenRouteChoice,
   nodeRouteChoiceAsk,
   nodeRouteRequestSettings,
+  menuHiddenChoices,
   nodeSettingHiddenChoices,
   offeredAppInputOptions,
   offeredRouteChoiceOptions,
@@ -1480,10 +1496,10 @@ export { ENTITY_PICTURE_TYPES, outputMedium } from "./output-medium"
 // What the prompt of an image or a video may mention, read off its graph before the run.
 export { oncePerGraph } from "./graph-index"
 export { bringsWords, knownPromptMentions, mentionsIn } from "./known-prompt-mentions"
-export { mostPicturesSent, withAddedPictures } from "./video-run-pictures"
+export { mostPicturesSent, willSendFramesWithReferences, withAddedPictures } from "./video-run-pictures"
 export type { CharacterView, RunPictures } from "./video-run-pictures"
 // The pictures of a Location: which variant stands for it and which reference photos a run sends.
-export { LOCATION_VARIANT_BUCKETS, pickSmartVariant, placePhotos } from "./place-pictures"
+export { LOCATION_VARIANT_BUCKETS, namedInPrompt, pictureOfPlace, placePhotos } from "./place-pictures"
 // Whether a GLB file is one a viewer may open: complete in itself, naming no file outside it (the server marks a stored model with it, the browser checks the bytes it downloaded).
 export { GLB_DECODER_EXTENSIONS, GLB_LIMITS, GLB_MAX_JSON_BYTES, GLB_MAX_JSON_DEPTH, glbDocumentProblem, inspectGlb, inspectGlbBytes, type GlbInspection, type GlbReader, type GlbRefusal } from "./glb-self-contained"
 export { imageHeaderSize, type ImageBytesReader, type ImageHeaderSize } from "./glb-image-size"

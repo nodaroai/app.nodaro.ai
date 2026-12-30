@@ -44,7 +44,6 @@ import {
   videoOverlayCreditId,
   geminiOmniExtendQuoteCreditId,
   estimatedAutoSourceResolution,
-  infinitalkCreditId,
   speechToVideoRun,
 } from "@nodaro/shared/credits"
 import {
@@ -60,11 +59,11 @@ import { addCaptionsEngineHere } from "@/lib/caption-engine"
 import { referenceSheetCreditId } from "@nodaro/shared/entities"
 import { editPlanReserveCreditId, asEditPlanMode, asEditPlanTier } from "@nodaro/shared/edl"
 import { autoSourcePricingOfNode, isRenderNodeType, nodeAspectRatio, transcribeNodeReturnsWords, withWiredSettings } from "@nodaro/shared/nodes"
-import { videoAuditAnalysisWired, videoToVideoClipRowOf } from "@/components/editor/workflow-editor/types"
+import { videoAuditAnalysisWired } from "@/components/editor/workflow-editor/types"
 import { aiAvatarQuoteCreditId, switchXQuoteCreditId, EXTEND_VIDEO_DEFAULT_PROVIDER, geminiOmniExtendEstimateSource, geminiOmniExtendResolution, isGeminiOmniExtendProvider, LIP_SYNC_DEFAULT_PROVIDER, isSeedanceExtendPricedBySecondsSent, isUseCaseNodeType, nodaroImageUpscaleCreditId, nodaroVideoUpscaleModeCreditId, nodaroVideoUpscaleModeTierOf, renderEstimateCreditId, seedanceExtendRateCreditId, seedanceFinalizeResolutionOfNode, TOPAZ_VIDEO_UNIT_CREDIT_ID, usecaseFeeCreditId } from "@nodaro/render-rules"
 import { sendsPricedReferenceVideo } from "@/lib/seedance-ref-quote"
 import { runsInBrowser } from "@/components/editor/workflow-editor/priced-run"
-import { videoRunStart } from "@/components/editor/workflow-editor/video-run-start"
+import { isQuotedForFramesWithReferences, videoRunStart } from "@/components/editor/workflow-editor/video-run-start"
 import { seedanceTaskTypeRunDuration } from "@/lib/seedance-task-type"
 import { bypassTeleports, drawnSourceId, estimatedImageRun, generateVideoQuoteLane, REPLACE_AUDIO_NODE_TYPE, replaceAudioNodeCreditId, wiredImageCount, type ImageRunGraph } from "@nodaro/render-rules"
 import { editPlanOutputOf } from "@/lib/edit-plan-saved-output"
@@ -770,6 +769,7 @@ export function getModelIdentifier(
       multiShot: data.multiShot,
       shots: data.shots,
       hasVideoRef: sendsPricedReferenceVideo(node, nodes ?? [], edges ?? [], sel.provider, typeof data.audioSoundtrack === "boolean" ? data.audioSoundtrack : undefined, reruns),
+      framesWithReferences: isQuotedForFramesWithReferences(sel.provider, node, nodes, edges, reruns),
     })
   }
 
@@ -907,10 +907,10 @@ export function getModelIdentifier(
 
   // Video to Video on HappyHorse Edit / Wan 2.7 VideoEdit (decided 2026-11-18):
   // the row of its clip's length as the graph gives it, else the model's
-  // longest clip — a rate row every estimate multiplies by the units
-  // (PRICING_UNIT_ESTIMATORS), or Wan 2.7 VideoEdit's flat row while it is the larger.
+  // longest clip — HappyHorse Edit's rate row, which every estimate multiplies
+  // by the units (PRICING_UNIT_ESTIMATORS), or Wan 2.7 VideoEdit's row of those seconds.
   if (nodeType === "video-to-video") {
-    const clip = videoToVideoQuote(node, nodes ?? [], edges ?? [], videoToVideoClipRowOf, reruns)
+    const clip = videoToVideoQuote(node, nodes ?? [], edges ?? [], reruns)
     if (clip) return clip.creditId
   }
 
@@ -1015,23 +1015,23 @@ export function getModelIdentifier(
   // Lip Sync on a model charged per second of its audio (OmniHuman 2.0): its
   // one-second row, which every estimate multiplies by the billed seconds
   // (PRICING_UNIT_ESTIMATORS → lipSyncPricingUnits). It has no bare row.
-  // A model priced by a length bucket (Kling AI Avatar, OmniHuman 1.5, the
-  // dubbing models; decided 2026-11-13): the bucket of the audio's length when
-  // the editor knows it (`lipSyncQuotedAudioSec`: the audio the editor's Run
-  // plays, as the measured walk reads it — never the node's own reading), else the model's largest
-  // bucket — the most a run can hold, so the estimate never quotes below the
-  // run (the server estimate's rule). The run measures the audio itself.
+  // A model priced by a length bucket (Kling AI Avatar, InfiniTalk at its size,
+  // OmniHuman 1.5, the dubbing models; decided 2026-11-13): the bucket of the
+  // audio's length when the editor knows it (`lipSyncQuotedAudioSec`: the audio
+  // the editor's Run plays, as the measured walk reads it — never the node's own
+  // reading), else the model's largest bucket — the most a run can hold, so the
+  // estimate never quotes below the run (the server estimate's rule). The run
+  // measures the audio itself.
   if (nodeType === "lip-sync") {
     const rate = lipSyncAudioRateOf(provider, data.resolution)
     if (rate) return rate.rateId
     if (isPerSecondLipSyncProvider(provider)) {
-      return buildLipSyncCreditId(provider, lipSyncQuotedAudioSec(node, nodes ?? [], edges ?? [], reruns))
+      return buildLipSyncCreditId(provider, lipSyncQuotedAudioSec(node, nodes ?? [], edges ?? [], reruns), data.resolution)
     }
     // The Seedance 2 family (the plain 8-second row) and MiniMax Hailuo 3
     // (`minimax-h3:8s`): the row the run holds (decided 2026-11-16).
     const referenceAudioId = referenceAudioLipSyncCreditId(provider, data.resolution)
     if (referenceAudioId) return referenceAudioId
-    if (provider === "infinitalk") return infinitalkCreditId(data.resolution)
     // An audio-to-video model (LTX 2.5 Fast, decided 2026-11-23): the row of the voice the editor's Run
     // plays, by the run's own rule; the longest clip it can hold while that length is not known.
     if (isDrivingAudioLipSyncProvider(provider)) {

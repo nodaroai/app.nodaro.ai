@@ -63,7 +63,7 @@ export function recordingLengthPending(
 export interface ListedPrice {
   readonly fixed: number
   readonly perMinute: number
-  /** Per item beyond the saved count of a List the user fills (decided 2026-10-07); 0 when none. */
+  /** Per item beyond the saved count of a List the user fills (decided 2026-10-07), or per line of a text that fills one; 0 when none. */
   readonly perItem?: number
   /** The listing holds a metered LLM call's estimate (Task 12 / R47): shown `≈`. */
   readonly estimate?: boolean

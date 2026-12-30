@@ -146,7 +146,7 @@ The mood-board is a small array of caller-supplied reference images that travel 
 - `url` — the image URL.
 - `kind` — one of `wide` / `interior` / `exterior` / `detail` / `moodBoard` / `other`. Free-form bucket for organizing what each reference is *for*.
 
-Up to 20 entries per location. The mood-board is intended for unfamiliar or fantastical locations where a 3–6 image set gives the model the wider context it needs to render the place faithfully on the first generation. Each entry is treated as a reference input by the canonical-fallback injector; per-node suppression is available via the Injected References list's × button on consuming image/video nodes.
+Up to 20 entries per location. The mood-board is intended for unfamiliar or fantastical locations where a 3–6 image set gives the model the wider context it needs to render the place faithfully on the first generation. Each entry is treated as a reference input by the canonical-fallback injector; per-node suppression is available via the Injected References list's × button on consuming image/video nodes. An image prompt that mentions the location (`@old-library:1`, or a variant such as `@old-library:1:weather/rain`) leaves these photos out.
 
 ### Environmental Variants
 

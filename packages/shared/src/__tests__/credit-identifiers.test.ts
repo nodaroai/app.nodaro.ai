@@ -1065,11 +1065,11 @@ describe("gemini-omni-video", () => {
       expect(geminiOmniEditSec("gemini-omni-video", clipSec), String(clipSec)).toBe(sec)
     }
   })
-  it("which Omni models price an edit on its source clip: Omni Video and Flash 1.2, not Flash 1.1", () => {
-    expect(["gemini-omni-video", "gemini-omni-flash-1-2", "gemini-omni-flash", "seedance-2", undefined].map(geminiOmniBillsSourceClip)).toEqual([true, true, false, false, false])
-    // Both are measured before they are priced; only Flash 1.2 prices a new clip per second too.
-    expect(["gemini-omni-video", "gemini-omni-flash-1-2", "gemini-omni-flash"].map(billsReferenceVideoSeconds)).toEqual([true, true, false])
-    expect(isGeminiOmniPerSecondProvider("gemini-omni-video")).toBe(false)
+  it("every Omni model prices an edit on its source clip, and no other model does", () => {
+    expect(["gemini-omni-video", "gemini-omni-flash", "gemini-omni-flash-1-2", "seedance-2", undefined].map(geminiOmniBillsSourceClip)).toEqual([true, true, true, false, false])
+    // All are measured before they are priced; only Flash 1.2 prices a new clip per second too.
+    expect(["gemini-omni-video", "gemini-omni-flash", "gemini-omni-flash-1-2"].map(billsReferenceVideoSeconds)).toEqual([true, true, true])
+    expect(["gemini-omni-video", "gemini-omni-flash", "gemini-omni-flash-1-2"].map(isGeminiOmniPerSecondProvider)).toEqual([false, false, true])
   })
   it("a resolution left out, or one the model does not list, is priced at 720p, what it renders", () => {
     for (const resolution of [undefined, "", "480p", "2k"]) {
@@ -1097,25 +1097,21 @@ describe("gemini-omni-video", () => {
 // isGeminiOmniProvider() and TEMPLATES the prefix, so this block is the proof
 // that the refactor actually reaches the second SKU (the block above proves it
 // stayed behaviour-neutral for the first). A flash run that fell through to the
-// DURATION_PRICED gate would return the BARE id and reserve 270 credits for a
-// 4K 10s render.
+// DURATION_PRICED gate would return the BARE id and reserve an 8 s 720p clip's
+// price for a 4K 10s render.
 describe("gemini-omni-flash", () => {
   const id = (opts: { duration?: number | string; resolution?: string; hasVideoRef?: boolean; nodeType?: "image-to-video" | "text-to-video" }) =>
     buildVideoCreditModelIdentifier("gemini-omni-flash", opts.duration, undefined, opts.nodeType ?? "image-to-video", undefined, opts.resolution, opts.hasVideoRef)
 
-  it("prices 720p/1080p by duration tier", () => {
-    expect(id({ duration: 4, resolution: "720p" })).toBe("gemini-omni-flash:4")
-    expect(id({ duration: 6, resolution: "1080p" })).toBe("gemini-omni-flash:6")
-    expect(id({ duration: 8, resolution: "720p" })).toBe("gemini-omni-flash:8")
-    expect(id({ duration: 10, resolution: "1080p" })).toBe("gemini-omni-flash:10")
+  it.each([["720p", ""], ["1080p", "1080p:"], ["4k", "4k:"]])("prices %s by duration tier, on its own rows", (resolution, prefix) => {
+    for (const duration of [4, 6, 8, 10]) {
+      expect(id({ duration, resolution })).toBe(`gemini-omni-flash:${prefix}${duration}`)
+    }
   })
-  it("prices 4k by duration tier", () => {
-    expect(id({ duration: 4, resolution: "4k" })).toBe("gemini-omni-flash:4k:4")
-    expect(id({ duration: 10, resolution: "4k" })).toBe("gemini-omni-flash:4k:10")
-  })
-  it("prices V2V flat, ignoring duration", () => {
-    expect(id({ duration: 8, resolution: "1080p", hasVideoRef: true })).toBe("gemini-omni-flash:vref")
-    expect(id({ duration: 8, resolution: "4k", hasVideoRef: true })).toBe("gemini-omni-flash:4k:vref")
+  it.each([["720p", ""], ["1080p", "1080p:"], ["4k", "4k:"]])("a video edit at %s is one id until its clip is measured, then the seconds of the clip edited", (resolution, prefix) => {
+    expect(id({ duration: 8, resolution, hasVideoRef: true })).toBe(`gemini-omni-flash:${prefix}vref`)
+    expect([1, 3.2, 8.04, 10, 40, Number.NaN].map((clipSec) => geminiOmniEditCreditId("gemini-omni-flash", clipSec, resolution)))
+      .toEqual([1, 4, 8, 10, 10, 10].map((sec) => `gemini-omni-flash:${prefix}vref:${sec}s`))
   })
   it("snaps off-tier durations to nearest allowed tier (never :5)", () => {
     expect(id({ duration: 5, resolution: "720p" })).toBe("gemini-omni-flash:4")

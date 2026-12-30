@@ -21,9 +21,8 @@
  * Video Upscale tiers' four-second rows (a quarter-unit per billed second),
  * the Topaz Rhea targets' one-second rows (the exact length, in 1/64 s steps),
  * Motion Transfer's per-second rows (a quarter-unit per billed second of the
- * driving video), Video to Video's clip rows (HappyHorse Edit: an eighth of a
- * unit per started half-second of the clip; Wan 2.7 VideoEdit: a quarter-unit
- * per billed second), Audio Isolation's ten-second row (whole units, 1 to 180),
+ * driving video), HappyHorse Edit's clip rows (an eighth of a unit per started
+ * half-second of the clip), Audio Isolation's ten-second row (whole units, 1 to 180),
  * Voice Changer's ten-second row (whole units, 1 to 30), and the Seedance 2.5 Extend two-second rows (half a unit per second sent and
  * added). A
  * speech request's quote (`<model>:per-100-chars:<N>u`) is priced through its own,
@@ -47,8 +46,6 @@ import {
   HAPPYHORSE_EDIT_MAX_SEC,
   HAPPYHORSE_EDIT_MIN_SEC,
   V2V_CLIP_RATES,
-  WAN_VIDEOEDIT_MAX_SEC,
-  WAN_VIDEOEDIT_MIN_SEC,
   LTX_EXTEND_PER_SECOND_CREDIT_ID,
   LTX_RETAKE_PER_SECOND_CREDIT_ID,
   VIDEO_OVERLAY_PRICING,
@@ -129,22 +126,6 @@ function seedanceExtendUnitRule(provider: SentPricedSeedanceExtendProvider, reso
   }
 }
 
-/** Video to Video's clip rate rows with the unit counts a run of each can have. */
-function v2vClipRateRules(): ReadonlyArray<readonly [string, UnitQuoteRule]> {
-  const rules = new Map<string, UnitQuoteRule>()
-  for (const [key, rate] of Object.entries(V2V_CLIP_RATES)) {
-    if (rules.has(rate.rateId)) continue
-    if (key.startsWith("happyhorse-edit:")) {
-      rules.set(rate.rateId, { minUnits: HAPPYHORSE_EDIT_MIN_SEC / rate.rateSeconds, maxUnits: HAPPYHORSE_EDIT_MAX_SEC / rate.rateSeconds, wholeUnits: false })
-    } else {
-      // From the shortest clip, not the seeded break-even: which row a run takes follows the live rows,
-      // so a repriced row can move the rate to any length the model takes.
-      rules.set(rate.rateId, { minUnits: WAN_VIDEOEDIT_MIN_SEC / rate.rateSeconds, maxUnits: WAN_VIDEOEDIT_MAX_SEC / rate.rateSeconds, wholeUnits: false })
-    }
-  }
-  return [...rules]
-}
-
 /** Every rate a whole-run quote may name, with the unit counts it accepts. */
 export const UNIT_QUOTE_RATES: ReadonlyMap<string, UnitQuoteRule> = new Map([
   ...[
@@ -190,11 +171,12 @@ export const UNIT_QUOTE_RATES: ReadonlyMap<string, UnitQuoteRule> = new Map([
   ] as const),
   // The podcast pack: every started 15 seconds of the recording, at least one — whole units only.
   [PODCAST_PACK_RATE_ID, { maxUnits: UNIT_QUOTE_MAX_UNITS, minUnits: 1, wholeUnits: true }] as const,
-  // Video to Video's clip rows (each prices four seconds). HappyHorse Edit: an
-  // eighth of a unit per started half-second, from the shortest clip it takes
-  // to the longest. Wan 2.7 VideoEdit: a quarter-unit per billed second, over
-  // the clips it takes (below its break-even a run is charged its flat row).
-  ...v2vClipRateRules(),
+  // HappyHorse Edit's clip rows (each prices four seconds): an eighth of a unit
+  // per started half-second, from the shortest clip it takes to the longest.
+  ...Object.values(V2V_CLIP_RATES).map((rate) => [
+    rate.rateId,
+    { minUnits: HAPPYHORSE_EDIT_MIN_SEC / rate.rateSeconds, maxUnits: HAPPYHORSE_EDIT_MAX_SEC / rate.rateSeconds, wholeUnits: false },
+  ] as const),
   // Audio Isolation: whole started ten-second units of its audio, one to the
   // 30-minute cap's 180.
   [AUDIO_ISOLATION_RATE_ID, { minUnits: 1, maxUnits: AUDIO_ISOLATION_MAX_UNITS, wholeUnits: true }] as const,

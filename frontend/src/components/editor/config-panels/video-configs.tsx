@@ -67,7 +67,7 @@ import { catalogModelLabel } from "@/lib/catalog-model-text"
 import { nodaroTransparentRunsHere, nodaroVideoUpscaleShownMode, topazVideoQuotedTarget } from "@/lib/video-utility-estimate"
 import { isVeoProvider, isSeedance2Provider, isSeedanceVideoEditProvider, isMinimaxH3Provider, isGeminiOmniProvider, isHappyWanProvider, editResolutionProblem, speaksWan3Request, isViduQ4Provider, isMagi2Provider, isKling4Provider, isKling4FlashProvider, kling4KeyframeFrameCap, isGrokVideo15Provider, isPixverseV6MaxProvider, isLtx25Provider, videoTakesHdr, videoKeyframesMiddleCap, VIDEO_REF_LIMITS_BY_PROVIDER, defaultVideoAspectRatio, maxSegmentSecFor, supportsExtendRender, SEEDANCE_2_REF_LIMITS, VIDEO_PROMPT_MAX, getMaxVideoPromptChars, getMaxVideoPromptCharsForRun, getMaxNegativePromptChars, type GvpAnchorChoice, isMuseVideo2Provider, videoReferenceRunLengthSec, type VideoRunReferenceInputs } from "@nodaro/shared/models"
 import { generateVideoQuoteLane, gvpAnchorChoicesFor, offersVideoSize, seedanceFinalizeResolutionOfNode, videoEditRunSize, videoRunLength, videoRunSize, videoSizeShown, nodeReferenceRun } from "@nodaro/render-rules"
-import { videoRunStart } from "@/components/editor/workflow-editor/video-run-start"
+import { isQuotedForFramesWithReferences, videoRunStart } from "@/components/editor/workflow-editor/video-run-start"
 import { videoUpscaleProviderSwitchPatch } from "@/lib/video-upscale-provider-switch"
 import { HAILUO_DEFAULT_RESOLUTION, videoToVideoProviderOf, videoSourceTrimMaxSec, extendHasSoundSwitch, isCatalogExtendProvider, isGrokExtendProvider, isPixverseExtendProvider, pricedOutputDurationSec, snapToNearestDuration, GROK_EXTEND_PROVIDER, type CatalogExtendProvider, wanRun } from "@nodaro/shared/models"
 import { VIDEO_AUDIT_BUCKET_CREDITS, catalogExtendCreditId, geminiOmniExtendQuoteCreditId, grokExtendCreditId, grokExtendSeconds, grokExtendWiredSourceResolution, ltxExtendDurationSec, pixverseExtendQuality, drivingAudioMaxSec, drivingAudioMinSec, drivingAudioOf, isDrivingAudioRun, speechToVideoRun, SPEECH_TO_VIDEO_FPS, SPEECH_TO_VIDEO_FRAMES, SPEECH_TO_VIDEO_RESOLUTIONS, SPEECH_TO_VIDEO_STEPS } from "@nodaro/shared/credits"
@@ -878,7 +878,7 @@ function ImageToVideoConfigImpl({ data, onUpdate, sources, fieldMappings, onMapF
               refMap={refMap}
               snippets={promptSnippets}
             />
-            <PromptLengthCounter value={data.prompt || ""} max={getMaxVideoPromptCharsForRun(currentI2VProvider, pictureWires)} modelLabel={currentI2VProvider} />
+            <PromptLengthCounter value={data.prompt || ""} max={getMaxVideoPromptCharsForRun(currentI2VProvider, pictureWires, isQuotedForFramesWithReferences(currentI2VProvider, { id: nodeId ?? "", type: "image-to-video", data }, nodes, edges))} modelLabel={currentI2VProvider} />
           </>
         )}
       </MappableField>
@@ -3998,7 +3998,7 @@ function GenerateVideoConfigImpl({ data, onUpdate: rawOnUpdate, sources, fieldMa
               refMap={refMap}
               snippets={promptSnippets}
             />
-            <PromptLengthCounter value={data.prompt || ""} max={getMaxVideoPromptCharsForRun(currentProvider, pictureWires)} modelLabel={currentProvider} />
+            <PromptLengthCounter value={data.prompt || ""} max={getMaxVideoPromptCharsForRun(currentProvider, pictureWires, isQuotedForFramesWithReferences(currentProvider, { id: nodeId ?? "", type: "generate-video", data }, nodes, edges))} modelLabel={currentProvider} />
           </>
         )}
       </MappableField>

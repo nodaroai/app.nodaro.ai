@@ -24,6 +24,7 @@
 import { videoProviderTakesReferenceDelivery } from "@nodaro/shared/models"
 import type { FrameDelivery } from "@nodaro/shared/video"
 import { planFrameDelivery } from "@nodaro/prompts/assembly"
+import { appendToVideoPrompt } from "./video-prompt-ceiling.js"
 import { prepareVideoFrames, type FrameFitApplied } from "./video-frame-fit.js"
 import type { ProviderOptions } from "../providers/provider.interface.js"
 
@@ -95,7 +96,7 @@ export async function applyFrameFitAndDelivery(input: FrameDispatchInput): Promi
   }
 
   const prompt = plan.promptSuffix
-    ? [input.prompt?.trim(), plan.promptSuffix].filter(Boolean).join("\n")
+    ? appendToVideoPrompt(input.prompt, "\n", plan.promptSuffix, { provider: model, negativePrompt: options?.negativePrompt })
     : input.prompt
 
   console.log(

@@ -73,7 +73,7 @@ export function CopilotRunSection({ userId, nodeCount, onStopRun }: CopilotRunSe
     return live ? [live] : NO_NODES
   }, [proposedId, graphNodes])
   useUgcRunAnswers(proposedRun, graphNodes, graphEdges)
-  useComponentPrices(proposedRun, graphEdges)
+  useComponentPrices(proposedRun, graphNodes, graphEdges)
   const isRunning = useCopilotStore((s) => s.bridge.isRunning)
   const activeExecutionId = useCopilotStore((s) => s.bridge.activeExecutionId)
   const executionId = useCopilotStore((s) => s.executionId)

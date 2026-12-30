@@ -19,7 +19,9 @@
  * null. With the Nodaro Cloud connection registered here and put first in the
  * chain (its precedence "nodaro"), it is the answer for what it serves. Not
  * seen: a send an alternate route takes over (the route's own choice, made
- * per request).
+ * per request), and the runs of a model its first provider leaves to the next
+ * one (`ProviderInfo.takesRun`: Kling 3 Omni's frames sent together with
+ * reference images). The answer is of the model, so it names the first.
  */
 import { buildRoutingDecision } from "./config.js"
 import { providerInfoInForce } from "./declared.js"

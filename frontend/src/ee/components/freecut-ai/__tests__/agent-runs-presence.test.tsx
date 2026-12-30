@@ -31,11 +31,6 @@ vi.mock("@/ee/lib/freecut-ai/editor-link", async (importOriginal) => ({
   }),
 }))
 
-vi.mock("@/hooks/use-model-credit-cost", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/hooks/use-model-credit-cost")>()),
-  fetchModelCredits: vi.fn(async (id: string) => (id === "wan-videoedit" ? 352 : 660)),
-}))
-
 vi.mock("@/ee/components/freecut-ai/panel/use-edit-prices", () => ({
   useEditPrices: () => ({ read: 1, listen: 22, choose: 2, pack: 50, steps: { music: 33 }, readEstimate: false }),
 }))

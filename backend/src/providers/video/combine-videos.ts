@@ -166,6 +166,24 @@ async function hasAudioStream(filePath: string): Promise<boolean> {
 }
 
 /**
+ * Give a soundless clip a silent AAC track (44.1kHz stereo — the exact params
+ * normalizeVideoForCombine pins), so it can be joined with clips that have
+ * sound. Video is stream-copied, so this is a cheap remux; -shortest bounds
+ * the infinite anullsrc to the clip's length.
+ */
+export async function addSilentAudioTrack(inputPath: string, outputPath: string): Promise<string> {
+  await runFfmpeg([
+    "-y", "-i", inputPath,
+    "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100",
+    "-map", "0:v", "-map", "1:a",
+    "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
+    "-shortest",
+    outputPath,
+  ])
+  return outputPath
+}
+
+/**
  * Probe the resolution of a video file (width x height). Falls back to
  * 1920x1080 if the probe fails or returns something unparseable — a missing
  * resolution shouldn't abort the whole combine.
@@ -360,7 +378,7 @@ function buildHardCutCrossfadeAudioFilter(
  * as an audible dropout (see buildHardCutCrossfadeAudioFilter's note). With
  * uniform arrays this is byte-identical to the single-length version.
  */
-function buildAnchoredCrossfadeAudioFilter(
+export function buildAnchoredCrossfadeAudioFilter(
   durations: readonly number[],
   videoTransitionDurations: readonly number[],
   audioFadeDurations: readonly number[],
@@ -656,24 +674,13 @@ export async function combineVideos(options: CombineOptions): Promise<CombineVid
     // track at the first soundless segment (the rest of the video goes
     // mute), and the crossfade/keep filter graphs error on the missing
     // [i:a] pad, dropping audio wholesale via their fallbacks. Give
-    // soundless clips a silent AAC track (44.1kHz stereo — the exact params
-    // normalizeVideoForCombine pins) so every clip presents an identical
-    // stream layout. Video is stream-copied, so this is a cheap remux;
-    // -shortest bounds the infinite anullsrc to the clip's length.
+    // soundless clips a silent AAC track so every clip presents an identical
+    // stream layout.
     if (anyAudio) {
       for (let i = 0; i < inputPaths.length; i++) {
         if (audioFlags[i]) continue
-        const silencedPath = join(workDir, `silenced_${i}.mp4`)
         console.log(`[combineVideos] Clip ${i} has no audio, adding silent track`)
-        await runFfmpeg([
-          "-y", "-i", inputPaths[i],
-          "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100",
-          "-map", "0:v", "-map", "1:a",
-          "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
-          "-shortest",
-          silencedPath,
-        ])
-        inputPaths[i] = silencedPath
+        inputPaths[i] = await addSilentAudioTrack(inputPaths[i]!, join(workDir, `silenced_${i}.mp4`))
         audioFlags[i] = true
       }
     }

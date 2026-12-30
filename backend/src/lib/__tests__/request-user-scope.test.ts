@@ -29,7 +29,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify"
 import http from "node:http"
 import { Readable } from "node:stream"
-import { registerRequestUserScope, currentRequestUserId } from "../request-user-scope.js"
+import { registerRequestUserScope, currentRequestScope, currentRequestUserId } from "../request-user-scope.js"
 import { collectedWithin, keepAliveConnection } from "../../test/collect-garbage.js"
 
 let app: FastifyInstance
@@ -45,6 +45,7 @@ let inSignIn: { promise: Promise<void>; resolve: () => void }
 let handlerRan: { promise: Promise<void>; resolve: () => void }
 let readNow: { promise: Promise<void>; resolve: () => void }
 let askedLater: { promise: Promise<void>; resolve: () => void }
+const scopes: Array<object | null> = []
 
 function deferred(): { promise: Promise<void>; resolve: () => void } {
   let resolve!: () => void
@@ -56,6 +57,7 @@ const closeOf = (raw: http.ServerResponse) => new Promise<void>((r) => raw.once(
 
 beforeEach(async () => {
   refs.length = 0
+  scopes.length = 0
   for (const k of Object.keys(seen)) delete seen[k]
   afterResponse = new Promise((r) => (afterResponseDone = r))
   inSignIn = deferred()
@@ -76,6 +78,17 @@ beforeEach(async () => {
   app.post("/json", async (req, reply) => {
     refs.push(new WeakRef(req), new WeakRef(reply))
     return { seen: currentRequestUserId(), echoed: (req.body as { v: number }).v }
+  })
+  // The scope as a key: asked before the body is read, in the handler, and by work left running after the response.
+  app.post("/scope", {
+    onRequest: async () => { scopes.push(currentRequestScope()) },
+  }, async (_req, reply) => {
+    scopes.push(currentRequestScope())
+    void closeOf(reply.raw).then(() => {
+      scopes.push(currentRequestScope())
+      afterResponseDone()
+    })
+    return { ok: true }
   })
   app.post("/hijack", async (req, reply) => {
     refs.push(new WeakRef(req), new WeakRef(reply))
@@ -291,6 +304,24 @@ describe("who the request is", () => {
 
   it("is nobody outside a request", () => {
     expect(currentRequestUserId()).toBeNull()
+  })
+})
+
+describe("the scope itself, as a key", () => {
+  it("is one object through a whole request, the work it leaves running included, and another in the next request", async () => {
+    await app.inject({ method: "POST", url: "/scope", payload: { v: 1 } })
+    await afterResponse
+    expect(scopes).toHaveLength(3)
+    expect(scopes[0]).toBeTypeOf("object")
+    expect(scopes[0]).not.toBeNull()
+    expect(scopes.every((s) => s === scopes[0])).toBe(true)
+    await app.inject({ method: "POST", url: "/scope", payload: { v: 2 } })
+    expect(scopes[3]).not.toBeNull()
+    expect(scopes[3]).not.toBe(scopes[0])
+  })
+
+  it("is nothing outside a request", () => {
+    expect(currentRequestScope()).toBeNull()
   })
 })
 

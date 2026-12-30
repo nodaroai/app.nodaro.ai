@@ -14,8 +14,11 @@ import { ReplicateAudioSeparationProvider } from "./audio-separation.js"
 
 const LTX_VIDEO_MODEL_IDS = ["ltx-2.3-pro", "ltx-2.3-fast"] as const
 
-// Replicate-only video ids beyond LTX. kling-3-omni (kwaivgi/kling-v3-omni-video,
-// added in #2307) was silently dropped from this registration when #2439 rewrote
+// Video ids beyond LTX. kling-3-omni (kwaivgi/kling-v3-omni-video) runs on KIE;
+// it stays here for the run KIE does not take, frames and reference images
+// together (`takesRun`, kie/index.ts), and for an install with a Replicate key
+// alone, which makes all of its runs here.
+// The id (added in #2307) was silently dropped from this registration when #2439 rewrote
 // replicateInfo — the router then found NO provider for it and every run failed
 // with "not supported by any registered provider" (caught by live probe
 // 2026-07-16; guarded since by video-provider-dispatch.test.ts). Registration

@@ -121,7 +121,7 @@ const beats = () => h.state.updates.filter((u) => !("provider_kind" in u))
 
 /** Let the start (the setting read, and the switch when it is on) land: it is awaited before the call starts. */
 const started = async () => {
-  for (let i = 0; i < 10; i++) await Promise.resolve()
+  for (let i = 0; i < 30; i++) await Promise.resolve()
 }
 
 beforeEach(() => {

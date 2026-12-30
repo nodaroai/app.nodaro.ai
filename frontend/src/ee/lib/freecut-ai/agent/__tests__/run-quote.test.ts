@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest"
 import { speakerFramesBareVideoFrames, speakerFramesBlocks, videoUtilityUnitsOf } from "@nodaro/render-rules"
+import { videoToVideoBilledSeconds, videoToVideoClipPrice } from "@nodaro/shared/credits"
 import { editPlanReserveCreditId } from "@nodaro/shared/edl"
-import { MEASURE_MARGIN_MS, PICTURE_TRIM_UNITS, pictureCreditId, pictureRateId, quoteOf, sameParts, type QuoteFacts } from "../run-quote"
+import { MEASURE_MARGIN_MS, PICTURE_TRIM_UNITS, quoteOf, sameParts, type QuoteFacts } from "../run-quote"
 import { packUnits } from "../../run/pack"
 import { readRunPlan, editPlanOf, planWords } from "../run-plan"
-import { PICTURE_MAX_SECONDS, pictureSpans } from "../../run/picture"
+import { PICTURE_CREDIT_ID, PICTURE_MAX_SECONDS, PICTURE_MODEL, pictureSpans } from "../../run/picture"
 
 const FACTS: QuoteFacts = {
   video: { mediaId: "media-1", name: "take.mp4", seconds: 60 },
@@ -14,7 +15,6 @@ const FACTS: QuoteFacts = {
   locked: [],
   framed: false,
   perMinute: false,
-  pictureRows: { floor: 320, rate: 600 },
 }
 
 const quote = (plan: Record<string, unknown>, facts: Partial<QuoteFacts> = {}) => {
@@ -75,18 +75,19 @@ describe("the quote the tab answers run_quote with", () => {
     expect(answer.willDo.every((w) => typeof w.agent === "string")).toBe(true)
   })
 
-  it("holds a changed shot to the larger of its two prices at its longest", () => {
-    expect(pictureCreditId({ floor: 320, rate: 600 })).toBe(pictureRateId())
-    expect(pictureCreditId({ floor: 700, rate: 600 })).toBe("wan-videoedit")
-    expect(pictureCreditId({ floor: 320 })).toBeUndefined()
-    expect(quote({ steps: ["picture"], picture: { instruction: "a beach" } }, { pictureRows: {} })).toBe("quote_unavailable")
+  it("holds a changed shot to the price of the longest shot the model edits, at the size it runs at", () => {
+    expect(PICTURE_CREDIT_ID).toBe("wan-videoedit:10s:1080p")
+    // The edit job of the longest shot, as its route prices it from the measured clip; every shorter shot is held for less.
+    const heldFor = (seconds: number) => videoToVideoClipPrice(PICTURE_MODEL, undefined, videoToVideoBilledSeconds(PICTURE_MODEL, seconds, "0"))
+    expect(heldFor(PICTURE_MAX_SECONDS)).toEqual({ creditId: PICTURE_CREDIT_ID })
+    expect([2, 4.2, 5, 9.4].map((s) => heldFor(s).creditId)).toEqual(["wan-videoedit:2s:1080p", "wan-videoedit:5s:1080p", "wan-videoedit:5s:1080p", "wan-videoedit:10s:1080p"])
     const answer = quote({ steps: ["picture"], picture: { instruction: "a beach" }, pictureShots: 2 })
     if (answer === "quote_unavailable") throw new Error("unavailable")
     expect(answer.parts.find((p) => p.part === "picture")!.price).toEqual({
       kind: "fixed",
       items: [
         { creditId: "trim-video:2u", count: 2 },
-        { creditId: pictureRateId(), count: 2 },
+        { creditId: PICTURE_CREDIT_ID, count: 2 },
       ],
     })
   })

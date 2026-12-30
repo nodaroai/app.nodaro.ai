@@ -75,6 +75,21 @@ describe("makeOnTaskCreated", () => {
     expect(eqMock).toHaveBeenCalledWith("id", "job-123")
   })
 
+  it("a runner that says where its task lives is saved under that kind, ahead of the one its model stands for", async () => {
+    const cb = makeOnTaskCreated("job-123", "kie-kling3")
+    await cb("prediction-abc", "replicate-prediction")
+    expect(updateMock.mock.calls[0]![0]).toMatchObject({ provider_kind: "replicate-prediction", provider_task_id: "prediction-abc" })
+    await cb("task-abc")
+    expect(updateMock.mock.calls[1]![0]).toMatchObject({ provider_kind: "kie-kling3", provider_task_id: "task-abc" })
+  })
+
+  it("the heartbeat's own kind is refused from a runner too", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {})
+    await makeOnTaskCreated("job-123", "kie-kling3")("task-abc", HEARTBEAT_SYNC_KIND)
+    expect(updateMock).not.toHaveBeenCalled()
+    quiet.mockRestore()
+  })
+
   it("does not throw if the DB write fails (best-effort)", async () => {
     eqMock.mockResolvedValueOnce({ data: null, error: { message: "transient" } })
     const cb = makeOnTaskCreated("job-456", "kie-veo")

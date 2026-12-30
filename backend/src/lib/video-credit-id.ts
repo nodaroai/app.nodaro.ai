@@ -26,6 +26,8 @@ export interface VideoCreditIdArgs {
   readonly resolution: string | undefined
   /** A reference video (or a soundtrack sent as one) rides the run. */
   readonly hasVideoRef: boolean
+  /** The run sends its frames together with reference images, on a model that prices such a run apart (Kling 3 Omni). */
+  readonly framesWithReferences?: boolean
 }
 
 /**
@@ -43,5 +45,6 @@ export function videoCreditIdOf(args: VideoCreditIdArgs): string {
     args.sizeOrMode,
     args.resolution,
     args.hasVideoRef,
+    args.framesWithReferences,
   )
 }

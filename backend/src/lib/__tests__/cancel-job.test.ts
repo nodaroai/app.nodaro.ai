@@ -127,8 +127,9 @@ type ReplayChain = Record<string, (...args: unknown[]) => ReplayChain>
  * The CAS flip as the database runs it: every filter the cancel chains after
  * update() — eq, in, and the stop rule's is / or (`withUnsentFilters`) — is
  * replayed over the row as it stands when the flip lands, so a row whose call
- * went out (a task, a call kind billed whole, a send mark) is not flipped. A
- * row that passes answers `flipped` (`[]` stands for a terminal writer that won).
+ * went out (a task, a call kind billed whole, a send mark) is not flipped, and
+ * the columns it asks back are the cancel's own. A row that passes answers
+ * `flipped` (`[]` stands for a terminal writer that won); a refused write, its error.
  */
 function casFlip(
   patch: Record<string, unknown>,
@@ -147,12 +148,12 @@ function casFlip(
       return chain
     }
   }
-  chain.select = async () => {
+  chain.select = async (columns: unknown) => {
     if (!row) return { data: [], error: null }
     let replay = (memorySupabase({ tables: { jobs: [{ ...row }] } }).from("jobs") as unknown as ReplayChain).update!(patch)
     for (const [method, args] of calls) replay = replay[method]!(...args)
-    const { data } = await (replay.select!("id") as unknown as PromiseLike<{ data: unknown[] | null }>)
-    return { data: (data ?? []).length > 0 ? flipped : [], error: null }
+    const { data, error } = await (replay.select!(columns) as unknown as PromiseLike<{ data: unknown[] | null; error: unknown }>)
+    return error ? { data: null, error } : { data: (data ?? []).length > 0 ? flipped : [], error: null }
   }
   return chain
 }
@@ -749,6 +750,7 @@ describe("R38: a metered worker job cancelled before its first call (pre-call ma
     expect(await settleMeteredHoldAfterFlip(JOB)).toBe("kept")
     // m3: a warning — the hold is not stranded (the worker or the sweep settles it).
     expect(reports.insert).toHaveBeenCalledWith(expect.objectContaining({
+      node: "llm-billing-cancel",
       kind: "metered-hold-unsettled-on-cancel",
       jobId: JOB,
       severity: "warning",
@@ -899,7 +901,7 @@ describe("an evidence read failure never refunds on a guess (D10)", () => {
     expect(mocks.refundCredits).not.toHaveBeenCalled()
     expect(actual.rowSpend).not.toHaveBeenCalled()
     expect(reports.insert).toHaveBeenCalledTimes(1)
-    expect(reports.insert).toHaveBeenCalledWith(expect.objectContaining({ kind: "metered-cancel-evidence-unreadable", jobId: JOB }))
+    expect(reports.insert).toHaveBeenCalledWith(expect.objectContaining({ node: "llm-billing-cancel", kind: "metered-cancel-evidence-unreadable", jobId: JOB }))
   })
 
   it("single cancel under the ROLLBACK: a metered hold reserved before the flip may be behind the failed read — kept, never refunded (R15)", async () => {

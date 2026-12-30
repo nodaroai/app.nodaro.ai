@@ -15,9 +15,11 @@ import type {
   ProviderOptions,
   ReconcileOpts,
 } from "../provider.interface.js"
+import { withTaskKind } from "../../lib/reconcile/fire-on-task-created.js"
 import { extractUrl, runReplicatePrediction } from "./client.js"
 import { runTopazVideoUpscale } from "./topaz.js"
-import { kling3OmniCostUsd, kling3OmniRender } from "./kling-omni-cost.js"
+import { kling3OmniCostUsd } from "./kling-omni-cost.js"
+import { kling3OmniRender } from "../kling3-omni-render.js"
 
 interface ReplicateVideoModelConfig {
   model: string
@@ -202,7 +204,8 @@ export class ReplicateVideoProvider
       model: cfg.model,
       input: replicateInput,
       label: "[replicate:imageToVideo]",
-      reconcileOpts,
+      // Kling 3 Omni's rows are saved under a KIE kind: this run says it is a prediction.
+      reconcileOpts: omniRender ? withTaskKind(reconcileOpts, "replicate-prediction") : reconcileOpts,
       // The start frame and end frame under whichever field the model names, and its references.
       contentCheck: {
         check: {

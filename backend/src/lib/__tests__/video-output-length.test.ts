@@ -404,6 +404,12 @@ describe("Video to Video", () => {
     expect(run("video-to-video", [video(fixed(30))], { provider: "wan" })).toEqual(fixed(30))
     expect(run("video-to-video", [video(fixed(3))], { provider: "kling-o1", v2vDuration: "10" })).toEqual(fixed(10))
     expect(run("video-to-video", [video(episode)], { provider: "wan" })).toEqual(episode)
+    expect(run("video-to-video", [video(fixed(3))], { provider: "wan-videoedit", videoEditDuration: "10" })).toEqual(fixed(10))
+    // A length the edit does not take is the whole clip, as when the node names none.
+    const whole = run("video-to-video", [video(fixed(3))], { provider: "wan-videoedit" })
+    for (const videoEditDuration of ["0", "abc", -5, 1e9, 10.4]) {
+      expect(run("video-to-video", [video(fixed(3))], { provider: "wan-videoedit", videoEditDuration }), String(videoEditDuration)).toEqual(whole)
+    }
   })
 })
 

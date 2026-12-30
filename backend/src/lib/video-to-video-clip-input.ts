@@ -2,15 +2,13 @@ import {
   checkVideoToVideoClipLength,
   isClipPricedV2vProvider,
   videoToVideoClipPrice,
-  videoToVideoClipRateOf,
   videoToVideoSentResolution,
   V2V_CLIP_RATE_IDS,
-  WAN_VIDEOEDIT_FLOOR_CREDIT_ID,
   type ClipPricedV2vProvider,
 } from "@nodaro/shared/credits"
 import { DOWNLOAD_TIMEOUT_MS } from "../providers/video/ffmpeg-timeouts.js"
 import { probeLinkRefusal, type ProbeLinkRefusalCode } from "../providers/video/probe-guard.js"
-import { baseCreditCostFor, unitRateBaseCredits } from "./credit-base-cost.js"
+import { unitRateBaseCredits } from "./credit-base-cost.js"
 import { PRE_CHARGE_PROBE_TIMEOUT_MS } from "./pre-charge-probe-bounds.js"
 import { safeUrlSchema } from "./url-validator.js"
 import { probeClipLengthSec } from "./video-utility-probe.js"
@@ -43,7 +41,7 @@ export type VideoToVideoClipMeasure =
       readonly billedSeconds: number
       /** The row the run reserves. */
       readonly creditId: string
-      /** Units of that row the run is charged (a rate); undefined for a row charged once (Wan 2.7 VideoEdit's flat row). */
+      /** Units of that row the run is charged (HappyHorse Edit's rate); undefined for a row charged once (Wan 2.7 VideoEdit's seconds). */
       readonly units?: number
     }
   | {
@@ -60,19 +58,6 @@ export interface VideoToVideoClipRun {
   readonly provider: ClipPricedV2vProvider
   readonly resolution?: unknown
   readonly videoEditDuration?: unknown
-}
-
-/**
- * The live base rows of the two prices Wan 2.7 VideoEdit is charged the larger
- * of (its flat row and its rate row) — `model_pricing`, else the static table,
- * the lookup a run is charged from — so an administrator's retune of either row
- * moves where the rate takes over. HappyHorse Edit reads no row here.
- */
-async function liveRowsFor(run: VideoToVideoClipRun): Promise<(id: string) => number | undefined> {
-  if (run.provider !== "wan-videoedit") return () => undefined
-  const rate = videoToVideoClipRateOf(run.provider, run.resolution)!
-  const [floor, rateRow] = await Promise.all([baseCreditCostFor(WAN_VIDEOEDIT_FLOOR_CREDIT_ID), baseCreditCostFor(rate.rateId)])
-  return (id) => (id === WAN_VIDEOEDIT_FLOOR_CREDIT_ID ? floor : id === rate.rateId ? rateRow : undefined)
 }
 
 export async function measureVideoToVideoClip(
@@ -100,7 +85,7 @@ export async function measureVideoToVideoClip(
   }
   const length = checkVideoToVideoClipLength(run.provider, seconds, run.videoEditDuration)
   if (!length.ok) return { ok: false, code: length.code, message: length.message }
-  const price = videoToVideoClipPrice(run.provider, run.resolution, length.billedSeconds, await liveRowsFor(run))
+  const price = videoToVideoClipPrice(run.provider, run.resolution, length.billedSeconds)
   return {
     ok: true,
     clipSec: seconds,
@@ -113,7 +98,7 @@ export async function measureVideoToVideoClip(
 /**
  * BASE credits (pre-markup) of a run charged at a rate: the rate row × the
  * units, rounded up once (`unitRateBaseCredits`, the composition a whole-run
- * quote `<rate>:<N>u` reads too); undefined for a run charged its flat row
+ * quote `<rate>:<N>u` reads too); undefined for a run charged one row once
  * (`units` absent), which the reservation prices from that row.
  */
 export async function videoToVideoClipBaseCredits(creditId: string, units: number | undefined): Promise<number | undefined> {
@@ -131,8 +116,8 @@ const STAMPED_FIELDS = ["videoDuration", "videoToVideoBilledSeconds", "videoToVi
  * unless 1080p is named), reads the clip by the same rule, refuses what the
  * route refuses, and stamps what the route records — `videoDuration` (the
  * clip's length as read), `videoToVideoBilledSeconds` (the seconds it is held
- * and charged for), `videoToVideoUnits` (the rate's units, when it is charged
- * at a rate) and `bucketKey` (the row it reserves, see
+ * and charged for), `videoToVideoUnits` (the rate's units, on HappyHorse
+ * Edit) and `bucketKey` (the row it reserves, see
  * `videoToVideoReserveId`). The caller must run it BEFORE writing input_data:
  * the worker reads the jobs row.
  *
@@ -174,7 +159,7 @@ export function videoToVideoReserveId(jobName: string, payload: Record<string, u
 /**
  * BASE credits of a stamped video-to-video payload charged at a rate (what the
  * route's guard charges for the same clip); undefined for any other job or
- * model, and for a Wan 2.7 VideoEdit run charged its flat row. A clip-priced
+ * model, and for a Wan 2.7 VideoEdit run (the row of its seconds prices it). A clip-priced
  * run that reached here unread is refused, never priced at a guess.
  */
 export async function videoToVideoStampedBaseCredits(

@@ -3,9 +3,10 @@
  * What a Generate Video run starts from (a frame, reference images or text) and
  * how many times its lists run it, over what the nodes hold on the canvas:
  * `graphRunsOf` (`@nodaro/render-rules`), the rule the server's estimate reads.
- * Every quote and every default size the editor shows for the node reads it here.
+ * Every quote and every default size the editor shows for the node reads it here,
+ * and so does the price of a run that sends frames and reference images together.
  */
-import { BROWSER_READING, graphRunsOf, isTeleportNodeType, SERVER_READING, type GraphRuns, type NodeRuns, type VideoRuns, type VideoRunStart, type VideoStartGraphNode, type VideoStartReaders } from "@nodaro/render-rules"
+import { BROWSER_READING, graphRunsOf, isTeleportNodeType, quotesFramesWithReferences, SERVER_READING, type GraphRuns, type NodeRuns, type VideoRuns, type VideoRunStart, type VideoStartGraphNode, type VideoStartReaders } from "@nodaro/render-rules"
 import { isListOutputHandle } from "@nodaro/shared/nodes"
 import { TELEGRAM_ACCOUNT_TRIGGER_NODE_TYPE, TELEGRAM_TRIGGER_NODE_TYPE } from "@nodaro/shared/workflow"
 import { unitSourceJsonOf } from "@/lib/edit-plan-saved-output"
@@ -14,7 +15,7 @@ import { extractNodeOutput } from "./execution-graph"
 import { heldNodeList } from "./node-input-resolver"
 import { NO_RERUNS, registerNodeRunsReader, RUN_READS_SAVED_CELLS, runsInBrowser } from "./priced-run"
 import { EXECUTABLE_TYPES } from "./types"
-import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
+import type { SceneNodeDataType, WorkflowEdge, WorkflowNode } from "@/types/nodes"
 
 export { RUN_WAITS_FOR_INPUT }
 
@@ -24,6 +25,13 @@ const isMarked = ({ data }: VideoStartGraphNode, mark: string): boolean => (data
 /** The outputs the server reads nothing of: a frozen Teleport pair's (a live one is the wire behind it), a Preview's and a Scene's last frame. */
 const isEmptyOnServer = ({ type }: VideoStartGraphNode, sourceHandle: string | null | undefined): boolean =>
   isTeleportNodeType(type) || type === "preview" || (type === "scene" && sourceHandle === "last_frame")
+
+/** What a server run hands on of a Scene, which the canvas shows on no output of it: the picture it made, or the clip. */
+function madeByScene({ type, data }: VideoStartGraphNode): string | undefined {
+  if (type !== "scene") return undefined
+  const { generatedResults, activeResultIndex, generatedImageUrl, generatedVideoResults, activeVideoResultIndex, generatedVideoUrl } = (data ?? {}) as Partial<SceneNodeDataType>
+  return generatedResults?.[activeResultIndex ?? 0]?.url || generatedImageUrl || generatedVideoResults?.[activeVideoResultIndex ?? 0]?.url || generatedVideoUrl || undefined
+}
 
 /** What a server run finds in a Telegram trigger that shows no message: one will have started it. */
 const messageToCome = ({ type }: VideoStartGraphNode): string | undefined =>
@@ -40,10 +48,11 @@ const isOneInColumnOnServer = (source: WorkflowNode, sourceHandle: string | null
  * What each run knows of the nodes. A node's own Run is the browser's: every
  * other node hands on what the canvas holds. Any other run is the server's, a
  * run of this node alone too, which reads a few nodes another way: some hand
- * nothing on (`isEmptyOnServer`); a Telegram message is there by then
- * (`messageToCome`); the rows of a batch are the results its node holds (a
- * failed one is no row); and a List's column takes one item of some lists
- * (`isOneInColumnOnServer`). How each reads the wires is `RunEngineReading`.
+ * nothing on (`isEmptyOnServer`); a Scene hands on what it made (`madeByScene`);
+ * a Telegram message is there by then (`messageToCome`); the rows of a batch are
+ * the results its node holds (a failed one is no row); and a List's column takes
+ * one item of some lists (`isOneInColumnOnServer`). How each reads the wires is
+ * `RunEngineReading`.
  */
 function readersOf(onServer: boolean): VideoStartReaders {
   return {
@@ -51,7 +60,7 @@ function readersOf(onServer: boolean): VideoStartReaders {
     makesOutput: (type) => EXECUTABLE_TYPES.has(type),
     heldOutput: (source, sourceHandle) => {
       if (onServer && isEmptyOnServer(source, sourceHandle)) return undefined
-      return extractNodeOutput(source as WorkflowNode, sourceHandle ?? undefined) ?? (onServer ? messageToCome(source) : undefined)
+      return (onServer ? madeByScene(source) : undefined) ?? extractNodeOutput(source as WorkflowNode, sourceHandle ?? undefined) ?? (onServer ? messageToCome(source) : undefined)
     },
     heldList: (held, sourceHandle, read) => {
       const source = held as WorkflowNode
@@ -105,4 +114,19 @@ export function videoRunStart(
   rerunIds: ReadonlySet<string> = NO_RERUNS,
 ): VideoRunStart | undefined {
   return videoRuns(nodeId, nodes, edges, rerunIds)?.start
+}
+
+/**
+ * Whether this node is quoted at the price of a run that sends its frames
+ * together with reference images, on a model that has one for it
+ * (`quotesFramesWithReferences`). Wires that are not known: yes, the dearer one.
+ */
+export function isQuotedForFramesWithReferences(
+  provider: string | undefined,
+  video: { readonly id: string; readonly type?: string; readonly data?: unknown },
+  nodes: readonly WorkflowNode[] | undefined = [],
+  edges: readonly WorkflowEdge[] | undefined,
+  rerunIds: ReadonlySet<string> = NO_RERUNS,
+): boolean {
+  return quotesFramesWithReferences(provider, video, (nodeId) => runsIn(nodes, edges, rerunIds).picturesSent(nodeId))
 }

@@ -217,6 +217,22 @@ describe("POST /v1/pipelines", () => {
     expect(res.json()).toHaveProperty("id")
   })
 
+  it.each([
+    ["off when the request does not name it", { music_enabled: true }, false],
+    ["off when the request has no settings", undefined, false],
+    ["on when the request turns it on", { lipsync_enabled: true }, true],
+  ])("starts the film with lip sync %s", async (_name, config, on) => {
+    const res = await app.inject({
+      method: "POST",
+      url: "/v1/pipelines",
+      payload: { root_node_id: "root_1", story_prompt: "A pilot's final mission", target_duration_seconds: 60, format: "short_film", ...(config ? { config } : {}) },
+    })
+    expect(res.statusCode).toBe(201)
+    const { supabase } = await import("../../lib/supabase.js")
+    const saved = (await supabase.from("pipelines").select("config").eq("id", res.json().id).single()).data as { config: Record<string, unknown> }
+    expect(saved.config.lipsync_enabled ?? false).toBe(on)
+  })
+
   it("returns 403 edition_required when not cloud edition", async () => {
     const config = await import("../../lib/config.js")
     ;(config.hasCredits as ReturnType<typeof vi.fn>).mockReturnValueOnce(false)

@@ -27,7 +27,8 @@ interface InlineReconcileRow {
   /** The user-submitted request config. The fal path reads it (to recover
    *  the fal endpoint from `input_data.provider`), and the KIE path (a refused
    *  job's error hint: the model it ran — `jobModelIdOf` — and whether it sent
-   *  an input video); other handlers ignore it. Optional so legacy callers /
+   *  an input video), and so does the choice of the handler itself
+   *  (`recoveryKindOf`); other handlers ignore it. Optional so legacy callers /
    *  narrow test rows keep working. */
   input_data?: Record<string, unknown> | null
   /** When the task was started or claimed: the image route's recovery gives a fresh claim a short grace. */
@@ -46,12 +47,15 @@ import {
   HOUSE_MODEL_RECOVER_KINDS as HOUSE_MODEL_KINDS,
   ALTERNATE_ROUTE_RECOVER_KINDS as ALTERNATE_ROUTE_KINDS,
   IMAGE_ROUTE_RECOVER_KINDS as IMAGE_ROUTE_KINDS,
+  recoveryKindOf,
 } from "../lib/reconcile/types.js"
 import { DrainAbortError } from "../lib/worker-drain.js"
 import { MAX_POLL_ATTEMPTS } from "../providers/kie/client.js"
 
 export async function tryInlineReconcile(row: InlineReconcileRow): Promise<void> {
-  const kind = row.provider_kind
+  // Where the row's task is read: its saved kind, except for the rows whose
+  // model has moved since (`recoveryKindOf`).
+  const kind = recoveryKindOf(row)
   if (!kind) {
     // No provider_kind on a row with a task_id is a Phase-1 backfill artifact
     // (or a bug); leave the cron to sweep it via sync-sweep.
@@ -82,7 +86,7 @@ export async function tryInlineReconcile(row: InlineReconcileRow): Promise<void>
         `[worker:inline-reconcile] Stall-retry recovery for job ${row.id} ` +
         `(kind=${kind}, task=${row.provider_task_id}) — running reconcileReplicateJob inline`,
       )
-      await reconcileReplicateJob(row, { claimant: "worker" })
+      await reconcileReplicateJob({ ...row, provider_kind: kind }, { claimant: "worker" })
       return
     }
     if (ELEVENLABS_KINDS.has(kind)) {

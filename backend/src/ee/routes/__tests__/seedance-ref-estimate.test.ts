@@ -241,19 +241,19 @@ describe("POST /v1/credits/seedance-ref-estimate", () => {
     expect((await post({ ...h3, resolution: "768P", ...clips })).json().data).toMatchObject({ credits: 506, exact: false })
   })
 
-  // Gemini Omni Video: an edit costs the seconds of the clip it edits, after the
-  // node's trim, and nothing for the output (it follows the clip).
-  it("a Gemini Omni Video edit: the row of the clip's seconds, or of the trim's, and a range while the clip is not made yet", async () => {
+  // Gemini Omni Video and Flash 1.1: an edit costs the seconds of the clip it
+  // edits, after the node's trim, and nothing for the output (it follows the clip).
+  it.each(["gemini-omni-video", "gemini-omni-flash"])("a %s edit: the row of the clip's seconds, or of the trim's, and a range while the clip is not made yet", async (provider) => {
     settings.value = { cost_markup_percent: 10 }
-    const row = (sec: number) => applyServiceMarkup(STATIC_CREDIT_COSTS[`gemini-omni-video:1080p:vref:${sec}s`]!, settings.value as never, "gemini-omni-video:1080p:vref")
-    const body = { provider: "gemini-omni-video", resolution: "1080p", duration: 8 }
+    const row = (sec: number) => applyServiceMarkup(STATIC_CREDIT_COSTS[`${provider}:1080p:vref:${sec}s`]!, settings.value as never, `${provider}:1080p:vref`)
+    const body = { provider, resolution: "1080p", duration: 8 }
     expect((await post({ ...body, referenceVideoUrls: [CLIP_4] })).json().data).toEqual({ credits: 110, min: 110, exact: true })
     expect((await post({ ...body, referenceVideoUrls: [CLIP_10], videoTrimStart: 2, videoTrimEnd: 5 })).json().data).toEqual({ credits: row(3), min: row(3), exact: true })
     expect((await post({ ...body, referenceVideoUrls: [], unknownReferenceVideos: 1 })).json().data).toEqual({ credits: row(10), min: row(1), exact: false })
   })
 
   // Nothing is left to edit where the trim starts after the clip has ended: its run is refused, so it has no price.
-  it.each(["gemini-omni-video", "gemini-omni-flash-1-2"])("%s: a trim that starts past the end of its clip is refused, as the run refuses it", async (provider) => {
+  it.each(["gemini-omni-video", "gemini-omni-flash", "gemini-omni-flash-1-2"])("%s: a trim that starts past the end of its clip is refused, as the run refuses it", async (provider) => {
     const refused = await post({ provider, referenceVideoUrls: [CLIP_4], videoTrimStart: 4 })
     expect(refused.statusCode).toBe(400)
     expect(refused.json().error).toMatchObject({ code: "validation_error", message: expect.stringMatching(/trim starts at 4 s/) })

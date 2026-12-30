@@ -23,15 +23,18 @@ const KIE_ONLY_CAPABILITIES: ReadonlySet<ProviderCapability> = new Set([
 /**
  * Capabilities whose chain falls through to Replicate for the model ids it
  * declares (the router walks each provider's `supportedModels` and the first
- * provider that declares the id serves it — no fall-through on failure — so
- * an id KIE declares never reaches Replicate).
+ * provider that declares the id, and takes the run, serves it — no
+ * fall-through on failure — so an id KIE declares reaches Replicate only for
+ * the runs KIE says it does not take, `ProviderInfo.takesRun`).
  *
- * image-to-video and text-to-video are here for the video models that live
- * only on Replicate (Kling 3 Omni; the LTX pair is intercepted by its own
- * handler before the router). They were missing: Replicate registered
- * kling-3-omni for image-to-video, the dispatch guard saw it registered, and
- * the chain never asked Replicate — every run failed at the router with
- * "not supported by any registered provider" (prod 2026-10-29).
+ * image-to-video is here for Kling 3 Omni: KIE runs it, except a run with
+ * frames and reference images together, which Replicate runs. text-to-video is
+ * here for the video models that live only on Replicate (the LTX pair, which
+ * its own handler intercepts before the router). Both were missing once:
+ * Replicate alone registered kling-3-omni for image-to-video, the dispatch
+ * guard saw it registered, and the chain never asked Replicate — every run
+ * failed at the router with "not supported by any registered provider" (prod
+ * 2026-10-29).
  * `__tests__/provider-chain-reachability.test.ts` now fails a capability a
  * registered provider declares models for whose chain never reaches it —
  * which is why sound-effect and audio-separation are listed too: Replicate

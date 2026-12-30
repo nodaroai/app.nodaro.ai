@@ -56,6 +56,8 @@ export interface AppSettings {
   readonly notify_slack_webhook_url?: string
   /** Whether a model losing money on every run is switched off automatically (Cloud-only). Absent row reads as true. */
   readonly cost_shortfall_auto_pause_enabled?: boolean
+  /** Whether the credits of a text run whose server stopped before its usage was recorded are returned (Cloud-only). On only for a stored `true`. */
+  readonly metered_sweep_return_unknown_cost?: boolean
   /** Admin -> user email: sends allowed per admin per UTC day (Cloud-only). */
   readonly admin_messages_daily_limit?: number
 }

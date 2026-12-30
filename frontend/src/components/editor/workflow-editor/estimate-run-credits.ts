@@ -25,7 +25,7 @@ import { getModelIdentifier } from "@/components/editor/config-panels/helpers"
 import { componentStoredEstimate, llmNodePriceIds, meteredModeProbeId, scrapeAnalysisPriceIds, scrapeAnalysisRunCredits } from "@/lib/llm-price-ids"
 import { isModelEstimate, isModelRefused, refusedModelMessage } from "@/hooks/use-model-credit-cost"
 import { nodeTypeDefaultLabel } from "@/components/editor/config-panel-label"
-import { NODE_CREDIT_COSTS, countVideoPro, estimateNodeCredits, getCostFactors, isExecutableNode, videoToVideoClipRowOf, type RunCreditLine, type RunCreditQuantity } from "./types"
+import { NODE_CREDIT_COSTS, countVideoPro, estimateNodeCredits, getCostFactors, isExecutableNode, type RunCreditLine, type RunCreditQuantity } from "./types"
 import { previewRunnable } from "./preview-gate"
 import { EXTEND_VIDEO_DEFAULT_PROVIDER, geminiOmniExtendEstimateSource, isNodaroVideoUpscaleModeCreditId, movedToCalendar, nodeProviders, SEEDANCE_EXTEND_4K_MIN_SHORT_SIDE, ownFourKSourceRule, seedanceExtend4kSourceProblem, TOPAZ_VIDEO_UNIT_CREDIT_ID } from "@nodaro/render-rules"
 import { canonicalVideoProvider } from "@nodaro/shared/models"
@@ -241,7 +241,7 @@ function isMeteredEstimate(
   // A Video to Video on HappyHorse Edit / Wan 2.7 VideoEdit whose clip's length the graph does not know is
   // quoted at the model's longest clip: an estimate — the run reads the clip before it holds anything.
   if (node.type === "video-to-video") {
-    const clip = videoToVideoQuote(node, allNodes, edges, videoToVideoClipRowOf, rerunIds)
+    const clip = videoToVideoQuote(node, allNodes, edges, rerunIds)
     if (clip) return !clip.lengthKnown
   }
   // An Audio Isolation whose audio's length the graph does not know is quoted at the 30-minute

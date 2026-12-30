@@ -2,7 +2,7 @@ import { resolveBillingContext, type BillingContext } from "../../billing-contex
 import { deploymentPayerActive } from "../../deployment-payer.js"
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { z } from "zod"
-import { PIPELINE_STAGE_NAMES, PIPELINE_FORMATS, PIPELINE_MODES, PIPELINE_OUTPUT_RESOLUTIONS, PipelineInputSchema, CHAT_ENABLED_STAGES, CHAT_WIRED_STAGES, CHAT_TURN_CAPS, type ChatEnabledStage, type JsonPatch, type ProposedChange } from "@nodaro/shared/pipeline"
+import { PIPELINE_STAGE_NAMES, PIPELINE_FORMATS, PIPELINE_MODES, PIPELINE_OUTPUT_RESOLUTIONS, PipelineInputSchema, PIPELINE_LIP_SYNC_DEFAULT, CHAT_ENABLED_STAGES, CHAT_WIRED_STAGES, CHAT_TURN_CAPS, type ChatEnabledStage, type JsonPatch, type ProposedChange } from "@nodaro/shared/pipeline"
 import type { McpSession } from "../session.js"
 import { passesGate, type ToolGate } from "../tool-schemas.js"
 import { supabase } from "../../supabase.js"
@@ -182,10 +182,11 @@ export function registerPipelineTools({ server, session }: RegisterPipelineTools
             ),
           output_resolution: z.enum(PIPELINE_OUTPUT_RESOLUTIONS).default("720p"),
           music_enabled: z.boolean().default(true),
-          // Off by default for agent runs (the HTTP route defaults narration/
-          // lipsync ON) — autonomous runs shouldn't silently incur those credits.
+          // Off by default for agent runs (the HTTP route defaults narration ON):
+          // autonomous runs shouldn't silently incur those credits.
           narration_enabled: z.boolean().default(false),
-          lipsync_enabled: z.boolean().default(false),
+          // Off unless asked for, as on every way to start a film.
+          lipsync_enabled: z.boolean().default(PIPELINE_LIP_SYNC_DEFAULT),
         },
         annotations: { readOnlyHint: false, destructiveHint: false },
       },

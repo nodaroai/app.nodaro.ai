@@ -88,6 +88,17 @@ describe("readRequest", () => {
     expect(readRequest(seedance!, "seedance-2:8s:720p").setting).toMatchObject({ seconds: 8, resolution: "720p" })
   })
 
+  it("reads the price of a run that sends frames and reference images together as that, not as any run with a reference", () => {
+    const omni = MODEL_CATALOG["kling-3-omni"]!
+    expect(readRequest(omni, "kling-3-omni:frame-refs:5s:1080p:audio")).toEqual({
+      setting: { seconds: 5, resolution: "1080p", quality: null, withReference: true, framesWithReferences: true, withAudio: true, isDefault: false },
+      unit: { kind: "result" },
+      clean: true,
+    })
+    expect(readRequest(omni, "kling-3-omni:5s:1080p:audio").setting.withReference).toBe(false)
+    expect(readRequest(VIDEO, "vid:vref").setting).not.toHaveProperty("framesWithReferences")
+  })
+
   it("reads every catalog price id of every model without throwing", () => {
     for (const model of Object.values(MODEL_CATALOG)) {
       for (const price of model.pricing) expect(() => readRequest(model, price.identifier)).not.toThrow()

@@ -334,7 +334,7 @@ backend/src/providers/
 
 ### Routing Logic
 - KIE.ai is the sole primary provider; the legacy `ai_provider` app-setting no longer affects routing (fresh installs seed `"replicate"`, and the old non-`"kie"` branch returned an empty chain that broke registry-routed nodes on self-host — see `providers/config.ts` + migration 307)
-- image-generation, image-editing, video-upscale, image-to-video, text-to-video, sound-effect, audio-separation -> [kie, replicate] chain (Replicate serves only the models that live exclusively there: the "Open" image models, the Topaz upscalers, Kling 3 Omni, MMAudio and Demucs — the last two have no router wrapper, their routes call the provider directly; the walker takes the FIRST provider that declares the id and never falls through on failure, so a KIE id never reaches Replicate)
+- image-generation, image-editing, video-upscale, image-to-video, text-to-video, sound-effect, audio-separation -> [kie, replicate] chain (Replicate serves only the models that live exclusively there: the "Open" image models, the Topaz upscalers, MMAudio and Demucs — the last two have no router wrapper, their routes call the provider directly; the walker takes the FIRST provider that declares the id and takes the run, and never falls through on failure, so a KIE id never reaches Replicate. One exception, declared on KIE's own entry (`ProviderInfo.takesRun`): a Kling 3 Omni run that sends frames together with reference images, which no KIE endpoint takes, goes on to Replicate, at prices of its own)
 - Every other capability -> [kie] chain
 - **A capability a registered provider declares models for must be in that provider's chain** — `providers/__tests__/provider-chain-reachability.test.ts` fails otherwise. The registration guard (`video-provider-dispatch.test.ts`) cannot see this: Kling 3 Omni was registered with Replicate for image-to-video while the chain stayed `["kie"]`, and every run failed at the router (prod 2026-10-29).
 
@@ -352,6 +352,7 @@ backend/src/providers/
 | Video | kling | 5/10s | No |
 | Video | kling-turbo | 5/10s | tail_image_url |
 | Video | kling-3.0 | 3-15s | Yes |
+| Video | kling-3-omni | 3-15s | Yes |
 | Video | grok-i2v | 6/10s | No |
 | Video | sora2-pro | 5/10s | No |
 | Video | seedance | 4/8/12s | No |
@@ -376,6 +377,7 @@ All use **lowercase with hyphens** except VEO: `veo3_lite` (the retired `veo3` /
 - VEO 3.1 Lite (veo3_lite): 4 / 6 / 8 seconds (flat per-generation pricing)
 - Kling/Kling-Turbo/Kling-Master: 5 or 10 seconds
 - Kling 3.0: 3-15 seconds (3, 4, 5, 6, 7, 8, 9, 10, 15)
+- Kling 3 Omni: 3-15 seconds, any whole second
 - MiniMax: Fixed 5 seconds
 - Grok: 6 or 10 seconds
 - Sora/Sora2-Pro: Uses `n_frames` (10 ~ 5s, 15 ~ 10s)
@@ -391,6 +393,7 @@ All use **lowercase with hyphens** except VEO: `veo3_lite` (the retired `veo3` /
 - Hailuo Standard: `end_image_url` parameter
 - Bytedance Lite: `end_image_url` parameter
 - Kling Turbo: `tail_image_url` parameter
+- Kling 3 Omni: `image_urls: [startFrame, endFrame]`
 - Others (kling, grok, sora2): Single image only
 
 ### Replicate Cost Tracking

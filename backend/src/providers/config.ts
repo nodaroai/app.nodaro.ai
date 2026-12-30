@@ -87,8 +87,10 @@ export async function buildRoutingDecision(
   // KIE-only capabilities have no fallback; every capability in
   // KIE_THEN_REPLICATE_CAPABILITIES (base-chain.ts) falls through to Replicate for the models
   // that only live there (flux-2-klein, kontext-multi, the Topaz upscalers,
-  // kling-3-omni, MMAudio, Demucs) — the router.ts walker uses each provider's
-  // `supportedModels`, so KIE-routed ids never reach Replicate. Everything else
+  // MMAudio, Demucs) — the router.ts walker uses each provider's
+  // `supportedModels`, so KIE-routed ids never reach Replicate, save the runs of
+  // one KIE does not take (`takesRun`: kling-3-omni's frames together with
+  // reference images). Everything else
   // is KIE-only. (All three KIE-mode chains share the same markup/provider.)
   const baseChain: RoutingDecision["providerChain"] = baseProviderChain(capability)
   // Nodaro Cloud extension — how the chain extends is the USER'S choice

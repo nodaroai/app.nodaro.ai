@@ -309,7 +309,7 @@ export function seedanceRefQuoteRequest(
     } : {}),
     ...(unknown > 0 ? { unknownReferenceVideos: unknown } : {}),
     ...(soundtrack ? (soundtrackAudioUrl ? { soundtrackAudioUrl } : { unknownSoundtrack: true }) : {}),
-    // Gemini Omni Video and Flash 1.2 bill the stretch of the clip the node's trim keeps.
+    // The Gemini Omni models bill the stretch of the clip the node's trim keeps.
     ...(geminiOmniBillsSourceClip(provider) && typeof data.videoTrimStart === "number" ? { videoTrimStart: data.videoTrimStart } : {}),
     ...(geminiOmniBillsSourceClip(provider) && typeof data.videoTrimEnd === "number" ? { videoTrimEnd: data.videoTrimEnd } : {}),
     ...(dynamicRange ? { dynamicRange } : {}),

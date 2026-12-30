@@ -265,7 +265,7 @@ export function speechLineEstimate(model: string, text: string): { id: string; u
 }
 
 type GraphNode = { id?: string; type?: string; data?: Record<string, unknown> }
-type GraphEdge = { source?: string; target: string; targetHandle?: string | null }
+type GraphEdge = { source?: string; sourceHandle?: string | null; target: string; targetHandle?: string | null }
 
 /**
  * Every exposed text input of a published app, "<nodeId>:<field>" → its
@@ -302,7 +302,9 @@ function llmOutputTokens(source: GraphNode, caps: ExposedTextCaps): number {
  * `inputs.prompt = output` fallback) from a `text-prompt` node whose `text` is
  * literal and NOT exposed → that text (`upstreamText`, which may be blank);
  * exposed with a limit → that limit; exposed without one, any other source, or
- * a {Reference} → unknown (`wireUnknown`). SEVERAL edges into `prompt` are
+ * a {Reference} → unknown (`wireUnknown`). The words a component's run is known
+ * to bring one of its ports (`componentRunOf`) are read as a Text node's: the
+ * editor's copy has no such port, its canvas holds no run. SEVERAL edges into `prompt` are
  * unknown: the run keeps the one it routes last, which depends on the resolver,
  * so no single edge may price the node. The node's own exposed `directText` is
  * read the same three ways. Both are resolved for a direct AND a connected
@@ -318,8 +320,9 @@ export function upstreamSpeechText(node: GraphNode, nodes: ReadonlyArray<GraphNo
   if (into.length > 0) {
     const first = into[0]!
     const source = into.length === 1 && first.source ? nodes.find((n) => n.id === first.source) : undefined
-    const text = source?.data?.text
-    if (!source || source.type !== "text-prompt") {
+    const onPort = source?.type === "sub-workflow-input" ? (source.data?.__injectedPortValues as Record<string, unknown> | undefined)?.[first.sourceHandle ?? ""] : undefined
+    const text = onPort ?? source?.data?.text
+    if (!source || (source.type !== "text-prompt" && onPort === undefined)) {
       wireUnknown = true
       limits.push(null)
       if (source && LLM_TEXT_NODE_TYPES.has(source.type ?? "")) ctx.llmOutputTokens = llmOutputTokens(source, caps)

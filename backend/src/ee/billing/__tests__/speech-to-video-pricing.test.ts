@@ -62,7 +62,7 @@ describe("speech-to-video rows", () => {
   })
 })
 
-describe("infinitalk rows", () => {
+describe("infinitalk's rows without a length", () => {
   it("are the longest audio the model takes, at each resolution's rate per second", () => {
     const longest = getLipSyncMaxAudioSeconds("infinitalk")
     expect(STATIC_CREDIT_COSTS["infinitalk:480p"]).toBe(120)
@@ -72,7 +72,9 @@ describe("infinitalk rows", () => {
 
   it("no resolution is priced at the 720p it renders, by its own id and by the older bare one", () => {
     const quoted = (resolution?: string) => getNodeModelIdentifier({ type: "lip-sync", data: { provider: "infinitalk", ...(resolution && { resolution }) } })
-    expect([quoted(), quoted("720p"), quoted("480p")]).toEqual(["infinitalk:720p", "infinitalk:720p", "infinitalk:480p"])
+    expect([quoted(), quoted("720p"), quoted("480p")]).toEqual(["infinitalk:720p:15s", "infinitalk:720p:15s", "infinitalk:480p:15s"])
     expect(STATIC_CREDIT_COSTS["infinitalk"]).toBe(STATIC_CREDIT_COSTS["infinitalk:720p"])
+    // A run whose audio is not known yet, and the older ids a saved job names: one price.
+    expect([quoted(), quoted("480p")].map((id) => STATIC_CREDIT_COSTS[id])).toEqual([STATIC_CREDIT_COSTS["infinitalk:720p"], STATIC_CREDIT_COSTS["infinitalk:480p"]])
   })
 })

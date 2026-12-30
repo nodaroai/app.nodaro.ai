@@ -211,18 +211,11 @@ const CHARGES: Readonly<Record<string, Charge>> = {
     charge: async () => markedUp(id, (await motionTransferRateBaseCredits(id, 2.5))!),
   }])),
   // routes/video-to-video.ts (computeCredits) and the workflow run's computeVideoToVideoClipCreditOverride:
-  // HappyHorse Edit billed 21 started half-seconds of a 10.04 s clip (2.625 units); Wan 2.7 VideoEdit
-  // billed 10 s of its clip (2.5 units, past its flat row).
+  // HappyHorse Edit billed 21 started half-seconds of a 10.04 s clip (2.625 units).
   ...Object.fromEntries(
     (["happyhorse-edit:720p:per-4s", "happyhorse-edit:1080p:per-4s"] as const).map((id): [string, Charge] => [
       id,
       { units: 2.625, charge: async () => markedUp(id, (await videoToVideoClipBaseCredits(id, 2.625))!) },
-    ]),
-  ),
-  ...Object.fromEntries(
-    (["wan-videoedit:720p:per-4s", "wan-videoedit:1080p:per-4s"] as const).map((id): [string, Charge] => [
-      id,
-      { units: 2.5, charge: async () => markedUp(id, (await videoToVideoClipBaseCredits(id, 2.5))!) },
     ]),
   ),
   // routes/audio-isolation.ts (computeCredits) and the workflow run's computeAudioIsolationCreditOverride:

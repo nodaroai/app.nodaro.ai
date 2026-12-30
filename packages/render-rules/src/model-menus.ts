@@ -146,11 +146,8 @@ export const VIDEO_I2V_MODELS = [
   { value: "wan-2.7-i2v",    label: "Wan 2.7",            desc: "Wan 2.7 I2V, 2–15s, 720p/1080p, start+end frame" },
   { value: "happyhorse-i2v",  label: "HappyHorse 1.1",        desc: "3–15s, 720p/1080p, image or text, per-second pricing" },
   { value: "happyhorse-ref2v", label: "HappyHorse 1.1 Ref2V", desc: "1–9 reference images to video, 3–15s, per-second pricing" },
-  // kling-3-omni pulled from the picker: it has a Replicate impl but no working
-  // dispatch path (the i2v routing chain is KIE-only and there is no worker
-  // short-circuit like LTX's), so every run failed at the router. Re-enable only
-  // after wiring a worker short-circuit AND verifying a live generation. The
-  // backend enum + cost entry stay so legacy saved workflows still validate.
+  // kling-3-omni has no row here (why: VIDEO_PROVIDERS_WITHOUT_DISPATCH,
+  // @nodaro/shared). A node that names it all the same runs it.
   // LTX 2.5 — a different model from LTX 2.3, listed directly above it (decided 2026-11-22).
   { value: "ltx-2.5-fast", label: "LTX 2.5 Fast", desc: "Lightricks LTX 2.5 Fast — picture and sound in one pass, 6–20s, 720p/1080p/1440p, 24–50 fps" },
   { value: "ltx-2.5-pro", label: "LTX 2.5 Pro", desc: "Lightricks LTX 2.5 Pro — finer detail, picture and sound in one pass, 6–10s, 720p/1080p" },

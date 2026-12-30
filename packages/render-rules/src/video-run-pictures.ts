@@ -4,6 +4,8 @@
  * (MiniMax H3, past its fifth).
  */
 
+import { pricesFramesWithReferencesApart, requestSendsFramesWithReferences } from "@nodaro/shared/models"
+
 /** The pictures of one video run: its start frame and its references. */
 export interface RunPictures {
   readonly startFrame: string | undefined
@@ -25,6 +27,22 @@ export function withAddedPictures(wired: RunPictures, added: readonly string[], 
     startFrame: fills ? added[0] : wired.startFrame,
     references: joining.length > 0 ? [...new Set([...(wired.references ?? []), ...joining].filter(Boolean))] : wired.references,
   }
+}
+
+/**
+ * Whether a run sends its frames together with reference images on a model that
+ * makes such a run apart (`requestSendsFramesWithReferences`, @nodaro/shared):
+ * asked before its prompt is put together, whose limit goes by it. `added` gives
+ * the pictures the prompt adds, and is asked on such a model only.
+ */
+export function willSendFramesWithReferences(
+  provider: string | undefined,
+  { endFrame, frameDelivery, ...wired }: RunPictures & { readonly endFrame?: string; readonly frameDelivery?: unknown },
+  added: () => readonly string[],
+): boolean {
+  if (!pricesFramesWithReferencesApart(provider)) return false
+  const { startFrame, references } = withAddedPictures(wired, added(), true)
+  return requestSendsFramesWithReferences({ provider, imageUrl: startFrame, endFrameUrl: endFrame, referenceImageUrls: references, frameDelivery })
 }
 
 /** A picture of a wired character that a prompt can call for. */

@@ -1,0 +1,99 @@
+{
+  "$comment": "What the run of a Kling 3 Omni node is priced at, by the pictures it sends: a run that sends its frames together with reference images is a render of its own, with rows of its own (`sendsFramesWithReferences`, @nodaro/shared). Read by the server's test (backend routes/__tests__/kling3-omni-pictures.test.ts: the estimate, a listing and a workflow run) and by the editor's (frontend config-panels/__tests__/kling3-omni-pictures.test.tsx: the node's price). `pictures`: the node each picture comes from and the input its wire lands on. `empty-upload` is an Upload Image with no file in it; `listedAs` is what an app made of it is listed at, whose user may add one.",
+  "cases": [
+    {
+      "name": "a start frame",
+      "settings": { "duration": 5 },
+      "pictures": [["upload-image", "startFrame"]],
+      "creditId": "kling-3-omni:5s:720p:audio"
+    },
+    {
+      "name": "a start frame and an end frame",
+      "settings": { "duration": 7, "resolution": "1080p", "sound": false },
+      "pictures": [["upload-image", "startFrame"], ["upload-image", "endFrame"]],
+      "creditId": "kling-3-omni:7s:1080p"
+    },
+    {
+      "name": "an end frame alone, which starts the clip",
+      "settings": { "duration": 5 },
+      "pictures": [["upload-image", "endFrame"]],
+      "creditId": "kling-3-omni:5s:720p:audio"
+    },
+    {
+      "name": "a start frame and one reference image",
+      "settings": { "duration": 5 },
+      "pictures": [["upload-image", "startFrame"], ["upload-image", "imageReferences"]],
+      "creditId": "kling-3-omni:frame-refs:5s:720p:audio"
+    },
+    {
+      "name": "both frames and five reference images, 12 seconds of 1080p without sound",
+      "settings": { "duration": 12, "resolution": "1080p", "sound": false },
+      "pictures": [
+        ["upload-image", "startFrame"], ["upload-image", "endFrame"],
+        ["upload-image", "imageReferences"], ["upload-image", "imageReferences"], ["upload-image", "imageReferences"], ["upload-image", "imageReferences"], ["upload-image", "imageReferences"]
+      ],
+      "creditId": "kling-3-omni:frame-refs:12s:1080p"
+    },
+    {
+      "name": "an end frame and a reference image, 3 seconds of 720p without sound",
+      "settings": { "duration": 3, "resolution": "720p", "sound": false },
+      "pictures": [["upload-image", "endFrame"], ["upload-image", "imageReferences"]],
+      "creditId": "kling-3-omni:frame-refs:3s:720p"
+    },
+    {
+      "name": "a picture on Assets, which starts the clip, and a reference image",
+      "settings": { "duration": 5 },
+      "pictures": [["upload-image", "assets"], ["upload-image", "imageReferences"]],
+      "creditId": "kling-3-omni:frame-refs:5s:720p:audio"
+    },
+    {
+      "name": "a start frame and a character, whose portrait is a reference image",
+      "settings": { "duration": 5 },
+      "pictures": [["upload-image", "startFrame"], ["character", "assets"]],
+      "creditId": "kling-3-omni:frame-refs:5s:720p:audio"
+    },
+    {
+      "name": "a character on the start frame: its portrait is the frame, and a reference image too",
+      "settings": { "duration": 5 },
+      "pictures": [["character", "startFrame"]],
+      "creditId": "kling-3-omni:frame-refs:5s:720p:audio"
+    },
+    {
+      "name": "a place on the start frame, beside nothing else",
+      "settings": { "duration": 5 },
+      "pictures": [["location", "startFrame"]],
+      "creditId": "kling-3-omni:frame-refs:5s:720p:audio"
+    },
+    {
+      "name": "a start frame, and a picture added on the node itself",
+      "settings": { "duration": 5, "extraRefs": [{ "id": "added", "url": "https://cdn.example/added.png", "description": "a red kite" }] },
+      "pictures": [["upload-image", "startFrame"]],
+      "creditId": "kling-3-omni:frame-refs:5s:720p:audio"
+    },
+    {
+      "name": "a start frame, and an upload with no file on Image References",
+      "settings": { "duration": 5 },
+      "pictures": [["upload-image", "startFrame"], ["empty-upload", "imageReferences"]],
+      "creditId": "kling-3-omni:5s:720p:audio",
+      "listedAs": "kling-3-omni:frame-refs:5s:720p:audio"
+    },
+    {
+      "name": "frames sent as reference images, beside five of the node's own",
+      "settings": { "duration": 5, "frameDelivery": "reference" },
+      "pictures": [
+        ["upload-image", "startFrame"],
+        ["upload-image", "imageReferences"], ["upload-image", "imageReferences"], ["upload-image", "imageReferences"], ["upload-image", "imageReferences"], ["upload-image", "imageReferences"]
+      ],
+      "creditId": "kling-3-omni:5s:720p:audio"
+    },
+    {
+      "name": "frames to be sent as reference images, with no room for them beside seven of the node's own",
+      "settings": { "duration": 5, "frameDelivery": "reference" },
+      "pictures": [
+        ["upload-image", "startFrame"],
+        ["upload-image", "imageReferences"], ["upload-image", "imageReferences"], ["upload-image", "imageReferences"], ["upload-image", "imageReferences"], ["upload-image", "imageReferences"], ["upload-image", "imageReferences"], ["upload-image", "imageReferences"]
+      ],
+      "creditId": "kling-3-omni:frame-refs:5s:720p:audio"
+    }
+  ]
+}

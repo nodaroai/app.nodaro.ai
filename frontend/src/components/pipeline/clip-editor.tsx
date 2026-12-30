@@ -21,6 +21,8 @@ interface ShotData {
   image_model?: string
   video_model?: string
   video_url?: string | null
+  /** Set while the shot's clip has its lips moved to the line. */
+  lipsynced_url?: string | null
 }
 interface SceneData {
   cast_keys?: string[]
@@ -51,6 +53,7 @@ export function ClipEditor({
   const [motionPrompt, setMotionPrompt] = useState("")
   const [imageModel, setImageModel] = useState("")
   const [videoModel, setVideoModel] = useState("")
+  const [lipSynced, setLipSynced] = useState(false)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
   // A deployment's external wallet that declined the re-animate: its reason and step under the note, which reads as before.
@@ -75,6 +78,7 @@ export function ClipEditor({
         setShotId(shot?.shot_id ?? null)
         setKeyframePrompt(shot?.visual_keyframe_prompt ?? "")
         setMotionPrompt(shot?.motion_prompt ?? "")
+        setLipSynced(!!shot?.lipsynced_url)
         setImageModel(shot?.image_model ?? d.image_model ?? "")
         setVideoModel(shot?.video_model ?? d.video_model ?? "")
       })
@@ -98,6 +102,7 @@ export function ClipEditor({
       })
       const r = await pipelinesApi.reanimateShot(pipelineId, sceneId, shotId)
       setNote(tx("pipe.cinemaClipRegenerated"))
+      setLipSynced(false)
       onRegenerated?.(r.video_url)
       window.setTimeout(() => setNote(null), 2000)
     } catch (e) {
@@ -186,6 +191,8 @@ export function ClipEditor({
           )}
         </div>
       </div>
+
+      {lipSynced && <p className="mt-3 text-[11px] text-muted-foreground">{t("pipe.cinemaRegenerateDropsLipSync")}</p>}
 
       <div className="mt-3 flex items-center justify-end gap-2">
         <button

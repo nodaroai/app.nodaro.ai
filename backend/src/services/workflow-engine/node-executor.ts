@@ -5,7 +5,7 @@ import { routedWorkflowVideoAddonBase } from "../../lib/loop-trim-addon.js"
 import { stopRuleSelect, videoRouteSchemaReady } from "../../lib/video-route-schema.js"
 import { ALTERNATE_ROUTE_JOB_TYPES } from "../../lib/alternate-route-request.js"
 import { projectDubbingCreditOverride, stampDubbingDuration } from "../../lib/dubbing-pricing.js"
-import { STOP_RULE_COLUMNS, finishesWhenStopped, stopsAtSegmentBoundary, unstartedSegmentJob, withUnsentFilters, stoppedFinishingError, type StopRuleRow } from "../../lib/stop-rule.js"
+import { STOP_RULE_COLUMNS, UNSENT_FILTER_COLUMNS, finishesWhenStopped, stopsAtSegmentBoundary, unstartedSegmentJob, withUnsentFilters, stoppedFinishingError, type StopRuleRow } from "../../lib/stop-rule.js"
 import { bindRowlessRouteToken, rowlessRunTokenFor } from "../../lib/video-route-decision.js"
 import { isRouteCannotTakeRequestError } from "../../lib/video-route-refusal.js"
 import { routeOnlyHoldRefusal } from "../../lib/route-only-gate.js"
@@ -1862,12 +1862,11 @@ export async function computeMotionTransferRateCreditOverride(
 }
 
 /**
- * Video to Video on HappyHorse Edit, and on Wan 2.7 VideoEdit past its flat
- * row, is priced at its four-second row × the units `stampVideoToVideoClipInput`
- * stamped from the clip's length, rounded up once, marked up once at the row —
- * what the route's guard holds for the same clip. Undefined for every other job
- * and model, and for a Wan 2.7 VideoEdit run charged its flat row (its stamped
- * row prices it).
+ * Video to Video on HappyHorse Edit is priced at its four-second row × the
+ * units `stampVideoToVideoClipInput` stamped from the clip's length, rounded up
+ * once, marked up once at the row — what the route's guard holds for the same
+ * clip. Undefined for every other job and model, and for a Wan 2.7 VideoEdit
+ * run: the stamped row of its seconds prices it.
  */
 export async function computeVideoToVideoClipCreditOverride(
   jobName: string,
@@ -2108,7 +2107,7 @@ async function computeSeedance2RefVideoCreditOverride(
     // carries a declared type or no key. A declared `reference` with an
     // automatic length holds the worst case, not the edit's.
     referenceTaskType: payload.referenceTaskType,
-    // Gemini Omni Video and Flash 1.2: the node's trim decides what is billed.
+    // The Gemini Omni models: the node's trim decides what is billed.
     videoTrim: { start: payload.videoTrimStart, end: payload.videoTrimEnd },
   }
   // Probe once, use twice (R15) — the duration gate above already ffprobed
@@ -3819,7 +3818,7 @@ export async function cancelJobAndThrow(
   const { data: flipped } = await flip
     // Real columns only: a returned column the table lacks fails the whole
     // UPDATE (it is one statement), which left the job running and unrefunded.
-    .select("id, setHoldCreditId:input_data->>setHoldCreditId")
+    .select(`id, setHoldCreditId:input_data->>setHoldCreditId, ${UNSENT_FILTER_COLUMNS}`)
 
   if (flipped && flipped.length > 0) {
     // A cancelled SET job leaves no picture behind (no extra read for any other job).

@@ -15,13 +15,15 @@
  *   total = BASE  (duration-independent planning + assembly)
  *         + perShot × shotCount   (the variable, model-driven bulk)
  * where a shot = one keyframe image + one video clip + one video-critic pass,
- * and shotCount ≈ ceil(duration / clipSeconds) for the chosen model.
+ * and shotCount ≈ ceil(duration / clipSeconds) for the chosen model. A film
+ * with lip sync on adds one lip sync per shot (`filmLipSyncLineCost`).
  */
 
 import { buildVideoCreditModelIdentifier } from "./credit-identifiers.js"
 import { IMAGE_MODEL_ROLE_DEFAULTS } from "./image-model-roles.js"
+import { buildLipSyncCreditId } from "./lip-sync-pricing.js"
 import { MODEL_CATALOG } from "./model-catalog.js"
-import { canonicalVideoProvider } from "./model-constants.js"
+import { canonicalVideoProvider, getVideoAudioCapability } from "./model-constants.js"
 import { VIDEO_CRITIC_RESERVED_CREDITS_PER_SHOT } from "./pipeline-defaults.js"
 
 /**
@@ -93,6 +95,41 @@ export function filmClipCost(videoModel?: string): { clip: VideoClipCost; known:
   return { clip: clip ?? DEFAULT_VIDEO_CLIP_COST, known: clip !== undefined }
 }
 
+/**
+ * The Lip Sync model a film gives a shot its spoken line with. A film has the
+ * shot's own clip, so it is a model that takes a clip and a new voice: it moves
+ * the lips and keeps the rest of the picture.
+ */
+export const FILM_LIP_SYNC_PROVIDER = "volcengine-lipsync"
+
+export interface FilmLipSyncLineCost {
+  /** The longest line, in seconds, that this price is for in a shot of the estimate's length. A longer line or shot costs more. */
+  readonly seconds: number
+  /** The id the lip sync of such a line is held under. */
+  readonly creditId: string
+  /** The listed price of that id. */
+  readonly credits: number
+  /**
+   * The spoken lines a film on this video model lip-syncs: `all` of them, only
+   * those of a character who has no voice (`unvoiced`: the model is given the
+   * voice and moves the lips itself), or `none` (the model says the lines).
+   */
+  readonly lines: "all" | "unvoiced" | "none"
+}
+
+/** What one spoken line costs in a film on `videoModel` with lip sync on: the lip sync is held at the longer of the line and its shot. */
+export function filmLipSyncLineCost(videoModel?: string): FilmLipSyncLineCost {
+  const { mode } = getVideoAudioCapability(videoModel === undefined ? undefined : (canonicalVideoProvider(videoModel) as string))
+  const seconds = filmClipCost(videoModel).clip.clipSeconds
+  return {
+    seconds,
+    creditId: buildLipSyncCreditId(FILM_LIP_SYNC_PROVIDER, seconds),
+    // The model is priced by the second; the catalog lists the price of one.
+    credits: seconds * catalogCredits(FILM_LIP_SYNC_PROVIDER, buildLipSyncCreditId(FILM_LIP_SYNC_PROVIDER, 1)),
+    lines: mode === "native_speech" ? "none" : mode === "audio_driven" ? "unvoiced" : "all",
+  }
+}
+
 export interface FilmCreditEstimate {
   /** Total estimated credits for the whole film. */
   readonly totalCredits: number
@@ -113,18 +150,25 @@ export interface FilmCreditEstimate {
  * with `videoModel`. Approximate, for the studio's cost preview only.
  * `priceOf` gives the price an id is charged at where the caller knows it (the
  * editor's price table); without it, or for an id it does not know, the listed
- * price is used.
+ * price is used. With `lipSync` on, every shot is counted with a spoken line
+ * that is lip-synced, on a video model whose lines all are
+ * (`filmLipSyncLineCost`): the script is not written yet, and a shot holds one
+ * line at most.
  */
 export function estimateFilmCredits(
   durationSeconds: number,
   videoModel?: string,
   priceOf?: (creditId: string) => number | undefined,
+  options?: { readonly lipSync?: boolean },
 ): FilmCreditEstimate {
   const seconds = Math.max(1, Math.round(durationSeconds))
   const { clip, known } = filmClipCost(videoModel)
 
   const shotCount = Math.max(1, Math.ceil(seconds / clip.clipSeconds))
+  const line = options?.lipSync ? filmLipSyncLineCost(videoModel) : undefined
+  const lipSyncPerShot = line?.lines === "all" ? (priceOf?.(line.creditId) ?? line.credits) : 0
   const perShot =
+    lipSyncPerShot +
     (priceOf?.(clip.creditId) ?? clip.credits) + (priceOf?.(FILM_KEYFRAME_CREDIT_ID) ?? KEYFRAME_CREDITS_PER_SHOT) + VIDEO_CRITIC_CREDITS_PER_SHOT
   const variableCredits = shotCount * perShot
   const totalCredits = FILM_BASE_CREDITS + variableCredits

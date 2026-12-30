@@ -2247,6 +2247,12 @@ const SOCIAL_FIRST_COMMENT_BYTES = 413
 // `audience` (social-posts.ts, decided 2026-12-29): when to post on each account by its audience's clock. Core and read only,
 // so BOTH the cloud/all AND the community/all fixtures move by exactly that name. 1_936 B, keeping the 2 B of headroom before it.
 const SOCIAL_RECOMMENDED_TIMES_BYTES = 1_936
+// RAISED by the wording of two prices in `lip_sync`'s `model` text (2026-12-28), and nothing else: Volcengine is
+// priced for every second of its audio, and InfiniTalk for every second at each size, so its price names both sizes
+// and what length it is for. No tool and no argument was added, so the membership fixtures do NOT move
+// (tool-list-wire.json does). Measured by this suite on a tree without the two and with them: 52 B
+// more, which keeps the headroom there was. No tool reaches the per-tool budget.
+const LIP_SYNC_BY_THE_SECOND_WORDING_BYTES = 52
 // RAISED by two optional fields in `split_into_layers`' described output (decided 2026-12-28): a layer's `name` and
 // `description` are in English where they could be translated, with the model's own words then in `nameOriginal` /
 // `descriptionOriginal`. No tool was added and no argument, so the membership fixtures do NOT move
@@ -2568,7 +2574,8 @@ export const TOOL_WIRE_BUDGET = {
     SOCIAL_RECOMMENDED_TIMES_BYTES +
     SPLIT_LAYERS_ENGLISH_NAMES_BYTES +
     SPLIT_LAYERS_FIT_BYTES +
-    NANO_BANANA_3_VIDEO_REFERENCE_BYTES,
+    NANO_BANANA_3_VIDEO_REFERENCE_BYTES +
+    LIP_SYNC_BY_THE_SECOND_WORDING_BYTES,
 }
 
 type ToolDef = { name: string; description?: string }

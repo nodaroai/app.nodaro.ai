@@ -28,9 +28,9 @@ import { useT } from "@/lib/i18n"
  * "82 CR + 14/min" — the fixed figure, then the per-minute one, each
  * converted the same way. Absent or 0, the output is exactly as before.
  *
- * Per item (decided 2026-10-07): a listing with a List its user fills passes
- * `perItem`, rendered after it as "+ 30/item" — credits per item beyond the
- * creator's saved count.
+ * Per item (decided 2026-10-07): a listing with a List its user fills, or a
+ * text of theirs that fills one, passes `perItem`, rendered after it as
+ * "+ 30/item" — credits per item, or line, beyond the creator's saved count.
  *
  * Range (decided 2026-10-14): a listing whose price depends on what its user
  * picks passes `upTo` — the most a run can cost over those choices — and
@@ -69,7 +69,8 @@ export function CreditCost({
    *  credits, like `credits`); rendered after the figure when above 0. */
   perMinute?: number | null
   /** A listing's credits per item beyond the saved count of a List its user
-   *  fills (raw Nodaro credits); rendered last when above 0. */
+   *  fills, or per line of a text that fills one (raw Nodaro credits);
+   *  rendered last when above 0. */
   perItem?: number | null
   /** A listing's "up to" (raw Nodaro credits): the most a run can cost over the
    *  choices its user has. Shown as a range only when it differs from the figure. */

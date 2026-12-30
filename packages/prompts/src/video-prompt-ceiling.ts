@@ -1,8 +1,8 @@
 import {
-  NATIVE_NEGATIVE_VIDEO_PROVIDERS,
   VIDEO_REF_LIMITS_BY_PROVIDER,
   getMaxVideoPromptChars,
   getMaxVideoPromptCharsForRun,
+  takesNativeVideoNegative,
   videoNegativeSuffix,
 } from "@nodaro/shared/models"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
@@ -14,6 +14,12 @@ import { placeFramesAfterReferences } from "./frame-reference-slots.js"
  */
 export interface VideoPromptRun {
   readonly referenceImages: number
+  /**
+   * The run sends its frames together with reference images
+   * (`requestSendsFramesWithReferences`), which on a model that renders such a
+   * run apart (Kling 3 Omni) has a limit and a negative field of its own.
+   */
+  readonly framesWithReferences?: boolean
 }
 
 /** The join between a prompt and the sentence a provider's request builder appends to name a wired frame. */
@@ -29,12 +35,14 @@ export const FRAME_SENTENCE_JOIN = "\n\n"
  * composed, and a reserve that is too small would hand the end of the prompt
  * back to the builder's cut. The composers size to this, so a prompt too long
  * for the run loses its optional hints in their own order
- * (decided 2026-12-27). With no `run` it is the model's own cap, as before.
+ * (decided 2026-12-27). A run rendered apart (`framesWithReferences`) has a cap
+ * of its own and no such sentence: its frames stay frames. With no `run` it is
+ * the model's own cap, as before.
  */
 function runPromptMax(provider: string, run: VideoPromptRun | undefined): number {
-  const own = getMaxVideoPromptChars(provider)
+  const own = getMaxVideoPromptChars(provider, run?.framesWithReferences)
   if (!run) return own
-  const max = getMaxVideoPromptCharsForRun(provider, run.referenceImages)
+  const max = getMaxVideoPromptCharsForRun(provider, run.referenceImages, run.framesWithReferences)
   if (max === own) return max
   const cap = VIDEO_REF_LIMITS_BY_PROVIDER[provider]?.images ?? run.referenceImages
   const sentence = placeFramesAfterReferences({
@@ -76,6 +84,10 @@ function runPromptMax(provider: string, run: VideoPromptRun | undefined): number
  * once a `direction` folds), and this ceiling is computed before that prompt
  * exists. Budgeting the narrow form instead would under-shed by the one byte the
  * clamp then cuts off the end of the last look clause.
+ *
+ * `framesWithReferences`: the run sends its frames together with reference
+ * images (`requestSendsFramesWithReferences`), which on a model that renders
+ * such a run apart (Kling 3 Omni) has a limit and a negative field of its own.
  */
 export function effectiveVideoPromptCeiling(
   provider: string,
@@ -84,7 +96,7 @@ export function effectiveVideoPromptCeiling(
 ): number {
   const promptMax = runPromptMax(provider, run)
   const neg = negativePrompt?.trim()
-  if (!neg || NATIVE_NEGATIVE_VIDEO_PROVIDERS.has(provider)) return promptMax
+  if (!neg || takesNativeVideoNegative(provider, run?.framesWithReferences)) return promptMax
   // A model that takes no negative prompt has it dropped, not folded (catalog
   // `noNegativePrompt`): the base keeps the whole cap.
   if (MODEL_CATALOG[provider]?.noNegativePrompt === true) return promptMax

@@ -13,9 +13,15 @@
  *                                       snapshot: prices every STATIC_CREDIT_COSTS id (and every
  *                                       plugin-priced id a page quotes) on the deployment, and
  *                                       records exactly the ones it charges differently from the
- *                                       in-repo rule — an admin's runtime reprice or a plugin's
- *                                       price — dropping entries that now agree. Then run `--fix`
- *                                       and `gen:skills`, so docs, skills and MCP hints follow.
+ *                                       in-repo rule — an admin's runtime reprice, a plugin's price
+ *                                       or a route's (the video models of `charged_models`; another
+ *                                       model's are left out and named: its pages multiply the
+ *                                       rows) — dropping entries that now agree. Exit 1 when a page
+ *                                       states another price than the deployment's for one left
+ *                                       out. Then run `npx tsx scripts/template-prices.ts --fix`,
+ *                                       `--fix` and `gen:skills`, so cards, docs, skills and MCP
+ *                                       hints follow, and `--live <url>` to hold every figure to
+ *                                       the deployment.
  *
  * `credits-llm-rate:` figures (the per-model LLM rates, docs/pricing/llm-models.md, and worked
  * examples of one call) are priced from the per-model rate cards at the global setting. `--live`
@@ -32,13 +38,16 @@ import {
   DOCS_PRICE_SETTINGS_FILE,
   REPO_ROOT,
   annotationIds,
+  chargedSnapshot,
   docsPricing,
+  figuresLeftWrong,
   listPricedPages,
   llmFigurePricing,
   loadDocsPriceSettings,
   priceOf,
   readDocFigures,
   rewriteDocFigures,
+  statesDefaultProviderPrice,
   type Annotation,
   type DocFigure,
 } from "./lib/docs-prices.js"
@@ -112,10 +121,12 @@ function llmLiveKey(modelId: string, lane: "kie" | "direct"): string | undefined
 }
 
 /**
- * Rewrites the `charged` snapshot from the deployment at `url`: every id the deployment prices
- * differently from the in-repo rule (STATIC_CREDIT_COSTS at the file's settings), plus the
- * plugin-priced ids the pages quote. The pricing settings themselves are admin-only and are not
- * read from a deployment; the file states them.
+ * Rewrites the `charged` snapshot from the deployment at `url` (`chargedSnapshot` decides which
+ * ids): every id the deployment prices differently from the in-repo rule (STATIC_CREDIT_COSTS at
+ * the file's settings), plus the plugin-priced ids the pages quote. The pricing settings
+ * themselves, and the video models whose own prices the pages state, are not read from a
+ * deployment; the file states them. So a price left out that a page states otherwise is an
+ * error: nothing here mends it, and a setting the file no longer mirrors looks just like it.
  */
 async function refreshSnapshot(url: string, all: DocFigure[]): Promise<void> {
   const current = loadDocsPriceSettings()
@@ -129,22 +140,23 @@ async function refreshSnapshot(url: string, all: DocFigure[]): Promise<void> {
   // Every quoted id too: one the repo builds (a per-minute quote id) or cannot price at all (a plugin's).
   const ids = [...new Set([...repoIds, ...quoted, ...Object.keys(current.charged)])]
   const live = await livePrices(url, ids)
-  const charged: Record<string, number> = {}
-  for (const id of ids) {
-    const deployed = live[id]
-    if (deployed === undefined) continue
-    const inRepo = chargedCredits(rule, id)
-    // A repo-priced id is recorded only where the deployment differs; one the repo cannot price, only while a page quotes it.
-    if (inRepo === undefined ? quoted.has(id) : deployed !== inRepo) charged[id] = deployed
-  }
-  const sorted = Object.fromEntries(Object.entries(charged).sort(([a], [b]) => a.localeCompare(b)))
+  const { charged, leftOut } = chargedSnapshot({ ids, live, inRepo: (id) => chargedCredits(rule, id), quoted, models: current.charged_models })
   const raw = JSON.parse(readFileSync(DOCS_PRICE_SETTINGS_FILE, "utf8")) as Record<string, unknown>
-  writeFileSync(DOCS_PRICE_SETTINGS_FILE, `${JSON.stringify({ ...raw, charged: sorted }, null, 2)}\n`)
+  writeFileSync(DOCS_PRICE_SETTINGS_FILE, `${JSON.stringify({ ...raw, charged }, null, 2)}\n`)
   const was = current.charged
-  const added = Object.keys(sorted).filter((id) => was[id] !== sorted[id])
-  const dropped = Object.keys(was).filter((id) => sorted[id] === undefined)
-  console.log(`[docs-prices] charged snapshot: ${Object.keys(sorted).length} ids (${added.length} set: ${added.join(", ") || "none"}; ${dropped.length} dropped: ${dropped.join(", ") || "none"})`)
-  console.log("[docs-prices] next: npm run docs:prices -- --fix, then npm run gen:skills")
+  const added = Object.keys(charged).filter((id) => was[id] !== charged[id])
+  const dropped = Object.keys(was).filter((id) => charged[id] === undefined)
+  console.log(`[docs-prices] charged snapshot: ${Object.keys(charged).length} ids (${added.length} set: ${added.join(", ") || "none"}; ${dropped.length} dropped: ${dropped.join(", ") || "none"})`)
+  for (const [model, left] of Object.entries(leftOut)) {
+    console.log(`[docs-prices] left out, ${model} is not in charged_models and its pages state the repository's price: ${left.map((id) => `${id} ${live[id]}`).join(", ")}`)
+  }
+  const wrong = figuresLeftWrong(all, { leftOut }, live)
+  for (const { figure: f, live: charged } of wrong) console.log(`${f.file}:${f.line}  page ${f.figure}, live ${charged}  ${f.source}`)
+  console.log("[docs-prices] next: npx tsx scripts/template-prices.ts --fix, npm run docs:prices -- --fix, npm run gen:skills, then npm run docs:prices -- --live <url>")
+  if (wrong.length > 0) {
+    console.log(`[docs-prices] ${wrong.length} figures above are not what the deployment charges, and the snapshot leaves them out: mirror the model's admin setting or its new price in the repository, or list the model in charged_models and rewrite its pages`)
+    process.exitCode = 1
+  }
 }
 
 async function main() {
@@ -153,6 +165,8 @@ async function main() {
   let unpriced = 0
   let figures = 0
   const all = pages.flatMap((file) => readDocFigures(file, readFileSync(join(REPO_ROOT, file), "utf8")))
+    // A default provider's price has no live one to compare with (statesDefaultProviderPrice).
+    .filter((f) => !liveUrl || !statesDefaultProviderPrice(f.annotation))
 
   if (write) {
     if (!liveUrl) throw new Error("--write refreshes the snapshot from a deployment: pass --live <url>")

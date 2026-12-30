@@ -4,7 +4,7 @@
  * router) to the corresponding `ProviderKind` so `makeOnTaskCreated`
  * persists the right kind on the job row.
  */
-import { isVeoProvider } from "@nodaro/shared/models"
+import { isKling3OmniProvider, isVeoProvider } from "@nodaro/shared/models"
 import { REPLICATE_IMAGE_EDIT_MODEL_IDS, REPLICATE_IMAGE_MODEL_IDS } from "../../providers/replicate/image.js"
 import { isLongKieVideoRender } from "../../providers/kie/long-render.js"
 import type { ProviderKind } from "./types.js"
@@ -56,11 +56,18 @@ const VIDEO_REPLICATE_MODELS: ReadonlySet<string> = new Set([
  * 56 min for a 30 s clip), a MAGI-2 run longer than 12 s, and a HappyWan or
  * HappyWan Prime run longer than 28 s or of a length the model picks (Auto,
  * an edit: up to 30 min for 45 s). Every other run keeps its model's own kind.
+ *
+ * Kling 3 Omni is `kie-kling3`, never `kie-standard`: a row of it saved under
+ * that one names a Replicate prediction (`recoveryKindOf`, types.ts). A kind of
+ * its own would do the same, but installs that share one database run
+ * different versions for a while, and a kind the older one does not know is
+ * swept as dead while its worker is still waiting. The run it makes on
+ * Replicate states its kind itself (`withTaskKind`).
  */
 export function providerKindForVideoModel(model: string, run?: { resolution?: unknown; dynamicRange?: unknown; duration?: unknown }): ProviderKind {
   if (run && isLongKieVideoRender(model, run.resolution, run.duration, run.dynamicRange)) return "kie-long-video"
   if (isVeoProvider(model)) return "kie-veo"
-  if (model === "kling-3.0") return "kie-kling3"
+  if (model === "kling-3.0" || isKling3OmniProvider(model)) return "kie-kling3"
   if (model === "runway-kie") return "kie-runway"
   if (VIDEO_REPLICATE_MODELS.has(model)) return "replicate-prediction"
   return "kie-standard"

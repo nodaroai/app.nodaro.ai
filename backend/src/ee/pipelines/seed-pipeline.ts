@@ -10,6 +10,7 @@ import {
   type ShowrunnerPlan,
   type SceneNodeData,
   type VideoCriticFrameMode,
+  filmLipSyncEnabled,
 } from "@nodaro/shared/pipeline"
 
 /**
@@ -103,7 +104,7 @@ export interface SeededPipelineInput {
   plan: unknown
   /** Pre-built shot_list artifacts (validated against SceneNodeDataSchema inside). */
   scenes?: Array<{ sceneIndex: number; sceneNodeData: unknown }>
-  /** PipelineConfigSchema partial (music_enabled, video_model, …). */
+  /** PipelineConfigSchema partial (music_enabled, video_model, …). Lip sync runs only when `lipsync_enabled` is true. */
   config?: Record<string, unknown>
   maxCostCredits?: number
   /** The creating lane's resolved payer (P14) — stamped durably into
@@ -150,7 +151,7 @@ export async function createSeededPipeline(
     mode: "auto",
     musicEnabled: (config.music_enabled as boolean | undefined) ?? true,
     narrationEnabled: (config.narration_enabled as boolean | undefined) ?? true,
-    lipsyncEnabled: (config.lipsync_enabled as boolean | undefined) ?? true,
+    lipsyncEnabled: filmLipSyncEnabled(config),
     videoCriticFrameCount: config.video_critic_frame_count as VideoCriticFrameMode | undefined,
   })
 

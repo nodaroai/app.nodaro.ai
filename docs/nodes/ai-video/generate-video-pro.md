@@ -8,7 +8,7 @@ Generate Video Pro is a specialized sibling of [Generate Video](./generate-video
 
 You choose the model. Every video model that accepts a start still plus reference images is available — the Seedance 2 family, MiniMax H3, VEO 3.1 **Lite**, Gemini Omni, Grok, HappyHorse, Wan 3.0, HappyWan, Vidu Q4, Kling 4.0 and Kling 4.0 Flash — and PixVerse V6 Max, which takes a start still but no reference images (see [Providers](#providers)) — and each one contributes its own segment lengths and resolutions. See [Providers](#providers) for the full list and for which models additionally support the continuation-based **Extend** render method.
 
-Below the model's single-segment limit, Generate Video Pro behaves like a normal single-shot run on that model and is priced the same way. Use it when you need one long clip; use [Generate Video](./generate-video.md) for everything else (single shots, video-to-video, first+last frame, or the full multimodal reference/prompt-token surface).
+Below the model's single-segment limit, Generate Video Pro behaves like a normal single-shot run on that model (see [Credit pricing](#credit-pricing) for what it costs). Use it when you need one long clip; use [Generate Video](./generate-video.md) for everything else (single shots, video-to-video, first+last frame, or the full multimodal reference/prompt-token surface).
 
 **Availability.** Native on Nodaro Cloud. On a self-hosted install the node
 appears with a **NODARO** mark and runs through your
@@ -131,7 +131,7 @@ Two consequences worth knowing on the sparse-length models:
 
 **HappyWan Prime renders 4K only on a Generate Video run of its own.** In Generate Video Pro it offers 480p, 720p and 1080p; a `4k` request is priced and rendered at 1080p, and the aspect ratio menu leaves out its UHD and DCI frames, which are 4K only. A node that already stores one of them runs it as 16:9, and the menu moves it to 16:9 when the node is opened.
 
-MiniMax H3 shares Seedance 2's multimodal reference surface (the same 9-image / 3-video / 3-audio reference semantics), so the whole continuation transport carries over unchanged. Its per-second price has no with-reference axis; both segment rates derive from the one 8s composite of the selected resolution tier (`minimax-h3:8s` @2K, `minimax-h3:8s:768p` @768P — see [Credit cost](#credit-cost)).
+MiniMax H3 shares Seedance 2's multimodal reference surface (the same 9-image / 3-video / 3-audio reference semantics), so the whole continuation transport carries over unchanged. Its per-second price has no with-reference axis; both segment rates derive from the one 8s composite of the selected resolution tier (`minimax-h3:8s` @2K, `minimax-h3:8s:768p` @768P — see [Credit pricing](#credit-pricing)).
 
 Models that take only a bare start frame with no reference-image forwarding (Wan 2.6 / 2.7, Hailuo 2.3, Bytedance Pro) stay out — the anchor wave's identity references would be silently dropped. Workflows saved with a since-withdrawn provider keep running, and the editor snaps their selection to `seedance-2` the next time the panel is opened.
 
@@ -182,7 +182,7 @@ Each segment is rendered from anchor frames instead of from the previous segment
 
 Keyframes requires the current cloud engine version; on an older deployment the field is ignored and the run falls back to the extend chain.
 
-**Pricing shape.** A keyframes run is reserved as the flat plan fee, plus **every** segment's seconds at the **no-reference** per-second rate, plus the anchor images. There is no continuation-context term at all — no segment rides another segment's tail, so the `(N − 1) × T` overlap the extend formula charges simply does not exist here (the Continuation context setting has no effect on a keyframes run). Anchors are reserved at the worst case of **two per scene** at the anchor image model's own price; the engine only generates an end frame where the scene warrants one (longer scenes, on models that support a strict closing frame), and the commit charges the actual count — so the anchor part of the reserve only ever refunds down, never up. Continuing a keyframes run re-renders the chosen scenes at the same no-reference rate and adds **no** anchor reserve: the parent run's reusable anchors are retained, while continuous openings after regenerated clips are extracted from those new clips. Extracted frames are not charged as generated anchor images.
+**Pricing shape.** A keyframes run is reserved as the flat plan fee, plus **every** segment's seconds at the **no-reference** per-second rate (on Seedance 2 and Seedance 2 Fast: every segment at the price of a clip of its length), plus the anchor images. There is no continuation-context term at all — no segment rides another segment's tail, so the `(N − 1) × T` overlap the extend formula charges simply does not exist here (the Continuation context setting has no effect on a keyframes run). Anchors are reserved at the worst case of **two per scene** at the anchor image model's own price; the engine only generates an end frame where the scene warrants one (longer scenes, on models that support a strict closing frame), and the commit charges the actual count — so the anchor part of the reserve only ever refunds down, never up. Continuing a keyframes run re-renders the chosen scenes at the same no-reference rate and adds **no** anchor reserve: the parent run's reusable anchors are retained, while continuous openings after regenerated clips are extracted from those new clips. Extracted frames are not charged as generated anchor images.
 
 **Which model draws the anchors.** Anchors are generated at 2K. GPT Image 2 draws the ratios it supports, and GPT Image 2.6 Sunburst at Medium draws the others, including 21:9, 4:5 and 5:4. The four ratios 2.6 cannot render (27:16, 16:27, 9:8 and 8:9) use GPT Image 2.5 Sunburst, and any ratio none of these offers uses Nano Banana Pro. The anchor model affects the per-image reserve and charge; the video model is unchanged. GPT Image 2.6 is priced by how many reference images an anchor carries, so the reserve holds the most an anchor can cost and the final charge counts what each one really used. Read current per-image credits from the [Generate Image](../ai-image/generate-image.md) pricing table.
 
@@ -237,7 +237,7 @@ Because the pro engine generates one segment at a time and checkpoints after eac
 reserve ≈ 110 (fee) + refPerSec × (K × T + D)      (summed, charged once, rounded up)
 ```
 
-where **K** is the number of regenerated segments, **D** the sum of their planned lengths, and **T** the Continuation context setting. Every regenerated segment — the first included — bills at the reference rate, because each re-seeds off the previous footage (the kept prefix for the first one). `fromSegment = 1` degenerates to the fresh-run formula over the same fixed lengths. At commit, only regenerated segments that actually completed are charged; a continuation that produced nothing new refunds in full.
+where **K** is the number of regenerated segments, **D** the sum of their planned lengths, and **T** the Continuation context setting. Every regenerated segment — the first included — bills at the reference rate, because each re-seeds off the previous footage (the kept prefix for the first one). `fromSegment = 1` degenerates to the fresh-run formula over the same fixed lengths. At commit, only regenerated segments that actually completed are charged; a continuation that produced nothing new refunds in full. On Seedance 2 and Seedance 2 Fast a continuation costs the fee plus the price of every regenerated segment, each priced as a later segment of a fresh run is (see [Seedance 2 and Seedance 2 Fast](#seedance-2-and-seedance-2-fast)).
 
 **Example.** In a five-segment run stopped while segment four is rendering, that segment finishes. The delivered video covers segments one through four, and Resume starts at segment five.
 
@@ -274,26 +274,59 @@ A workflow's estimate (`POST /v1/credits/estimate-workflow`, MCP, the listed pri
 
 ### Single segment (≤ 15s)
 
-Billed via the same per-second Seedance 2 composite identifiers Generate Video uses (`seedance-2:<N>s:<resolution>`) — see Generate Video's [Seedance 2 pricing table](./generate-video.md#credit-pricing) for the full per-resolution rate ladder and worked examples.
+The price here is for the **extend** render method. A Keyframes run of one segment holds the plan fee and its anchor stills too, see [Render method → Keyframes](#keyframes-scene-anchors).
 
-**One difference from Generate Video:** a single-segment Generate Video Pro run is always billed at the no-reference rate, even when a start frame or reference images are wired. The cheaper `-ref` rate only ever applies to later segments of a multi-segment run (see below), where it reflects a segment continuing from the previous segment's frames — not to user-wired references.
+Billed via the same Seedance 2 composite identifiers Generate Video uses (`seedance-2:<N>s:<resolution>`), with no fee. On Seedance 2 and Seedance 2 Fast a single segment costs what Generate Video's [Seedance 2 pricing table](./generate-video.md#credit-pricing) says for a clip of its length and size. On Seedance 2 Mini the Run button shows what it costs.
+
+**One difference from Generate Video:** a single-segment Generate Video Pro run is billed at the no-reference price even when a start frame or reference images are wired. The with-reference price only ever applies to later segments of a multi-segment run (see below), where it reflects a segment continuing from the previous segment's frames — not to user-wired references. The Extend Source is the exception on Seedance 2 and Seedance 2 Fast: the first segment continues from it, so it is priced as a later segment is.
 
 ### Multi-segment (> 15s)
 
-The formula below is the **extend** render method. Keyframes runs are priced differently — plan fee + every segment at the no-reference rate + the metered anchor budget, with no continuation-context term; see [Render method → Keyframes](#keyframes-scene-anchors).
+The prices below are for the **extend** render method. Keyframes runs are priced differently — plan fee + every segment at the no-reference price + the metered anchor budget, with no continuation-context term; see [Render method → Keyframes](#keyframes-scene-anchors).
+
+#### Seedance 2 and Seedance 2 Fast
+
+A run costs a flat fee of **110** credits<!-- credits: generate-video-pro -->, charged once for the planning and the stitch, plus the price of every segment:
+
+- **The first segment** costs what a clip of its length costs in Generate Video's [Seedance 2 pricing table](./generate-video.md#credit-pricing).
+- **Every later segment** takes the end of the segment before it as a short reference video (the Continuation context setting, 2s by default), which counts in its price, so it can cost more or less than a plain clip of its length. At 720p a later segment of 12 seconds costs 1024 credits<!-- credits: seedance-2:10s:720p-ref --> on Seedance 2, where a plain clip of 12 seconds costs 999<!-- credits: seedance-2:12s:720p -->, and 781<!-- credits: seedance-2-fast:10s:720p-ref --> on Seedance 2 Fast, where a plain clip costs 794<!-- credits: seedance-2-fast:12s:720p -->.
+
+What whole runs cost at 720p, in credits:
+
+| Requested duration | Segments | `seedance-2` | `seedance-2-fast` |
+|---:|---|---:|---:|
+| 8s | 1 (8s) | 666<!-- credits: seedance-2:8s:720p --> | 538<!-- credits: seedance-2-fast:8s:720p --> |
+| 15s | 1 (15s) | 1242<!-- credits: seedance-2:15s:720p --> | 999<!-- credits: seedance-2-fast:15s:720p --> |
+| 16s | 2 (9s, 8s) | 1583<!-- credits: generate-video-pro + seedance-2:9s:720p + seedance-2:7s:720p-ref --> | 1263<!-- credits: generate-video-pro + seedance-2-fast:9s:720p + seedance-2-fast:7s:720p-ref --> |
+| 24s | 2 (13s, 12s) | 2210<!-- credits: generate-video-pro + seedance-2:13s:720p + seedance-2:10s:720p-ref --> | 1749<!-- credits: generate-video-pro + seedance-2-fast:13s:720p + seedance-2-fast:10s:720p-ref --> |
+| 28s | 2 (15s, 14s) | 2581<!-- credits: generate-video-pro + seedance-2:15s:720p + seedance-2:12s:720p-ref --> | 2044<!-- credits: generate-video-pro + seedance-2-fast:15s:720p + seedance-2-fast:12s:720p-ref --> |
+| 60s | 5 (14s, then four of 12s) | 5371<!-- credits: generate-video-pro + seedance-2:14s:720p + 4*seedance-2:10s:720p-ref --> | 4169<!-- credits: generate-video-pro + seedance-2-fast:14s:720p + 4*seedance-2-fast:10s:720p-ref --> |
+| 90s | 7 (14s, then six of 13s) | 8037<!-- credits: generate-video-pro + seedance-2:14s:720p + 6*seedance-2:11s:720p-ref --> | 6193<!-- credits: generate-video-pro + seedance-2-fast:14s:720p + 6*seedance-2-fast:11s:720p-ref --> |
+
+The segments together run slightly longer than the requested duration, to cover the overlap each join needs. A run whose segments are set another way (Short, Long, a Preferred segment length or `segmentDurations`) is priced the same way, each segment by its own length: a 39s request with `segmentDurations` `[8, 12, 6, 7, 8]` costs 3644 credits<!-- credits: generate-video-pro + seedance-2:8s:720p + seedance-2:10s:720p-ref + seedance-2:5s:720p-ref + seedance-2:6s:720p-ref + seedance-2:7s:720p-ref --> on Seedance 2 at 720p. A longer Continuation context can cost more.
+
+The run holds this total when it starts. Every delivered segment settles at its actual charge, and what was held for a segment that never ran is refunded. A deployment that runs these two models on the default provider prices them by the formula in the next section.
+
+#### Seedance 2 Mini, Seedance 2.5 and MiniMax H3
+
+These models are priced by the second, and the whole run is one charge:
 
 ```
-reserve ≈ 110 (fee) + noRefPerSec × 15 + refPerSec × ((N − 1) × T + (S − 15))      (summed, charged once, rounded up)
+reserve ≈ 110 (fee) + noRefPerSec × L + refPerSec × ((N − 1) × T + (S − L))      (summed, charged once, rounded up)
 ```
 
 - **110**<!-- credits-rate: generate-video-pro --> — flat fee covering the segmentation/stitch overhead, charged once per run regardless of segment count.
-- **noRefPerSec** / **refPerSec** — the same per-second Seedance 2 rates Generate Video's single-segment pricing uses. At 720p these are **112.75**<!-- credits-rate: seedance-2:8s:720p@0.125 --> and **68.75**<!-- credits-rate: seedance-2:8s:720p-ref@0.125 --> credits/sec; see Generate Video's [Seedance 2 pricing table](./generate-video.md#credit-pricing) for the 480p / 1080p / 4K rates. On Seedance 2 Fast and Seedance 2 Mini each rate has a row of its own, the price of 2,000 seconds (`<id>:<resolution>:per-2000s` and `<id>:<resolution>-ref:per-2000s`): at 720p **68.2**<!-- credits-rate: seedance-2-fast:720p:per-2000s@0.0005 --> and **41.25**<!-- credits-rate: seedance-2-fast:720p-ref:per-2000s@0.0005 --> credits/sec on Fast, **22.55**<!-- credits-rate: seedance-2-mini:720p:per-2000s@0.0005 --> and **13.75**<!-- credits-rate: seedance-2-mini:720p-ref:per-2000s@0.0005 --> on Mini.
-- **15** — the per-segment maximum. The first segment is always reserved at the full 15s cap, even when its actual length ends up shorter (see the worked example below).
+- **noRefPerSec** / **refPerSec** — the model's price of one second at the run's resolution, without and with a reference video. On Seedance 2.5 and Seedance 2.5 Flash each is an eighth of an 8-second price (`<id>:8s:<resolution>` and `<id>:8s:<resolution>-ref`): **118.3875**<!-- credits-rate: seedance-2-5:8s:720p@0.125 --> and **104.5**<!-- credits-rate: seedance-2-5:8s:720p-ref@0.125 --> credits/sec on Seedance 2.5 at 720p. On Seedance 2 Mini each has a row of its own, the price of 2,000 seconds (`seedance-2-mini:<resolution>:per-2000s` and `seedance-2-mini:<resolution>-ref:per-2000s`).
+- **L** — the model's longest segment: 15s, and 30s on Seedance 2.5 and Seedance 2.5 Flash. The first segment is always reserved at this full length, even when its actual length ends up shorter (see the worked example below).
 - **N** — the number of segments the request splits into.
 - **S** — the combined length (seconds) of all segments, which runs slightly longer than the requested duration to cover the per-join overlap needed for a seamless stitch.
 - **`(N − 1) × T`** — the continuation-context overlap per join, billed at the reference rate. **T** is the Continuation context setting (2s by default — the minimum reference length the Seedance 2 family accepts; raisable to 5s). Each joining segment continues from the previous one's final T-second tail, so the worked examples below (all at the default T = 2) grow by `refPerSec × (N − 1)` credits per extra second of context.
 
-**Levered splits (Preferred segment length or explicit `segmentDurations`).** The same formula applies over the levered split's own durations, with one refinement: the first segment reserves at its **actual** planned length (`durations[0]`) instead of the worst-case 15s cap (which could over-pad — or even go negative in the reference term — when segments are short). Example: a 79.3s request with the scene-aligned array `[8, 10, 6, 6, 5, 6, 4, 4, 4, 5, 5, 5, 7, 8]` (N = 14, S = 83) reserves 7957 credits<!-- credits: (generate-video-pro + seedance-2:8s:720p + seedance-2:8s:720p-ref@12.625) --> at 720p.
+**60-second example, in full (`seedance-2-mini`, 720p).** A 60-second request splits into 5 segments (14s, 12s, 12s, 12s, 12s — totaling 62s). Reserved at job start: 1206 credits<!-- credits: (generate-video-pro + seedance-2-mini:720p:per-2000s@0.0075 + seedance-2-mini:720p-ref:per-2000s@0.0275) -->. If all 5 segments complete, the commit re-prices the first segment at its actual length (14s, not the reserved 15s cap): 1196 credits<!-- credits: (generate-video-pro + seedance-2-mini:720p:per-2000s@0.007 + seedance-2-mini:720p-ref:per-2000s@0.028) --> — the difference is refunded. On Seedance 2.5 the same request splits into 3 segments (21s, 20s, 20s — totaling 61s) and reserves 7320 credits<!-- credits: (generate-video-pro + seedance-2-5:8s:720p@3.75 + seedance-2-5:8s:720p-ref@4.375) -->.
+
+**Levered splits (Preferred segment length or explicit `segmentDurations`).** The same formula applies over the levered split's own durations, with one refinement: the first segment reserves at its **actual** planned length (`durations[0]`) instead of the worst-case cap (which could over-pad — or even go negative in the reference term — when segments are short). Example: a 79.3s request with the scene-aligned array `[8, 10, 6, 6, 5, 6, 4, 4, 4, 5, 5, 5, 7, 8]` (N = 14, S = 83) reserves 1680 credits<!-- credits: (generate-video-pro + seedance-2-mini:720p:per-2000s@0.004 + seedance-2-mini:720p-ref:per-2000s@0.0505) --> at 720p on Seedance 2 Mini.
+
+These figures are the default provider's. Where a deployment runs one of these models on its [alternate route](../../features/video-route.md), the run strip shows that run's own reservation, and the delivered segments settle at their actual charge.
 
 **MiniMax H3 (`minimax-h3`) rates.** The same formula applies, but MiniMax H3 has no with-reference rate axis: **noRefPerSec = refPerSec**, both derived from the one 8s composite of the selected resolution tier — **35.75**<!-- credits-rate: minimax-h3:8s@0.125 --> credits/sec @2K (`minimax-h3:8s` = 286<!-- credits: minimax-h3:8s --> ÷ 8; the default, and what any non-768P resolution value collapses to) or **22**<!-- credits-rate: minimax-h3:8s:768p@0.125 --> credits/sec @768P (`minimax-h3:8s:768p` = 176<!-- credits: minimax-h3:8s:768p --> ÷ 8). Its reference-to-video rate equals its base rate; each continuation's T-second context tail is billed as input seconds at that same rate, which is exactly the formula's `refPerSec × (N − 1) × T` term. A 60s request (5 segments, S = 62) reserves 2614 credits<!-- credits: (generate-video-pro + minimax-h3:8s@1.875 + minimax-h3:8s@6.875) --> @2K, or 1650<!-- credits: (generate-video-pro + minimax-h3:8s:768p@1.875 + minimax-h3:8s:768p@6.875) --> @768P.
 
@@ -312,7 +345,7 @@ reserve = feeBase + Σ segmentPrice(provider, resolution, dᵢ) + anchorBudget
 
 **Worked example (`veo3_lite` @ 720p, three 8-second segments).** VEO is flat per generation regardless of clip length, so all three segments cost the same: `feeBase + 3 × veo3_lite + 3 × 2 × anchor`. The delivered duration is 23 seconds, not 24 — the 0.3s seam allowance per join is deducted from the raw 24s of footage. VEO offers 4/6/8s only, all even, so a total that needs an odd number of seconds simply isn't reachable; the node reports the length you will actually get.
 
-**Worked example (`gemini-omni-video` @ 720p, segments of 10 + 8 + 6s).** Gemini Omni is priced by duration tier rather than flat, so each segment bills at its own tier (`gemini-omni-video:10`, `:8`, `:6`) and the reserve is their sum plus the fee and anchor budget. `gemini-omni-flash` prices identically in structure on its own tiers — the same split is `gemini-omni-flash:10` + `:8` + `:6` = 352<!-- credits-rate: gemini-omni-flash:10 --> + 297<!-- credits-rate: gemini-omni-flash:8 --> + 231<!-- credits-rate: gemini-omni-flash:6 --> = **880** credits<!-- credits: (gemini-omni-flash:10 + gemini-omni-flash:8 + gemini-omni-flash:6) --> of segment cost, plus the fee and anchor budget.
+**Worked example (`gemini-omni-video` @ 720p, segments of 10 + 8 + 6s).** Gemini Omni is priced by duration tier rather than flat, so each segment bills at its own tier (`gemini-omni-video:10`, `:8`, `:6`) and the reserve is their sum plus the fee and anchor budget. `gemini-omni-flash` costs the same on tiers of its own — the same split is `gemini-omni-flash:10` + `:8` + `:6` = 253<!-- credits-rate: gemini-omni-flash:10 --> + 198<!-- credits-rate: gemini-omni-flash:8 --> + 154<!-- credits-rate: gemini-omni-flash:6 --> = **605** credits<!-- credits: (gemini-omni-flash:10 + gemini-omni-flash:8 + gemini-omni-flash:6) --> of segment cost, plus the fee and anchor budget.
 
 **Worked example (`wan-3` @ 720p, segments of 30 + 15s).** Wan 3.0 publishes a per-second ladder in single-shot pricing, but Generate Video Pro prices it per segment rather than through the per-second formula — each segment bills at the very `wan-3:<N>s:<resolution>` composite a single-shot run of that length would use, so this split is `wan-3:30s:720p` + `wan-3:15s:720p` = 1134.1<!-- credits-rate: wan-3:30s:720p --> + 566.5<!-- credits-rate: wan-3:15s:720p --> = **1701** credits<!-- credits: (wan-3:30s:720p + wan-3:15s:720p) --> of segment cost, plus the fee and anchor budget. `wan-3-prime` follows the same shape on its own ladder (2079<!-- credits-rate: wan-3-prime:30s:720p --> + 1045<!-- credits-rate: wan-3-prime:15s:720p --> = **3124**<!-- credits: (wan-3-prime:30s:720p + wan-3-prime:15s:720p) --> for the same split). Wan's 2–30 s menu is contiguous, so any split the planner picks lands on a real tier.
 
@@ -325,19 +358,6 @@ reserve = feeBase + Σ segmentPrice(provider, resolution, dᵢ) + anchorBudget
 **Worked example (`kling-4-flash`, segments of 10 + 8s).** Kling 4.0 Flash is priced the same way on its own 720p ladder — `kling-4-flash:10s:720p` + `kling-4-flash:8s:720p` = 473<!-- credits-rate: kling-4-flash:10s:720p --> + 374<!-- credits-rate: kling-4-flash:8s:720p --> = **847** credits<!-- credits: (kling-4-flash:10s:720p + kling-4-flash:8s:720p) --> of segment cost, plus the fee and anchor budget. Its 3–20 s menu is contiguous; any other resolution renders and bills 720p. A segment whose anchor still travels with identity references runs on Flash's reference endpoint (the anchor appended after the references and named as the opening frame); a segment with the anchor still alone runs on its start-frame endpoint, where the still is the exact opening frame.
 
 **Worked example (`pixverse-v6-max` @ 720p, segments of 10 + 8 + 6s).** PixVerse V6 Max is priced the same way on its own per-second ladder, and each segment is billed with or without audio as the run sends it: the node's **Generate Audio** setting (`generateAudio` through the API), on unless you turn it off. With audio, `pixverse-v6-max:10s:720p:audio` + `:8s:720p:audio` + `:6s:720p:audio` = 330<!-- credits-rate: pixverse-v6-max:10s:720p:audio --> + 264<!-- credits-rate: pixverse-v6-max:8s:720p:audio --> + 198<!-- credits-rate: pixverse-v6-max:6s:720p:audio --> = **792** credits<!-- credits: (pixverse-v6-max:10s:720p:audio + pixverse-v6-max:8s:720p:audio + pixverse-v6-max:6s:720p:audio) --> of segment cost; with audio off, `pixverse-v6-max:10s:720p` + `:8s:720p` + `:6s:720p` = 242<!-- credits-rate: pixverse-v6-max:10s:720p --> + 198<!-- credits-rate: pixverse-v6-max:8s:720p --> + 154<!-- credits-rate: pixverse-v6-max:6s:720p --> = **594** credits<!-- credits: (pixverse-v6-max:10s:720p + pixverse-v6-max:8s:720p + pixverse-v6-max:6s:720p) -->; plus the fee and anchor budget either way.
-
-#### Worked examples (720p, `seedance-2`)
-
-| Requested duration | Mode | Segments | Total length (S) | Reserved credits |
-|---:|---|---:|---:|---:|
-| 8s | single | 1 | 8s | 902<!-- credits: seedance-2:8s:720p --> |
-| 15s | single | 1 | 15s | 1694<!-- credits: seedance-2:15s:720p --> |
-| 16s | multi | 2 | 17s | 2077<!-- credits: (generate-video-pro + seedance-2:8s:720p@1.875 + seedance-2:8s:720p-ref@0.5) --> |
-| 43s | multi | 3 | 44s | 4072<!-- credits: (generate-video-pro + seedance-2:8s:720p@1.875 + seedance-2:8s:720p-ref@4.125) --> |
-| 60s | multi | 5 | 62s | 5584<!-- credits: (generate-video-pro + seedance-2:8s:720p@1.875 + seedance-2:8s:720p-ref@6.875) --> |
-| 120s | multi | 9 | 123s | 10327<!-- credits: (generate-video-pro + seedance-2:8s:720p@1.875 + seedance-2:8s:720p-ref@15.5) --> |
-
-**60-second example, in full.** A 60-second request splits into 5 segments (14s, 12s, 12s, 12s, 12s — totaling 62s). Reserved at job start: 5584 credits<!-- credits: (generate-video-pro + seedance-2:8s:720p@1.875 + seedance-2:8s:720p-ref@6.875) -->. If all 5 segments complete, the commit re-prices the first segment at its actual length (14s, not the reserved 15s cap): 5539 credits<!-- credits: (generate-video-pro + seedance-2:8s:720p@1.75 + seedance-2:8s:720p-ref@7) --> — the difference is refunded. This example uses the standard price schedule. On a deployment with a selected video route, the run strip shows its reservation and the delivered segments settle at the reported actual charge.
 
 ### Partial delivery
 
@@ -353,7 +373,7 @@ The maximum requestable duration defaults to **120 seconds**; self-hosted deploy
 
 ## Best practices
 
-- Stay under 15 seconds and use [Generate Video](./generate-video.md) instead when you don't need a stitched multi-segment clip — it's cheaper (no fee-base) and gives you the full Seedance 2 reference/prompt-token surface.
+- Stay under 15 seconds and use [Generate Video](./generate-video.md) instead when you don't need a stitched multi-segment clip — it gives you the full Seedance 2 reference/prompt-token surface.
 - Wire a `startFrame` to anchor the opening shot; without one, the first segment is driven by the prompt alone.
 - Keep the prompt generally applicable across the whole requested duration — it's reused for every segment, not just the first.
 - Longer requests take proportionally longer to generate (segments run in sequence, not in parallel) — plan for wall-clock time, not just credits.

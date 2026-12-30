@@ -25,7 +25,6 @@ import { seedanceVideoEditCreditId } from "@nodaro/shared/credits"
 import { useNodeVideoPrice } from "@/hooks/use-seedance-ref-price"
 import { useExactUnitQuote } from "@/hooks/use-unit-quote-credits"
 import { videoToVideoQuote } from "@/lib/video-utility-estimate"
-import { videoToVideoClipRowOf } from "@/components/editor/workflow-editor/types"
 import { useResultAspectRatio } from "@/hooks/use-result-aspect-ratio"
 import { videoNodeSizing } from "./video-node-defaults"
 import { DeleteConfirmationDialog } from "@/components/ui/delete-confirmation-dialog"
@@ -85,19 +84,20 @@ function VideoToVideoNodeComponent({ id, data, selected }: NodeProps) {
   // HappyHorse Edit and Wan 2.7 VideoEdit are priced by their clip's length
   // (decided 2026-11-18): the row and units of the length the graph gives
   // (the wire-length walk), else of the model's longest clip, shown as an
-  // estimate (≈) — the server reads the clip before it holds anything. A rate
-  // is quoted as the whole run (`<rate>:<units>u`), as the server prices it.
+  // estimate (≈) — the server reads the clip before it holds anything. HappyHorse
+  // Edit's rate is quoted as the whole run (`<rate>:<units>u`), as the server
+  // prices it; Wan 2.7 VideoEdit's row is the whole price of its seconds.
   const clipCreditId = useWorkflowStore((s) => {
     const node = s.nodes.find((n) => n.id === id) as WorkflowNode | undefined
-    return node ? videoToVideoQuote(node, s.nodes, s.edges, videoToVideoClipRowOf)?.creditId : undefined
+    return node ? videoToVideoQuote(node, s.nodes, s.edges)?.creditId : undefined
   })
   const clipUnits = useWorkflowStore((s) => {
     const node = s.nodes.find((n) => n.id === id) as WorkflowNode | undefined
-    return node ? videoToVideoQuote(node, s.nodes, s.edges, videoToVideoClipRowOf)?.units : undefined
+    return node ? videoToVideoQuote(node, s.nodes, s.edges)?.units : undefined
   })
   const clipLengthKnown = useWorkflowStore((s) => {
     const node = s.nodes.find((n) => n.id === id) as WorkflowNode | undefined
-    return node ? videoToVideoQuote(node, s.nodes, s.edges, videoToVideoClipRowOf)?.lengthKnown : undefined
+    return node ? videoToVideoQuote(node, s.nodes, s.edges)?.lengthKnown : undefined
   })
   const creditIdentifier = isSeedanceVideoEditProvider(v2vProvider)
     ? seedanceVideoEditCreditId(v2vProvider, nodeData.v2vResolution, nodeData.draft === true)

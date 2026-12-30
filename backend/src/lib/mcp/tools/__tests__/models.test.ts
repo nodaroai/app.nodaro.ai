@@ -482,8 +482,8 @@ describe("list_models where the deployment hides its provider details", () => {
     for (const word of words) expect(replaceProviderNames(word), word).toBe(word)
     const runway = models.find((m) => m.id === "runway-kie")
     expect(runway).toMatchObject({ label: "Runway", description: "Runway Gen-3. 5/10s at 720p/1080p." })
-    expect(models.find((m) => m.id === "kling-3-omni")?.description).toBe(
-      "Kling 3 Omni — 3-15s, 720p/1080p, end frame + reference images, native audio.",
+    expect(models.find((m) => m.id === "flux-2-pro")?.description).toBe(
+      "BFL Flux 2 Pro flagship. Accepts up to 4 reference images.",
     )
   })
 

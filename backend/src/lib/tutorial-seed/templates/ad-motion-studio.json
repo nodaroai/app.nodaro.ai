@@ -16,7 +16,7 @@
     "loop"
   ],
   "complexity": "intermediate",
-  "estimatedCredits": 294,
+  "estimatedCredits": 325,
   "estimatedCreditsIsEstimate": true,
   "nodeTypesUsed": [
     "upload-image",

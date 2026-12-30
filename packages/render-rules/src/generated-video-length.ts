@@ -242,8 +242,8 @@ export const AUTO_EDIT_MARGIN_SEC = 1
 /**
  * The length a generation with reference clips renders, at most, from the
  * clips' lengths (an unknown one at {@link referenceClipWorstCaseSec}):
- * - a Gemini Omni Video or Flash 1.2 edit renders its source clip (the first),
- *   Gemini Omni Video at most the widest window it edits;
+ * - a Gemini Omni edit renders its source clip (the first), on Gemini Omni Video
+ *   and Flash 1.1 at most the widest window they edit;
  * - a model that renders exactly the requested length (Kling 4.0,
  *   `VIDEO_REF_RATE_PROVIDERS`; Wan 3.0 and Prime, HappyWan and Prime unless
  *   the run declares an edit — `refVideoRunRendersRequestedLength`),

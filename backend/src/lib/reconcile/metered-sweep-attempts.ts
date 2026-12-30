@@ -17,7 +17,9 @@ import { FAILABLE_STATUSES } from "../job-failure.js"
  *    `metered_sweep_return_unknown_cost` is on (`liveSweep`, a run interrupted
  *    on our side) — has its hold returned: the job is failed and refunded, and
  *    reported. With the setting off, and always in the cancelled-hold sweep
- *    (a run its owner cancelled), that hold is charged whole, as before.
+ *    (a run its owner cancelled), that hold is charged whole, as before — save
+ *    a run that was already dead when its owner cancelled it, whose hold the
+ *    cancel itself returns ({@link METERED_DEAD_AT_CANCEL_MARKER}).
  */
 export const METERED_SWEEP_MAX_ATTEMPTS = 5
 
@@ -40,19 +42,40 @@ export const METERED_BILLED_MARKER = "metered_settle_retry:billed: "
  */
 export const METERED_COST_UNKNOWN_MARKER = "metered_settle_retry:cost-unknown: "
 
+/**
+ * A CANCEL's decision, written in the same UPDATE that cancelled the run: its
+ * text call had already stopped responding, with no cost recorded, so its hold
+ * is returned as a dead run's is (`lib/cancel-dead-text-call.ts`, the only
+ * writer). The cancelled-hold sweep reads it to finish a return the cancel
+ * began and could not complete — by this decision, never by a new look at the
+ * run. Not a {@link MeteredSweepMark}: it says how the run ends, not what a
+ * sweep confirmed of its cost, and {@link meteredSweepMark} reads it as "none".
+ */
+export const METERED_DEAD_AT_CANCEL_MARKER = "metered_settle_retry:dead-at-cancel: "
+
 const METERED_RETRY_MARKER = "metered_settle_retry: "
 
 /** What the sweep has confirmed of a metered job across ticks: billed, cost unknown, or neither. */
 export type MeteredSweepMark = "none" | "billed" | "cost-unknown"
 
+/** Every mark a row can carry: what a sweep confirmed, or the cancel's decision. */
+type RowMark = MeteredSweepMark | "dead-at-cancel"
+
+const MARKER_OF: Readonly<Record<RowMark, string>> = {
+  none: METERED_RETRY_MARKER,
+  billed: METERED_BILLED_MARKER,
+  "cost-unknown": METERED_COST_UNKNOWN_MARKER,
+  "dead-at-cancel": METERED_DEAD_AT_CANCEL_MARKER,
+}
+
 /**
- * The `reconcile_last_error` a metered sweep retry writes. `true` is the
- * billed mark and `false` none (what every older caller passes).
+ * The `reconcile_last_error` a metered sweep retry (or a dead run's cancel)
+ * writes. `true` is the billed mark and `false` none (what every older caller
+ * passes).
  */
-export function meteredSweepMarker(why: string, mark: boolean | MeteredSweepMark): string {
-  const kind: MeteredSweepMark = mark === true ? "billed" : mark === false ? "none" : mark
-  const prefix = kind === "billed" ? METERED_BILLED_MARKER : kind === "cost-unknown" ? METERED_COST_UNKNOWN_MARKER : METERED_RETRY_MARKER
-  return `${prefix}${why}`.slice(0, 500)
+export function meteredSweepMarker(why: string, mark: boolean | RowMark): string {
+  const kind: RowMark = mark === true ? "billed" : mark === false ? "none" : mark
+  return `${MARKER_OF[kind]}${why}`.slice(0, 500)
 }
 
 /** The mark an earlier tick left on the row. */
@@ -68,6 +91,11 @@ export function meteredBilledConfirmed(reconcileLastError: string | null | undef
   return meteredSweepMark(reconcileLastError) === "billed"
 }
 
+/** Did the cancel that ended this job find its text call already dead ({@link METERED_DEAD_AT_CANCEL_MARKER})? */
+export function deadAtCancel(reconcileLastError: string | null | undefined): boolean {
+  return typeof reconcileLastError === "string" && reconcileLastError.startsWith(METERED_DEAD_AT_CANCEL_MARKER)
+}
+
 /** Did an earlier tick confirm this job billed OR cost unknown — a hold never refunded on a guess? */
 export function meteredHoldKept(reconcileLastError: string | null | undefined): boolean {
   return meteredSweepMark(reconcileLastError) !== "none"
@@ -80,14 +108,15 @@ export function meteredHoldKept(reconcileLastError: string | null | undefined): 
  * R38, without which its counter would never reach the cap) — what makes every retry
  * advance toward {@link METERED_SWEEP_MAX_ATTEMPTS}. Core and impl-free, so a
  * caller whose Cloud implementation could not even load can still bump.
- * `mark` writes the billed mark (`true` / `"billed"`) or the cost-unknown mark,
- * which later ticks read. Never throws.
+ * `mark` writes the billed mark (`true` / `"billed"`), the cost-unknown mark or
+ * a cancel's dead-at-cancel mark (kept across its retries), which later ticks
+ * read. Never throws.
  */
 export async function bumpMeteredSweepAttempts(
   jobId: string,
   attempts: number,
   why: string,
-  mark: boolean | MeteredSweepMark = false,
+  mark: boolean | RowMark = false,
   statuses: readonly string[] = FAILABLE_STATUSES,
 ): Promise<void> {
   try {

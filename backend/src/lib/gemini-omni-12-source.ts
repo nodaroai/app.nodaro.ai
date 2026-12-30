@@ -7,7 +7,7 @@ export interface VideoSourceTrim {
   end?: unknown
 }
 
-/** The stretch of a source clip a Gemini Omni edit priced on that clip (`geminiOmniBillsSourceClip`) sends and bills. */
+/** The stretch of its source clip a Gemini Omni edit sends and bills (`geminiOmniBillsSourceClip`). */
 export interface GeminiOmniSourceWindow {
   startSec: number
   endSec: number
@@ -30,15 +30,16 @@ const HAIR_SEC = 0.05
 /**
  * The window a source clip is sent in, at most the widest `provider` edits
  * (`videoSourceTrimMaxSec`). KIE's 1.2 schema takes a plain URL of at most
- * {@link GEMINI_OMNI_12_MAX_SOURCE_SEC} seconds and has no trim fields. Gemini
- * Omni Video's takes a longer file and a window of it, and bills the length of
- * the video it is given. So for both the node's trim, and the cut to that
- * limit, happen on our side: what is sent is what is priced.
+ * {@link GEMINI_OMNI_12_MAX_SOURCE_SEC} seconds and has no trim fields. The one
+ * of Gemini Omni Video and Flash 1.1 takes a longer file and a window of it, and
+ * bills the length of the video it is given. So for all of them the node's trim,
+ * and the cut to that limit, happen on our side: what is sent is what is priced.
  *
  * `clipSec` is the probed length. Unknown (no probe, an unreadable clip), the
  * window runs to the limit, which is the most the run can bill. On Gemini Omni
- * Video that clip is cut to it, since KIE would bill whatever length it finds;
- * on 1.2, where KIE refuses a longer clip itself, one with no trim is sent as it is.
+ * Video and Flash 1.1 that clip is cut to it, since KIE would bill whatever
+ * length it finds; on 1.2, where KIE refuses a longer clip itself, one with no
+ * trim is sent as it is.
  *
  * `pricedClipSec` is the length the run was priced on, given where the clip is
  * measured again to be sent: the window never runs past it, so a clip that
@@ -106,10 +107,10 @@ export function geminiOmniCutEndSec(provider: string, window: GeminiOmniSourceWi
 }
 
 /**
- * The seconds each probed clip bills on a Gemini Omni edit priced on its source
- * clip, after the trim and the limit: NaN for a clip that could not be read and
- * has no trim end to size it, which the billing counts as the worst case. Every
- * other provider's durations pass through unchanged.
+ * The seconds each probed clip bills on a Gemini Omni edit, after the trim and
+ * the limit: NaN for a clip that could not be read and has no trim end to size
+ * it, which the billing counts as the worst case. Every other provider's
+ * durations pass through unchanged.
  */
 export function videoRefBilledDurations(
   provider: string,

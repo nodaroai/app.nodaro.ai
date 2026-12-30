@@ -2406,7 +2406,10 @@ bills that call whatever we do): the cancel answers
 Library and is charged. A running LLM job priced per model (metered) whose call
 has started answers the same and is charged only what it used. A job stopped
 before its call starts is refunded, except for what an earlier attempt of the
-same job already used (a retry after a billed attempt): that is charged.
+same job already used (a retry after a billed attempt): that is charged. A text
+call that had already stopped responding when you cancel it, with no cost
+recorded, is cancelled and refunded in full, on a deployment that
+[returns the credits of interrupted requests](./api-integration.md#model-catalog).
 
 ```ts
 const { cancelled } = await client.jobs.cancel(jobId)
@@ -4328,7 +4331,10 @@ Cancels an execution. Three modes:
   charged. A running LLM job priced per model (metered) is cancelled too, but
   charged what the provider already billed for it, and the rest of its hold is
   refunded. One stopped before its call starts is refunded, except for what an
-  earlier attempt of the same job already used, which is charged.
+  earlier attempt of the same job already used, which is charged. One whose call
+  had already stopped responding, with no cost recorded, is refunded in full, on
+  a deployment that
+  [returns the credits of interrupted requests](./api-integration.md#model-catalog).
 - **`mode: "after_current"`** — sets the execution to `"stopping"` so in-flight
   nodes finish (and land on the canvas + My Library) before the run stops.
 - **`mode: "discard"`** — stops scheduling new nodes WITHOUT cancelling in-flight
@@ -4726,10 +4732,9 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 > **Gemini Omni Flash** (`gemini-omni-flash`) is the faster sibling of
 > `gemini-omni-video` on an identical request shape — same 4 / 6 / 8 / 10
 > `duration` menu (8 s when omitted), same 720p / 1080p / 4K tiers, same
-> 16:9 / 9:16-only aspect, same 7-unit input quota. Both edit up to 10 s of a
-> source video (`videoTrimStart` / `videoTrimEnd` pick the stretch); on
-> `gemini-omni-video` the edit is charged for the seconds of that stretch, on
-> `gemini-omni-flash` it is one price.
+> 16:9 / 9:16-only aspect, same 7-unit input quota, same price. Both edit up to
+> 10 s of a source video (`videoTrimStart` / `videoTrimEnd` pick the stretch),
+> and the edit is charged for the seconds of that stretch.
 > **Gemini Omni Flash 1.2** (`gemini-omni-flash-1-2`) is priced per second: any
 > whole-second `duration` from 3 to 15, 360p / 720p / 1080p / 4K, and `auto` beside
 > 16:9 and 9:16. Up to 2 `characterReferences` (no `voice`, never with a start or
@@ -4742,8 +4747,10 @@ console.log(byAdvertiser.resolvedAdvertisers) // [{ name, pageId, url }, …]
 > frames become prompt-directed `Image N` references; the resolver picks the
 > mode, no toggle). Reference videos are billed `unit × (input + output)`
 > duration — the runtime ffprobes each `referenceVideoUrls` clip and scales the
-> per-second `-ref` rate by the input-video plus output duration. Per-resolution
-> rates are in the [Generate Video node docs](nodes/ai-video/generate-video.md).
+> per-second `-ref` rate by the input-video plus output duration. `seedance-2`
+> and `seedance-2-fast` have one price for the whole run instead, which counts
+> both. Per-resolution rates and those prices are in the
+> [Generate Video node docs](nodes/ai-video/generate-video.md#credit-pricing).
 
 > **Text to Speech provider default.** `run("text-to-speech", …)` and
 > `runAndWait("text-to-speech", …)` default `provider` to `elevenlabs-v4`
@@ -6911,6 +6918,25 @@ output. In manual/guided mode, drive it with `pendingApprovals()` +
 const { id } = await client.pipelines.create({ /* PipelineInput */ })
 ```
 
+Lip sync is off unless you ask for it: each spoken line it is used on is charged
+([price](./nodes/generative/generative-pipeline.md#lip-sync)). Turn it on in
+`config`:
+
+```ts
+const { id } = await client.pipelines.create({
+  pipeline_type: "story_to_video",
+  root_node_id: "film",
+  story_prompt: "A lighthouse keeper finds a letter.",
+  target_duration_seconds: 30,
+  format: "short_film",
+  output_resolution: "720p",
+  language: "en",
+  mode: "auto",
+  video_critic_frame_count: "first_last",
+  config: { lipsync_enabled: true },
+})
+```
+
 #### `get(id)`
 
 ```ts
@@ -7306,7 +7332,8 @@ render of a whole episode), `perMinuteCredits` is above 0: the price is then
 `estimatedCredits` plus `perMinuteCredits` per minute of the recording (both
 optional on `PublishedApp`). When the app has a list input its user fills,
 `perItemCredits` is above 0: each item beyond the creator's saved items adds
-that many credits.
+that many credits. So does each further line of a text input that fills a list,
+where every line is a run of its own; with several such inputs it is the dearest.
 
 The listed price is a range when a choice the app's user has can cost more:
 `maxEstimatedCredits` (with `maxPerMinuteCredits` and `maxPerItemCredits`) is
@@ -7351,6 +7378,11 @@ run(slug: string, inputs?: Record<string, unknown>, opts?: RunAppOptions): Promi
 Triggers an app run. `inputs` keys must match the app's input-schema field
 names. Returns `{ executionId, status, runId? }` — poll via
 `client.executions.get(executionId)`.
+
+An input you leave out runs at the value the app was saved with. When that is a
+length, a size or an aspect ratio the app does not offer, it runs at one the app
+does, as on the app's page (a few settings keep their saved value; see
+[A saved length, size or aspect ratio the app does not offer](./embed-app-guide.md#a-saved-length-size-or-aspect-ratio-the-app-does-not-offer)).
 
 An app that takes a video link (an exposed
 [Video URL](./nodes/input/youtube-video.md) node) is run with the link as the

@@ -117,6 +117,6 @@ describe("PROVIDER_PROMPT_DOCTRINES", () => {
     expect(d).toBe(getPromptDoctrine("gemini-omni-video"))
     expect(d.providers).toEqual(["gemini-omni-video", "gemini-omni-flash"])
     expect(d.heading).toContain("gemini-omni-flash")
-    expect(d.doctrine).toMatch(/gemini-omni-flash is the faster tier/)
+    expect(d.doctrine).toMatch(/gemini-omni-flash is the faster tier with the identical request surface at the same credits/)
   })
 })
