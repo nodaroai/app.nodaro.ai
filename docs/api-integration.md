@@ -2940,8 +2940,12 @@ skipped when no slot is free, as it is when the account is out of credits.
 
 ## 8b. Pay-as-you-go accounts
 
+See [Nodaro pricing](https://nodaro.ai/pricing) for current offers. For an integration,
+read `GET /v1/billing/plans` after sign-in and before checkout. Use the returned
+`data`, `topUps` and `topUpRange` for that account. Do not offer plans in `offSale`.
+
 You do not need a subscription to use the API. Buying any credit pack —
-or loading an arbitrary whole-dollar amount ($25–$1,000) from the Billing
+or loading a whole-dollar amount within the range shown on the Billing
 page; larger loads earn a better per-credit rate — activates the
 pay-as-you-go tier: balance responses report
 `effectiveTier: "payg"`, all models are unlocked, outputs are not
@@ -2962,7 +2966,7 @@ availability may lag this document.
 Two behaviors to know:
 
 - **Outputs are public by default.** Private mode is a subscription
-  feature (Starter plan and above) — pay-as-you-go outputs appear in
+  feature on eligible plans — pay-as-you-go outputs appear in
   the public gallery like free-tier outputs do. (Jobs created through
   the MCP server are always private, regardless of tier.) Turning
   private mode on also takes everything you already made out of the
@@ -6855,7 +6859,7 @@ without `tier`) and answers them as saved. On a deployment-payer instance
 `textTemplates` replace the stored value whole; `mcpPreferences` merges one
 axis at a time (`image`, `video`, `audio`, `flows`): a field left out keeps its
 stored value, and a field sent as `null` is cleared, so the MCP tools fall
-back to their own default for it (`{ "mcpPreferences": { "image": { "model": null } } }`). `publicOutputs: false` needs the Starter plan or above on
+back to their own default for it (`{ "mcpPreferences": { "image": { "model": null } } }`). `publicOutputs: false` needs a plan with private creations on
 Nodaro Cloud (`403`); an invalid value is `400 validation_error`, a patch with
 nothing to change `400`, a missing profile `404`. SDK:
 `client.userSettings.get()` / `update(patch)`.
@@ -6877,8 +6881,8 @@ finishes the job. `publicOutputs: true` republishes nothing: every item the
 switch hid stays private, including one under a moderation hold that is
 lifted later.
 
-When the person's plan drops from one with private mode (Starter, Standard, Pro,
-Business) to one without (Free, Basic) on Nodaro Cloud — a plan change down, a
+When the person's plan drops from one with private mode
+to one without it on Nodaro Cloud — a plan change down, a
 cancelled or expired subscription, an admin moving the account —
 `publicOutputs` returns to `true` in the same write as the plan, with the same
 effect: new results are public again, and nothing made while private is
@@ -7288,11 +7292,10 @@ The SDK reads both as `client.billing.surface()` and `client.billing.account()`.
 
 `GET /v1/billing/plans` lists the plans and the credit packs on sale, with what
 each costs. It is **public**: no token is needed, so a pricing page can call it
-signed out, and every caller gets the same answer, sent with
-`Cache-Control: public, max-age=300`. It answers whoever checkout lets through,
-by checkout's own rule: on a deployment that does not sell to its users, only
-its billing account (signed in) gets the list, with
-`Cache-Control: private, max-age=300`, and anyone else gets checkout's `403`
+signed out. Offers may vary by visitor and account. Honor the response's
+`Cache-Control` header, including `no-store` for personalized offers.
+On a deployment that does not sell to its users, only the signed-in billing
+account gets the list. Anyone else gets checkout's `403`
 (`self_serve_disabled`). Every answer carries `Vary: Authorization`. Nodaro
 Cloud only — on Community and Business the route is not registered and
 answers 404. SDK:
@@ -7314,7 +7317,7 @@ account's runs. The shape, with placeholders for the figures:
       "signupCredits": <credits>,
       "freeVideoLimits": { "enabled": <boolean>, "maxSeconds": <seconds> },
       "parallelism": <n>, "storageBytes": <bytes> },
-    { "id": "basic", "name": "Basic",
+    { "id": "<plan-id>", "name": "<plan-name>",
       "prices": {
         "monthly": { "amount": <amount>, "currency": "USD",
                      "credits": { "amount": <credits>, "per": "month" } },
@@ -7326,7 +7329,7 @@ account's runs. The shape, with placeholders for the figures:
     …
   ],
   "topUps": [
-    { "id": "topup-10", "credits": <credits>, "price": { "amount": <amount>, "currency": "USD" } },
+    { "id": "<pack-id>", "credits": <credits>, "price": { "amount": <amount>, "currency": "USD" } },
     …
   ],
   "topUpRange": { "min": <amount>, "max": <amount>, "currency": "USD" },
@@ -7363,9 +7366,9 @@ to sell a plan, send the user to the Nodaro app's pricing page.
 **The pricing page's data.** `GET /v1/billing/pricing-page` answers everything
 a pricing page draws, for its plans tab and its credits tab, in one call. It is
 public and answers whoever the plans list answers (the same `403
-self_serve_disabled` elsewhere), every caller the same, with
-`Cache-Control: public, max-age=60` and `Vary: Authorization, Accept-Encoding`;
-a parameter sent anyway is ignored. A client that sends `Accept-Encoding: gzip`
+self_serve_disabled` elsewhere). Offers may vary by visitor and account.
+Honor `Cache-Control` and `Vary: Authorization, Accept-Encoding`. Query
+parameters are ignored. A client that sends `Accept-Encoding: gzip`
 gets the answer gzipped (`Content-Encoding: gzip`; it lists every model, so this
 makes it far smaller). Each network address may ask it 60 times a
 minute (`429` past it); a page asks once. Nodaro Cloud only.
@@ -7390,9 +7393,9 @@ values. The shape, with placeholders:
 {
   "contract": 1,
   "currency": "USD",
-  "recommendedPlanId": "pro" | null,
+  "recommendedPlanId": "<plan-id>" | null,
   "plans": [
-    { "id": "basic", "name": "Basic", "credits": <credits a month>,
+    { "id": "<plan-id>", "name": "<plan-name>", "credits": <credits a month>,
       "monthly": { "price": <amount>, "priceId": "<id>", "struck": <struck> | null } | null,
       "yearly":  { "price": <amount a year>, "perMonth": <amount>, "priceId": "<id>",
                    "struck": <struck> | null, "savesPerYear": <amount> | null } | null,
@@ -7401,7 +7404,7 @@ values. The shape, with placeholders:
     …
   ],
   "freePlan": { "signupCredits": <credits>, "features": { … } } | null,
-  "packs": [ { "id": "topup-10", "price": <amount>, "credits": <credits>, "priceId": "<id>" | null, "struck": <struck> | null }, … ],
+  "packs": [ { "id": "<pack-id>", "price": <amount>, "credits": <credits>, "priceId": "<id>" | null, "struck": <struck> | null }, … ],
   "customAmount": { "min": <amount>, "max": <amount>, "points": [ { "price": <amount>, "credits": <credits> }, … ] },
   "cardModels": [ <model> + { "planPlace": "headline" | "shown" | "more", "packPlace": "shown" | "more" }, … ],
   "tableModels": [ <model>, … ],
