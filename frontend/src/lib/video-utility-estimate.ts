@@ -663,7 +663,7 @@ export function aiAvatarQuotedAudioSec(
   rerunIds: ReadonlySet<string> = new Set(),
 ): number | undefined {
   if (!aiAvatarPlaysAudio(node.data)) return undefined
-  const source = aiAvatarAudioSourceId(node, nodes, edges, "editor")
+  const source = aiAvatarAudioSourceId(node, nodes, edges)
   return source === undefined ? undefined : measuredWireReader(nodes, edges, rerunIds, "ai-avatar")(source)
 }
 
