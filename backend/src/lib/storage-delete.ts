@@ -65,6 +65,7 @@ export type DeleteSource =
   | "preset-preview"
   | "job-cover"
   | "job-delete"
+  | "account-erasure"
 
 /** The one source whose record may carry whose storage gets the file's charge back (`give_back_to`). */
 const GIVES_BACK_SOURCE: DeleteSource = "job-delete"

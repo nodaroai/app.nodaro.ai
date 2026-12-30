@@ -4,6 +4,7 @@ import { MapPin } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useAdminUserSubscription, type AdminUser } from "@/ee/hooks/queries/use-admin-queries"
 import { UserAccessPanel } from "@/ee/components/admin/user-access/user-access-panel"
+import { EraseAccountSection } from "@/ee/components/admin/user-access/erase-account-section"
 import { SignalsDetail } from "@/ee/components/admin/users-linkage/signals-detail"
 import type { LinkageCluster, LinkageUser } from "@/ee/components/admin/users-linkage/types"
 import { hasCredits } from "@/lib/edition"
@@ -101,7 +102,10 @@ export function AccessPanel({ user, isSuperAdmin, payerMode, onChanged, linkage,
   return (
     <Section id="access" title="Access & risk">
       <div className="grid grid-cols-1 gap-5 text-xs lg:grid-cols-2">
-        <UserAccessPanel user={user} isSuperAdmin={isSuperAdmin} showFreeCredits={hasCredits() && !payerMode} onChanged={onChanged} />
+        <div className="space-y-3">
+          <UserAccessPanel user={user} isSuperAdmin={isSuperAdmin} showFreeCredits={hasCredits() && !payerMode} onChanged={onChanged} />
+          <EraseAccountSection userId={user.id} email={user.email || null} />
+        </div>
         <div className="space-y-3">
           <p className="text-sm font-medium">
             {sameDevice === 0

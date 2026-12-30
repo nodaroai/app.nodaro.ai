@@ -254,6 +254,7 @@ or for one call: `client.request("POST", "/v1/llm/structured", { body, timeoutMs
 | `POST /v1/loop-video` | 95 s |
 | `POST /v1/lottie-overlay/generate` | 95 s |
 | `POST /v1/mask-composite` | 95 s |
+| `POST /v1/me/account/erase` | 95 s |
 | `POST /v1/media/process` | 95 s |
 | `POST /v1/meta-ads-scrape` | 95 s |
 | `POST /v1/meta-ads-scrape/advertisers` | 95 s |
@@ -565,6 +566,34 @@ await client.revokeConnectedApp(app.authorizationId)
 ```
 
 **Signature:** `revokeConnectedApp(authorizationId: string): Promise<void>`
+
+### `client.deleteMyAccount({ confirm: "DELETE" })`
+
+Deletes the signed-in user's account and everything in it, for good
+(`POST /v1/me/account/erase`). It cannot be undone. The same action as
+Settings → Danger zone → **Delete my account**; see
+[Deleting an account permanently](./features/account-erasure.md). Business and
+Cloud; elsewhere the route does not exist (`NotFoundError`).
+
+**A signed-in browser session only,** like `connectedApps()`: an API key, an
+app token or an MCP session is refused with `UnauthorizedError`, so no
+integration or AI agent can delete the account it acts for. The MCP server
+has no tool for it either. `confirm` must be exactly `"DELETE"`.
+
+```ts
+const { status } = await client.deleteMyAccount({ confirm: "DELETE" })
+// "erased" | "erased_with_problems" | "already_erased"
+await supabase.auth.signOut()
+```
+
+Resolves with `{ status }` once the account is gone; a second call answers
+`already_erased`. A live subscription is cancelled first, without proration.
+Throws `NodaroError` with `status` 400 and `code` `confirmation_mismatch` for
+any other `confirm`; 409 for an administrator account or one that must stay
+for now (its `message` says to contact support); 503 `erase_stopped` when it
+could not finish (call it again).
+
+**Signature:** `deleteMyAccount(input: { confirm: "DELETE" }): Promise<{ status: "erased" | "erased_with_problems" | "already_erased" }>`
 
 ---
 

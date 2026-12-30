@@ -113,3 +113,33 @@ describe("connected apps (browser session only)", () => {
     expect((err as Error).message).toBe("Connected app not found")
   })
 })
+
+describe("deleteMyAccount()", () => {
+  const clientOf = (fetchMock: ReturnType<typeof vi.fn>) =>
+    createClient({ baseUrl: "https://api.example.com", auth: new StaticTokenAuth("t"), fetch: fetchMock })
+
+  it("POSTs /v1/me/account/erase with { confirm: \"DELETE\" } and unwraps the outcome", async () => {
+    const fetchMock = vi.fn().mockReturnValueOnce(mockOk({ data: { status: "erased" } }))
+    const out = await clientOf(fetchMock).deleteMyAccount({ confirm: "DELETE" })
+    expect(fetchMock.mock.calls[0][0]).toBe("https://api.example.com/v1/me/account/erase")
+    const init = fetchMock.mock.calls[0][1] as { method: string; body: string }
+    expect(init.method).toBe("POST")
+    expect(JSON.parse(init.body)).toEqual({ confirm: "DELETE" })
+    expect(out).toEqual({ status: "erased" })
+  })
+
+  it("an API key or app token is refused with UnauthorizedError", async () => {
+    const fetchMock = vi.fn().mockReturnValueOnce(mockErr(401, { error: { code: "unauthorized", message: "Sign in required" } }))
+    const err = await clientOf(fetchMock).deleteMyAccount({ confirm: "DELETE" }).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(UnauthorizedError)
+  })
+
+  it("a refusal keeps its code and status", async () => {
+    const fetchMock = vi.fn().mockReturnValueOnce(
+      mockErr(409, { error: { code: "target_is_admin", message: "Contact support." } }),
+    )
+    const err = await clientOf(fetchMock).deleteMyAccount({ confirm: "DELETE" }).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(NodaroError)
+    expect(err).toMatchObject({ status: 409, code: "target_is_admin" })
+  })
+})

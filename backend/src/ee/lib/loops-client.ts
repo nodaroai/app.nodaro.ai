@@ -141,6 +141,51 @@ export async function findContact(email: string): Promise<LoopsContactLookup> {
 }
 
 // ---------------------------------------------------------------------------
+// Contact deletion — erasing an account (ee/lib/account-erasure/) removes its
+// contact, not only its subscription.
+// ---------------------------------------------------------------------------
+
+export interface LoopsDeleteResult extends LoopsResult {
+  /** True when Loops had no such contact (deleted before, or never pushed): nothing is left there either way. */
+  absent?: boolean
+}
+
+/**
+ * Delete a contact, by email or by our user id (the consent sync stores it as
+ * the contact's `userId`). `{ ok: true }` when the contact is gone afterwards,
+ * including when Loops had none; `{ ok: false }` when we could not find out.
+ * Never throws.
+ */
+export async function deleteContact(who: { email: string } | { userId: string }): Promise<LoopsDeleteResult> {
+  if (!isLoopsConfigured()) return { ok: false, error: "loops_not_configured" }
+
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+  try {
+    const res = await fetch(`${LOOPS_API_BASE}/contacts/delete`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${config.LOOPS_API_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(who),
+      signal: controller.signal,
+    })
+    if (res.status === 404) return { ok: true, status: res.status, absent: true }
+    if (!res.ok) {
+      const detail = (await res.text().catch(() => "")).slice(0, 300)
+      return { ok: false, status: res.status, error: detail || `http_${res.status}` }
+    }
+    return { ok: true, status: res.status }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "loops_request_failed"
+    return { ok: false, error: msg }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Custom contact properties — Loops accepts a value for a custom property only
 // once the property exists in the account. What we write is made to exist first
 // (loops-contact-properties.ts); these are the two calls that takes.
