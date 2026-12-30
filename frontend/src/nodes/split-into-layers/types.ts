@@ -9,6 +9,29 @@ export interface SplitLayerBox {
 }
 
 /**
+ * Where a layer's element belongs in the picture that was split (decided
+ * 2026-12-29). Written for a model that returns every layer as a whole
+ * transparent canvas (Nano Banana 3), where the element can come back enlarged
+ * and moved inside the canvas. Merge Layers draws a placed layer by it.
+ */
+export interface SplitLayerFit {
+  /** Whether the element was found in the picture. False: the layer is used as it was returned. */
+  placed: boolean
+  /** 0 to 1: how closely the element's pixels match the picture at the place chosen. */
+  confidence: number
+  /** Why it was not placed (only then): no opaque pixels, no match, two places alike, a layer whose shape is not the picture's, out of time, or a file that could not be read. */
+  reason?: "empty" | "no-match" | "ambiguous" | "shape" | "budget" | "error"
+  /** The element's bounds in the layer's own file, in that file's pixels (only when placed). */
+  source?: SplitLayerBox
+  /** The same bounds on a 0–1000 scale of the file's width and height. */
+  sourceNormalized?: SplitLayerBox
+  /** Where those bounds belong in the picture that was split, in that picture's pixels (only when placed). */
+  box?: SplitLayerBox
+  /** The same box on a 0–1000 scale of the picture's width and height. */
+  boxNormalized?: SplitLayerBox
+}
+
+/**
  * One layer's data (the "Layer data" output, one entry per layer, in the
  * Layers output's order). A Seedream 5.5 layer file is NOT in the base's
  * pixels: it is cropped to its element at about the size setting's pixel
@@ -32,6 +55,8 @@ export interface SplitLayer {
   box?: SplitLayerBox
   /** The same box on a 0–1000 scale of the base's width and height. */
   boxNormalized?: SplitLayerBox
+  /** The layer's fit to the picture that was split: only on a layer of a model that returns whole-canvas layers (Nano Banana 3). */
+  fit?: SplitLayerFit
   url: string
   /**
    * The base picture this layer was cut from, as its run stored it (that run's

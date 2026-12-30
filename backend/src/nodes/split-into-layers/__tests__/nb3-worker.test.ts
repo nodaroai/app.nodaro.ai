@@ -25,6 +25,9 @@ const m = vi.hoisted(() => ({
 vi.mock("@/providers/kie/layer-decomposition.js", () => ({ runLayerDecomposition: m.seedream }))
 vi.mock("@/providers/kie/nb3-layer-decomposition.js", () => ({ runNb3LayerDecomposition: m.nb3, nb3LayerDecompositionResultOf: vi.fn() }))
 vi.mock("@/providers/kie/video.js", () => ({ ensureImageForProvider: m.ensure }))
+// The layers' fit to the picture is its own suite (fit-delivery.test.ts): here it answers none, and downloads nothing.
+vi.mock("@/providers/image/layer-fit-files.js", () => ({ fitLayerFiles: async () => [] }))
+vi.mock("@/lib/job-ended.js", () => ({ jobHasEnded: async () => false, JOB_ENDED_READ_TIMEOUT_MS: 3_000 }))
 vi.mock("@/lib/job-finalize.js", () => ({ finalizeJobWithMedia: m.finalize }))
 vi.mock("@/lib/credit-id-base.js", () => ({ creditIdBaseCredits: m.base }))
 vi.mock("@/lib/reconcile/persistence.js", () => ({ makeOnTaskCreated: () => async () => {} }))

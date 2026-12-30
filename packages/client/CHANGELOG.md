@@ -1,5 +1,20 @@
 # @nodaro/sdk
 
+## 2.102.0
+
+### Minor Changes
+
+- 42149ef: A GLB 3D model result says whether a viewer may open it: `Model3dJobOutput` gains `modelPreviewable` (present for a `glb` only: `true` when the stored file is a self-contained glTF 2.0 binary that names no file outside itself, needs no decoder and is within the preview's limits), `model3dOutputOf` answers it as `previewable`, and a Library file of a `glb` carries `metadata.modelPreviewable`.
+- e0331b0: A Nano Banana 3 layer of a split says where its element belongs: `SplitLayer` gains `fit` (`SplitLayerFit`, a new exported type), written for a model that returns every layer as a whole transparent canvas, where the element can come back enlarged and moved. `placed` says whether the element was found in the picture that was split, `confidence` is 0 to 1, `source` / `sourceNormalized` are the element's bounds in the layer's own file and `box` / `boxNormalized` where they belong in the picture; a layer that was not placed carries `reason`. Merge Layers draws a placed layer by its fit. Seedream 5.5 layers are unchanged.
+
+### Patch Changes
+
+- Updated dependencies [d145f13]
+- Updated dependencies [e16b3ee]
+- Updated dependencies [42149ef]
+- Updated dependencies [79792a8]
+  - @nodaro/shared@3.98.0
+
 ## 2.101.0
 
 ### Minor Changes

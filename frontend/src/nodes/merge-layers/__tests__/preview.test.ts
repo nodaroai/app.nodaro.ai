@@ -29,6 +29,29 @@ describe("the card's preview reads the wires by the run's own rule", () => {
   })
 })
 
+describe("the card's preview draws a fitted layer by its fit (decided 2026-12-29)", () => {
+  const whole = { x1: 0, y1: 0, x2: 1000, y2: 1000 }
+
+  it("a layer its fit shrinks and moves: the whole file at the box the run draws it in", () => {
+    const fit = { placed: true, confidence: 0.7, sourceNormalized: { x1: 200, y1: 400, x2: 800, y2: 800 }, boxNormalized: { x1: 100, y1: 600, x2: 400, y2: 800 } }
+    const [layer] = previewLayers(BASE, JSON.stringify([{ url: A, zIndex: 1, boxNormalized: whole, fit }]), {})
+    // Half its size: the file's 200 lands on 100, so the file starts at 0; its 400 lands on 600, so it starts at 400.
+    expect(previewBox(layer!, { w: 2000, h: 1000 })).toEqual({ left: "0%", top: "40%", width: "50%", height: "50%" })
+  })
+
+  it("a layer its fit enlarges past the picture: the whole file at its own box, which the preview clips", () => {
+    const fit = { placed: true, confidence: 0.9, sourceNormalized: { x1: 400, y1: 400, x2: 600, y2: 600 }, boxNormalized: { x1: 0, y1: 250, x2: 500, y2: 750 } }
+    const [layer] = previewLayers(BASE, JSON.stringify([{ url: A, zIndex: 1, boxNormalized: whole, fit }]), {})
+    expect(layer!.sourceNormalized).toEqual({ x1: 400, y1: 300, x2: 800, y2: 700 })
+    expect(previewBox(layer!, { w: 2000, h: 1000 })).toEqual({ left: "-100%", top: "-75%", width: "250%", height: "250%" })
+  })
+
+  it("a layer that was not placed: the whole base, as a layer with no fit", () => {
+    const [layer] = previewLayers(BASE, JSON.stringify([{ url: A, zIndex: 1, boxNormalized: whole, fit: { placed: false, confidence: 0.1, reason: "no-match" } }]), {})
+    expect(previewBox(layer!, { w: 2000, h: 1000 })).toEqual({ left: "0%", top: "0%", width: "100%", height: "100%" })
+  })
+})
+
 describe("Layers to merge, typed", () => {
   it("reads whole numbers from 1 to the most layers, once each, in the order typed", () => {
     expect(selectionFromText("1, 3,4")).toEqual([1, 3, 4])

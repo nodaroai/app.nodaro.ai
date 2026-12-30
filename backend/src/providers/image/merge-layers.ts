@@ -2,6 +2,10 @@
  * Merge Layers provider: a base picture and its layers drawn back into one
  * picture, locally with sharp. No AI, no ffmpeg.
  *
+ * A layer a split's fit moved (decided 2026-12-29) names the part of its file
+ * to draw (`sourceNormalized`): that part is cut out first, then drawn into its
+ * box like any other layer.
+ *
  * It is Image Overlay's compositor at pixel boxes: where a layer goes is the
  * shared rule (`layerMergePlacement`, @nodaro/render-rules), and each layer is
  * scaled into its box, cropped to the base and composited by the same steps
@@ -29,7 +33,7 @@
 import { join } from "node:path"
 import { readFile, stat } from "node:fs/promises"
 import sharp from "sharp"
-import { layerMergePlacement, type LayerMergeFormat, type LayerMergeLayer, type LayerMergeRect } from "@nodaro/render-rules"
+import { layerMergePlacement, layerMergeSourceRect, type LayerMergeBox, type LayerMergeFormat, type LayerMergeLayer, type LayerMergeRect } from "@nodaro/render-rules"
 import { cleanupWorkDir, createWorkDir, downloadFile, isDownloadByteCapError, withFfmpegSlot } from "../video/ffmpeg-utils.js"
 import { DOWNLOAD_TIMEOUT_MS } from "../video/ffmpeg-timeouts.js"
 import { settledWithLimit } from "../../lib/settled-with-limit.js"
@@ -80,6 +84,15 @@ export interface BoxedLayer {
   readonly box: LayerMergeRect
   /** Its place in the layer list (1-based), for a sentence about it. */
   readonly position: number
+  /** The part of the file drawn into the box (a fitted layer, `layerFitDraw`), 0 to 1000 of the file; absent = the whole file. */
+  readonly sourceNormalized?: LayerMergeBox
+}
+
+/** The part of a fitted layer's file that is drawn, cut out of it (after its EXIF orientation) as a PNG. */
+async function cutSource(bytes: Buffer, sourceNormalized: LayerMergeBox): Promise<Buffer> {
+  const rect = layerMergeSourceRect({ sourceNormalized }, await orientedSize(bytes))
+  // One pass: the orientation, then the cut (measured on the picture as it is seen); only the cut is encoded.
+  return sharp(bytes, { limitInputPixels: OVERLAY_PIXEL_LIMIT }).rotate().extract(rect).ensureAlpha().png().toBuffer()
 }
 
 /** A reason without a link in it: a signed link's query is a credential, and a link says nothing a person can act on. */
@@ -104,7 +117,8 @@ export async function renderBoxedLayers(baseBuffer: Buffer, layers: readonly Box
     let png: Buffer
     try {
       // "stretch" with both sides given: the layer fills its box exactly.
-      png = await rasteriseLayer(await layer.load(), box, "stretch", true)
+      const file = await layer.load()
+      png = await rasteriseLayer(layer.sourceNormalized ? await cutSource(file, layer.sourceNormalized) : file, box, "stretch", true)
       if (clip.cropLeft !== 0 || clip.cropTop !== 0 || clip.cropWidth !== box.width || clip.cropHeight !== box.height) {
         png = await sharp(png, { limitInputPixels: OVERLAY_PIXEL_LIMIT })
           .extract({ left: clip.cropLeft, top: clip.cropTop, width: clip.cropWidth, height: clip.cropHeight })
@@ -307,7 +321,7 @@ export async function createLayerMerge(params: LayerMergeParams): Promise<LayerM
     }, { timeoutMs: FIT_TIMEOUT_MS, label: "Merge Layers fit" })
 
     // Read when drawn: one layer's file in memory at a time.
-    const boxed: BoxedLayer[] = paths.map((path, i) => ({ load: () => readFile(path), box: placed[i]!.box, position: placed[i]!.layer.position }))
+    const boxed: BoxedLayer[] = paths.map((path, i) => ({ load: () => readFile(path), box: placed[i]!.box, position: placed[i]!.layer.position, ...(placed[i]!.layer.sourceNormalized ? { sourceNormalized: placed[i]!.layer.sourceNormalized } : {}) }))
 
     const outputPath = join(workDir, `merged.${params.format === "jpeg" ? "jpg" : "png"}`)
     await withFfmpegSlot(
