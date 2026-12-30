@@ -1,3 +1,4 @@
+import { noteJobStoredImages } from "@/lib/stored-image-sizes"
 import type { MutableRefObject } from "react";
 import { nodeStateErrorText } from "@/lib/execution-error-text";
 import { toast } from "sonner";
@@ -7,7 +8,7 @@ import {
   planFanOut,
   TRANSIENT_RUNTIME_KEYS,
   type NodeExecutionStatus as SharedNodeExecutionStatus,
-  type NodeExecutionStateWire
+  type NodeExecutionStateWire,
 } from "@nodaro/shared/workflow";
 import { withWiredSettings, type RenderQuality, type RunResultRowStamp } from "@nodaro/shared/nodes";
 import type { ExternalWalletRefusal } from "@nodaro/shared/credits";
@@ -2183,6 +2184,7 @@ export interface NodeExecutionState {
     audioUrl?: string;
     /** Multi-variant arrays from a single job. Mirrors backend NodeOutput. */
     imageUrls?: readonly string[];
+    storedImages?: ReadonlyArray<{ url: string; width: number; height: number }>;
     audioUrls?: readonly string[];
     /** Split into Chunks' video parts (its audio parts ride audioUrls). Mirrors backend NodeOutput. */
     videoUrls?: readonly string[];
@@ -2449,6 +2451,8 @@ function syncNodeStatesToStore(
         jobAwaitingReview: undefined,
         ...endedMark(state),
       };
+      // The stored files' sizes the server stamped on the run's output: kept for this session's estimates, never on the node.
+      noteJobStoredImages(state.output);
       const scrapePatch = scrapeServerRunPatch(node.type, state.output as Record<string, unknown> | undefined, state.jobId, data);
       if (state.output && isContentNodeType(node.type)) {
         // Content Recipe / Content Ideas: the live run's own mapping

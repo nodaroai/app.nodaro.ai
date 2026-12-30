@@ -178,6 +178,16 @@ export interface UploadResult {
   readonly sizeBytes: number
   /** R2 object key. */
   readonly r2Key: string
+  /**
+   * An image stored by `POST /v1/upload`: the stored file's own pixel size
+   * (EXIF orientation applied) with the address it describes, always `url`.
+   * Absent for a video or audio file, an image whose size could not be read
+   * and a large upload sent straight to storage. An answer that returns an
+   * earlier upload (a retry with the same key, `byKey`) carries what the first
+   * answer carried. An answer about that stored file: a `storedImage` written
+   * into a workflow's node data is read by nothing.
+   */
+  readonly storedImage?: { readonly url: string; readonly width: number; readonly height: number }
 }
 
 /**

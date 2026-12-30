@@ -3,6 +3,7 @@ import type { PricingPage } from "@nodaro/shared/pricing-page"
 import { pollClipMeasure, type ClipMeasureAnswer, type MeasuredClipAnswer } from "./clip-measure-poll"
 import { usecaseContinuePath, usecaseDescriptor, type SpeakerViewWireSettings, type UgcEstimateInput, type UgcEstimatePart, type UgcReuseClaim, type UseCaseNodeType } from "@nodaro/render-rules"
 import { createClient } from "@/lib/supabase"
+import { noteStoredImages, setStoredImageSizeFetcher, type StoredImageSizeAnswer } from "@/lib/stored-image-sizes"
 import { WORKSPACE_HEADER } from "@nodaro/shared/organizations"
 import type { SeedanceDraftFinalizeSize, VideoUpscaleResolution } from "@nodaro/shared/model-catalog"
 import {
@@ -5001,6 +5002,8 @@ export interface UploadResult {
     readonly sampleRate?: number
   } | null
   readonly r2Key: string
+  /** An image: the stored file's own pixel size, tied to `url` (the server's measurement of the stored bytes). */
+  readonly storedImage?: import("@nodaro/shared/workflow").StoredImageSize
 }
 
 /** How long the editor keeps the server's upload limits: the server's own `Cache-Control` (5 minutes). */
@@ -5195,6 +5198,8 @@ async function sendFile(file: File, options: UploadOptions, plan: Exclude<Upload
           : // No answer at all, for a large file sent unchecked: it may have met a size cap on the way.
             { route: "direct", mayBeTooLarge: !plan.checked && file.size > MAY_BE_TOO_LARGE_UNCHECKED_BYTES },
     })
+    // The stored file's size, as the server answered it: kept for this session's estimates (lib/stored-image-sizes.ts).
+    noteStoredImages((result as UploadResult).storedImage)
     return result as UploadResult
   } catch (err) {
     if (!(err instanceof SdkUploadFailed)) throw err
@@ -8268,11 +8273,29 @@ export async function getLibraryAssets(params: {
   if (params.cursor) qs.set("cursor", params.cursor)
   if (params.owned) qs.set("owned", "true")
 
-  return apiJson(`/v1/library?${qs.toString()}`, {
+  return apiJson<{ data: LibraryAsset[]; nextCursor: string | null; totalCount?: number }>(`/v1/library?${qs.toString()}`, {
     method: "GET",
     label: "apiErr.fetchLibraryAssets",
   })
 }
+
+/**
+ * Asks the server the pixel size of stored pictures by address (`POST /v1/uploads/image-sizes`): the one way
+ * the session's size registry asks. Answers nothing when the request fails; an address is then asked again later.
+ */
+async function fetchStoredImageSizes(urls: readonly string[], signal?: AbortSignal): Promise<readonly StoredImageSizeAnswer[]> {
+  const res = await fetch(`${API_BASE_URL}/v1/uploads/image-sizes`, {
+    method: "POST",
+    // The registry ends a lookup that takes too long (lib/stored-image-sizes.ts).
+    signal,
+    headers: { ...(await getAuthHeaders()), "Content-Type": "application/json" },
+    body: JSON.stringify({ urls }),
+  })
+  if (!res.ok) throw new Error(`image sizes: HTTP ${res.status}`)
+  const json = (await res.json()) as { data?: unknown }
+  return Array.isArray(json.data) ? (json.data as StoredImageSizeAnswer[]) : []
+}
+setStoredImageSizeFetcher(fetchStoredImageSizes)
 
 export async function deleteLibraryAsset(
   assetId: string,

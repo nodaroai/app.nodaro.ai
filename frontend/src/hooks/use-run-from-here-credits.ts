@@ -22,6 +22,7 @@ import { hashKey, useQueries } from "@tanstack/react-query"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 import { useReadOnlyCanvas } from "@/components/nodes/read-only-canvas-context"
 import { useComponentPrices } from "@/hooks/use-component-credits"
+import { useStoredImageSizesVersion } from "@/hooks/use-stored-image-sizes-version"
 import { getCachedModelCredits, prefetchModelCreditCosts } from "@/hooks/use-model-credit-cost"
 import { runModelIds } from "@/components/editor/workflow-editor/estimate-run-credits"
 import type { RunEngine } from "@/components/editor/workflow-editor/priced-run"
@@ -136,6 +137,8 @@ export function useRunSetPrice(
   const availability = useSurfaceAvailability()
   // Nothing runs on a view-only canvas, so it asks no price.
   const readOnly = useReadOnlyCanvas()
+  // A stored picture's size prices some nodes (lib/stored-image-sizes.ts): read again when one is answered or no longer trusted.
+  const storedImageSizes = useStoredImageSizesVersion()
 
   useEffect(() => {
     if (readOnly || !hasCredits() || executable.length === 0) return
@@ -157,7 +160,8 @@ export function useRunSetPrice(
       cancelled = true
       clearTimeout(timer)
     }
-  }, [executable, nodes, edges, readOnly, engine])
+    // `storedImageSizes`: the ids follow the sizes, so a newly named id is fetched too.
+  }, [executable, nodes, edges, readOnly, engine, storedImageSizes])
 
   const answers = useUgcRunAnswers(executable, nodes, edges)
   const componentPrices = useComponentPrices(executable, nodes, edges)
@@ -175,9 +179,10 @@ export function useRunSetPrice(
       ...(figure.unpriced ? { unpriced: figure.unpriced } : {}),
     }
     // `pricesLoaded` re-reads the cache once fetched prices land; `availability` once the install's answer does;
-    // `componentPrices` once the price of a component's own run does.
+    // `componentPrices` once the price of a component's own run does; `storedImageSizes` once a stored
+    // picture's size is answered or is no longer trusted.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [executable, nodes, edges, engine, pricesLoaded, answers, componentPrices, availability])
+  }, [executable, nodes, edges, engine, pricesLoaded, answers, componentPrices, availability, storedImageSizes])
 }
 
 /** Why a figure that never waits is not the server's checked one, or undefined when it is (or has no UGC part). */

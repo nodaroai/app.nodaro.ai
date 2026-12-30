@@ -35,6 +35,7 @@ import { getJobStatusLean } from "./api"
 import { isValidUuid } from "./uuid"
 import { buildVariantResults } from "@/components/editor/workflow-editor/variant-results"
 import { sunoVariantFields } from "./suno-ids"
+import { noteJobStoredImages } from "@/lib/stored-image-sizes"
 import type { WorkflowNode } from "@/types/nodes"
 import type { GeneratedResult } from "@/types/nodes"
 
@@ -191,6 +192,8 @@ export async function computeReconciledNodeResults(
     // The node has fewer results than the backend says there are. Rebuild
     // the full variant list. `buildVariantResults` uses `variantJobId(base, i)`
     // internally so the new ids line up with the worker's R2 keys.
+    // The stored files' sizes the server stamped on the job: kept for this session's estimates, never on the node.
+    noteJobStoredImages(output)
     const extraFields = extractExtraFields(node.type, output)
     const thumbnailUrl = typeof output?.thumbnailUrl === "string" ? output.thumbnailUrl : undefined
 

@@ -368,6 +368,9 @@ const DIRECT_OUTPUT_KEYS: Array<keyof NodeOutput> = [...new Set<keyof NodeOutput
   // the live DAG path drops the URL and the handle output is empty.
   "lottieUrl",
   "imageUrls",
+  // The measured size of each stored picture the job published: a server
+  // run's take keeps its own on its result row, as the editor's own run does.
+  "storedImages",
   "audioUrls",
   "text",
   "json",

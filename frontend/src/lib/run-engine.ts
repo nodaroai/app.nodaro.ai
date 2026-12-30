@@ -9,6 +9,7 @@
  */
 import type { RunGroup, VideoRunStart } from "@nodaro/render-rules"
 import type { WorkflowNode } from "@/types/nodes"
+import { RUN_WAITS_FOR_INPUT_KEY } from "@nodaro/shared/workflow"
 
 export type RunEngine = "browser" | "server"
 
@@ -32,7 +33,7 @@ export const runsInBrowser = (rerunIds: ReadonlySet<string>): boolean => rerunId
  * sent: an input still empty, which the app's page waits for before it lets
  * the run start. The run will have it, so it is priced as filled.
  */
-export const RUN_WAITS_FOR_INPUT = "__runWaitsForInput"
+export const RUN_WAITS_FOR_INPUT = RUN_WAITS_FOR_INPUT_KEY
 
 /** One of the runs of a node: the row it is on, where a list makes the runs, and what a video starts from in it. */
 export interface PricedRun {

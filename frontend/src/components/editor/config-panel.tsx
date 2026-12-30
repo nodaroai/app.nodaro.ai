@@ -1,5 +1,6 @@
 "use client"
 
+import { useStoredImageSizesVersion } from "@/hooks/use-stored-image-sizes-version"
 import { SPEAKER_VIEW_PRICED, isUseCaseNodeType } from "@nodaro/render-rules"
 import { useMemo, useCallback, useState, useRef, useEffect, Suspense, type TouchEvent as ReactTouchEvent } from "react"
 import { useQuery } from "@tanstack/react-query"
@@ -933,6 +934,8 @@ export function ConfigPanel() {
   // its Receive is the wire feeding its Send (a wired reference video moves a
   // Seedance price to its -ref ladder), exactly as configProps.edges above.
   const _pricedEdges = useMemo(() => carriedEdges(nodes, edges), [nodes, edges])
+  // Priced again when a stored picture's size becomes known (lib/stored-image-sizes.ts).
+  useStoredImageSizesVersion()
   const _units = displayNode ? getExactPricingUnits(displayNode, nodes, _pricedEdges, NO_RERUNS) : 1
   const _unitRateId = displayNode && _units !== 1 ? getModelIdentifier(displayNode, _pricedEdges, nodes) : undefined
   const _unitQuote = useUnitQuote(_unitRateId, _units)

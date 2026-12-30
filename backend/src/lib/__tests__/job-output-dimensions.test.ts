@@ -70,7 +70,13 @@ describe("withImageDimensions — what is stamped", () => {
   it("stamps width and height of imageUrl from the size noted when this process stored it — no read", async () => {
     await noteStoredImage("https://cdn.test/images/job-1.png", await png(1024, 1536))
     const out = { imageUrl: "https://cdn.test/images/job-1.png", seed: 7 }
-    expect(await withImageDimensions(out)).toEqual({ imageUrl: "https://cdn.test/images/job-1.png", seed: 7, width: 1024, height: 1536 })
+    expect(await withImageDimensions(out)).toEqual({
+      imageUrl: "https://cdn.test/images/job-1.png",
+      seed: 7,
+      width: 1024,
+      height: 1536,
+      storedImages: [{ url: "https://cdn.test/images/job-1.png", width: 1024, height: 1536 }],
+    })
     expect(out).toEqual({ imageUrl: "https://cdn.test/images/job-1.png", seed: 7 }) // input untouched
     expect(storage.streamR2Object).not.toHaveBeenCalled()
   })
@@ -140,10 +146,51 @@ describe("withImageDimensions — what is stamped", () => {
     expect(body.destroyed).toBe(true)
   })
 
-  it("a lane that records its own size keeps it (image-overlay) — nothing is read for it", async () => {
+  it("a lane that records its own size keeps it (image-overlay); the stored file's record is this stamp's own measurement", async () => {
     const out = { imageUrl: "https://cdn.test/images/overlay.png", width: 1080, height: 1920, maskUrl: "https://cdn.test/images/mask.png" }
+    // Nothing reads the stored file: the lane's fields stay and no record is written.
+    storage.streamR2Object.mockResolvedValueOnce(null)
     expect(await withImageDimensions(out)).toBe(out)
-    expect(storage.streamR2Object).not.toHaveBeenCalled()
+    // The stored file is 540x960 (the lane's figures are its own): the record says what was stored.
+    storage.streamR2Object.mockResolvedValueOnce(stored(await png(540, 960)).object)
+    expect(await withImageDimensions(out)).toEqual({ ...out, storedImages: [{ url: out.imageUrl, width: 540, height: 960 }] })
+  })
+
+  it("storedImages is written by this stamp alone: a lane's own value is replaced, or removed when nothing was measured", async () => {
+    const url = "https://cdn.test/images/job-11.png"
+    const theirs = [{ url, width: 64, height: 64 }]
+    await noteStoredImage(url, await png(3840, 2160))
+    expect(await withImageDimensions({ imageUrl: url, storedImages: theirs })).toEqual({ imageUrl: url, width: 3840, height: 2160, storedImages: [{ url, width: 3840, height: 2160 }] })
+    forgetStoredImageDimensions()
+    storage.streamR2Object.mockResolvedValue(null)
+    expect(await withImageDimensions({ imageUrl: url, storedImages: theirs })).toEqual({ imageUrl: url })
+    // A foreign address is never read, so it never has a record.
+    expect(await withImageDimensions({ imageUrl: "https://provider.example/out.png", storedImages: theirs })).toEqual({ imageUrl: "https://provider.example/out.png" })
+  })
+
+  it("a lane's own storedImages survives no exit: an output with no image, a read that throws, a file that is no image", async () => {
+    const theirs = [{ url: "https://cdn.test/images/x.png", width: 64, height: 64 }]
+    // No image published at all.
+    expect(await withImageDimensions({ videoUrl: "https://cdn.test/videos/a.mp4", storedImages: theirs })).toEqual({ videoUrl: "https://cdn.test/videos/a.mp4" })
+    expect(await withImageDimensions({ imageUrl: "", storedImages: theirs })).toEqual({ imageUrl: "" })
+    expect(await withImageDimensions({ storedImages: theirs })).toEqual({})
+    // A video published under imageUrl is never read.
+    expect(await withImageDimensions({ imageUrl: "https://cdn.test/reference-sheets/job-9.mp4", storedImages: theirs })).toEqual({ imageUrl: "https://cdn.test/reference-sheets/job-9.mp4" })
+    // The measuring itself fails.
+    storage.r2KeyFromOurUrl.mockImplementationOnce(() => { throw new Error("bad url") })
+    expect(await withImageDimensions({ imageUrl: "https://cdn.test/images/x.png", storedImages: theirs })).toEqual({ imageUrl: "https://cdn.test/images/x.png" })
+    // The lane wrote its own width and height too: they stay, the record does not.
+    storage.streamR2Object.mockResolvedValueOnce(null)
+    expect(await withImageDimensions({ imageUrl: "https://cdn.test/images/x.png", width: 64, height: 64, storedImages: theirs })).toEqual({ imageUrl: "https://cdn.test/images/x.png", width: 64, height: 64 })
+    // Through the completion's own entry.
+    expect(await withOutputImageDimensions({ output_data: { text: "done", storedImages: theirs }, provider: "x" })).toEqual({ output_data: { text: "done" }, provider: "x" })
+  })
+
+  it("storedImages holds the stored file's size, not a size the output states beside it", async () => {
+    const url = "https://cdn.test/images/job-12.png"
+    await noteStoredImage(url, await png(3840, 2160))
+    // The editor's on-screen copy of a 4K picture is 320 wide: a width and height like it on the output change nothing.
+    expect(await withImageDimensions({ imageUrl: url, width: 320, height: 180 })).toEqual({ imageUrl: url, width: 320, height: 180, storedImages: [{ url, width: 3840, height: 2160 }] })
   })
 
   it("several images: images[] beside imageUrls, index-aligned; top-level width/height describe imageUrl", async () => {
@@ -162,6 +209,11 @@ describe("withImageDimensions — what is stamped", () => {
         { url: urls[1], width: 1536, height: 1024 },
         { url: urls[2], width: 1024, height: 1536 },
       ],
+      storedImages: [
+        { url: urls[0], width: 1024, height: 1024 },
+        { url: urls[1], width: 1536, height: 1024 },
+        { url: urls[2], width: 1024, height: 1536 },
+      ],
     })
     expect(storage.streamR2Object).toHaveBeenCalledTimes(1)
   })
@@ -174,6 +226,8 @@ describe("withImageDimensions — what is stamped", () => {
       width: 640,
       height: 640,
       images: [{ url: urls[0], width: 640, height: 640 }, { url: urls[1] }],
+      // Only what was measured: the entry that could not be read has no record.
+      storedImages: [{ url: urls[0], width: 640, height: 640 }],
     })
 
     forgetStoredImageDimensions()
@@ -185,7 +239,7 @@ describe("withImageDimensions — what is stamped", () => {
   it("an images field a lane already wrote is left as it is", async () => {
     await noteStoredImage("https://cdn.test/images/job-6.png", await png(10, 20))
     const out = { imageUrl: "https://cdn.test/images/job-6.png", imageUrls: ["https://cdn.test/images/job-6.png"], images: "theirs" }
-    expect(await withImageDimensions(out)).toEqual({ ...out, width: 10, height: 20 })
+    expect(await withImageDimensions(out)).toEqual({ ...out, width: 10, height: 20, storedImages: [{ url: out.imageUrl, width: 10, height: 20 }] })
   })
 })
 
@@ -235,7 +289,7 @@ describe("withOutputImageDimensions — the completion fields", () => {
     await noteStoredImage("https://cdn.test/images/job-8.png", await png(512, 512))
     const fields = { output_data: { imageUrl: "https://cdn.test/images/job-8.png" }, provider: "gpt-image", provider_cost: 0.04 }
     expect(await withOutputImageDimensions(fields)).toEqual({
-      output_data: { imageUrl: "https://cdn.test/images/job-8.png", width: 512, height: 512 },
+      output_data: { imageUrl: "https://cdn.test/images/job-8.png", width: 512, height: 512, storedImages: [{ url: "https://cdn.test/images/job-8.png", width: 512, height: 512 }] },
       provider: "gpt-image",
       provider_cost: 0.04,
     })

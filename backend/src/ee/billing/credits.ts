@@ -8142,6 +8142,10 @@ export function imageNodeGraphFacts(
     imageRefsWired: imageGraph && wiredImageCount({ id: imageGraph.nodeId, type: node.type, data: priced.data }, imageGraph),
     imageInputGraph: imageGraph,
     // A masked edit on a model that follows its photo is priced at the photo's size, when its source records it.
+    // Neither reader is handed a lookup of stored files' sizes. `firstSentImage` reads no size from the graph's
+    // own data (a size a workflow carries is whatever its writer put there), so it is unknown on every estimate
+    // made here and an edit on "auto" priced by its source is quoted at the larger size. `sourceImage`, for a
+    // masked edit, is still the size the wired node states in its data (the size drawn), as it always was.
     sourceImage: edges && node.id ? wiredImageSize(node.id, nodes, edges) : undefined,
     // The first picture the run sends, when the graph makes it certain: an edit on "auto" that renders its source at its own size is priced by it.
     firstSentImage: edges && node.id ? firstSentImageSize(node.id, priced.data as Record<string, unknown> | undefined, nodes, edges, rerunIds) : undefined,

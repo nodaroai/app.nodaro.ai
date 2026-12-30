@@ -1,7 +1,7 @@
 ---
 node_type: upload-image
-generated_at: 2026-11-30T22:28:07.402Z
-generated_from: 2ebd108060
+generated_at: 2026-12-29T15:54:53.758Z
+generated_from: 12086c43a9
 ---
 
 # Upload Image

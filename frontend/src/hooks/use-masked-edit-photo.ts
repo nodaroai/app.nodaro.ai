@@ -7,14 +7,18 @@
  */
 import { useMemo } from "react"
 import { nodeIsMasked, wiredImageSize } from "@nodaro/shared/workflow"
+import { storedImageSizeOf } from "@/lib/stored-image-sizes"
+import { useStoredImageSizesVersion } from "@/hooks/use-stored-image-sizes-version"
 import type { SourceImageSize } from "@nodaro/shared/model-catalog"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
 
 export function useMaskedEditPhoto(nodeId: string): { masked: boolean; sourceImage?: SourceImageSize } {
+  // Read again when a stored picture's size becomes known.
+  useStoredImageSizesVersion()
   const key = useWorkflowStore((s) => {
     const node = s.nodes.find((n) => n.id === nodeId)
     const masked = nodeIsMasked(nodeId, node?.data as Record<string, unknown> | undefined, s.edges)
-    const size = masked ? wiredImageSize(nodeId, s.nodes, s.edges) : undefined
+    const size = masked ? wiredImageSize(nodeId, s.nodes, s.edges, storedImageSizeOf) : undefined
     return `${masked ? 1 : 0}:${size ? `${size.width}x${size.height}` : ""}`
   })
   return useMemo(() => {

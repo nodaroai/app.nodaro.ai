@@ -5813,6 +5813,42 @@ file — JSON whose multipart `purpose` field, sent before `file`, is
 its track files this way when it relays a Speaker View render. The SDK wraps this as `client.uploads`; MCP clients use
 `prepare_audio_upload` / `request_audio_upload` and friends.
 
+**An image's answer states the stored file's pixel size.** For an image the
+answer also carries `storedImage`: `{ url, width, height }`, the size of the
+file as it was stored at `url`, read from its bytes with EXIF orientation
+applied (the size a browser shows). It describes that one address and no
+other. It is left out for a video or audio file and for an image whose size
+could not be read. An answer that returns an earlier upload (a retry with the
+same `Idempotency-Key`, `GET /v1/uploads/by-key/:key`) carries the same
+`storedImage` as the first answer, or leaves it out as that one did. It is an answer about a stored file, not a
+setting: nothing reads a `storedImage` written into a workflow's node data,
+and a size inside a Media entry's `metadata` is whatever that entry was saved
+with. For the size of any stored picture, ask `POST /v1/uploads/image-sizes`.
+
+**The pixel size of stored pictures, by address.**
+`POST /v1/uploads/image-sizes` with `{ "urls": ["https://…", …] }` (1 to 20
+addresses, each at most 2048 characters) answers
+`200 { "data": [{ "url", "width", "height" } | { "url" } | { "url", "retry": true }, …] }`, one entry per
+address in the order asked. The size is the stored file's own, read from the
+start of its bytes with EXIF orientation applied: the same reading a run makes
+of a source picture before it holds credits, so an estimate made from it names
+the size the run will find. An entry with no `width` and `height` means the
+size is not known: the address is not a file in this deployment's own storage
+(no other address is ever fetched, and a redirect is never followed), it
+carries a query or a fragment (a stored file's address has neither), the file
+is gone or is no picture, or its first 512 KiB do not state its size. An
+entry with `"retry": true` (and no size) means the size could not be read this
+time: the storage did not answer or failed, or the request's own deadline of
+about five seconds passed first; ask again later. Each ask reads the
+file as it is served now; nothing is remembered between asks. It reads nothing but the files: any signed-in
+caller may ask about any stored file whose address it holds, and learns only
+the dimensions of a file it can already download at that address. Sign-in is
+required (`401 unauthorized`), a body outside those limits is
+`400 validation_error`, and one account may ask 30 times a minute (`429`
+with `Retry-After` past that). The answer is never
+cached by a client or a proxy (`Cache-Control: no-store`). The editor asks it
+for the pictures a run would send, to show the price the run will hold.
+
 **A busy server refuses instead of queueing.** Every upload is held in memory
 until it is stored, and one API process holds at most `UPLOAD_BUFFER_BUDGET_MB`
 of uploads at once ([deployment](deployment.md)). Past it an upload is
@@ -7585,6 +7621,7 @@ load, or show and sort by size:
 |---|---|---|
 | `width`, `height` | integer | The size of `imageUrl` in pixels, as the file is **stored** — what you download, a free-tier watermark included — with EXIF orientation applied, so it is the size a browser shows. |
 | `images` | `{ url, width, height }[]` | Beside `imageUrls` (a job that made several images): one entry per image, in `imageUrls` order. An entry whose size could not be read has only its `url`. `imageUrls` itself is unchanged (an array of strings). |
+| `storedImages` | `{ url, width, height }[]` | One entry for `imageUrl` and for each entry of `imageUrls` whose **stored file** the server measured, each with the address it describes; an image that could not be measured has no entry, and the field is absent when none was. Always the server's own measurement of the stored bytes, also where `width` and `height` were written by the job itself. The editor keeps each entry with the result it belongs to, so the estimate of a later run priced by its source image's size (an edit on Auto of a model that renders at the source's size) can name the size that run will measure. |
 
 ```json
 {
@@ -7593,6 +7630,10 @@ load, or show and sort by size:
   "width": 1024,
   "height": 1536,
   "images": [
+    { "url": "https://cdn.nodaro.ai/images/<jobId>.png", "width": 1024, "height": 1536 },
+    { "url": "https://cdn.nodaro.ai/images/<jobId>-v1.png", "width": 1024, "height": 1536 }
+  ],
+  "storedImages": [
     { "url": "https://cdn.nodaro.ai/images/<jobId>.png", "width": 1024, "height": 1536 },
     { "url": "https://cdn.nodaro.ai/images/<jobId>-v1.png", "width": 1024, "height": 1536 }
   ]

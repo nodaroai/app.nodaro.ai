@@ -4,6 +4,7 @@ import { getModelIdentifier } from "@/components/editor/config-panels/helpers"
 import { carriedEdges } from "@/components/editor/workflow-editor/carried-edges"
 import { nodeRunCount, providerVariants } from "@/components/editor/workflow-editor/node-run-count"
 import { useWorkflowStore } from "@/hooks/use-workflow-store"
+import { useStoredImageSizesVersion } from "@/hooks/use-stored-image-sizes-version"
 
 const NONE: readonly string[] = []
 
@@ -15,6 +16,8 @@ const NONE: readonly string[] = []
  * (`providersOfRun`); the button then shows that one's price, once per item.
  */
 export function useSeveralModelsPriceIds(nodeId: string): readonly string[] {
+  // Read again when a stored picture's size becomes known.
+  useStoredImageSizesVersion()
   return useWorkflowStore(useShallow((s) => {
     const node = s.nodes.find((n) => n.id === nodeId)
     // Every node asks on every change of the graph: the list is counted for one that names several.

@@ -48,6 +48,10 @@ export interface NodeOutput {
   /** Multi-variant URLs from a single job. Primary at index 0. Singular
    *  `imageUrl`/`audioUrl` stays populated for downstream chaining. */
   imageUrls?: readonly string[]
+  /** The stored files this job published, each with the pixel size the
+   *  completion measured from its bytes (`lib/job-output-dimensions.ts`). An
+   *  answer about those addresses: never copied into a workflow's data. */
+  storedImages?: ReadonlyArray<{ url: string; width: number; height: number }>
   audioUrls?: readonly string[]
   /** Split into Chunks' video parts (its audio parts ride `audioUrls`); read
    *  per pip through `splitMediaParts` (@nodaro/shared). */

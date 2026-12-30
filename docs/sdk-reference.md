@@ -10771,6 +10771,7 @@ library, and logging or tracing the request. Tests under jsdom or happy-dom
 | `mimeType` | `string` | Final MIME type after server normalization — the CANONICAL type, which may differ from the one the browser declared (`audio/vnd.dlna.adts` → `audio/aac`, `application/octet-stream` + `clip.mp4` → `video/mp4`). See [Direct uploads](./api-integration.md#direct-uploads). |
 | `sizeBytes` | `number` | Stored byte size. |
 | `r2Key` | `string` | R2 object key. |
+| `storedImage` | `{ url, width, height }` (optional) | An image stored by a direct upload: the stored file's own pixel size (EXIF orientation applied) with the address it describes, always `url`. Absent for a video or audio file, an image whose size could not be read and a large upload sent straight to storage. An answer that returns an earlier upload (a retry with the same key, `byKey`) carries what the first answer carried. It is an answer about that stored file: a `storedImage` written into a workflow's node data is read by nothing. |
 
 ```ts
 const result = await client.uploads.upload(file)
@@ -13459,7 +13460,7 @@ not two.
 
 ### Uploads
 
-- `UploadResult` — `{ url, assetId, thumbnailUrl, category, filename, mimeType, sizeBytes, r2Key }` (see `upload()` table above)
+- `UploadResult` — `{ url, assetId, thumbnailUrl, category, filename, mimeType, sizeBytes, r2Key, storedImage? }` (see `upload()` table above)
 - `UploadByKeyOptions` — `uploads.byKey`'s options: `{ signal? }`
 - `ImportUrlResult` — `uploads.importUrl`'s answer: `{ url, thumbnailUrl, assetId, mimeType, sizeBytes, filename, width, height }` (see `importUrl()` table above)
 

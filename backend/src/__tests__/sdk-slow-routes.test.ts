@@ -41,6 +41,7 @@ const FAST_DESPITE_SLOW_CALLS: Readonly<Record<string, string>> = {
   "ee/routes/admin-repeat-infringers.ts": "its measure* calls are date arithmetic, no I/O",
   "routes/download.ts": "streams the file: its answer starts at once",
   "routes/image-proxy.ts": "streams the image: its answer starts with the first byte",
+  "routes/image-sizes.ts": "header reads held to one deadline for the whole request (IMAGE_SIZES_DEADLINE_MS, about 5 s), far inside the default limit; its own test holds the deadline",
   "routes/webhook-output.ts": "one send held to 30 s",
   "routes/mask-erase.ts": "internal only: the workflow engine calls it, never the SDK",
   "routes/mask-outline.ts": "internal only: the workflow engine calls it, never the SDK",

@@ -32,6 +32,7 @@
  * functions are INJECTED rather than imported (the `estimate-run-credits.ts`
  * pattern) — the already-allowlisted callers pass them in.
  */
+import { useStoredImageSizesVersion } from "@/hooks/use-stored-image-sizes-version"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { EDIT_PLAN_MAX_MINUTES } from "@nodaro/shared/edl"
 import { getInputNodes, mergeExposedSettings, mergeNodeInputOverrides, parseHandleId } from "@nodaro/shared/apps"
@@ -243,6 +244,8 @@ export function useLiveRunFigure(args: LiveRunEstimateArgs, deps: LiveRunEstimat
   // nodes too, and decides the mode a node with none is priced in (Nodaro
   // Video Upscale: Sharp where Transparent cannot run): recompute when it does.
   const availabilityVersion = useSurfaceAvailability()
+  // A stored picture's size the server answers after the nodes (lib/stored-image-sizes.ts) moves a price read from it.
+  const storedImageSizes = useStoredImageSizesVersion()
   // So does the price of a component's own run, with the words the app's user gives it.
   const asksComponents = enabled && signedIn !== false && nodes.some((n) => isNodeOf(n, "component"))
   const componentNodes = useMemo(() => (asksComponents ? pricedNodesOf({ nodes, edges, inputValues, mediaLengths }) : NO_NODES), [asksComponents, nodes, edges, inputValues, mediaLengths])
@@ -288,7 +291,7 @@ export function useLiveRunFigure(args: LiveRunEstimateArgs, deps: LiveRunEstimat
       cancelled = true
       clearTimeout(timer)
     }
-  }, [nodes, edges, inputValues, enabled, signedIn, mediaLengths, editPlanModesVersion, availabilityVersion, componentPrices])
+  }, [nodes, edges, inputValues, enabled, signedIn, mediaLengths, editPlanModesVersion, availabilityVersion, componentPrices, storedImageSizes])
 
   return estimate
 }

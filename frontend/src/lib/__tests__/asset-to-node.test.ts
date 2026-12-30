@@ -104,4 +104,16 @@ describe("assetToUploadNode", () => {
   it("a non-media asset is not added", () => {
     expect(assetToUploadNode(asset({ type: "document" as LibraryAsset["type"] }))).toBeNull()
   })
+
+  // A picture's stored-file size is an answer the server gives by address (lib/stored-image-sizes.ts):
+  // it is never placed in a node's data, whatever the Library item or its metadata carries.
+  it("places no stored-file size on the node", () => {
+    const URL = "https://cdn.example/photo.png"
+    const record = { url: URL, width: 3840, height: 2160 }
+    for (const over of [{ storedImage: record }, { metadata: { width: 320, height: 180, storedImage: record } }, { storedImage: record, uploadSource: "manual_upload" }] as Array<Partial<LibraryAsset>>) {
+      const node = assetToUploadNode(asset({ type: "image", filename: "photo.png", mimeType: "image/png", url: URL, ...over }))!
+      expect(node.type).toBe("upload-image")
+      expect("storedImage" in node.data, JSON.stringify(over)).toBe(false)
+    }
+  })
 })

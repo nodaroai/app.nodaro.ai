@@ -8,6 +8,7 @@ import { DEFAULT_TRANSCRIBE_NODE_PROVIDER, isSeedanceVideoEditProvider, videoToV
 import { videoMaskCreditId, resolveVideoMaskProvider, videoDepthCreditId, resolveVideoDepthProvider } from "@nodaro/shared/media"
 import { defaultImageModelForNode, imageFormatLeversOf, isFlux3Klein, isIdeogram46Dev, imageResolutionFor8K, klingImage4SetCount, maskedEditResolution, resolutionAtAspectRatio, seedanceDraftFinalizeCreditId, type SourceImageSize } from "@nodaro/shared/model-catalog"
 import { firstSentImageSize, nodeIsMasked, wiredImageSize } from "@nodaro/shared/workflow"
+import { storedImageSizeOf } from "@/lib/stored-image-sizes"
 import {
   buildCreditModelIdentifier as sharedBuildCreditModelIdentifier,
   AUDIO_ISOLATION_RATE_ID,
@@ -1045,10 +1046,12 @@ export function getModelIdentifier(
     // nearest the photo, when the node it comes from records the photo's size.
     {
       masked: nodeIsMasked(node.id, data, edges),
-      sourceImage: edges && nodes ? wiredImageSize(node.id, nodes, edges) : undefined,
+      // A stored file's size is read from what the server answered for the address the node sends
+      // (lib/stored-image-sizes.ts), never from the graph's own data.
+      sourceImage: edges && nodes ? wiredImageSize(node.id, nodes, edges, storedImageSizeOf) : undefined,
       // The first picture the run sends, when the graph makes it certain: what an
       // edit on Auto that renders its source at the source's own size is priced by.
-      firstSentImage: edges && nodes ? firstSentImageSize(node.id, data, nodes, edges, reruns) : undefined,
+      firstSentImage: edges && nodes ? firstSentImageSize(node.id, data, nodes, edges, reruns, storedImageSizeOf) : undefined,
     },
     edges && nodes ? { nodeId: node.id, ...graph } : undefined,
     nodeType,

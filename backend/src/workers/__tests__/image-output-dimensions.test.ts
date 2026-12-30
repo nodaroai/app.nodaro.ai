@@ -116,7 +116,7 @@ describe("a completed image job reports the size of the file it STORED", () => {
     expect(imageUrl).toBe("https://r2.test.com/images/job-1.jpg")
 
     expect(await markJobCompleted("job-1", { output_data: { imageUrl } })).toBe(true)
-    expect(completedOutput()).toEqual({ imageUrl, width: 1104, height: 1472 })
+    expect(completedOutput()).toEqual({ imageUrl, width: 1104, height: 1472, storedImages: [{ url: imageUrl, width: 1104, height: 1472 }] })
     expect(getObjectCalls()).toHaveLength(0) // measured at store time, nothing read back
   })
 
@@ -125,7 +125,7 @@ describe("a completed image job reports the size of the file it STORED", () => {
     const imageUrl = await uploadImageMaybeWatermark("https://provider.example/out.jpg", "job-1", "user-1", false)
 
     expect(await markJobCompleted("job-1", { output_data: { imageUrl, seed: 42 } })).toBe(true)
-    expect(completedOutput()).toEqual({ imageUrl, seed: 42, width: 1472, height: 1104 })
+    expect(completedOutput()).toEqual({ imageUrl, seed: 42, width: 1472, height: 1104, storedImages: [{ url: imageUrl, width: 1472, height: 1104 }] })
     expect(getObjectCalls()).toHaveLength(0)
     expect(mocks.safeFetch).toHaveBeenCalledTimes(1) // the provider download, nothing else
   })
@@ -138,7 +138,7 @@ describe("a completed image job reports the size of the file it STORED", () => {
     const imageUrl = "https://r2.test.com/images/elsewhere.png"
 
     expect(await markJobCompleted("job-1", { output_data: { imageUrl } })).toBe(true)
-    expect(completedOutput()).toEqual({ imageUrl, width: 900, height: 1600 })
+    expect(completedOutput()).toEqual({ imageUrl, width: 900, height: 1600, storedImages: [{ url: imageUrl, width: 900, height: 1600 }] })
     const [[cmd]] = getObjectCalls() as Array<[{ Key: string; Range: string }]>
     expect(cmd).toMatchObject({ Key: "images/elsewhere.png", Range: expect.stringMatching(/^bytes=0-\d+$/) })
     expect(mocks.safeFetch).not.toHaveBeenCalled()

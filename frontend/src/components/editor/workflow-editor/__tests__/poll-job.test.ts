@@ -1,3 +1,4 @@
+import { forgetStoredImageSizes, knownStoredImageSize } from "@/lib/stored-image-sizes"
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 
 const mockGetJobStatusLean = vi.fn()
@@ -317,6 +318,37 @@ describe("pollJobWithNodeUpdate", () => {
       generatedVideoUrl: "https://cdn.example.com/vid.mp4",
     }))
     expect(mockToastSuccess).toHaveBeenCalledWith("Video complete")
+  })
+
+  // The sizes the server stamps on a job's output (`storedImages`, decided 2026-12-29) are kept for this
+  // session's estimates by address (lib/stored-image-sizes.ts) and never written onto the node.
+  it("an image job's stored-file sizes are kept by address for this session, and never on the node", async () => {
+    forgetStoredImageSizes()
+    const [first, second, third] = ["https://cdn.example.com/a.png", "https://cdn.example.com/a-v1.png", "https://cdn.example.com/a-v2.png"]
+    const apiCall = vi.fn().mockResolvedValue({ jobId: "j1" })
+    mockGetJobStatusLean.mockResolvedValue({
+      status: "completed",
+      output_data: {
+        imageUrl: first,
+        imageUrls: [first, second, third],
+        width: 320,
+        height: 180,
+        storedImages: [{ url: first, width: 3840, height: 2160 }, { url: third, width: 1024, height: 768 }, { url: second, width: 3840 }],
+      },
+    })
+    mockNodes.push({ id: "n1", data: { generatedResults: [] } })
+    const promise = pollJobWithNodeUpdate("n1", apiCall, "generatedImageUrl", "Image", makeCtx())
+    await vi.advanceTimersByTimeAsync(100)
+    await vi.advanceTimersByTimeAsync(2000)
+    await promise
+
+    expect(knownStoredImageSize(first)).toEqual({ width: 3840, height: 2160 })
+    expect(knownStoredImageSize(third)).toEqual({ width: 1024, height: 768 })
+    // A record that is not whole, and the output's own width and height, tell nothing.
+    expect(knownStoredImageSize(second)).toBeUndefined()
+    const rows = mockNodes[0]!.data.generatedResults as Array<Record<string, unknown>>
+    expect(rows.map((r) => r.url)).toEqual([first, second, third])
+    expect(JSON.stringify(mockNodes[0]!.data)).not.toContain("storedImage")
   })
 
   it("rejects and sets failed status on job failure", async () => {
