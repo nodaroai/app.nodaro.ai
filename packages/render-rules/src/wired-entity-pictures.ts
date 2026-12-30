@@ -73,7 +73,7 @@ export function entityPicturesOf(
   { nodes, edges, rerunIds, inRun, walks = walksOfOneEstimate() }: Omit<WiredImageGraph, "itemsOnWire">,
 ): (wire: FanOutGraphEdge, source: EstimateGraphNode) => EntityPictures | undefined {
   if (node.type === "reference-board") return () => undefined
-  const { prompt: typed, extraRefs, connectedMediaOrder, suppressedCanonicalCharacterIds: takenOut } = dataOf(node)
+  const { prompt: typed, extraRefs, suppressedCanonicalCharacterIds: takenOut } = dataOf(node)
   const edits = node.type === "modify-image"
   const isVideo = VIDEOS.has(node.type ?? "")
   const nodeOf = nodesOf(nodes)
@@ -136,16 +136,13 @@ export function entityPicturesOf(
 
   const placeSent = (place: EstimateGraphNode, isSource: boolean) => {
     const data = dataOf(place)
-    // In the browser (the node's own Run) a Generate Image sends the one picture the place's wire brings. A Modify Image
-    // picks no variant by the words typed, and the wire brings the main picture, or the one the card shows once an order
-    // is saved for what is wired. On the server it always brings the card's.
-    if (!rerunIds && !edits) return 1
-    const bringsTheCards = rerunIds !== undefined || (Array.isArray(connectedMediaOrder) && connectedMediaOrder.length > 0)
+    // The words typed pick a variant on the server, where the wire brings the picture the card shows. In the browser (the
+    // node's own Run) they pick none, and the wire brings the main one.
     const wired = {
       data,
       slug: placeSlug(data, !rerunIds),
       typed: rerunIds && hasText(typed) ? typed : undefined,
-      handedOn: isSource || !bringsTheCards ? undefined : entityImageUrl(data),
+      handedOn: isSource || !rerunIds ? undefined : entityImageUrl(data),
     }
     // Every run reads the role that a mention gives, but a workflow's run of a Modify Image.
     return mostOf(wired.slug, () => mostPlacePictures(wired), (prompt) => placePicturesSent(wired, prompt, !edits || !rerunIds))
