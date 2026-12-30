@@ -21,7 +21,7 @@
 
 import { buildVideoCreditModelIdentifier } from "./credit-identifiers.js"
 import { IMAGE_MODEL_ROLE_DEFAULTS } from "./image-model-roles.js"
-import { buildLipSyncCreditId } from "./lip-sync-pricing.js"
+import { buildLipSyncCreditId, lipSyncPricedLengths, pickLipSyncPricedLength } from "./lip-sync-pricing.js"
 import { MODEL_CATALOG } from "./model-catalog.js"
 import { canonicalVideoProvider, getVideoAudioCapability } from "./model-constants.js"
 import { VIDEO_CRITIC_RESERVED_CREDITS_PER_SHOT } from "./pipeline-defaults.js"
@@ -100,14 +100,14 @@ export function filmClipCost(videoModel?: string): { clip: VideoClipCost; known:
  * shot's own clip, so it is a model that takes a clip and a new voice: it moves
  * the lips and keeps the rest of the picture.
  */
-export const FILM_LIP_SYNC_PROVIDER = "volcengine-lipsync"
+export const FILM_LIP_SYNC_PROVIDER = "latentsync"
 
 export interface FilmLipSyncLineCost {
-  /** The longest line, in seconds, that this price is for in a shot of the estimate's length. A longer line or shot costs more. */
+  /** The longest line, in seconds, that this price is for in a shot of the estimate's length. A longer line or shot has the price of its own length. */
   readonly seconds: number
   /** The id the lip sync of such a line is held under. */
   readonly creditId: string
-  /** The listed price of that id. */
+  /** The listed price of that id: the most such a line is charged. A model charged what its run used (`isLipSyncChargedAtRunCost`) can charge less. */
   readonly credits: number
   /**
    * The spoken lines a film on this video model lip-syncs: `all` of them, only
@@ -117,15 +117,27 @@ export interface FilmLipSyncLineCost {
   readonly lines: "all" | "unvoiced" | "none"
 }
 
+/**
+ * The price a lip sync of `audioSeconds` of audio is held under on `provider`, a
+ * model with a price row per length (`isPerSecondLipSyncProvider`), and the
+ * longest audio that price is for: the end of the length tier it falls in, or
+ * its own whole second on a model with a row for each. Such a model's catalog
+ * entry lists only some of its seconds: one it leaves out is counted at the
+ * listed price of one second.
+ */
+export function lipSyncLineCost(provider: string, audioSeconds: number): Pick<FilmLipSyncLineCost, "seconds" | "creditId" | "credits"> {
+  const seconds = pickLipSyncPricedLength(provider, audioSeconds)
+  const creditId = buildLipSyncCreditId(provider, seconds)
+  const pricedBySecond = lipSyncPricedLengths(provider)[0] === 1
+  const credits = catalogCredits(provider, creditId) || (pricedBySecond ? seconds * catalogCredits(provider, buildLipSyncCreditId(provider, 1)) : 0)
+  return { seconds, creditId, credits }
+}
+
 /** What one spoken line costs in a film on `videoModel` with lip sync on: the lip sync is held at the longer of the line and its shot. */
 export function filmLipSyncLineCost(videoModel?: string): FilmLipSyncLineCost {
   const { mode } = getVideoAudioCapability(videoModel === undefined ? undefined : (canonicalVideoProvider(videoModel) as string))
-  const seconds = filmClipCost(videoModel).clip.clipSeconds
   return {
-    seconds,
-    creditId: buildLipSyncCreditId(FILM_LIP_SYNC_PROVIDER, seconds),
-    // The model is priced by the second; the catalog lists the price of one.
-    credits: seconds * catalogCredits(FILM_LIP_SYNC_PROVIDER, buildLipSyncCreditId(FILM_LIP_SYNC_PROVIDER, 1)),
+    ...lipSyncLineCost(FILM_LIP_SYNC_PROVIDER, filmClipCost(videoModel).clip.clipSeconds),
     lines: mode === "native_speech" ? "none" : mode === "audio_driven" ? "unvoiced" : "all",
   }
 }

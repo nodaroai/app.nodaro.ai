@@ -30,20 +30,25 @@ const show = (videoModel?: string, onChange = vi.fn(), checked = false) => {
 const price = (n: number) => tx("pipe.lipSyncPrice", { credits: "137", unit: tx("credits.unit.other"), n })
 
 describe("FilmLipSyncSwitch", () => {
-  it("is off, says what a line costs, and hands on the choice", () => {
+  it("is off, says the most a line costs, and hands on the choice", () => {
     const onChange = vi.fn()
     const toggle = show(undefined, onChange)
     expect(toggle).not.toBeChecked()
-    expect(toggle).toHaveAccessibleDescription(expect.stringContaining(price(5)))
-    expect(price(5)).toContain("137")
+    expect(toggle).toHaveAccessibleDescription(expect.stringContaining(price(15)))
+    // A run is charged what it used: the figure is a limit, and says so.
+    expect(price(15)).toContain("Up to 137")
     fireEvent.click(toggle)
     expect(onChange).toHaveBeenCalledWith(true)
   })
 
-  it.each([["kling-turbo", 5], ["minimax", 6]])("on %s it names the price of a line of up to %i seconds, a shot's length", (model, seconds) => {
+  // Shots of 5 and 6 seconds: both are in the model's first length tier.
+  it.each([["kling-turbo", 15], ["minimax", 15]])("on %s it names the price of a line of up to %i seconds, the longest that price is for", (model, seconds) => {
     show(model)
-    expect(new Set(priced.asked)).toEqual(new Set([`volcengine-lipsync:${seconds}s`]))
+    expect(new Set(priced.asked)).toEqual(new Set([`latentsync:${seconds}s`]))
     expect(screen.getByText(price(seconds))).toBeInTheDocument()
+    // Every line is lip-synced on these two, unlike on a model that speaks or is given the voice.
+    expect(screen.queryByText(tx("pipe.lipSyncModelSpeaks"))).toBeNull()
+    expect(screen.queryByText(tx("pipe.lipSyncModelTakesVoice"))).toBeNull()
   })
 
   it("a model that says the lines itself has no price for their lip sync, but giving them a character's voice is charged", () => {
@@ -67,7 +72,7 @@ describe("FilmLipSyncSwitch", () => {
   it("a model that is given the voice says which lines are lip-synced, with their price", () => {
     show("seedance-2")
     expect(screen.getByText(tx("pipe.lipSyncModelTakesVoice"))).toBeInTheDocument()
-    expect(screen.getByText(price(8))).toBeInTheDocument()
+    expect(screen.getByText(price(15))).toBeInTheDocument()
   })
 
   it("names no figure while the price is not known, but says that lines are charged", () => {

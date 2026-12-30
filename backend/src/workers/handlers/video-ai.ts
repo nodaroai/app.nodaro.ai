@@ -84,6 +84,7 @@ import { runPixverseExtend } from "../../providers/kie/pixverse-extend.js"
 import { runGrokExtend, type GrokExtendSeconds } from "../../providers/kie/grok-extend.js"
 import { resolveGrokExtendSource, type GrokExtendSource } from "../../lib/grok-extend-source.js"
 import { probeMatched, probeMatchedOrThrow } from "../../providers/video/matched-encode.js"
+import { repeatClipForLine } from "../../providers/video/repeat-clip.js"
 import { extractTailToFile } from "../../providers/video/extract-tail.js"
 import { extractFrame } from "../../providers/video/extract-frame.js"
 import { resolveSourceMatchedAspect } from "../../providers/video/source-matched-aspect.js"
@@ -1148,7 +1149,7 @@ const handleLipSync: HandlerFn = async function handleLipSync(job, ctx) {
     enableDynamicDuration, disableMusicTrack, enableSpeechEnhancement,
     syncMode, temperature, activeSpeaker,
     mode, separateVocal, openScenedet, alignAudio, alignAudioReverse, templStartSeconds,
-    lipSyncBilledSeconds, padAudioToSec,
+    lipSyncBilledSeconds, padAudioToSec, repeatClipToLine,
     audioToVideo, referenceAudioUrls, duration,
   } = job.data as {
     jobId: string
@@ -1190,6 +1191,8 @@ const handleLipSync: HandlerFn = async function handleLipSync(job, ctx) {
     lipSyncBilledSeconds?: number
     // A film shot's line: the length of the clip it is laid on, which shorter audio is followed by silence up to.
     padAudioToSec?: number
+    // A film shot's line: a line longer than that clip is sent with the clip repeated to its end.
+    repeatClipToLine?: boolean
     // An audio-to-video model (LTX 2.5 Fast): the server's stamp — the voice as the first reference
     // audio, and the length to send (the measured voice less the margin).
     audioToVideo?: boolean
@@ -1260,18 +1263,28 @@ const handleLipSync: HandlerFn = async function handleLipSync(job, ctx) {
   // reachable media host — the community edition's default, decided
   // 2026-11-13) our copy would be a link the provider cannot open, so every
   // lane runs as before: the caller's own link, and the KIE lane's own trim.
+  // A film shot's clip is sent as it is there too, so on a model that ends its
+  // result with the clip, a longer line is heard only up to the clip's end.
   const bucketPricing = lipSyncAudioPricingOf(resolvedProvider, resolution)
   let sendAudioUrl = audioUrl
+  let sendVideoUrl = videoUrl
   let audioPrepared = false
   if (bucketPricing?.kind === "bucket" && lipSyncBilledSeconds !== undefined && providersCanFetchOwnMedia()) {
     const prepared = await prepareLipSyncAudio(audioUrl, bucketPricing, lipSyncModelLabel(resolvedProvider), lipSyncBilledSeconds, padAudioToSec)
     sendAudioUrl = prepared.url
     audioPrepared = true
+    // A film's line that outlasts its shot's clip (`padAudioToSec`, as the hold
+    // measured it): the clip is repeated to the end of what is sent, so no word
+    // is lost. The copy failing fails the run before any provider is asked, as
+    // the audio's own preparation does.
+    if (repeatClipToLine && videoUrl && padAudioToSec !== undefined && prepared.sentSec > padAudioToSec) {
+      sendVideoUrl = await repeatClipForLine(videoUrl, prepared.sentSec, lipSyncModelLabel(resolvedProvider))
+    }
   }
 
   if (onReplicate) {
     // Replicate path
-    const faceUrl = videoUrl || imageUrl
+    const faceUrl = sendVideoUrl || imageUrl
     if (!faceUrl) throw new Error("No face input (imageUrl or videoUrl) provided")
 
     const { videoUrl: outUrl, cost } = await replicateLipSync(
@@ -1366,7 +1379,7 @@ const handleLipSync: HandlerFn = async function handleLipSync(job, ctx) {
     // both. audioDurationSec drives per-second credit bucketing (reserved at the
     // route); here it only feeds the anomaly/display cost. activeSpeaker → fal
     // options.active_speaker_detection (auto-detect, v3) — see falLipSync.
-    const faceUrl = videoUrl || imageUrl
+    const faceUrl = sendVideoUrl || imageUrl
     if (!faceUrl) throw new Error("Lip-sync requires a video or image input")
     const out = await falLipSync(
       resolvedProvider,
@@ -1383,9 +1396,9 @@ const handleLipSync: HandlerFn = async function handleLipSync(job, ctx) {
     // optional toggles, NO prompt. Reconciles via the standard "kie-lip-sync"
     // kind (set above). audioDurationSec selects the longer poll budget for
     // >30s runs; the held seconds are what its provider cost is listed at.
-    if (!videoUrl) throw new Error("Volcengine lip sync requires a video input (videoUrl)")
+    if (!sendVideoUrl) throw new Error("Volcengine lip sync requires a video input (videoUrl)")
     const result = await lipSyncVideo(
-      videoUrl,
+      sendVideoUrl,
       sendAudioUrl,
       resolvedProvider,
       { mode, separateVocal, openScenedet, alignAudio, alignAudioReverse, templStartSeconds, ...(lipSyncBilledSeconds !== undefined ? { billedSeconds: lipSyncBilledSeconds } : {}), ...(audioPrepared ? { audioPrepared } : {}) },

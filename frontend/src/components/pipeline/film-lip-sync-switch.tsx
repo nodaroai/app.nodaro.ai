@@ -9,7 +9,7 @@ import { formatNumber } from "@/lib/i18n/format"
 
 /**
  * The lip sync choice of a film about to be started, on the film page and in
- * the Generative Pipeline panel: off until someone turns it on, with what a
+ * the Generative Pipeline panel: off until someone turns it on, with the most a
  * spoken line costs beside it. The figure is the charged price of the id such a
  * line is held under (`filmLipSyncLineCost`), as the server answers it. It
  * also says what a line costs without lip sync: a model that says the lines has

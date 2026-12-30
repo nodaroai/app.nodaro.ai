@@ -143,7 +143,7 @@ The table states what Nodaro Cloud charges for Seedance 2, Seedance 2 Fast and S
 
 ### Volcengine Lip Sync options
 
-`volcengine-lipsync` is the KIE-hosted Volcengine video-to-video dubbing model. It re-syncs an existing clip's lips to a new vocal track and is the cheapest modern dubbing option: 22 credits<!-- credits: volcengine-lipsync:1s --> for each second of the audio. Output length follows the audio (the source video is trimmed if longer, looped if shorter). The [film pipeline](../generative/generative-pipeline.md#stage-7--animate_audio_edit) gives a shot its spoken line with this model.
+`volcengine-lipsync` is the KIE-hosted Volcengine video-to-video dubbing model. It re-syncs an existing clip's lips to a new vocal track and is the cheapest modern dubbing option: 22 credits<!-- credits: volcengine-lipsync:1s --> for each second of the audio. Output length follows the audio (the source video is trimmed if longer, looped if shorter).
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -264,7 +264,7 @@ HeyGen Lipsync Precision, Sync Lipsync 2 Pro, and Sync Lipsync v3 also bill per 
 
 #### LatentSync: held by tier, charged what the run used
 
-`latentsync` re-animates the lips of an existing video. The work a run takes grows with the length of its audio, and also with its **Inference steps** setting and the size of the video, so it has no fixed price per tier. A run **holds** the tier of its measured audio length, and when it ends it is charged for the work it actually used:
+`latentsync` re-animates the lips of an existing video. The work a run takes grows with the length of its audio, and also with its **Inference steps** setting and the size of the video, so it has no fixed price per tier. The [film pipeline](../generative/generative-pipeline.md#lip-sync) gives a shot its spoken line with this model. A run **holds** the tier of its measured audio length, and when it ends it is charged for the work it actually used:
 
 | | 15s | 30s | 1min | 2min | 5min |
 |---|----:|----:|-----:|-----:|-----:|
@@ -275,7 +275,7 @@ HeyGen Lipsync Precision, Sync Lipsync 2 Pro, and Sync Lipsync v3 also bill per 
 - A run finished by the platform's recovery after an interruption is charged the same way, for what it used, within its hold.
 - A failed run is refunded in full.
 
-The output is as long as the shorter of the video and the audio: a longer video is cut to the audio, and a video shorter than the audio ends the result where the video ends. The whole video is read either way, so a video much longer than its audio costs more than one cut to length first. Audio past 5 minutes is cut to 5 minutes and held at the 5-minute tier. The price shown before a run (the node's credit chip, the Run button, the workflow estimate, MCP) is the hold, marked `≈` in the editor and read as the other tiered models' prices are (below). `POST /v1/quote` prices a run on the audio it measures, as the run does: its `reserve` is the hold, with a `settles_to_actual` warning (the most the run can cost).
+The output is as long as the shorter of the video and the audio: a longer video is cut to the audio, and a video shorter than the audio ends the result where the video ends. (A film repeats a shot's clip to the end of a longer line before it is sent; the Lip Sync node sends your video as it is.) The whole video is read either way, so a video much longer than its audio costs more than one cut to length first. Audio past 5 minutes is cut to 5 minutes and held at the 5-minute tier. The price shown before a run (the node's credit chip, the Run button, the workflow estimate, MCP) is the hold, marked `≈` in the editor and read as the other tiered models' prices are (below). `POST /v1/quote` prices a run on the audio it measures, as the run does: its `reserve` is the hold, with a `settles_to_actual` warning (the most the run can cost).
 
 The node's credit chip and the Run button show an estimate: the price of the audio's length once the editor knows it (its tier, or on Kling AI Avatar, Volcengine and InfiniTalk its whole second), and before then the price of the longest audio the model takes (5 minutes; 60 seconds for `omnihuman-1-5`, 15 seconds for `infinitalk`), the most a run can be charged. The editor knows the length of the audio node the run plays: an uploaded audio at the length recorded for it, or audio a node made earlier. An AAC audio is read as OmniHuman 2.0's is (above): one AAC frame past its record, less the 0.05 seconds the edge of a tier or a second forgives, so a 15-second M4A recorded at 16 kHz (a frame of 0.064 seconds) is quoted at what its run holds: on `kling-avatar` 16 seconds, 451 credits<!-- credits: kling-avatar:16s -->, and on `omnihuman-1-5` the 30s tier, 2,233 credits<!-- credits: omnihuman-1-5:30s -->; at 44.1 or 48 kHz it stays at 15 seconds. The sound of an MP4 video, whose rate is not recorded, is read at AAC's longest frame, so one at exactly a tier's length, or a whole second, is quoted at the next. A length the Lip Sync node itself carries is never used. An app or a component whose user supplies the audio lists the price of the longest audio too.
 
@@ -315,7 +315,7 @@ Some requests are refused before the audio is downloaded at all:
 
 **The audio priced is the audio sent.** For the run, Nodaro downloads the audio again and decodes it the same way. If the file at the link changed in between and is now priced higher than the run was held for, the run stops before the model is asked, and nothing is charged. Otherwise the model is sent an MP3 that Nodaro makes from exactly the audio it priced, never the link itself. Audio past the model's maximum is cut to half a second under it.
 
-On a self-hosted install whose storage the providers cannot reach (no publicly reachable media host, as the community edition's default setup), the model is sent the audio's own link instead, as before: a copy on this install's storage would be a link the provider cannot open.
+On a self-hosted install whose storage the providers cannot reach (no publicly reachable media host, as the community edition's default setup), the model is sent the audio's own link instead, as before: a copy on this install's storage would be a link the provider cannot open. For the same reason the [film pipeline](../generative/generative-pipeline.md#lip-sync) cannot repeat a shot's clip there to fill a longer line: such a line is heard only up to the end of the clip, so keep each line within the length of its shot.
 
 The other models differ from `omnihuman-2-0` in three ways:
 

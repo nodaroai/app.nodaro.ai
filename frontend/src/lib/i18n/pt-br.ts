@@ -5552,7 +5552,7 @@ export const ptBR: ChromeDict = {
   "pipe.estimatedCost": "Custo estimado",
   "pipe.lipSync": "Sincronização labial",
   "pipe.lipSyncHint": "Move os lábios do personagem a cada fala. Com ela desligada, uma fala só entra no filme quando o próprio modelo de vídeo a diz.",
-  "pipe.lipSyncPrice": "{credits} {unit} por fala de até {n} segundos. Uma fala ou tomada mais longa custa mais.",
+  "pipe.lipSyncPrice": "Até {credits} {unit} por fala de até {n} segundos. Uma fala ou tomada mais longa pode custar mais.",
   "pipe.lipSyncCharged": "Cada fala é cobrada.",
   "pipe.lipSyncModelSpeaks": "Este modelo de vídeo diz as falas por conta própria, então elas não precisam de sincronização labial.",
   "pipe.lipSyncRevoiceCharged": "A sincronização labial não é cobrada. Dar a uma fala a voz do personagem é cobrado.",

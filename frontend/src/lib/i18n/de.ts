@@ -5552,7 +5552,7 @@ export const de: ChromeDict = {
   "pipe.estimatedCost": "Geschätzte Kosten",
   "pipe.lipSync": "Lippensynchronisation",
   "pipe.lipSyncHint": "Bewegt die Lippen einer Figur zu jeder gesprochenen Zeile. Ist sie aus, ist eine Zeile nur im Film, wenn das Videomodell sie selbst spricht.",
-  "pipe.lipSyncPrice": "{credits} {unit} für jede gesprochene Zeile bis {n} Sekunden. Eine längere Zeile oder Einstellung kostet mehr.",
+  "pipe.lipSyncPrice": "Höchstens {credits} {unit} für jede gesprochene Zeile bis {n} Sekunden. Eine längere Zeile oder Einstellung kann mehr kosten.",
   "pipe.lipSyncCharged": "Jede gesprochene Zeile wird berechnet.",
   "pipe.lipSyncModelSpeaks": "Dieses Videomodell spricht die Zeilen selbst, sie brauchen also keine Lippensynchronisation.",
   "pipe.lipSyncRevoiceCharged": "Eine Lippensynchronisation wird nicht berechnet. Berechnet wird, wenn eine Zeile die Stimme ihrer Figur bekommt.",

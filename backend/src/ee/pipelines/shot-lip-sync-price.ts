@@ -9,9 +9,10 @@ export const PIPELINE_LIP_SYNC_PROVIDER = FILM_LIP_SYNC_PROVIDER
 /**
  * The length of the audio a shot is lip-synced to, which it is held and
  * estimated at: its line, or its whole clip when the line ends first. What such
- * a model returns lasts as long as the audio it is sent, so a shorter line is
+ * a model returns ends where the audio it is sent ends, so a shorter line is
  * sent with silence after it, up to the end of the clip, and the shot keeps its
- * length.
+ * length. A longer line is sent whole, with the clip repeated to its end
+ * (`repeatClipForLine`), and the shot becomes as long as the line.
  */
 export function shotLipSyncAudioSec(args: { readonly speechSec: number; readonly clipSec: number }): number {
   return Math.max(args.speechSec, args.clipSec)

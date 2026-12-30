@@ -5656,7 +5656,7 @@ export const ja: ChromeDict = {
   "pipe.estimatedCost": "推定コスト",
   "pipe.lipSync": "リップシンク",
   "pipe.lipSyncHint": "セリフに合わせてキャラクターの唇を動かします。オフの場合、セリフは動画モデル自身が話すときだけ映画に入ります。",
-  "pipe.lipSyncPrice": "{n} 秒までのセリフ 1 つにつき {credits} {unit}。セリフやショットがそれより長いと、料金は高くなります。",
+  "pipe.lipSyncPrice": "{n} 秒までのセリフ 1 つにつき最大 {credits} {unit}。セリフやショットがそれより長いと、料金が高くなることがあります。",
   "pipe.lipSyncCharged": "セリフごとに料金がかかります。",
   "pipe.lipSyncModelSpeaks": "この動画モデルは自分でセリフを話すため、リップシンクは必要ありません。",
   "pipe.lipSyncRevoiceCharged": "リップシンクの料金はかかりません。セリフをキャラクターの声に変える処理には料金がかかります。",

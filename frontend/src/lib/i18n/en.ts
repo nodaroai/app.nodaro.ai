@@ -5700,7 +5700,7 @@ export const en = {
   "pipe.estimatedCost": "Estimated cost",
   "pipe.lipSync": "Lip sync",
   "pipe.lipSyncHint": "Moves a character's lips to each spoken line. With it off, a line is only in the film when the video model says it itself.",
-  "pipe.lipSyncPrice": "{credits} {unit} for each spoken line of up to {n} seconds. A longer line or shot costs more.",
+  "pipe.lipSyncPrice": "Up to {credits} {unit} for each spoken line of up to {n} seconds. A longer line or shot can cost more.",
   "pipe.lipSyncCharged": "Each spoken line is charged.",
   "pipe.lipSyncModelSpeaks": "This video model says the lines itself, so they need no lip sync.",
   "pipe.lipSyncRevoiceCharged": "No lip sync is charged. Giving a line its character's own voice is.",

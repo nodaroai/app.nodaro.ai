@@ -492,10 +492,10 @@ describe.skipIf(!hasFfmpeg)("a bucketed model: the bucket held is the bucket sen
   }, REAL_MEDIA_TIMEOUT_MS)
 
   // The lengths video models render: 121 frames at 24 a second, 153 at 30, and a whole second.
-  it.each([121 / 24, 153 / 30, 8])("a 2.3 s line laid on a clip of %s s is sent as the line, then silence to the clip's end", async (clipSec) => {
+  it.each(["volcengine-lipsync", "latentsync"].flatMap((provider) => [121 / 24, 153 / 30, 8].map((clipSec) => [provider, clipSec] as const)))("%s: a 2.3 s line laid on a clip of %s s is sent as the line, then silence to the clip's end", async (provider, clipSec) => {
     const f = join(dir, "line.mp3")
     ffmpeg("-f", "lavfi", "-i", "sine=f=440:r=44100", "-t", "2.3", "-ac", "1", "-c:a", "libmp3lame", "-b:a", "128k", f)
-    const prepared = await prepareLipSyncAudio(serve(f), lipSyncAudioPricingOf("volcengine-lipsync")!, "Volcengine", 15, clipSec)
+    const prepared = await prepareLipSyncAudio(serve(f), lipSyncAudioPricingOf(provider)!, provider, 15, clipSec)
     expect(prepared.measuredSec).toBeLessThan(2.4)
     // 121 frames at 24 a second is a length ffmpeg writes too long an MP3 for: one sample less is sent.
     const clipSamples = Math.floor(clipSec * DECODED_AUDIO_RATE_HZ)

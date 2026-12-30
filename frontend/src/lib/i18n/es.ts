@@ -5552,7 +5552,7 @@ export const es: ChromeDict = {
   "pipe.estimatedCost": "Costo estimado",
   "pipe.lipSync": "Sincronización labial",
   "pipe.lipSyncHint": "Mueve los labios del personaje con cada línea hablada. Si está desactivada, una línea solo está en la película cuando el modelo de video la dice.",
-  "pipe.lipSyncPrice": "{credits} {unit} por cada línea hablada de hasta {n} segundos. Una línea o una toma más larga cuesta más.",
+  "pipe.lipSyncPrice": "Hasta {credits} {unit} por cada línea hablada de hasta {n} segundos. Una línea o una toma más larga puede costar más.",
   "pipe.lipSyncCharged": "Se cobra cada línea hablada.",
   "pipe.lipSyncModelSpeaks": "Este modelo de video dice las líneas por sí mismo, así que no necesitan sincronización labial.",
   "pipe.lipSyncRevoiceCharged": "No se cobra sincronización labial. Sí se cobra dar a una línea la voz de su personaje.",

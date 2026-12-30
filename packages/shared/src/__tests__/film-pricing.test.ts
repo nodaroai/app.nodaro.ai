@@ -6,6 +6,7 @@ import {
   FILM_KEYFRAME_CREDIT_ID,
   filmClipCost,
   filmLipSyncLineCost,
+  lipSyncLineCost,
   KEYFRAME_CREDITS_PER_SHOT,
   VIDEO_CLIP_CREDITS,
   VIDEO_CRITIC_CREDITS_PER_SHOT,
@@ -34,6 +35,32 @@ describe("the clip and keyframe prices", () => {
   it("the keyframe is the general image model's own price", () => {
     expect(KEYFRAME_CREDITS_PER_SHOT).toBeGreaterThan(0)
     expect(KEYFRAME_CREDITS_PER_SHOT).toBe(listed(FILM_KEYFRAME_CREDIT_ID, FILM_KEYFRAME_CREDIT_ID))
+  })
+})
+
+describe("the price of a lip-synced line by its length", () => {
+  it.each([
+    ["inside a tier", 5, 15],
+    ["on a tier's edge", 15, 15],
+    ["past it", 15.5, 30],
+    ["on the next edge", 30, 30],
+    ["past that one", 31, 60],
+  ])("a model priced in length tiers, %s: %s s has the price of its tier", (_where, sec, tier) => {
+    const creditId = `latentsync:${tier}s`
+    expect(listed("latentsync", creditId)).toBeGreaterThan(0)
+    expect(lipSyncLineCost("latentsync", sec)).toEqual({ seconds: tier, creditId, credits: listed("latentsync", creditId) })
+  })
+
+  it.each([[5, 5], [5.5, 6], [15, 15]])("a model priced by the second: %s s has the price of %i seconds", (sec, seconds) => {
+    const second = listed("volcengine-lipsync", "volcengine-lipsync:1s")!
+    expect(second).toBeGreaterThan(0)
+    expect(lipSyncLineCost("volcengine-lipsync", sec)).toEqual({ seconds, creditId: `volcengine-lipsync:${seconds}s`, credits: seconds * second })
+  })
+
+  it.each(Object.entries(VIDEO_CLIP_CREDITS))("a film on %s: the price is for a line at least as long as the shot", (model, clip) => {
+    const line = filmLipSyncLineCost(model)
+    expect(line.seconds).toBeGreaterThanOrEqual(clip.clipSeconds)
+    expect(line.credits).toBeGreaterThan(0)
   })
 })
 
@@ -94,8 +121,8 @@ describe("estimateFilmCredits", () => {
   it("adds a lip-synced line to every shot when lip sync is on, at its charged price where it is known", () => {
     const off = estimateFilmCredits(60, "kling-turbo")
     const line = filmLipSyncLineCost("kling-turbo")
-    expect(line).toMatchObject({ seconds: 5, creditId: "volcengine-lipsync:5s", lines: "all" })
-    expect(line.credits).toBe(5 * listed("volcengine-lipsync", "volcengine-lipsync:1s")!)
+    expect(line).toMatchObject({ seconds: 15, creditId: "latentsync:15s", lines: "all" })
+    expect(line.credits).toBe(listed("latentsync", "latentsync:15s"))
     expect(estimateFilmCredits(60, "kling-turbo", undefined, { lipSync: false })).toEqual(off)
     const on = estimateFilmCredits(60, "kling-turbo", undefined, { lipSync: true })
     expect(on.totalCredits).toBe(off.totalCredits + 12 * line.credits)

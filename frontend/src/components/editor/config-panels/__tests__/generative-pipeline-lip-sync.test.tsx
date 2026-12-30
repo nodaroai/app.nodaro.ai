@@ -63,9 +63,18 @@ describe("the panel's lip sync switch", () => {
     expect(config).toMatchObject({ lipsync_enabled: true })
   })
 
-  it("prices a line for the model the shots are made with, which a node can name apart from the film's", () => {
-    showPanel({ video_model: "kling-turbo", stage_models: { shots_video: "minimax" } })
-    expect(new Set(priced.asked)).toEqual(new Set(["volcengine-lipsync:6s"]))
+  // Two models the switch says different things about: VEO 3.1 Lite says its lines itself, Kling Turbo's are lip-synced.
+  it.each([
+    { video_model: "kling-turbo", shots_video: "veo3_lite", speaks: true },
+    { video_model: "veo3_lite", shots_video: "kling-turbo", speaks: false },
+  ] as const)("is about the model the shots are made with, which a node can name apart from the film's (film $video_model, shots $shots_video)", ({ video_model, shots_video, speaks }) => {
+    showPanel({ video_model, stage_models: { shots_video } })
+    expect(screen.queryAllByText(tx("pipe.lipSyncModelSpeaks"))).toHaveLength(speaks ? 1 : 0)
+  })
+
+  it("asks for the price of a line in the film's shots", () => {
+    showPanel({ video_model: "kling-turbo" })
+    expect(new Set(priced.asked)).toEqual(new Set(["latentsync:15s"]))
   })
 
   it("saves the choice on the node", () => {

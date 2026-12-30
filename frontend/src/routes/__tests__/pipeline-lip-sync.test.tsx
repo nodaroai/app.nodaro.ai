@@ -9,7 +9,7 @@ import { MemoryRouter } from "react-router-dom"
 vi.mock("@/lib/pipelines-api", () => ({ pipelinesApi: { create: vi.fn(), list: vi.fn(async () => []) } }))
 vi.mock("@/hooks/use-model-credit-cost", async (orig) => ({
   ...(await orig<typeof import("@/hooks/use-model-credit-cost")>()),
-  useModelCreditCost: (id: string) => ({ data: id.startsWith("volcengine-lipsync") ? 7 : 100 }),
+  useModelCreditCost: (id: string) => ({ data: id.startsWith("latentsync") ? 7 : 100 }),
 }))
 vi.mock("@/lib/edition", async (orig) => ({ ...(await orig<typeof import("@/lib/edition")>()), hasCredits: () => true }))
 

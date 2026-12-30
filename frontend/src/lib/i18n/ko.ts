@@ -5552,7 +5552,7 @@ export const ko: ChromeDict = {
   "pipe.estimatedCost": "예상 비용",
   "pipe.lipSync": "립싱크",
   "pipe.lipSyncHint": "대사에 맞춰 캐릭터의 입술을 움직입니다. 꺼 두면 동영상 모델이 직접 말하는 대사만 영화에 들어갑니다.",
-  "pipe.lipSyncPrice": "최대 {n}초 길이의 대사 하나당 {credits} {unit}. 대사나 샷이 더 길면 비용이 더 듭니다.",
+  "pipe.lipSyncPrice": "최대 {n}초 길이의 대사 하나당 최대 {credits} {unit}. 대사나 샷이 더 길면 비용이 더 들 수 있습니다.",
   "pipe.lipSyncCharged": "대사마다 요금이 부과됩니다.",
   "pipe.lipSyncModelSpeaks": "이 동영상 모델은 대사를 직접 말하므로 립싱크가 필요하지 않습니다.",
   "pipe.lipSyncRevoiceCharged": "립싱크 요금은 없습니다. 대사를 캐릭터의 음성으로 바꾸는 작업에는 요금이 부과됩니다.",

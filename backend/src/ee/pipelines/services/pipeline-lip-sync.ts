@@ -104,14 +104,15 @@ export async function pipelineLipSync(
 /**
  * The audio a model priced by its length is sent for a shot, from the line as
  * the run itself will decode it and the shot's clip: how long it plays, and,
- * with a clip, the length the worker follows a shorter line with silence up to.
+ * with a clip, the clip's length. The worker follows a shorter line with silence
+ * up to it, and repeats the clip to the end of a longer one (`repeatClipToLine`).
  */
 async function measureShotAudio(args: {
   provider: string
   audioUrl: string
   clipUrl: string | undefined
   userId: string
-}): Promise<{ audioDurationSec: number; padAudioToSec?: number }> {
+}): Promise<{ audioDurationSec: number; padAudioToSec?: number; repeatClipToLine?: true }> {
   const { provider, audioUrl, clipUrl, userId } = args
   const clipSec = clipUrl ? await probeVideoStreamDurationSource(clipUrl) : undefined
   // A film's shots ask at once and nobody holds a connection open on them: they wait for a slot as a workflow run does.
@@ -119,5 +120,5 @@ async function measureShotAudio(args: {
   if (!line?.ok) throw new Error(line?.message ?? `${lipSyncModelLabel(provider)}: the line could not be measured.`)
   return clipSec === undefined
     ? { audioDurationSec: line.audioSec }
-    : { audioDurationSec: shotLipSyncAudioSec({ speechSec: line.audioSec, clipSec }), padAudioToSec: clipSec }
+    : { audioDurationSec: shotLipSyncAudioSec({ speechSec: line.audioSec, clipSec }), padAudioToSec: clipSec, repeatClipToLine: true }
 }

@@ -9,6 +9,7 @@ import {
   buildVideoCreditModelIdentifier,
   FILM_BASE_CREDITS,
   FILM_KEYFRAME_CREDIT_ID,
+  filmClipCost,
   filmLipSyncLineCost,
   KEYFRAME_CREDITS_PER_SHOT,
   VIDEO_CLIP_CREDITS,
@@ -48,11 +49,15 @@ describe("the film estimate against the pipeline", () => {
   // Both the switch that turns lip sync on and the estimate show this price.
   it.each([undefined, ...PIPELINE_PINNABLE_VIDEO_MODELS])("%s: a spoken line costs the row its lip sync is held under, on the lines the film lip-syncs", (model) => {
     const line = filmLipSyncLineCost(model)
-    const clipSec = pricedOutputDurationSec(model ?? "kling-turbo", line.seconds)
+    const clipSec = pricedOutputDurationSec(model ?? "kling-turbo", filmClipCost(model).clip.clipSeconds)
     for (const speechSec of [1, line.seconds]) {
       const held = pipelineLipSyncPricing(PIPELINE_LIP_SYNC_PROVIDER, undefined, shotLipSyncAudioSec({ speechSec, clipSec }))
       expect(held).toMatchObject({ modelIdentifier: line.creditId, billedSeconds: line.seconds })
     }
+    // The longest line the price is for: a longer one has another row.
+    const longer = pipelineLipSyncPricing(PIPELINE_LIP_SYNC_PROVIDER, undefined, shotLipSyncAudioSec({ speechSec: line.seconds + 0.5, clipSec }))
+    expect(longer.modelIdentifier).not.toBe(line.creditId)
+    expect(longer.billedSeconds).toBeGreaterThan(line.seconds)
     expect(line.credits).toBeGreaterThan(0)
     expect(STATIC_CREDIT_COSTS[line.creditId]).toBe(line.credits)
     const mode = filmAudioMode(model)

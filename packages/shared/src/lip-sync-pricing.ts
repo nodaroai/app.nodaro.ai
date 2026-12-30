@@ -182,8 +182,8 @@ export const LIP_SYNC_MAX_AUDIO_SECONDS: Record<string, number> = {
   "sync-lipsync-v3": 300,
   // Volcengine (KIE) — video-to-video dubbing, per-second, 5-min ceiling.
   "volcengine-lipsync": 300,
-  // LatentSync — its output is as long as its audio, and its run time grows
-  // with that length. 5-min ceiling: longer audio is priced at it and cut to it.
+  // LatentSync — its output ends with its audio (or with its video, when that
+  // is shorter), and its run time grows with the audio's length. 5-min ceiling: longer audio is priced at it and cut to it.
   "latentsync": 300,
   // The per-second-rate models: their own maximum (longer audio is refused; up to the 0.05 s its hold forgives past it, held at the maximum and cut to it).
   ...Object.fromEntries(Object.entries(LIP_SYNC_AUDIO_RATES).map(([provider, rate]) => [provider, rate.maxSeconds])),

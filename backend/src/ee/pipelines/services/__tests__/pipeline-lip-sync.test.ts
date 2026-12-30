@@ -174,9 +174,9 @@ describe("pipelineLipSync", () => {
     measures({ speech: 2.3, clip: 5.04 })
     const { heldId, payload, row } = await run()
 
-    // Within the few hundredths past a second that any Lip Sync run is forgiven: held as 5 seconds of audio.
+    // Held at the price a 5 s line has: the clip's few hundredths past it cost nothing more.
     expect(heldId).toBe(buildLipSyncCreditId(PIPELINE_LIP_SYNC_PROVIDER, 5))
-    const sent = { padAudioToSec: 5.04, audioDurationSec: 5.04, lipSyncBilledSeconds: expect.any(Number) }
+    const sent = { padAudioToSec: 5.04, repeatClipToLine: true, audioDurationSec: 5.04, lipSyncBilledSeconds: expect.any(Number) }
     expect(payload).toMatchObject(sent)
     // A job rebuilt from its row is held to the same seconds.
     expect(row).toMatchObject(sent)
@@ -185,13 +185,15 @@ describe("pipelineLipSync", () => {
     expect(buildLipSyncCreditId(PIPELINE_LIP_SYNC_PROVIDER, payload.lipSyncBilledSeconds as number)).toBe(heldId)
   })
 
-  it("a line longer than its clip is held at the line's own length", async () => {
+  it("a line longer than its clip is held at the line's own length, and asks for the clip to be repeated to its end", async () => {
     measures({ speech: 16.4, clip: 5.04 })
-    const { heldId, payload } = await run()
+    const { heldId, payload, row } = await run()
 
     expect(heldId).toBe(buildLipSyncCreditId(PIPELINE_LIP_SYNC_PROVIDER, 16.4))
     expect(heldId).not.toBe(buildLipSyncCreditId(PIPELINE_LIP_SYNC_PROVIDER, 5))
-    expect(payload).toMatchObject({ audioDurationSec: 16.4 })
+    const sent = { videoUrl: CLIP, audioDurationSec: 16.4, padAudioToSec: 5.04, repeatClipToLine: true }
+    expect(payload).toMatchObject(sent)
+    expect(row).toMatchObject(sent)
   })
 
   // A length no caller states: the 5-minute row is what a model priced by length is held at with none.
@@ -250,6 +252,12 @@ describe("the row a step's Lip Sync reserves", () => {
     // A hair past a whole second is forgiven, as on every Lip Sync run; more is the next second.
     ["volcengine-lipsync", undefined, 5.04, "volcengine-lipsync:5s", 5],
     ["volcengine-lipsync", undefined, 5.08, "volcengine-lipsync:6s", 6],
+    // The film's own model, priced in length tiers: inside one, on its edge (a hair past it is forgiven), past it.
+    ["latentsync", undefined, 5.04, "latentsync:15s", 15],
+    ["latentsync", undefined, 15, "latentsync:15s", 15],
+    ["latentsync", undefined, 15.04, "latentsync:15s", 15],
+    ["latentsync", undefined, 15.1, "latentsync:30s", 30],
+    ["latentsync", undefined, 30.5, "latentsync:60s", 60],
     ["infinitalk", "480p", 7.5, "infinitalk:480p:8s", 8],
     ["infinitalk", undefined, 7.5, "infinitalk:720p:8s", 8],
     // The longest audio the model takes, for a longer speech.
@@ -262,7 +270,7 @@ describe("the row a step's Lip Sync reserves", () => {
     expect(pipelineLipSyncPricing(provider, resolution, seconds)).toEqual({ modelIdentifier: row, resolution, billedSeconds })
   })
 
-  it.each(["volcengine-lipsync", "infinitalk", "heygen-lipsync-precision"])("%s without a measured length is refused, never held at its longest", (provider) => {
+  it.each(["latentsync", "volcengine-lipsync", "infinitalk", "heygen-lipsync-precision"])("%s without a measured length is refused, never held at its longest", (provider) => {
     expect(() => pipelineLipSyncPricing(provider, undefined, undefined)).toThrow(/was not measured/)
   })
 })

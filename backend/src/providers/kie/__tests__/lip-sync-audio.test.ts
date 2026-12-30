@@ -626,6 +626,26 @@ describe("a bucketed model's audio — the same path", () => {
       expect(await bucketFor(5.04, 300)).toMatchObject({ padded: false, trimmed: true })
     })
 
+    // The film's own model: each run is held at the tier its longer length, line or clip, falls in.
+    it.each([
+      ["a clip inside a tier", 5.04, 15, 5.04],
+      ["a clip a hair past a tier's edge, held at it", 15.04, 15, 15],
+      ["a clip in the next tier", 16, 30, 16],
+      ["a clip at the model's maximum, under which every audio is sent", 300, 300, 300 - LIP_SYNC_TRIM_MARGIN_SEC],
+    ] as const)("LatentSync, %s: a 2.3 s line is sent with silence after it, within the hold", async (_what, clipSec, held, sentSec) => {
+      const target = samples(sentSec) / 44_100
+      serve({ bytes: 100_000 })
+      state.measures = [2.3, target]
+      expect(await bucketFor(clipSec, held, "latentsync")).toMatchObject({ measuredSec: 2.3, padded: true, billedSeconds: held, sentSamples: samples(sentSec) })
+      expect(audioChain(state.ffmpegArgs[0]!)).toBe(`apad=whole_dur=${target},${mp3ChainTail()}`)
+    })
+
+    it("LatentSync, a line longer than its clip: sent whole, at the hold of its own length", async () => {
+      serve({ bytes: 100_000 })
+      state.measures = [16.4, 16.4]
+      expect(await bucketFor(5.04, 30, "latentsync")).toMatchObject({ padded: false, trimmed: false, billedSeconds: 30, sentSec: 16.4 })
+    })
+
     it("a line whose padding came out short is not sent (a retryable failure)", async () => {
       serve({ bytes: 100_000 })
       state.measures = [2.3, 4.9]
