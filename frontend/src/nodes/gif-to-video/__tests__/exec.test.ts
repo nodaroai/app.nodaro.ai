@@ -14,7 +14,6 @@ const node = (data: Record<string, unknown> = {}) =>
 function kit(over: Partial<UnitExecKit> = {}): UnitExecKit {
   return {
     inputs: {},
-    overrideMediaUrl: undefined,
     userId: "user-1",
     runProcessingNode: vi.fn(async (start: () => Promise<{ jobId: string }>) => { await start(); return "https://r2.test/out.mp4" }),
     nodeRunError: vi.fn((key: string) => `Node "Gif to Video": ${key}`),
@@ -41,8 +40,8 @@ describe("gif-to-video executor", () => {
     expect(k.setUserPromptTemplate).not.toHaveBeenCalled()
   })
 
-  it("a list fan-out's media URL wins over the wired GIF; with neither, the node's own upload", async () => {
-    await executor.execute(node(), kit({ inputs: { imageUrl: "https://media.test/wired.gif" }, overrideMediaUrl: "https://media.test/item.gif" }))
+  it("the GIF its input brings this run, a list's item included; without one, the node's own upload", async () => {
+    await executor.execute(node(), kit({ inputs: { imageUrl: "https://media.test/item.gif" } }))
     expect(m.gifToVideoApi).toHaveBeenLastCalledWith("https://media.test/item.gif", DEFAULTS, "user-1")
     await executor.execute(node({ gifUrl: "https://media.test/own.gif" }), kit())
     expect(m.gifToVideoApi).toHaveBeenLastCalledWith("https://media.test/own.gif", DEFAULTS, "user-1")

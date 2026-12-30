@@ -1,5 +1,5 @@
 {
-  "$comment": "Whether a Generate Video run is given a start or end frame, read by BOTH estimates over the same graphs: the server's run estimate (backend ee/billing) and the editor's price id (frontend config-panels/helpers.ts getModelIdentifier). Each half adds the video node `v`: Hailuo 02 Standard at 512P, the model whose price follows it (with a frame it renders 512P, from text 768P). `run` names the nodes the run executes; absent, the whole graph runs. `frame` is what both quote, and what the run finds. `rows`: how many times a List runs the video. `overQuotes`: some of those runs have a picture and some do not; each is quoted at the dearer price.",
+  "$comment": "Whether a Generate Video run is given a start or end frame, read by BOTH estimates over the same graphs: the server's run estimate (backend ee/billing) and the editor's price id (frontend config-panels/helpers.ts getModelIdentifier). Each half adds the video node `v`: Hailuo 02 Standard at 512P, the model whose price follows it (with a frame it renders 512P, from text 768P). `run` names the nodes the run executes; absent, the whole graph runs. `frame` is what both quote, and what the run finds. `rows`: how many times a List runs the video. `hasUnlikeRows`: some of those runs have a picture and some do not; each is quoted at its own price.",
   "cases": [
     {
       "name": "nothing wired",
@@ -200,7 +200,7 @@
     {
       "name": "a List with a row missing its picture",
       "rows": 2,
-      "overQuotes": true,
+      "hasUnlikeRows": true,
       "nodes": [
         {
           "id": "l",

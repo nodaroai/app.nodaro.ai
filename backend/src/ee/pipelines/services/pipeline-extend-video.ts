@@ -1,11 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { buildVideoCreditModelIdentifier } from "@nodaro/shared/credits"
-import { isSeedance2Provider, pricedOutputDurationSec, veoExtendTier, videoDefaultResolution, type VeoExtendRequestTier } from "@nodaro/shared/models"
-import { getAppSettings } from "../../../lib/app-settings.js"
-import { probeRefVideoDurations } from "../../../lib/ref-video-probe.js"
-import { seedance2RefVideoBaseCreditsFromDurations } from "../../billing/seedance2-ref-video-credits.js"
-import { applyServiceMarkup } from "../../billing/service-margin.js"
-import { runPipelineWorkerJob } from "./_run-worker-job.js"
+import { isSeedance2Provider, pricedOutputDurationSec, veoExtendTier, type VeoExtendRequestTier } from "@nodaro/shared/models"
+import { probeAndCheckRefVideoDurations, probeRefVideoDurations } from "../../../lib/ref-video-probe.js"
+import { continuedShotCredits } from "../shot-continuation-price.js"
+import { assertPipelineJobPayable, runPipelineWorkerJob } from "./_run-worker-job.js"
+import { PIPELINE_EXTRACT_FRAME_PRICE_ID } from "./pipeline-extract-frame.js"
 
 /**
  * Args for `pipelineExtendVideo` — the Method 3 (video_continuation) wrapper.
@@ -17,8 +16,8 @@ import { runPipelineWorkerJob } from "./_run-worker-job.js"
  * pipeline's animate dispatcher) is responsible for resolving the prior
  * shot's `jobs.output_data.kieTaskId` and passing it through.
  *
- * Seedance 2 (and seedance-2-fast) take a different route: they have no
- * native extension primitive, but they accept a multi-video style reference
+ * The Seedance 2 family takes a different route: it has no native extension
+ * primitive, but it accepts a multi-video style reference
  * (`reference_video_urls`, up to 3 per `SEEDANCE_2_REF_LIMITS`) alongside
  * `first_frame_url` in the same call. We send the prior clip as the video
  * ref + the prior last_frame as the first_frame_url + an explicit "continue
@@ -26,7 +25,8 @@ import { runPipelineWorkerJob } from "./_run-worker-job.js"
  * supports today. NOT frame-perfect — the model still synthesizes new frames
  * rather than continuing the prior clip's exact dynamics — but far better
  * than pure last-frame chaining because the model sees the prior video as a
- * motion/style reference.
+ * motion/style reference. The clip's seconds are billed with the new shot's
+ * own, so the shot holds what any run with that reference video holds.
  */
 export interface PipelineExtendVideoArgs {
   supabase: SupabaseClient
@@ -37,16 +37,22 @@ export interface PipelineExtendVideoArgs {
    *  Required for VEO 3.1 (`veo3_lite`). Unused by the Seedance 2 path. */
   priorClipKieTaskId?: string
   /** R2 URL of the prior clip — used by Seedance 2's `reference_video_urls`
-   *  workaround. Required for `seedance-2` / `seedance-2-fast`. */
+   *  workaround. Required for the Seedance 2 family. */
   priorClipUrl?: string
   /** R2 URL of the prior clip's extracted last frame (Continuity Method 1).
    *  Used by Seedance 2 as `first_frame_url` for boundary continuity. Required
-   *  for `seedance-2` / `seedance-2-fast`. */
-  priorLastFrameUrl?: string
+   *  for the Seedance 2 family. Where it is still to be cut from the clip, what
+   *  cuts it (`pipelineExtractFrame`): it is charged on its own, so it is cut
+   *  only once the shot is known to be one that can be made and paid for. */
+  priorLastFrameUrl?: string | (() => Promise<string>)
+  /** The shot's spoken line, already in the character's voice: the Seedance 2
+   *  family speaks it in the clip it makes. Never sent to VEO Extend, which
+   *  takes no audio. */
+  referenceAudioUrls?: ReadonlyArray<string>
   /** Motion / continuation prompt for the extended segment. */
   prompt: string
-  /** Video model — a VEO 3.1 id (VEO Extend), or "seedance-2" /
-   *  "seedance-2-fast" (i2v + reference_video_urls workaround). */
+  /** Video model — a VEO 3.1 id (VEO Extend), or a member of the Seedance 2
+   *  family (i2v + reference_video_urls workaround). */
   model: string
   /** Optional duration for the extended segment (Seedance 2 honours this;
    *  VEO Extend is fixed at 8s per KIE's spec). */
@@ -69,65 +75,6 @@ export interface PipelineExtendVideoResult {
 }
 
 /**
- * The models whose continuation is priced as any run with a reference video:
- * the prior clip's seconds and the new shot's. A model not listed is priced at
- * its row.
- *
- * Beside each, the most its continuation costs: base credits by the new shot's
- * length, the price a shot of that length has always had, so a longer prior
- * clip never raises it.
- */
-const CONTINUATION_CEILINGS: Readonly<Record<string, ReadonlyArray<{ upToSec: number; baseCredits: number }>>> = {
-  "seedance-2": [{ upToSec: 4, baseCredits: 250 }, { upToSec: 8, baseCredits: 500 }, { upToSec: 12, baseCredits: 750 }, { upToSec: 15, baseCredits: 940 }],
-  "seedance-2-fast": [{ upToSec: 4, baseCredits: 200 }, { upToSec: 8, baseCredits: 400 }, { upToSec: 12, baseCredits: 600 }, { upToSec: 15, baseCredits: 750 }],
-  "seedance-2-mini": [{ upToSec: 4, baseCredits: 130 }, { upToSec: 8, baseCredits: 250 }, { upToSec: 12, baseCredits: 380 }, { upToSec: 15, baseCredits: 470 }],
-}
-
-/**
- * The BASE credits a continuation holds on one of those models, from the
- * measured seconds of the clip it continues: the rule every reference-video run
- * is held at (`seedance2RefVideoBaseCreditsFromDurations`; a clip that cannot be
- * measured counts as the longest the model takes), up to the model's ceiling
- * for the shot's length. Undefined for a model that holds its row. Exported for
- * its test.
- */
-export function continuationBaseCredits(model: string, durationSec: number, priorClipSec: readonly number[]): number | undefined {
-  const steps = CONTINUATION_CEILINGS[model]
-  if (!steps) return undefined
-  const outputDurationSec = pricedOutputDurationSec(model, durationSec)
-  const billed = seedance2RefVideoBaseCreditsFromDurations({
-    provider: model,
-    // The request names no resolution, so it renders the model's default.
-    resolution: videoDefaultResolution(model) ?? "720p",
-    outputDurationSec,
-    requestedDuration: durationSec,
-    referenceTaskType: undefined,
-    durationsSec: priorClipSec,
-  })
-  const ceiling = steps.find((step) => outputDurationSec <= step.upToSec) ?? steps[steps.length - 1]!
-  return Math.min(billed, ceiling.baseCredits)
-}
-
-/**
- * What a continuation on one of those models holds, and the measurement it was
- * priced on. That rides the job, so the settlement reads the same seconds when
- * it charges what was delivered and returns the rest; it never charges above
- * the hold.
- */
-async function continuationHold(
-  model: string,
-  durationSec: number,
-  priorClipUrl: string,
-  modelIdentifier: string,
-): Promise<{ creditOverride: number; refVideoDurationsSec: number[] } | undefined> {
-  if (!(model in CONTINUATION_CEILINGS)) return undefined
-  const refVideoDurationsSec = await probeRefVideoDurations({ provider: model, referenceVideoUrls: [priorClipUrl] })
-  const base = continuationBaseCredits(model, durationSec, refVideoDurationsSec)
-  if (base === undefined) return undefined
-  return { creditOverride: applyServiceMarkup(base, await getAppSettings(), modelIdentifier), refVideoDurationsSec }
-}
-
-/**
  * Method 3 — video continuation. Thin wrapper around the existing
  * `/v1/extend-video` worker route via `runPipelineWorkerJob`. The worker
  * handler (handleExtendVideo in `workers/handlers/video-ai.ts`) does the
@@ -138,7 +85,9 @@ async function continuationHold(
  * Seedance 2 routes through the standard image-to-video worker instead of
  * VEO Extend, with `first_frame_url=priorLastFrameUrl` and
  * `reference_video_urls=[priorClipUrl]`. See the interface doc above for the
- * tradeoff.
+ * tradeoff. The prior clip is measured before anything is held: one the model
+ * does not take is refused there, and its seconds are part of the hold and,
+ * on the job, of what the settlement charges.
  */
 export async function pipelineExtendVideo(
   args: PipelineExtendVideoArgs,
@@ -151,6 +100,7 @@ export async function pipelineExtendVideo(
     priorClipKieTaskId,
     priorClipUrl,
     priorLastFrameUrl,
+    referenceAudioUrls,
     prompt,
     model,
     duration,
@@ -182,9 +132,26 @@ export async function pipelineExtendVideo(
     }
     const augmentedPrompt = `${prompt.trim()} Continue seamlessly from the previous clip, matching its motion, lighting, and style.`
     const effectiveDuration = duration && duration > 0 ? Math.max(1, Math.round(duration)) : pricedOutputDurationSec(model, undefined)
-    // hasVideoRef=true → credit identifier gets `-ref` suffix (e.g.
-    // `seedance-2:8s:720p-ref`), which is the cheaper rate Seedance 2 uses
-    // when a reference video is attached.
+    const referenceVideoUrls = [priorClipUrl]
+    const clip = await probeAndCheckRefVideoDurations({
+      provider: model,
+      referenceVideoUrls,
+      outputDurationSec: pricedOutputDurationSec(model, effectiveDuration),
+    })
+    if (!clip.ok) throw new Error(`${model} video_continuation: ${clip.message}`)
+    // Measured by the check only on a model with bounds of its own; an
+    // unreadable clip stays NaN, which the hold counts as the longest one.
+    const refVideoDurationsSec = clip.durationsSec ?? (await probeRefVideoDurations({ provider: model, referenceVideoUrls }))
+    // On the job row and in its payload alike: the settlement reads the hold's
+    // own measurement there.
+    const sent = {
+      referenceVideoUrls,
+      refVideoDurationsSec,
+      ...(referenceAudioUrls && referenceAudioUrls.length > 0 ? { referenceAudioUrls: [...referenceAudioUrls] } : {}),
+    }
+    // hasVideoRef=true → the id gets the `-ref` suffix (`seedance-2:8s:720p-ref`),
+    // the rate with a reference video; `creditOverride` is that rate over every
+    // second billed, the prior clip's included.
     const modelIdentifier = buildVideoCreditModelIdentifier(
       model,
       effectiveDuration,
@@ -194,39 +161,54 @@ export async function pipelineExtendVideo(
       /* resolution */ undefined,
       /* hasVideoRef */ true,
     )
-    const hold = await continuationHold(model, effectiveDuration, priorClipUrl, modelIdentifier)
-    const measured = hold ? { refVideoDurationsSec: hold.refVideoDurationsSec } : {}
+    const creditOverride = await continuedShotCredits({
+      videoModel: model,
+      durationSec: effectiveDuration,
+      clipSec: refVideoDurationsSec[0] ?? Number.NaN,
+    })
+    const jobName = "image-to-video"
+    const inputFrom = (imageUrl: string) => ({
+      type: "image-to-video",
+      provider: model,
+      prompt: augmentedPrompt,
+      imageUrl,
+      duration: effectiveDuration,
+      ...sent,
+      ...(seeds !== undefined ? { seed: seeds } : {}),
+      ...(shotId !== undefined ? { shot_id: shotId } : {}),
+    })
+    let startFrameUrl: string
+    if (typeof priorLastFrameUrl === "string") {
+      startFrameUrl = priorLastFrameUrl
+    } else {
+      // The clip stands for the frame it ends on: the checks read only that the
+      // shot starts on a picture.
+      await assertPipelineJobPayable(
+        { supabase, pipelineId, userId, jobName, modelIdentifier, creditOverride, inputData: inputFrom(priorClipUrl) },
+        PIPELINE_EXTRACT_FRAME_PRICE_ID,
+      )
+      startFrameUrl = await priorLastFrameUrl()
+    }
     return runPipelineWorkerJob({
       supabase,
       pipelineId,
       pipelineEntityId,
       userId,
-      inputData: {
-        type: "image-to-video",
-        provider: model,
-        prompt: augmentedPrompt,
-        imageUrl: priorLastFrameUrl,
-        referenceVideoUrls: [priorClipUrl],
-        duration: effectiveDuration,
-        ...measured,
-        ...(seeds !== undefined ? { seed: seeds } : {}),
-        ...(shotId !== undefined ? { shot_id: shotId } : {}),
-      },
+      inputData: inputFrom(startFrameUrl),
       queueName: "videoQueue",
-      jobName: "image-to-video",
+      jobName,
       buildPayload: (jobId, usageLogId) => ({
         jobId,
-        imageUrl: priorLastFrameUrl,
+        imageUrl: startFrameUrl,
         prompt: augmentedPrompt,
         provider: model,
         duration: effectiveDuration,
-        referenceVideoUrls: [priorClipUrl],
-        ...measured,
+        ...sent,
         ...(seeds !== undefined ? { seed: seeds } : {}),
         usageLogId,
       }),
       modelIdentifier,
-      creditOverride: hold?.creditOverride,
+      creditOverride,
       assetType: "video",
       pickOutputUrl: (output) =>
         (output.videoUrl as string | undefined) ?? (output.url as string | undefined),
@@ -237,7 +219,7 @@ export async function pipelineExtendVideo(
   // Only VEO 3.1 (`veo3_lite`, and the retired ids that run as it) is routed through VEO Extend.
   if (!model.startsWith("veo")) {
     throw new Error(
-      `pipelineExtendVideo: unsupported model '${model}' for Method 3 (only VEO 3.1 / seedance-2 / seedance-2-fast are wired).`,
+      `pipelineExtendVideo: unsupported model '${model}' for Method 3 (only VEO 3.1 and the Seedance 2 family are wired).`,
     )
   }
 

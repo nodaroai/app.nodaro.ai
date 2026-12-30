@@ -17,8 +17,8 @@
  * still runs. "In this run" excludes a saved-data seed (`fromSavedData`): a
  * node outside a partial run, a frozen node, a source — stale saved results
  * never make a run read as "nothing new", and an unconfigured node with no
- * wire at all still fails loudly, as it should. A fan-out is never evaluated:
- * its items are non-empty by construction. Downstream propagation (a node
+ * wire at all still fails loudly, as it should. A node that a list runs
+ * is never evaluated: a row with nothing from any list makes no run. Downstream propagation (a node
  * whose every incoming edge comes from a dead node) is the router-gating
  * rule, generalized in `execution-graph.ts :: computeGatedIds`.
  *
@@ -73,7 +73,8 @@ export function computeEmptyInputSkipIds(args: EmptyInputSkipArgs): Set<string> 
     if (nodeStates[node.id]?.status === "completed") continue
     const incoming = edges.filter((e) => e.target === node.id)
     if (incoming.length === 0) continue
-    // A fan-out is never evaluated — its items are non-empty by construction.
+    // A node that a list runs is never judged here: each of its runs has something
+    // from at least one list, though not always the words (a blank text beside a picture).
     const fanOut = getListFanOutForNode(node, edges, nodeStates, nodes, triggerData)
     if (fanOut && fanOut.items.length > 0) continue
     const starvedWires = incoming.filter((e) => {

@@ -30,8 +30,10 @@ export interface PublishedApp {
   perMinuteCredits?: number
   /**
    * Credits for each item beyond the creator's saved items of a list input
-   * the app's user fills: the price is the listed one plus this per further
-   * item. 0 or absent when the app has no such input.
+   * the app's user fills, or for each further line of a text input that fills
+   * a list (every line is a run of its own): the price is the listed one plus
+   * this per further item or line, the dearest where there are several such
+   * inputs. 0 or absent when the app has none.
    */
   perItemCredits?: number
   /**

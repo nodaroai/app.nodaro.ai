@@ -1,6 +1,8 @@
 import { assertCanvasExecutionAllowed } from "@nodaro/shared/pipeline"
 import { findWordlessTranscriptFeeds, PREVIEW_RENDER_NESTED, type WordlessTranscriptFeed } from "@nodaro/shared/nodes"
-import { bypassTeleports, withNamedHandles } from "@nodaro/render-rules"
+import { bypassTeleports, carriedFieldMappings, withNamedHandles } from "@nodaro/render-rules"
+import { filterCloneNodes, migrateEdgeOutputMode } from "@nodaro/shared/workflow"
+import { migrateGenerateImageHandles } from "../../lib/generate-image-handle-migration.js"
 import { previewRendersIn } from "./nested-preview-renders.js"
 import { previewHoldKindOf, previewRefusalCode, ugcComposedKey, ugcSubWorkflowReference, type UgcStripSet } from "@nodaro/render-rules"
 import { previewRefusalMessage } from "../../lib/preview-refusal-copy.js"
@@ -36,6 +38,7 @@ import { seededFromSavedData } from "./saved-data.js"
 import { chargedCreditsOfRejection } from "./failed-node-output.js"
 import { executeNode } from "./node-executor.js"
 import { labelRefHintContext } from "./label-ref-hint-context.js"
+import { subWorkflowPortValues } from "./wire-in-run.js"
 import type {
   SimpleNode,
   SimpleEdge,
@@ -178,11 +181,18 @@ export async function loadSubWorkflowGraph(
   // Saved result ids resolved by the owner's jobs (canvas-result-ids.ts), as
   // the parent graph's are: a child render the run skips hands its saved take on.
   const savedNodes = await resolveCanvasResultIds(workflow.nodes, ownerId)
-  let subNodes: SimpleNode[] = prepareSubWorkflowNodes((savedNodes as SimpleNode[]) ?? [])
+  // The copies of a node that an editor may have saved are no part of the graph, a wire's older output mode reads as today's, and an older Generate Image
+  // input as the one it is now: all as for the parent graph (orchestrator-worker.ts).
+  const saved = filterCloneNodes(
+    prepareSubWorkflowNodes((savedNodes as SimpleNode[]) ?? []),
+    withNamedHandles((workflow.edges as SimpleEdge[]) ?? []).map((edge) => ({ ...edge, data: migrateEdgeOutputMode(edge.data as Record<string, unknown> | undefined) })),
+  )
+  let subNodes: SimpleNode[] = saved.nodes
   // A nested graph gets no run overrides: a saved run-only field (a use-case
   // node's stale continuation) never makes its node continue an old run.
   dropSavedRunOnlyFields(subNodes)
-  let subEdges: SimpleEdge[] = withNamedHandles((workflow.edges as SimpleEdge[]) ?? [])
+  const present = new Set(subNodes.map((n) => n.id))
+  let subEdges: SimpleEdge[] = [...migrateGenerateImageHandles(subNodes, saved.edges.filter((e) => present.has(e.source) && present.has(e.target)))]
   // A run of a published app or component, or a share-link viewer's: the whole graph is
   // stripped as published, before the route filter below, by its part of the run's strip set (what
   // can flow into a creator's photo, here or across its sub-workflows' ports, and what is made from
@@ -214,8 +224,8 @@ export async function loadSubWorkflowGraph(
   }
 
   // A Teleport pair inside the sub-workflow passes on exactly what entered it,
-  // as in the parent graph (orchestrator-worker.ts).
-  return { nodes: subNodes, edges: bypassTeleports(subNodes, subEdges) }
+  // as in the parent graph (orchestrator-worker.ts), and so does a field mapped to one.
+  return { nodes: [...carriedFieldMappings(subNodes, subEdges)], edges: bypassTeleports(subNodes, subEdges) }
 }
 
 /** A wordless transcript feed found inside a NESTED graph, plus the sub-workflow
@@ -355,6 +365,8 @@ export async function executeSubWorkflow(
   // that entered it): the Idempotency-Key scope of every node inside.
   idempotencyScope: readonly string[] = [],
   path: readonly string[] = [node.id],
+  /** What the wire into each input port brings this run (`subWorkflowPortValues`). */
+  ports: Readonly<Record<string, string>> = {},
 ): Promise<SubWorkflowResult> {
   // Check depth limit
   if (depth >= MAX_SUB_WORKFLOW_DEPTH) {
@@ -469,7 +481,7 @@ export async function executeSubWorkflow(
   for (const subNode of subNodes) {
     if (subNode.type === "sub-workflow-input") {
       // Build output from resolved inputs
-      const output: NodeOutput = {}
+      const output: NodeOutput = Object.keys(ports).length > 0 ? { _injectedPortValues: { ...ports } } : {}
       if (resolvedInputs.imageUrl) output.imageUrl = resolvedInputs.imageUrl
       if (resolvedInputs.videoUrl) output.videoUrl = resolvedInputs.videoUrl
       if (resolvedInputs.audioUrl) output.audioUrl = resolvedInputs.audioUrl
@@ -560,6 +572,7 @@ export async function executeSubWorkflow(
             newRouteKeys,
             [...idempotencyScope, subNode.id],
             [...path, subNode.id],
+            subWorkflowPortValues(subNode, { nodes: subNodes, edges: subEdges, nodeStates }),
           )
         } else {
           result = await executeNode(

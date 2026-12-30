@@ -18,12 +18,3 @@ export function drivingLinkMedium(item: string): "image" | "video" | "audio" | u
   if (CLIP_FILE.test(link)) return "video"
   return SOUND_FILE.test(link) ? "audio" : "image"
 }
-
-/**
- * The picture that drives a run of a video, which is its start frame whatever
- * input the list is wired to. A clip or a sound that drives one is no picture:
- * its own wire brings it as the reference it is.
- */
-export function drivingPictureOf(item: string | undefined): string | undefined {
-  return item !== undefined && drivingLinkMedium(item) === "image" ? item : undefined
-}

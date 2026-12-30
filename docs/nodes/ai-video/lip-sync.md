@@ -9,7 +9,7 @@ For Seedance 2.x, the editor quotes the connected portrait and audio on the rout
 
 The Lip Sync node takes a portrait image and an audio track (speech/voiceover) and generates a video where the character's lips move in sync with the audio. Supports optional motion prompts for head and expression movements.
 
-It can also **dub an existing video**: HeyGen Lipsync Precision, Sync Lipsync 2 Pro, Sync Lipsync v3, and Volcengine Lip Sync take a source video plus a replacement audio track and re-animate the lips to match the new speech, billed per second of output. Volcengine is the cheapest modern dubbing option and the only one with multi-speaker scene detection + speaker ID (basic mode).
+It can also **dub an existing video**: HeyGen Lipsync Precision, Sync Lipsync 2 Pro, Sync Lipsync v3, and Volcengine Lip Sync take a source video plus a replacement audio track and re-animate the lips to match the new speech, priced by the length of that audio (Volcengine for each second, the others in length tiers). Volcengine is the cheapest modern dubbing option and the only one with multi-speaker scene detection + speaker ID (basic mode).
 
 ## Configuration
 
@@ -81,7 +81,7 @@ It has none of 1.5's other options: no resolution choice, no fast mode and no se
 
 Some damage cannot be told from a complete file. Such a file is priced on, and sent as, exactly the audio that decodes, with any gap filled: a file in a format that states no exact length (MP3, AAC, AC-3, DTS, MPEG-TS, MPG, AVI, FLV) that was cut off, or that joins two formats (an MP3 followed by AAC, for example); a cut-off WAV, Wave64 or CAF (their length is taken from the file's size, not stated) or Ogg (its stated length follows the cut); a WMA cut off well before its end (one cut off near its end is refused); damage that leaves only a gap in the timeline (a damaged TTA or FLAC frame), which is played as silence; and two WavPack or TTA files joined byte for byte (only the first is read).
 
-**Busy.** Only a few audio files are downloaded and measured at once. If they are all taken, a request (the editor's Run, the API, the SDK, MCP) waits up to 30 seconds and is then refused before anything is held (`429`, `lip_sync_audio_busy`) with a message to try again in a moment; a workflow or app run waits up to 2 minutes before it is refused. `POST /v1/lip-sync` also takes at most 30 requests a minute from one caller (one signed-in session, API key or MCP user) for the models that measure their audio (`omnihuman-2-0`, `kling-avatar`, `kling-avatar-pro`, `omnihuman-1-5` and the dubbing models); past that it answers `429` (`rate_limit_exceeded`). Requests for the other lip-sync models are not limited this way. If measuring the audio takes too long on Nodaro's side and is stopped, the request is answered `503` (`lip_sync_audio_measure_stopped`): nothing is charged; try again. If the server could not run the measurement just then, the request is answered `503` (`probe_unavailable`, after the model's name: "The server is busy right now and could not finish this — try again in a few minutes." when it was short of the processes or threads it needs, else "Could not read the link just now — run it again." for a reader that did not start for another reason): nothing is wrong with the audio and nothing is charged. A workflow or app run is refused with the same message before anything is held.
+**Busy.** Only a few audio files are downloaded and measured at once. If they are all taken, a request (the editor's Run, the API, the SDK, MCP) waits up to 30 seconds and is then refused before anything is held (`429`, `lip_sync_audio_busy`) with a message to try again in a moment; a workflow or app run waits up to 2 minutes before it is refused. `POST /v1/lip-sync` also takes at most 30 requests a minute from one caller (one signed-in session, API key or MCP user) for the models that measure their audio (`omnihuman-2-0`, `kling-avatar`, `kling-avatar-pro`, `infinitalk`, `omnihuman-1-5` and the dubbing models); past that it answers `429` (`rate_limit_exceeded`). Requests for the other lip-sync models are not limited this way. If measuring the audio takes too long on Nodaro's side and is stopped, the request is answered `503` (`lip_sync_audio_measure_stopped`): nothing is charged; try again. If the server could not run the measurement just then, the request is answered `503` (`probe_unavailable`, after the model's name: "The server is busy right now and could not finish this — try again in a few minutes." when it was short of the processes or threads it needs, else "Could not read the link just now — run it again." for a reader that did not start for another reason): nothing is wrong with the audio and nothing is charged. A workflow or app run is refused with the same message before anything is held.
 
 ### Seedance 2 (image + audio avatar)
 
@@ -91,13 +91,13 @@ Some damage cannot be told from a complete file. Such a file is priced on, and s
 
 **Seedance lip-sync price.** A Seedance lip-sync run makes one **8-second** clip from the portrait and the voice line, with no reference video, so it is charged the model's plain 8-second price at the resolution it renders — whatever the voice line's length. A resolution the model does not render runs (and is charged) at its top tier: 1080p or 4K on `seedance-2-fast`, `seedance-2-mini` or `seedance-2-5-flash` runs at 720p. On `seedance-2-5` 4K runs at 4K (until 2026-11-25 it ran, and was charged, at 1080p), and only an explicit 4K does (`4k`, `2160p` or `UHD`, in any case): a size it does not list, such as 1440p, runs at 1080p. No resolution set runs at 720p.
 
-The table states the default provider's price. A deployment can run a Seedance model on another provider it operates ([Video route](../../features/video-route.md)); the price shown in the app, in run estimates and by `/v1/quote` is always the live one, and can be lower or higher.
+The table states what Nodaro Cloud charges for Seedance 2, Seedance 2 Fast and Seedance 2 Mini, and the default provider's price of Seedance 2.5 and Seedance 2.5 Flash. A deployment can run a Seedance model on another provider it operates ([Video route](../../features/video-route.md)); the price shown in the app, in run estimates and by `/v1/quote` is always the live one, which for the last two can be lower or higher.
 
 | Model | 480p | 720p | 1080p | 4K |
 |---|---:|---:|---:|---:|
-| `seedance-2` | 418<!-- credits: seedance-2:8s:480p --> | 902<!-- credits: seedance-2:8s:720p --> | 2244<!-- credits: seedance-2:8s:1080p --> | 4576<!-- credits: seedance-2:8s:4k --> |
-| `seedance-2-fast` | 264<!-- credits: seedance-2-fast:8s:480p --> | 550<!-- credits: seedance-2-fast:8s:720p --> | — | — |
-| `seedance-2-mini` | 88<!-- credits: seedance-2-mini:8s:480p --> | 187<!-- credits: seedance-2-mini:8s:720p --> | — | — |
+| `seedance-2` | 308<!-- credits: seedance-2:8s:480p --> | 666<!-- credits: seedance-2:8s:720p --> | 1639<!-- credits: seedance-2:8s:1080p --> | 3392<!-- credits: seedance-2:8s:4k --> |
+| `seedance-2-fast` | 256<!-- credits: seedance-2-fast:8s:480p --> | 538<!-- credits: seedance-2-fast:8s:720p --> | — | — |
+| `seedance-2-mini` | 103<!-- credits: seedance-2-mini:8s:480p --> | 218<!-- credits: seedance-2-mini:8s:720p --> | — | — |
 | `seedance-2-5` | 420<!-- credits: seedance-2-5:8s:480p --> | 948<!-- credits: seedance-2-5:8s:720p --> | 2328<!-- credits: seedance-2-5:8s:1080p --> | 5522<!-- credits: seedance-2-5:8s:4k --> |
 | `seedance-2-5-flash` | 407<!-- credits: seedance-2-5-flash:8s:480p --> | 902<!-- credits: seedance-2-5-flash:8s:720p --> | — | — |
 
@@ -143,7 +143,7 @@ The table states the default provider's price. A deployment can run a Seedance m
 
 ### Volcengine Lip Sync options
 
-`volcengine-lipsync` is the KIE-hosted Volcengine video-to-video dubbing model. It re-syncs an existing clip's lips to a new vocal track and is the cheapest modern dubbing option (~22 CR/s). Output length follows the audio (the source video is trimmed if longer, looped if shorter).
+`volcengine-lipsync` is the KIE-hosted Volcengine video-to-video dubbing model. It re-syncs an existing clip's lips to a new vocal track and is the cheapest modern dubbing option: 22 credits<!-- credits: volcengine-lipsync:1s --> for each second of the audio. Output length follows the audio (the source video is trimmed if longer, looped if shorter).
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -165,6 +165,8 @@ Wav2Lip, VideoReTalking and SadTalker are retired from Lip Sync. A saved node, a
 - Video (required for HeyGen Lipsync Precision, Sync Lipsync 2 Pro, Sync Lipsync v3, and Volcengine Lip Sync) — the source clip to dub. OmniHuman 2.0 takes an image only
 - Audio (required) — speech or voiceover track
 
+With several nodes wired to one input, the run takes the one picked in the settings panel, or the last one wired when none is picked. A picked node that is no longer wired is used only when nothing is wired to that input. A [List](../input/list.md) wired to any of these inputs gives each run the picture, video or audio in its own row, on that input.
+
 **Outputs:**
 - Lip-synced video
 
@@ -185,18 +187,23 @@ Wav2Lip, VideoReTalking and SadTalker are retired from Lip Sync. A saved node, a
 | `volcengine-lipsync` | 5 minutes |
 | `ltx-2.5-fast` | 20 seconds (10 at 1440p; at least 2.05 s) — refused past it, not trimmed |
 
-Audio longer than the cap is trimmed to half a second under it before it is sent, and a model priced by the length of its audio charges for that cap (see [How the audio's length is measured](#how-the-audios-length-is-measured)). `infinitalk` is trimmed the same way. `omnihuman-2-0` is the exception: audio past its 5 minutes is refused before anything is held, not trimmed. Long-audio runs on `kling-avatar(-pro)` and `volcengine-lipsync` can take tens of minutes — the editor polls for up to ~1 hour before timing out.
+Audio longer than the cap is trimmed to half a second under it before it is sent, and a model priced by the length of its audio charges for that cap (see [How the audio's length is measured](#how-the-audios-length-is-measured)): a 40-second recording on `infinitalk` is sent as its first 14.5 seconds and charged as 15. `omnihuman-2-0` is the exception: audio past its 5 minutes is refused before anything is held, not trimmed. Long-audio runs on `kling-avatar(-pro)` and `volcengine-lipsync` can take tens of minutes — the editor polls for up to ~1 hour before timing out.
 
 \* For HeyGen Lipsync Precision, Sync Lipsync 2 Pro, and Sync Lipsync v3, audio past 5 minutes is trimmed to the 5-minute tier it is charged.
 
 ## Credit Cost
 
-Kling AI Avatar is charged for every second of its audio, rounded up to a whole second, from 1 second to 5 minutes (`kling-avatar:<N>s`): a 12-second recording is charged as 12 seconds. Nodaro measures the audio itself before it holds anything; the hold is the charge (see [How the audio's length is measured](#how-the-audios-length-is-measured)). Some of the lengths:
+Kling AI Avatar, Volcengine Lip Sync and InfiniTalk are charged for every second of the audio, rounded up to a whole second: a 12-second recording is charged as 12 seconds. Kling AI Avatar and Volcengine take 1 second to 5 minutes (`kling-avatar:<N>s`, `volcengine-lipsync:<N>s`); InfiniTalk takes up to 15 seconds, at the price of the size it renders (`infinitalk:480p:<N>s`, `infinitalk:720p:<N>s`; 720p when no size is set). Nodaro measures the audio itself before it holds anything; the hold is the charge (see [How the audio's length is measured](#how-the-audios-length-is-measured)). Some of the lengths:
 
 | Provider | Per-second | 1s | 5s | 10s | 15s | 30s | 1min | 5min |
 |----------|-----------:|---:|---:|----:|----:|----:|-----:|-----:|
 | `kling-avatar` (720p) | ~28 CR/s | 33<!-- credits: kling-avatar:1s --> | 143<!-- credits: kling-avatar:5s --> | 286<!-- credits: kling-avatar:10s --> | 418<!-- credits: kling-avatar:15s --> | 836<!-- credits: kling-avatar:30s --> | 1,672<!-- credits: kling-avatar:60s --> | 8,338<!-- credits: kling-avatar:300s --> |
 | `kling-avatar-pro` (1080p) | ~56 CR/s | 66<!-- credits: kling-avatar-pro:1s --> | 286<!-- credits: kling-avatar-pro:5s --> | 561<!-- credits: kling-avatar-pro:10s --> | 836<!-- credits: kling-avatar-pro:15s --> | 1,672<!-- credits: kling-avatar-pro:30s --> | 3,333<!-- credits: kling-avatar-pro:60s --> | 16,665<!-- credits: kling-avatar-pro:300s --> |
+| `volcengine-lipsync` | 22<!-- credits: volcengine-lipsync:1s --> CR/s | 22<!-- credits: volcengine-lipsync:1s --> | 110<!-- credits: volcengine-lipsync:5s --> | 220<!-- credits: volcengine-lipsync:10s --> | 330<!-- credits: volcengine-lipsync:15s --> | 660<!-- credits: volcengine-lipsync:30s --> | 1,320<!-- credits: volcengine-lipsync:60s --> | 6,600<!-- credits: volcengine-lipsync:300s --> |
+| `infinitalk` (480p) | ~9 CR/s | 11<!-- credits: infinitalk:480p:1s --> | 44<!-- credits: infinitalk:480p:5s --> | 88<!-- credits: infinitalk:480p:10s --> | 132<!-- credits: infinitalk:480p:15s --> | — | — | — |
+| `infinitalk` (720p) | 33<!-- credits: infinitalk:720p:1s --> CR/s | 33<!-- credits: infinitalk:720p:1s --> | 165<!-- credits: infinitalk:720p:5s --> | 330<!-- credits: infinitalk:720p:10s --> | 495<!-- credits: infinitalk:720p:15s --> | — | — | — |
+
+A 3-second line on Volcengine costs 66 credits<!-- credits: volcengine-lipsync:3s -->, and a 20-second one 440<!-- credits: volcengine-lipsync:20s -->; a 3-second line on InfiniTalk costs 33 credits<!-- credits: infinitalk:480p:3s --> at 480p and 99<!-- credits: infinitalk:720p:3s --> at 720p.
 
 OmniHuman 1.5 is priced by the length of its audio too, measured the same way, rounded up to the next tier:
 
@@ -251,14 +258,13 @@ HeyGen Lipsync Precision, Sync Lipsync 2 Pro, and Sync Lipsync v3 also bill per 
 
 | Provider | 15s | 30s | 1min | 2min | 5min |
 |----------|----:|----:|-----:|-----:|-----:|
-| `volcengine-lipsync` | 330<!-- credits: volcengine-lipsync:15s --> | 660<!-- credits: volcengine-lipsync:30s --> | 1,320<!-- credits: volcengine-lipsync:60s --> | 2,640<!-- credits: volcengine-lipsync:120s --> | 6,600<!-- credits: volcengine-lipsync:300s --> |
 | `heygen-lipsync-precision` | 561<!-- credits: heygen-lipsync-precision:15s --> | 1,111<!-- credits: heygen-lipsync-precision:30s --> | 2,211<!-- credits: heygen-lipsync-precision:60s --> | 4,411<!-- credits: heygen-lipsync-precision:120s --> | 11,011<!-- credits: heygen-lipsync-precision:300s --> |
 | `lipsync-2-pro` | 693<!-- credits: lipsync-2-pro:15s --> | 1,375<!-- credits: lipsync-2-pro:30s --> | 2,750<!-- credits: lipsync-2-pro:60s --> | 5,500<!-- credits: lipsync-2-pro:120s --> | 13,739<!-- credits: lipsync-2-pro:300s --> |
 | `sync-lipsync-v3` | 1,100<!-- credits: sync-lipsync-v3:15s --> | 2,200<!-- credits: sync-lipsync-v3:30s --> | 4,400<!-- credits: sync-lipsync-v3:60s --> | 8,800<!-- credits: sync-lipsync-v3:120s --> | 22,000<!-- credits: sync-lipsync-v3:300s --> |
 
 #### LatentSync: held by tier, charged what the run used
 
-`latentsync` re-animates the lips of an existing video. The work a run takes grows with the length of its audio, and also with its **Inference steps** setting and the size of the video, so it has no fixed price per tier. A run **holds** the tier of its measured audio length, and when it ends it is charged for the work it actually used:
+`latentsync` re-animates the lips of an existing video. The work a run takes grows with the length of its audio, and also with its **Inference steps** setting and the size of the video, so it has no fixed price per tier. The [film pipeline](../generative/generative-pipeline.md#lip-sync) gives a shot its spoken line with this model. A run **holds** the tier of its measured audio length, and when it ends it is charged for the work it actually used:
 
 | | 15s | 30s | 1min | 2min | 5min |
 |---|----:|----:|-----:|-----:|-----:|
@@ -269,28 +275,28 @@ HeyGen Lipsync Precision, Sync Lipsync 2 Pro, and Sync Lipsync v3 also bill per 
 - A run finished by the platform's recovery after an interruption is charged the same way, for what it used, within its hold.
 - A failed run is refunded in full.
 
-The output is as long as the shorter of the video and the audio: a longer video is cut to the audio, and a video shorter than the audio ends the result where the video ends. The whole video is read either way, so a video much longer than its audio costs more than one cut to length first. Audio past 5 minutes is cut to 5 minutes and held at the 5-minute tier. The price shown before a run (the node's credit chip, the Run button, the workflow estimate, MCP) is the hold, marked `≈` in the editor and read as the other tiered models' prices are (below). `POST /v1/quote` prices a run on the audio it measures, as the run does: its `reserve` is the hold, with a `settles_to_actual` warning (the most the run can cost).
+The output is as long as the shorter of the video and the audio: a longer video is cut to the audio, and a video shorter than the audio ends the result where the video ends. (A film repeats a shot's clip to the end of a longer line before it is sent; the Lip Sync node sends your video as it is.) The whole video is read either way, so a video much longer than its audio costs more than one cut to length first. Audio past 5 minutes is cut to 5 minutes and held at the 5-minute tier. The price shown before a run (the node's credit chip, the Run button, the workflow estimate, MCP) is the hold, marked `≈` in the editor and read as the other tiered models' prices are (below). `POST /v1/quote` prices a run on the audio it measures, as the run does: its `reserve` is the hold, with a `settles_to_actual` warning (the most the run can cost).
 
-The node's credit chip and the Run button show an estimate: the price of the audio's length once the editor knows it (its tier, or on Kling AI Avatar its whole second), and before then the price of the longest audio the model takes (5 minutes; 60 seconds for `omnihuman-1-5`), the most a run can be charged. The editor knows the length of the audio node the run plays: an uploaded audio at the length recorded for it, or audio a node made earlier. An AAC audio is read as OmniHuman 2.0's is (above): one AAC frame past its record, less the 0.05 seconds the edge of a tier or a second forgives, so a 15-second M4A recorded at 16 kHz (a frame of 0.064 seconds) is quoted at what its run holds: on `kling-avatar` 16 seconds, 451 credits<!-- credits: kling-avatar:16s -->, and on `omnihuman-1-5` the 30s tier, 2,233 credits<!-- credits: omnihuman-1-5:30s -->; at 44.1 or 48 kHz it stays at 15 seconds. The sound of an MP4 video, whose rate is not recorded, is read at AAC's longest frame, so one at exactly a tier's length, or a whole second, is quoted at the next. A length the Lip Sync node itself carries is never used. An app or a component whose user supplies the audio lists the price of the longest audio too.
+The node's credit chip and the Run button show an estimate: the price of the audio's length once the editor knows it (its tier, or on Kling AI Avatar, Volcengine and InfiniTalk its whole second), and before then the price of the longest audio the model takes (5 minutes; 60 seconds for `omnihuman-1-5`, 15 seconds for `infinitalk`), the most a run can be charged. The editor knows the length of the audio node the run plays: an uploaded audio at the length recorded for it, or audio a node made earlier. An AAC audio is read as OmniHuman 2.0's is (above): one AAC frame past its record, less the 0.05 seconds the edge of a tier or a second forgives, so a 15-second M4A recorded at 16 kHz (a frame of 0.064 seconds) is quoted at what its run holds: on `kling-avatar` 16 seconds, 451 credits<!-- credits: kling-avatar:16s -->, and on `omnihuman-1-5` the 30s tier, 2,233 credits<!-- credits: omnihuman-1-5:30s -->; at 44.1 or 48 kHz it stays at 15 seconds. The sound of an MP4 video, whose rate is not recorded, is read at AAC's longest frame, so one at exactly a tier's length, or a whole second, is quoted at the next. A length the Lip Sync node itself carries is never used. An app or a component whose user supplies the audio lists the price of the longest audio too.
 
 The run itself is priced on the length Nodaro measures, which is not always the estimate's. A voice made again during the run (a Text to Speech or Text to Dialogue node that runs before the Lip Sync) is estimated at the length of its last take. If the new take comes out longer, the run is held and charged on its measured length, which can cost more than the estimate.
 
-**Which audio is priced.** When several audio nodes reach a Lip Sync, the estimate reads the audio its run plays. A workflow, app or API run plays the last wired audio, or, with none wired, the audio picked in the node's settings. The editor's own Run of the node plays the picked audio first, else the last wired one.
+**Which audio is priced.** When several audio nodes reach a Lip Sync, the estimate reads the audio its run plays. Every run plays the audio picked in the node's settings when that node is wired in, else the last wired audio, or, with none wired, the picked one. The picture and the video are chosen the same way.
 
 ### How the audio's length is measured
 
-Every model priced by the length of its audio — `kling-avatar`, `kling-avatar-pro`, `omnihuman-1-5`, `latentsync`, `heygen-lipsync-precision`, `lipsync-2-pro`, `sync-lipsync-v3`, `volcengine-lipsync` and `omnihuman-2-0` — is priced on the length Nodaro measures from the audio itself, on every path: the editor's Run, a workflow or app run, the API, the SDK and MCP. A length a request or a node carries (`audioDurationSec`, MCP's `audio_duration_sec`) is ignored. The run is held for the tier of the measured length (for `kling-avatar`, `kling-avatar-pro` and `omnihuman-2-0`, its whole seconds), and the hold is the charge: nothing is refunded or added afterwards. The one exception is `latentsync`, whose hold is settled at what the run used (above).
+Every model priced by the length of its audio — `kling-avatar`, `kling-avatar-pro`, `infinitalk`, `omnihuman-1-5`, `latentsync`, `heygen-lipsync-precision`, `lipsync-2-pro`, `sync-lipsync-v3`, `volcengine-lipsync` and `omnihuman-2-0` — is priced on the length Nodaro measures from the audio itself, on every path: the editor's Run, a workflow or app run, the API, the SDK and MCP. A length a request or a node carries (`audioDurationSec`, MCP's `audio_duration_sec`) is ignored. The run is held for the tier of the measured length (for `kling-avatar`, `kling-avatar-pro`, `volcengine-lipsync`, `infinitalk` and `omnihuman-2-0`, its whole seconds), and the hold is the charge: nothing is refunded or added afterwards. The one exception is `latentsync`, whose hold is settled at what the run used (above).
 
-| Audio plays | `kling-avatar` is charged | `omnihuman-1-5` is charged |
-|-------------|---------------------------|----------------------------|
-| 12 s | 12 s: 341<!-- credits: kling-avatar:12s --> | the 15s tier: 1,122<!-- credits: omnihuman-1-5:15s --> |
-| 15 s | 15 s: 418<!-- credits: kling-avatar:15s --> | the 15s tier: 1,122<!-- credits: omnihuman-1-5:15s --> |
-| 15.03 s (sent cut to exactly 15 s) | 15 s: 418<!-- credits: kling-avatar:15s --> | the 15s tier: 1,122<!-- credits: omnihuman-1-5:15s --> |
-| 15.1 s | 16 s: 451<!-- credits: kling-avatar:16s --> | the 30s tier: 2,233<!-- credits: omnihuman-1-5:30s --> |
-| 42 s | 42 s: 1,177<!-- credits: kling-avatar:42s --> | the 1min tier: 4,455<!-- credits: omnihuman-1-5:60s --> |
-| 6 min (trimmed to just under the model's cap) | 5 min: 8,338<!-- credits: kling-avatar:300s --> | the 1min tier: 4,455<!-- credits: omnihuman-1-5:60s --> |
+| Audio plays | `kling-avatar` is charged | `volcengine-lipsync` is charged | `omnihuman-1-5` is charged |
+|-------------|---------------------------|---------------------------------|----------------------------|
+| 12 s | 12 s: 341<!-- credits: kling-avatar:12s --> | 12 s: 264<!-- credits: volcengine-lipsync:12s --> | the 15s tier: 1,122<!-- credits: omnihuman-1-5:15s --> |
+| 15 s | 15 s: 418<!-- credits: kling-avatar:15s --> | 15 s: 330<!-- credits: volcengine-lipsync:15s --> | the 15s tier: 1,122<!-- credits: omnihuman-1-5:15s --> |
+| 15.03 s (sent cut to exactly 15 s) | 15 s: 418<!-- credits: kling-avatar:15s --> | 15 s: 330<!-- credits: volcengine-lipsync:15s --> | the 15s tier: 1,122<!-- credits: omnihuman-1-5:15s --> |
+| 15.1 s | 16 s: 451<!-- credits: kling-avatar:16s --> | 16 s: 352<!-- credits: volcengine-lipsync:16s --> | the 30s tier: 2,233<!-- credits: omnihuman-1-5:30s --> |
+| 42 s | 42 s: 1,177<!-- credits: kling-avatar:42s --> | 42 s: 924<!-- credits: volcengine-lipsync:42s --> | the 1min tier: 4,455<!-- credits: omnihuman-1-5:60s --> |
+| 6 min (trimmed to just under the model's cap) | 5 min: 8,338<!-- credits: kling-avatar:300s --> | 5 min: 6,600<!-- credits: volcengine-lipsync:300s --> | the 1min tier: 4,455<!-- credits: omnihuman-1-5:60s --> |
 
-**A tier's edge.** Audio that plays at most 0.05 seconds past a tier's length (on Kling AI Avatar, past a whole second) is charged that tier, and the copy sent is cut to exactly the tier's length. Decoders disagree by a few hundredths of a second at the end of a file: an exactly 15-second M4A (AAC) file can measure 15.02 seconds. `omnihuman-2-0` forgives the same 0.05 seconds past each whole second it bills; its copy is sent whole.
+**A tier's edge.** Audio that plays at most 0.05 seconds past a tier's length (on Kling AI Avatar, Volcengine and InfiniTalk, past a whole second) is charged that tier, and the copy sent is cut to exactly the tier's length. Decoders disagree by a few hundredths of a second at the end of a file: an exactly 15-second M4A (AAC) file can measure 15.02 seconds. The estimate shown before a run counts every started second of the length it knows, so for such an audio it can show one second (or the next tier) more than the run is charged, never less. `omnihuman-2-0` forgives the same 0.05 seconds past each whole second it bills; its copy is sent whole.
 
 The measurement is the one described under [OmniHuman 2.0](#omnihuman-20): Nodaro downloads the audio (a file under **100 MB**, in one of the formats listed there) and decodes it to count how long it actually plays, never the length its file declares. Gaps in the timeline count as silence. Before anything is held, it refuses:
 
@@ -309,7 +315,7 @@ Some requests are refused before the audio is downloaded at all:
 
 **The audio priced is the audio sent.** For the run, Nodaro downloads the audio again and decodes it the same way. If the file at the link changed in between and is now priced higher than the run was held for, the run stops before the model is asked, and nothing is charged. Otherwise the model is sent an MP3 that Nodaro makes from exactly the audio it priced, never the link itself. Audio past the model's maximum is cut to half a second under it.
 
-On a self-hosted install whose storage the providers cannot reach (no publicly reachable media host, as the community edition's default setup), the model is sent the audio's own link instead, as before: a copy on this install's storage would be a link the provider cannot open.
+On a self-hosted install whose storage the providers cannot reach (no publicly reachable media host, as the community edition's default setup), the model is sent the audio's own link instead, as before: a copy on this install's storage would be a link the provider cannot open. For the same reason the [film pipeline](../generative/generative-pipeline.md#lip-sync) cannot repeat a shot's clip there to fill a longer line: such a line is heard only up to the end of the clip, so keep each line within the length of its shot.
 
 The other models differ from `omnihuman-2-0` in three ways:
 
@@ -317,7 +323,7 @@ The other models differ from `omnihuman-2-0` in three ways:
 - long audio is trimmed, not refused;
 - the image is not checked.
 
-InfiniTalk costs one flat price a run, whatever the length of its audio (up to 15 seconds): 495 credits<!-- credits: infinitalk:720p --> at 720p, its default, and 132 credits<!-- credits: infinitalk:480p --> at 480p. Hailuo Avatar uses flat per-call pricing too (see admin → Models).
+Hailuo Avatar uses flat per-call pricing (see admin → Models).
 
 ## Best Practices
 

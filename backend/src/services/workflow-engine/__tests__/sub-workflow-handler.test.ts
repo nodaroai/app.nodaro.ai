@@ -38,7 +38,8 @@ vi.mock("../node-executor.js", () => ({
 
 import { getCharacterMotionPromptHint } from "@nodaro/prompts/pickers"
 import { getParameterPromptHint } from "@nodaro/prompts/picker-catalogs"
-import { executeSubWorkflow } from "../sub-workflow-handler.js"
+import { executeSubWorkflow, loadSubWorkflowGraph } from "../sub-workflow-handler.js"
+import { subWorkflowPortValues } from "../wire-in-run.js"
 import { executeNode } from "../node-executor.js"
 import { DrainAbortError } from "../../../lib/worker-drain.js"
 
@@ -468,6 +469,57 @@ describe("executeSubWorkflow", () => {
     // The imageUrl is stored on the nodeState output but not surfaced
     // through the output collection (which only uses resolveNodeInputs).
     expect(result.output.text).toBe("upstream text")
+  })
+
+  it("each input port hands on what its own wire brings, at the row of a run that a list makes", async () => {
+    const clip = (name: string) => `https://cdn.example.com/${name}.mp4`
+    const sw = node("sw", "sub-workflow", { workflowId: "ref-wf" })
+    const nodes = [
+      node("L", "list", { columns: [{ id: "c", handleId: "c", name: "Clip", type: "video-url" }], rows: [[clip("1")], [clip("2")]] }),
+      node("one", "upload-video", { url: clip("one") }),
+      node("words", "text-prompt", { text: "a cat" }),
+      sw,
+    ]
+    const into = (source: string, sourceHandle: string, port: string): SimpleEdge => ({ id: port, source, target: "sw", sourceHandle, targetHandle: `in_${port}` })
+    const edges = [into("one", "video", "still"), into("L", "c", "changing"), into("words", "text", "text")]
+    const portsAt = (row?: number) => subWorkflowPortValues(sw, { nodes, edges, nodeStates: {} }, row)
+    expect(portsAt(1)).toEqual({ still: clip("one"), changing: clip("2"), text: "a cat" })
+    expect(portsAt()).toEqual({ still: clip("one"), changing: clip("1"), text: "a cat" })
+
+    const ports = ["still", "changing", "text"].map((id) => ({ id, mediaType: id === "text" ? "text" : "video" }))
+    mockSingle.mockResolvedValue({
+      data: {
+        nodes: [node("in", "sub-workflow-input", { ports }), node("out", "sub-workflow-output", { ports })],
+        edges: ports.map(({ id }) => ({ id, source: "in", target: "out", sourceHandle: id, targetHandle: id })),
+      },
+      error: null,
+    })
+    const { output } = await executeSubWorkflow(sw, {}, ctx(), 0, new Set(), [], ["sw"], portsAt(1))
+    expect(output._outputResults).toEqual({ still: clip("one"), changing: clip("2"), text: "a cat" })
+  })
+
+  it("loads the graph as a workflow's own run does: older output modes, copies of a node, a field mapped to a Teleport", async () => {
+    const edges: SimpleEdge[] = [
+      { id: "a", source: "words", target: "out", sourceHandle: "text", targetHandle: "a", data: { outputMode: "item:1" } },
+      { id: "b", source: "copy", target: "out", sourceHandle: "text", targetHandle: "b" },
+      { id: "c", source: "words", target: "send", sourceHandle: "text", targetHandle: "in" },
+      { id: "pair", source: "send", target: "receive", sourceHandle: "out", targetHandle: "in" },
+      { id: "d", source: "receive", target: "llm", sourceHandle: "out", targetHandle: "field-prompt" },
+    ]
+    const nodes = [
+      node("words", "text-prompt", { text: "a cat" }),
+      node("copy", "text-prompt", { text: "a copy", __expandedClone: true }),
+      node("send", "teleport-send", { channelId: "k" }),
+      node("receive", "teleport-receive", { channelId: "k" }),
+      node("llm", "llm-chat", { fieldMappings: { prompt: { sourceNodeId: "receive" } } }),
+      node("out", "sub-workflow-output"),
+    ]
+    mockSingle.mockResolvedValue({ data: { nodes, edges }, error: null })
+    const loaded = await loadSubWorkflowGraph(node("sw", "sub-workflow", { workflowId: "ref-wf" }), "user-1")
+    expect(loaded!.nodes.map(({ id }) => id)).not.toContain("copy")
+    expect(loaded!.edges.map(({ id }) => id)).not.toContain("b")
+    expect(loaded!.edges.find(({ id }) => id === "a")!.data).toEqual({ outputMode: "item", itemIndex: "2" })
+    expect(loaded!.nodes.find(({ id }) => id === "llm")!.data.fieldMappings).toMatchObject({ prompt: { sourceNodeId: "words" } })
   })
 
   it("emits _outputResults keyed by portId for per-port downstream routing", async () => {

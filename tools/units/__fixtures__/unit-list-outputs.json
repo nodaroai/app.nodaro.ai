@@ -1176,9 +1176,9 @@
         "inputs": { "inputs": ["https://r2/l1.png", "https://r2/l2.png", "https://r2/l3.png"] }
       },
       {
-        "name": "a Bundle into a UGC node's handle lands each layer on that handle, the last one its value",
+        "name": "a Bundle into a UGC node's handle, which holds one value, lands the first layer there",
         "pip": "layers", "mode": "all", "target": "ugc-creator", "targetHandle": "photo",
-        "inputs": { "ugc": { "photo": "https://r2/l3.png" } }
+        "inputs": { "ugc": { "photo": "https://r2/l1.png" } }
       }
     ]
   }

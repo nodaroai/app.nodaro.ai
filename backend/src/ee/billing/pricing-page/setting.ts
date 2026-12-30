@@ -11,6 +11,7 @@
  * size are the defaults the catalog declares for the model ({@link bareDefaults}).
  */
 import type { ModelCatalogEntry, ModelMode } from "@nodaro/shared/model-catalog"
+import { FRAME_REFS_PRICE_PART } from "@nodaro/shared/models"
 import type { PricingPageKind, PricingPageResultKind, PricingPageSetting, PricingPageUnit } from "@nodaro/shared/pricing-page"
 
 export interface ReadRequest {
@@ -110,6 +111,7 @@ interface Parts {
   resolution: string | null
   quality: string | null
   withReference: boolean
+  framesWithReferences?: true
   withAudio: boolean
   unit: PricingPageUnit
 }
@@ -145,6 +147,8 @@ function readPart(part: string, video: boolean): Partial<Parts> | null {
   const measure = readMeasure(part, video, false)
   if (measure) return measure
   if (part === "vref") return { withReference: true }
+  // Reference images beside the frames of the run (Kling 3 Omni): not what its run from reference images alone is charged.
+  if (part === FRAME_REFS_PRICE_PART) return { withReference: true, framesWithReferences: true }
   if (part === "audio") return { withAudio: true }
   if (QUALITIES.has(part.toLowerCase())) return { quality: part.toLowerCase() }
   const unit = readUnit(part)
@@ -214,6 +218,7 @@ export function sameRequest(a: ReadRequest, b: ReadRequest): boolean {
     s.resolution === t.resolution &&
     s.quality === t.quality &&
     s.withReference === t.withReference &&
+    s.framesWithReferences === t.framesWithReferences &&
     s.withAudio === t.withAudio &&
     JSON.stringify(a.unit) === JSON.stringify(b.unit)
   )

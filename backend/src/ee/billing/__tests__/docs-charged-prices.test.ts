@@ -34,6 +34,7 @@ vi.mock("@/lib/config.js", async (importOriginal) => {
   return { ...orig, speechLengthPricingEnabled: () => true }
 })
 
+import { isRoutableVideoModel, routedPriceHeadOf } from "@nodaro/render-rules"
 import { STATIC_CREDIT_COSTS, chargedCredits, chargedPriceTableFrom } from "../credits.js"
 import { setLlmMeteredSchemaReadyForTesting } from "@/lib/llm-metered-schema-gate.js"
 // What is measured is the hosted deployment, where metered LLM pricing is on (R33: its schema is applied).
@@ -42,10 +43,13 @@ import { BUILD_ASSETS } from "../../../../scripts/copy-build-assets.mjs"
 import { LLM_RATE_TABLE_PAGE, renderLlmRateTable } from "../../../../scripts/gen-llm-rate-table.js"
 import { METERED_LLM_FEATURES } from "../llm-typical-usage.js"
 import { effectiveMarkupPercent } from "../service-margin.js"
+import { ROUTE_PRICE_ROUND_TO } from "../video-route-listing.js"
 import {
   REPO_ROOT,
   annotationIds,
+  chargedSnapshot,
   docsPricing,
+  figuresLeftWrong,
   llmFigurePricing,
   findUnannotatedFigures,
   listPricedPages,
@@ -54,6 +58,7 @@ import {
   priceOf,
   readDocFigures,
   rewriteDocFigures,
+  statesDefaultProviderPrice,
   type DocFigure,
 } from "../../../../scripts/lib/docs-prices.js"
 
@@ -107,6 +112,97 @@ describe("every price figure in docs/ is the charged price", () => {
     const asset = BUILD_ASSETS.find((a) => a.dir === "ee/billing")
     expect(asset, "add docs-price-settings.json to BUILD_ASSETS in scripts/copy-build-assets.mjs").toBeDefined()
     expect(asset!.match.test("docs-price-settings.json")).toBe(true)
+  })
+})
+
+describe("the video models whose pages state the deployment's own prices (`charged_models`)", () => {
+  const listed = settings.charged_models
+  const modelOf = (id: string) => routedPriceHeadOf(id)?.model
+  const isListed = (id: string) => listed.includes(modelOf(id) ?? "")
+
+  it("each is a video model a deployment can serve at prices of its own, named once", () => {
+    expect(listed.length).toBeGreaterThan(0)
+    expect(listed.filter((m) => !isRoutableVideoModel(m))).toEqual([])
+    expect(new Set(listed).size).toBe(listed.length)
+  })
+
+  it("the snapshot prices such a model only when it is listed (the pages of every other one multiply its rows)", () => {
+    const unlisted = Object.keys(settings.charged).filter((id) => modelOf(id) !== undefined && !isListed(id))
+    expect(unlisted, "remove it, or rewrite the model's pages to state whole prices and add the model to charged_models").toEqual([])
+  })
+
+  // A figure of the snapshot is one run's price: `docsPricing` throws on a multiple of it, but only once the refresh
+  // has recorded the id. This holds before that, so a page cannot pass today and throw after the next refresh.
+  it("no page multiplies, or adds into one charge, a price of a listed model", () => {
+    const multiplied = figures.filter((f) => {
+      const a = f.annotation
+      if (a.kind === "rate") return isListed(a.id)
+      return a.kind === "charge" && a.charges.some((c) => c.parts.some((p) => p.id !== undefined && isListed(p.id) && (p.units !== 1 || c.parts.length !== 1)))
+    })
+    expect(multiplied.map(where), "state the whole run's price: the id of its length and size").toEqual([])
+  })
+
+  // `<model>:<N>s:<size>-ref` prices a run of N seconds with a reference clip as long. Where the default provider serves
+  // the model, the same id is a rate per second of clip and reference, below the plain clip's: the pages would then
+  // state that rate as a run's price, and no figure of theirs would look wrong.
+  it("a listed model's price with a reference clip is a whole run's: more than the clip without one", () => {
+    const withClip = [...new Set(figures.flatMap((f) => annotationIds(f.annotation)))].filter((id) => isListed(id) && id.endsWith("-ref"))
+    expect(withClip.length).toBeGreaterThan(0)
+    const rates = withClip.filter((id) => !(chargeOf([{ id, units: 1 }])! > chargeOf([{ id: id.slice(0, -"-ref".length), units: 1 }])!))
+    expect(rates, "the deployment charges these by the second again: take the model off charged_models and rewrite its pages' reference-clip prices").toEqual([])
+  })
+
+  // A `default-provider:` figure is a row charged at the settings file's own settings, and no live price answers for one.
+  // The snapshot answers for the settings: a route's price is a whole number of its rounding steps, charged once, and
+  // prices charged at another setting of the model's do not all come out as that at this one.
+  it("the settings are the ones the deployment charges a listed model at", () => {
+    const off = Object.keys(settings.charged).filter((id) => {
+      if (!isListed(id)) return false
+      const price = settings.charged[id]!
+      const steps = Math.floor(price / (1 + effectiveMarkupPercent(settings, id) / 100) / ROUTE_PRICE_ROUND_TO + 1e-9)
+      return table.charge(id, steps * ROUTE_PRICE_ROUND_TO) !== price
+    })
+    expect(off, "mirror the model's own admin setting in service_margin_percent, then run `npm run docs:prices -- --fix`").toEqual([])
+  })
+})
+
+describe("a refresh of the charged snapshot (`docs:prices -- --live <url> --write`)", () => {
+  const rows: Record<string, number> = { "gpt-image-2": 17, "nano-banana-2": 15, "seedance-2:8s:720p": 902, "wan-3:5s:720p": 189, "wan-3:15s:720p": 567, "magi-2:5s:1080p": 220 }
+  const refresh = (live: Record<string, number>, over: Partial<Parameters<typeof chargedSnapshot>[0]> = {}) =>
+    chargedSnapshot({ ids: [...new Set([...Object.keys(rows), ...Object.keys(live)])], live, inRepo: (id) => rows[id], quoted: new Set<string>(), models: ["seedance-2"], ...over })
+
+  it("records what the deployment charges differently, sorted by id, and nothing it charges alike or not at all", () => {
+    expect(refresh({ "seedance-2:8s:720p": 666, "nano-banana-2": 15, "gpt-image-2": 21 })).toEqual({
+      charged: { "gpt-image-2": 21, "seedance-2:8s:720p": 666 },
+      leftOut: {},
+    })
+    expect(Object.keys(refresh({ "seedance-2:8s:720p": 666, "gpt-image-2": 21 }).charged)).toEqual(["gpt-image-2", "seedance-2:8s:720p"])
+  })
+
+  it("leaves out, and names, the prices of a video model whose pages multiply the repository's rows", () => {
+    expect(refresh({ "seedance-2:8s:720p": 666, "wan-3:5s:720p": 165, "wan-3:15s:720p": 484, "magi-2:5s:1080p": 256 })).toEqual({
+      charged: { "seedance-2:8s:720p": 666 },
+      leftOut: { "wan-3": ["wan-3:5s:720p", "wan-3:15s:720p"], "magi-2": ["magi-2:5s:1080p"] },
+    })
+    // A listed model's prices are recorded the moment it is listed.
+    expect(refresh({ "wan-3:5s:720p": 165 }, { models: ["wan-3"] })).toEqual({ charged: { "wan-3:5s:720p": 165 }, leftOut: {} })
+  })
+
+  it("names each figure it leaves wrong: the page states another price than the deployment's for an id left out", () => {
+    const page = readDocFigures("docs/a-page.md", [
+      "| 5 s | 189<!-- credits: wan-3:5s:720p --> | two of them | 378<!-- credits: 2*wan-3:5s:720p --> |",
+      "| 5 s and 15 s | 756<!-- credits: wan-3:5s:720p + wan-3:15s:720p --> |",
+      // Charged alike, recorded (the pages follow it), and a sum that no deployment has a price for.
+      "| 15 s | 567<!-- credits: wan-3:15s:720p --> | an image | 17<!-- credits: gpt-image-2 --> | with a fee | 199<!-- credits: (wan-3:5s:720p + 10) --> |",
+    ].join("\n"))
+    const wrong = (live: Record<string, number>) => figuresLeftWrong(page, refresh(live), live).map(({ figure, live: charged }) => [figure.line, figure.figure, charged])
+    expect(wrong({ "wan-3:5s:720p": 165, "wan-3:15s:720p": 567, "gpt-image-2": 21 })).toEqual([[1, 189, 165], [1, 378, 330], [2, 756, 732]])
+    expect(wrong({ "wan-3:5s:720p": 189, "wan-3:15s:720p": 567, "gpt-image-2": 21 })).toEqual([])
+  })
+
+  it("records an id the repository cannot price only while a page quotes it", () => {
+    expect(refresh({ "ugc-finish": 33 }).charged).toEqual({})
+    expect(refresh({ "ugc-finish": 33 }, { quoted: new Set(["ugc-finish"]) }).charged).toEqual({ "ugc-finish": 33 })
   })
 })
 
@@ -226,6 +322,21 @@ describe("the annotation reader", () => {
     expect(() => priceOf(parseAnnotation(false, "s@2"), c, r)).toThrow(/snapshot/)
     expect(() => priceOf(parseAnnotation(false, "(s + 1)"), c, r)).toThrow(/snapshot/)
     expect(() => priceOf(parseAnnotation(true, "s"), c, r)).toThrow(/snapshot/)
+  })
+
+  it("prices `default-provider:<id>` by the repository's rule, whatever the snapshot holds", () => {
+    const fake = { base: (id: string) => ({ s: 10 })[id], charge: (_id: string, credits: number) => credits }
+    const { chargeOf: c, rateOf: r } = docsPricing(fake, chargedCredits, { s: 33 })
+    expect(priceOf(parseAnnotation(false, "s"), c, r)).toBe(33)
+    expect(priceOf(parseAnnotation(false, "default-provider:s"), c, r)).toBe(10)
+    // A row, so it can be scaled and added to.
+    expect(priceOf(parseAnnotation(false, "default-provider:s@2"), c, r)).toBe(20)
+    expect(priceOf(parseAnnotation(false, "(default-provider:s@0 + 4)"), c, r)).toBe(4)
+    expect(priceOf(parseAnnotation(true, "default-provider:s"), c, r)).toBe(10)
+    expect(priceOf(parseAnnotation(false, "default-provider:t"), c, r)).toBeUndefined()
+    // No live price answers for it.
+    expect(statesDefaultProviderPrice(parseAnnotation(false, "(default-provider:s@0 + 4)"))).toBe(true)
+    expect(statesDefaultProviderPrice(parseAnnotation(false, "s"))).toBe(false)
   })
 
   it("--fix rewrites only the bound figures, keeping their grouping", () => {

@@ -80,7 +80,8 @@ describe("a saved sheet the run does not make (outside the run, or frozen)", () 
   }
 
   it("hands on the sheet it shows", () => {
-    expect(inputsOf("generate-video", "sheet", "startFrame").imageUrl).toBe("https://sheet.png")
+    // On a video's Start Frame it is the start frame, as a picture of any other node is.
+    expect(inputsOf("generate-video", "sheet", "startFrame").startFrameUrl).toBe("https://sheet.png")
     expect(inputsOf("image-to-video", "sheet", null).imageUrl).toBe("https://sheet.png")
     expect(inputsOf("generate-image", "sheet", "references").referenceImageUrls).toEqual(["https://sheet.png"])
     expect(inputsOf("remove-background", null, "in").imageUrl).toBe("https://sheet.png")

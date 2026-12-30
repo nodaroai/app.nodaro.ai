@@ -17,6 +17,9 @@ const MAX_SENTENCE_CHARS = 500
 /** Graph's codes for a request refused for its rate: the app's, the user's, the Page's, a custom limit. */
 const RATE_LIMIT_CODES: ReadonlySet<number> = new Set([4, 17, 32, 613])
 
+/** Graph's code for a token that is no longer good: the account must be connected again. */
+export const META_SIGNED_OUT_CODE = 190
+
 /** What a refusal says beyond its sentence: kept on the error for the logs. */
 export interface GraphErrorDetails {
   readonly status: number

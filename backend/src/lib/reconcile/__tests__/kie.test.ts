@@ -730,6 +730,27 @@ describe("reconcileKieJob", () => {
     }))
   })
 
+  it("a Kling 3 Omni task saved as kie-kling3 is read off the standard record: one probe from the cron, the worker's whole budget on a re-pick, and the bill it carries", async () => {
+    const row: KieJobRow = {
+      id: "j-omni", provider_kind: "kie-kling3", provider_task_id: "t-omni", reconcile_attempts: 0,
+      job_type: "image-to-video", input_data: { provider: "kling-3-omni", duration: 5, resolution: "720p" },
+    }
+    const task = { resultJson: { resultUrls: ["https://kie.example/omni.mp4"] }, providerMs: 194000, taskId: "t-omni", rawRecordInfo: { data: { creditsConsumed: 101 } } }
+    mocks.pollKieTaskMock.mockResolvedValue(task)
+    await reconcileKieJob(row)
+    expect(mocks.pollKling3TaskMock).not.toHaveBeenCalled()
+    expect(mocks.pollKieTaskMock).toHaveBeenLastCalledWith("t-omni", 1, undefined, expect.anything())
+    expect(mocks.finalizeMock).toHaveBeenLastCalledWith(expect.objectContaining({
+      jobId: "j-omni",
+      result: expect.objectContaining({ url: "https://kie.example/omni.mp4", extraUrls: [], cost: 0.505, costBasis: "provider_bill", providerUsed: "kie", providerMs: 194000 }),
+      extraOutputData: taskMeta("t-omni", 194000),
+    }))
+
+    await reconcileKieJob(row, { claimant: "worker", pollAttempts: 120 })
+    expect(mocks.pollKieTaskMock).toHaveBeenLastCalledWith("t-omni", 120, undefined, expect.anything())
+    mocks.pollKieTaskMock.mockReset()
+  })
+
   it("upstream failure (KieError with upstreamFailure flag) → markFailed + refund, no finalize", async () => {
     // Regression: the REAL KieError.message is SANITIZED (e.g. the generic
     // "Generation failed…"), so the old `err.message.includes("task failed")`

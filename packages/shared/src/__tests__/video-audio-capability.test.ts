@@ -35,10 +35,10 @@ describe("getVideoAudioCapability", () => {
     }
   })
 
-  it("returns native_speech (generateAudio lever, cost-affecting, on by default) for kling-3-omni", () => {
+  it("returns native_speech (`audio` lever, cost-affecting, on by default) for kling-3-omni", () => {
     const cap = getVideoAudioCapability("kling-3-omni")
     expect(cap.mode).toBe("native_speech")
-    expect(cap.field).toBe("generateAudio")
+    expect(cap.field).toBe("audio")
     // Sound raises the per-second rate: every row has an `:audio` twin.
     expect(cap.affectsCost).toBe(true)
     expect(cap.defaultOn).toBe(true)
@@ -326,15 +326,18 @@ describe("readsGenerateAudio", () => {
     expect(declaring.map(([m, cap]) => [m, cap.readsGenerateAudio])).toEqual([["kling-3-omni", "first"], ["kling-4-5-preview", "first"], ["pixverse-v6-max", true]])
     for (const [m, cap] of declaring) {
       expect(cap.field, m).toBeDefined()
-      if (cap.readsGenerateAudio === "first") expect(cap.field, m).toBe("generateAudio")
+      // The node's switch writes `generateAudio`; the model's own wire key is `audio` or `generate_audio`.
+      if (cap.readsGenerateAudio === "first") expect(["audio", "generateAudio"], m).toContain(cap.field)
       else expect([cap.affectsCost, AUDIO_ADDON_PROVIDERS.has(m)], m).toEqual([true, true])
     }
   })
 
   it("\"first\" reads the model's own switch before a `sound` left over from another model", () => {
     const omni = "kling-3-omni"
-    expect(getVideoAudioCapability(omni).field).toBe("generateAudio")
     for (const on of [true, false]) {
+      const input: Record<string, unknown> = {}
+      applyVideoAudioToggle(input, omni, { generateAudio: on, sound: !on })
+      expect(input).toEqual({ audio: on })
       expect(videoAudioIntent(omni, { generateAudio: on, sound: !on })).toBe(on)
       expect(videoAudioPricedOn(omni, { generateAudio: on, sound: !on })).toBe(on)
       expect(videoAudioIntent(omni, { sound: on })).toBe(on)

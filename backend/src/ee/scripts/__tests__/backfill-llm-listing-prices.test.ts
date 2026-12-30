@@ -192,11 +192,12 @@ describe("backfill-llm-listing-prices — pure parts", () => {
     expect(planListingWrite({ ...next }, next)).toBeNull()
   })
 
-  it("dry run is the default; --apply, --include-templates and --allow-rollback are opt-in", () => {
-    expect(parseLlmListingArgs([])).toMatchObject({ apply: false, includeTemplates: false, allowRollback: false })
-    expect(parseLlmListingArgs(["--apply", "--include-templates", "--allow-rollback", "--report", "r.json"])).toEqual({
+  it("dry run is the default; --apply, --include-templates, --every-listing and --allow-rollback are opt-in", () => {
+    expect(parseLlmListingArgs([])).toMatchObject({ apply: false, includeTemplates: false, everyListing: false, allowRollback: false })
+    expect(parseLlmListingArgs(["--apply", "--include-templates", "--every-listing", "--allow-rollback", "--report", "r.json"])).toEqual({
       apply: true,
       includeTemplates: true,
+      everyListing: true,
       allowRollback: true,
       report: "r.json",
     })
@@ -208,7 +209,7 @@ describe("backfill-llm-listing-prices — the run", () => {
 
   it("published listing price includes the LLM estimate; backfill rewrites stale tier figures (apps with an LLM node only)", async () => {
     tableReads({ published_apps: [LLM_APP, FIXED_APP] })
-    const r = await runLlmListingBackfill({ apply: true, includeTemplates: false, allowRollback: false, report })
+    const r = await runLlmListingBackfill({ apply: true, includeTemplates: false, everyListing: false, allowRollback: false, report })
     expect(r.ok).toBe(true)
     expect(gate.probes).toBe(1)
     expect(db.updates).toEqual([
@@ -222,22 +223,40 @@ describe("backfill-llm-listing-prices — the run", () => {
 
   it("a dry run writes nothing", async () => {
     tableReads({ published_apps: [LLM_APP] })
-    const r = await runLlmListingBackfill({ apply: false, includeTemplates: false, allowRollback: false, report })
+    const r = await runLlmListingBackfill({ apply: false, includeTemplates: false, everyListing: false, allowRollback: false, report })
     expect(r.ok).toBe(true)
     expect(r.changed).toBe(1)
     expect(db.updates).toEqual([])
   })
 
+  it("--every-listing takes the rows without a metered LLM call too, their \"from\" and \"up to\" both", async () => {
+    tableReads({ published_apps: [LLM_APP, FIXED_APP] })
+    const r = await runLlmListingBackfill({ apply: true, includeTemplates: false, everyListing: true, allowRollback: false, report })
+    expect(r).toMatchObject({ ok: true, rows: 2, changed: 2, written: 2 })
+    expect(db.updates.map((u) => u.id)).toEqual(["app-1", "app-2"])
+    expect(db.updates[1]!.values).toMatchObject({ base_estimated_credits: 120, estimated_credits: 120, base_max_estimated_credits: 130, max_estimated_credits: 130 })
+  })
+
+  it("--every-listing keeps the seeder's templates out, and writes nothing on a dry run", async () => {
+    const template = { ...FIXED_APP, id: "t-user" }
+    tableReads({ published_apps: [FIXED_APP], profiles: [{ id: "system-1" }], workflow_templates: [{ ...template, id: "t-sys", creator_id: "system-1" }, template] })
+    const dry = await runLlmListingBackfill({ apply: false, includeTemplates: true, everyListing: true, allowRollback: false, report })
+    expect(dry).toMatchObject({ ok: true, rows: 2, changed: 2, written: 0 })
+    expect(db.updates).toEqual([])
+    await runLlmListingBackfill({ apply: true, includeTemplates: true, everyListing: true, allowRollback: false, report })
+    expect(db.updates.map((u) => u.id)).toEqual(["app-2", "t-user"])
+  })
+
   it("templates join with --include-templates", async () => {
     tableReads({ published_apps: [], workflow_templates: [{ ...LLM_APP, id: "t-1", estimated_credits: 7 }] })
-    await runLlmListingBackfill({ apply: true, includeTemplates: true, allowRollback: false, report })
+    await runLlmListingBackfill({ apply: true, includeTemplates: true, everyListing: false, allowRollback: false, report })
     expect(db.updates).toEqual([{ table: "workflow_templates", id: "t-1", values: expect.objectContaining({ estimated_credits: 120, max_estimated_credits: 130 }) }])
   })
 
   it("refuses while metered pricing is not live (the schema gate not ready) — it would rewrite listings to tier figures", async () => {
     gate.ready = false
     tableReads({ published_apps: [LLM_APP] })
-    const r = await runLlmListingBackfill({ apply: true, includeTemplates: false, allowRollback: false, report })
+    const r = await runLlmListingBackfill({ apply: true, includeTemplates: false, everyListing: false, allowRollback: false, report })
     expect(r.ok).toBe(false)
     expect(db.updates).toEqual([])
   })
@@ -245,10 +264,10 @@ describe("backfill-llm-listing-prices — the run", () => {
   it("rollback: refuses under the rollback switch unless --allow-rollback, which restores the tier figures", async () => {
     gate.rollback = true
     tableReads({ published_apps: [LLM_APP] })
-    expect((await runLlmListingBackfill({ apply: true, includeTemplates: false, allowRollback: false, report })).ok).toBe(false)
+    expect((await runLlmListingBackfill({ apply: true, includeTemplates: false, everyListing: false, allowRollback: false, report })).ok).toBe(false)
     expect(db.updates).toEqual([])
     listing.value = { preview: 7, final: 0, previewPerMinute: 0, finalPerMinute: 0 }
-    const r = await runLlmListingBackfill({ apply: true, includeTemplates: false, allowRollback: true, report })
+    const r = await runLlmListingBackfill({ apply: true, includeTemplates: false, everyListing: false, allowRollback: true, report })
     expect(r.ok).toBe(true)
     // The "from" columns already hold the tier figure: only the "up to" ones are written.
     expect(db.updates).toEqual([{ table: "published_apps", id: "app-1", values: expect.not.objectContaining({ estimated_credits: expect.anything() }) }])
@@ -257,7 +276,7 @@ describe("backfill-llm-listing-prices — the run", () => {
   it("I4: with --allow-rollback but the switch NOT set (the schema merely unconfirmed), it refuses", async () => {
     gate.ready = false
     tableReads({ published_apps: [LLM_APP] })
-    expect((await runLlmListingBackfill({ apply: true, includeTemplates: false, allowRollback: true, report })).ok).toBe(false)
+    expect((await runLlmListingBackfill({ apply: true, includeTemplates: false, everyListing: false, allowRollback: true, report })).ok).toBe(false)
     expect(db.updates).toEqual([])
   })
 
@@ -267,7 +286,7 @@ describe("backfill-llm-listing-prices — the run", () => {
       profiles: [{ id: "system-1" }],
       workflow_templates: [{ ...LLM_APP, id: "t-sys", creator_id: "system-1" }, { ...LLM_APP, id: "t-user" }],
     })
-    await runLlmListingBackfill({ apply: true, includeTemplates: true, allowRollback: false, report })
+    await runLlmListingBackfill({ apply: true, includeTemplates: true, everyListing: false, allowRollback: false, report })
     expect(db.updates.map((u) => u.id)).toEqual(["t-user"])
   })
 
@@ -275,7 +294,7 @@ describe("backfill-llm-listing-prices — the run", () => {
     listing.unpricedSlugs.add("bad")
     const BAD = { ...LLM_APP, id: "app-bad", slug: "bad", snapshot_nodes: [{ id: "c", type: "llm-chat", data: { llmModel: "claude-opus-5.5", slug: "bad" } }] }
     tableReads({ published_apps: [BAD, LLM_APP] })
-    const r = await runLlmListingBackfill({ apply: true, includeTemplates: false, allowRollback: false, report })
+    const r = await runLlmListingBackfill({ apply: true, includeTemplates: false, everyListing: false, allowRollback: false, report })
     expect(r).toMatchObject({ ok: true, skipped: 1 })
     expect(db.updates.map((u) => u.id)).toEqual(["app-1"])
   })
@@ -285,7 +304,7 @@ describe("backfill-llm-listing-prices — the run", () => {
     const BAD = { ...LLM_APP, id: "app-ugc-bad", slug: "ugc-bad", snapshot_nodes: [{ id: "c", type: "llm-chat", data: { llmModel: "claude-opus-5.5", slug: "ugc-bad" } }] }
     tableReads({ published_apps: [BAD, LLM_APP] })
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
-    const r = await runLlmListingBackfill({ apply: true, includeTemplates: false, allowRollback: false, report })
+    const r = await runLlmListingBackfill({ apply: true, includeTemplates: false, everyListing: false, allowRollback: false, report })
     expect(r).toMatchObject({ ok: true, skipped: 1 })
     expect(db.updates.map((u) => u.id)).toEqual(["app-1"])
     expect(warn.mock.calls.flat().join(" ")).toContain("ugc-bad · published_apps · SKIPPED: ugc_listing_unpriced")
@@ -306,7 +325,7 @@ describe("backfill-llm-listing-prices — the run", () => {
     const FITS = { ...LLM_APP, monetization_enabled: true, monetization_percent: 300 }
     tableReads({ published_apps: [TOO_LARGE, FITS] })
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
-    const r = await runLlmListingBackfill({ apply, includeTemplates: false, allowRollback: false, report })
+    const r = await runLlmListingBackfill({ apply, includeTemplates: false, everyListing: false, allowRollback: false, report })
     expect(r).toMatchObject({ ok: true, rows: 2, changed: 1, skipped: 1, written: apply ? 1 : 0 })
     expect(db.updates).toEqual(apply ? [{ table: "published_apps", id: "app-1", values: expect.objectContaining({ base_estimated_credits: HALF_BILLION, estimated_credits: 4 * HALF_BILLION }) }] : [])
     expect(warn.mock.calls.flat().join(" ")).toContain("fee-too-large · published_apps · SKIPPED: listing_price_too_large: more than 2147483647 credits")
@@ -326,7 +345,7 @@ describe("backfill-llm-listing-prices — the run", () => {
     const COMPONENT = { ...APP, id: "comp-auto", slug: "auto-comp", publish_type: "component" }
     tableReads({ published_apps: [APP, COMPONENT] })
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
-    const r = await runLlmListingBackfill({ apply: true, includeTemplates: false, allowRollback: false, report })
+    const r = await runLlmListingBackfill({ apply: true, includeTemplates: false, everyListing: false, allowRollback: false, report })
     expect(r).toMatchObject({ ok: true, skipped: 1 })
     expect(db.updates).toEqual([
       { table: "published_apps", id: "app-auto", values: expect.objectContaining({ snapshot_settings: { presentationSettings: {}, leftOutChoices: LEFT_OUT } }) },
@@ -334,7 +353,7 @@ describe("backfill-llm-listing-prices — the run", () => {
     // Stored already: a second run writes the settings no more.
     db.updates = []
     tableReads({ published_apps: [{ ...APP, snapshot_settings: { presentationSettings: {}, leftOutChoices: LEFT_OUT }, base_estimated_credits: 120, estimated_credits: 120 }] })
-    await runLlmListingBackfill({ apply: true, includeTemplates: false, allowRollback: false, report })
+    await runLlmListingBackfill({ apply: true, includeTemplates: false, everyListing: false, allowRollback: false, report })
     expect(db.updates.every((u) => !("snapshot_settings" in u.values))).toBe(true)
     warn.mockRestore()
   })
@@ -343,7 +362,7 @@ describe("backfill-llm-listing-prices — the run", () => {
     plugins.loaded = []
     tableReads({ published_apps: [LLM_APP] })
     db.from.mockClear()
-    const r = await runLlmListingBackfill({ apply: true, includeTemplates: false, allowRollback: false, report })
+    const r = await runLlmListingBackfill({ apply: true, includeTemplates: false, everyListing: false, allowRollback: false, report })
     expect(r).toEqual({ ok: false, rows: 0, changed: 0, written: 0 })
     expect(plugins.calls).toBe(1)
     // Refused before anything is read: no schema probe, no table read, no write.
@@ -355,6 +374,6 @@ describe("backfill-llm-listing-prices — the run", () => {
   it("refuses without the deployment's availability", async () => {
     avail.loaded = false
     tableReads({ published_apps: [LLM_APP] })
-    expect((await runLlmListingBackfill({ apply: true, includeTemplates: false, allowRollback: false, report })).ok).toBe(false)
+    expect((await runLlmListingBackfill({ apply: true, includeTemplates: false, everyListing: false, allowRollback: false, report })).ok).toBe(false)
   })
 })

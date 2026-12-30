@@ -8,7 +8,9 @@ import { TagTextarea } from "./tag-textarea"
 import { MappableField } from "./mappable-field"
 import { MoveToCalendar } from "./move-to-calendar"
 import { PostDisclosureSettings } from "./post-disclosure-settings"
+import { PostReplySettings } from "./post-reply-settings"
 import { TiktokPostSettingsFields } from "./tiktok-post-settings"
+import { YoutubeThumbnailField } from "./youtube-thumbnail-field"
 import { useT, tx } from "@/lib/i18n"
 import type { SocialPostData, SocialPlatformType, SocialConnection } from "@/types/nodes"
 import type { ConfigProps } from "./types"
@@ -103,7 +105,7 @@ function platformLabel(platform: string): string {
   return (PLATFORM_LABELS as Record<string, string>)[platform] ?? platform.charAt(0).toUpperCase() + platform.slice(1)
 }
 
-function SocialConfigBase({ data, onUpdate, platform, allAccounts, sources, fieldMappings, onMapField, nodeRefs, refMap, variableDisplayMode }: ConfigProps<SocialPostData> & { platform?: SocialPlatformType; allAccounts?: boolean }) {
+function SocialConfigBase({ data, onUpdate, platform, allAccounts, sources, fieldMappings, onMapField, nodeRefs, refMap, variableDisplayMode, nodeId }: ConfigProps<SocialPostData> & { platform?: SocialPlatformType; allAccounts?: boolean; nodeId?: string }) {
   const localizeOption = useLocalizeOptionLabel()
   const t = useT()
   const [chatIdHelpOpen, setChatIdHelpOpen] = useState(false)
@@ -151,8 +153,15 @@ function SocialConfigBase({ data, onUpdate, platform, allAccounts, sources, fiel
         // What was declared for one account is not declared for another.
         tiktok: undefined,
         aiGenerated: undefined,
+        paidPromotion: undefined,
         madeForKids: undefined,
         categoryId: undefined,
+        youtubeThumbnailUrl: undefined,
+        collaborators: undefined,
+        replySettings: undefined,
+        linkUrl: undefined,
+        firstComment: undefined,
+        firstCommentDelayMinutes: undefined,
       })
     } else {
       onUpdate({ connectionId: id, ...(d.tiktok ? { tiktok: undefined } : {}) })
@@ -361,6 +370,18 @@ function SocialConfigBase({ data, onUpdate, platform, allAccounts, sources, fiel
         <PostDisclosureSettings platform={effectivePlatform} data={d} onUpdate={onUpdate} />
       )}
 
+      {effectivePlatform === "youtube" && d.action !== "upload-short" && (
+        <YoutubeThumbnailField
+          value={d.youtubeThumbnailUrl}
+          onChange={(youtubeThumbnailUrl) => onUpdate({ youtubeThumbnailUrl })}
+          {...(nodeId ? { uploadId: `${nodeId}:youtubeThumbnailUrl` } : {})}
+        />
+      )}
+
+      {(effectivePlatform === "x" || effectivePlatform === "linkedin") && (
+        <PostReplySettings platform={effectivePlatform} data={d} onUpdate={onUpdate} />
+      )}
+
       {effectivePlatform === "tiktok" && <TiktokPostSettingsFields data={d} onUpdate={onUpdate} />}
 
       {/* Published result */}
@@ -375,6 +396,10 @@ function SocialConfigBase({ data, onUpdate, platform, allAccounts, sources, fiel
             {t("cfgext.socialViewPost")} <ExternalLink className="h-3 w-3" />
           </a>
         </div>
+      )}
+
+      {d.executionStatus === "completed" && d.platformPostWarning && (
+        <p className="text-xs text-amber-700 dark:text-amber-400">{d.platformPostWarning}</p>
       )}
 
       {d.executionStatus === "failed" && d.errorMessage && (
@@ -394,7 +419,7 @@ export function TiktokPostConfig(props: ConfigProps<SocialPostData>) {
   return <SocialConfigBase {...props} platform="tiktok" />
 }
 
-export function YoutubeUploadConfig(props: ConfigProps<SocialPostData>) {
+export function YoutubeUploadConfig(props: ConfigProps<SocialPostData> & { nodeId?: string }) {
   return <SocialConfigBase {...props} platform="youtube" />
 }
 
@@ -416,6 +441,6 @@ export function TelegramPostConfig(props: ConfigProps<SocialPostData>) {
 
 /** Unified node — one account picker across ALL connected networks; the
  *  platform follows the chosen connection. */
-export function PublishSocialConfig(props: ConfigProps<SocialPostData>) {
+export function PublishSocialConfig(props: ConfigProps<SocialPostData> & { nodeId?: string }) {
   return <SocialConfigBase {...props} allAccounts />
 }

@@ -15,12 +15,15 @@ export function listFieldsAfterResultDelete(data: Readonly<Record<string, unknow
   const kept = (index: number): boolean => !deletedUrl || listResults[index] !== deletedUrl
   const rows = listResults.filter((_, index) => kept(index))
   const holdsRefusals = data.__listWalletRefusals !== undefined
+  // The same results on the rows of the list that made them: the deleted one leaves its row blank.
+  const byRow = data.__alignedListResults
   if (rows.length <= 1) {
     return {
       __listResults: undefined,
       __listInputs: undefined,
       __listTotal: undefined,
       __listCompleted: undefined,
+      ...(byRow !== undefined ? { __alignedListResults: undefined } : {}),
       ...(holdsRefusals ? { __listWalletRefusals: undefined } : {}),
     }
   }
@@ -28,6 +31,7 @@ export function listFieldsAfterResultDelete(data: Readonly<Record<string, unknow
     __listResults: rows,
     __listTotal: rows.length,
     __listCompleted: rows.length,
+    ...(Array.isArray(byRow) ? { __alignedListResults: byRow.map((row) => (row === deletedUrl ? "" : row)) } : {}),
     ...(holdsRefusals ? { __listWalletRefusals: listWalletRefusalsKept(data.__listWalletRefusals, kept) } : {}),
   }
 }

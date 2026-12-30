@@ -52,7 +52,25 @@ import { usecaseDescriptor, type UseCaseInputHandle, type UseCaseSources } from 
 type AnyNode = { readonly id?: string; readonly type?: string | null; readonly data?: unknown }
 type AnyEdge = { readonly source?: string; readonly target: string; readonly sourceHandle?: string | null; readonly targetHandle?: string | null; readonly data?: unknown }
 
-export interface UseCaseExpandedNode { readonly id: string; readonly type: string; readonly data: Record<string, unknown> }
+export interface UseCaseExpandedNode {
+  readonly id: string
+  readonly type: string
+  readonly data: Record<string, unknown>
+  /** The use-case node it is a step of. Left out for one that runs its Render final: its steps are priced as any other nodes. */
+  readonly partOf?: UseCaseChain
+}
+/**
+ * The use-case node that a step of its chain is part of, as it stands on the
+ * graph: the whole chain runs as often as that node does, and what a wire out
+ * of the chain brings is what that node hands on.
+ */
+export interface UseCaseChain {
+  readonly node: { readonly id: string; readonly type: string; readonly data?: unknown; readonly parentId?: string | null }
+  /** The wires into it. */
+  readonly wires: ReadonlyArray<UseCaseExpandedEdge>
+  /** Its outputs that a wire leaves by, each with the step, and the step's own output, that such a wire starts from. */
+  readonly outputs: ReadonlyArray<{ readonly pip: string | null; readonly step: string; readonly stepPip: string | null }>
+}
 export interface UseCaseExpandedEdge {
   readonly source: string
   readonly target: string
@@ -293,9 +311,7 @@ export function expandUseCaseNodes<N extends AnyNode, E extends AnyEdge>(
    * run does with the node's own list. The stand-in is free (a List).
    */
   const deliveries = new Map<string, { readonly owner: string; readonly node: UseCaseExpandedNode }>()
-  const fromOne = (nodeId: string, handle: string | null): { source: string; sourceHandle: string | null } => {
-    const g = built.get(nodeId)
-    if (!g) return { source: nodeId, sourceHandle: handle }
+  const startOf = (nodeId: string, g: UseCaseGraph, handle: string | null): { source: string; sourceHandle: string | null } => {
     const refs = outputRefs(g, handle, whole)
     if (refs.length === 1) return { source: inner(nodeId, refs[0]!.nodeId), sourceHandle: refs[0]!.handle }
     const id = inner(nodeId, "uc-deliveries")
@@ -303,6 +319,15 @@ export function expandUseCaseNodes<N extends AnyNode, E extends AnyEdge>(
       deliveries.set(id, { owner: nodeId, node: { id, type: "list", data: { items: refs.map((r) => inner(nodeId, r.nodeId)).join("\n") } } })
     }
     return { source: id, sourceHandle: "text" }
+  }
+  /** The outputs that wires leave each use-case node by. */
+  const outputs = new Map(useCases.map((u) => [u.id, new Map<string | null, UseCaseChain["outputs"][number]>()] as const))
+  const fromOne = (nodeId: string, handle: string | null): { source: string; sourceHandle: string | null } => {
+    const g = built.get(nodeId)
+    if (!g) return { source: nodeId, sourceHandle: handle }
+    const start = startOf(nodeId, g, handle)
+    outputs.get(nodeId)!.set(handle, { pip: handle, step: start.source, stepPip: start.sourceHandle })
+    return start
   }
 
   /**
@@ -395,7 +420,21 @@ export function expandUseCaseNodes<N extends AnyNode, E extends AnyEdge>(
     outNodes.push(node)
     members.set(owner, [...(members.get(owner) ?? []), id])
   }
-  return { nodes: outNodes, edges: outEdges, fees, members, expanded: true }
+  /** The wires as they land on a use-case node. One that runs its Render final is not on the graph: a wire it hands on by starts from its chain. */
+  const wiresOnto = (id: string): UseCaseExpandedEdge[] => edges.flatMap((e) => {
+    if (e.target !== id || !e.source) return []
+    const from = finals.has(e.source) ? fromOne(e.source, e.sourceHandle ?? null) : { source: e.source, sourceHandle: e.sourceHandle ?? null }
+    return [{ ...from, target: id, targetHandle: e.targetHandle ?? null, data: ucIds.has(e.source) ? leavingData(e) : e.data }]
+  })
+  const chainOf = new Map(useCases.filter((u) => !finals.has(u.id)).flatMap((u) => {
+    const chain: UseCaseChain = { node: u, wires: wiresOnto(u.id), outputs: [...outputs.get(u.id)!.values()] }
+    return members.get(u.id)!.map((id) => [id, chain] as const)
+  }))
+  const asPart = (n: N | UseCaseExpandedNode): N | UseCaseExpandedNode => {
+    const partOf = typeof n.id === "string" ? chainOf.get(n.id) : undefined
+    return partOf ? { ...n, partOf } : n
+  }
+  return { nodes: outNodes.map(asPart), edges: outEdges, fees, members, expanded: true }
 }
 
 /** A run subset that names a use-case node names its inner nodes too. */

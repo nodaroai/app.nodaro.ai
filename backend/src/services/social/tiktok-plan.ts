@@ -14,6 +14,8 @@ import { NotPublishedError } from "./providers/types.js"
 
 const FREE_PLAN =
   "Posting to TikTok needs a paid plan: videos made on the free plan carry a Nodaro mark, which TikTok does not allow. Upgrade to post to TikTok."
+const MARKED_PICTURE =
+  "One of these pictures carries a Nodaro mark from the free plan, which TikTok does not allow. Make it again, then post it."
 const MARKED_VIDEO =
   "This video, or one it was made from, carries a Nodaro mark from the free plan, which TikTok does not allow. Make it again from the start, then post it."
 
@@ -87,9 +89,9 @@ function jobsSeenIn(value: unknown, field?: string): string[] {
  * free plan. Editing keeps the mark in the picture, so the new file's own job
  * is not enough.
  */
-async function isMarkedVideo(mediaUrl: string): Promise<boolean> {
+async function isMarked(firstJobs: readonly string[]): Promise<boolean> {
   const seen = new Set<string>()
-  let jobIds = jobsSeenIn(mediaUrl)
+  let jobIds = [...new Set(firstJobs)]
   for (let step = 0; step < MAX_STEPS_BACK && jobIds.length > 0; step += 1) {
     jobIds.forEach((id) => seen.add(id))
     const { data, error } = await supabase
@@ -115,6 +117,8 @@ export async function tiktokPlanProblem(input: {
   readonly userId: string
   readonly billingContext?: BillingContext
   readonly mediaUrl?: string
+  /** A picture post's pictures, in place of a video. */
+  readonly pictureUrls?: readonly string[]
   /** The account was judged when the post was scheduled, under the payer of that request. */
   readonly accountChecked?: boolean
 }): Promise<string | null> {
@@ -122,6 +126,10 @@ export async function tiktokPlanProblem(input: {
   // A workspace or a deployment that pays never marks its videos.
   const personal = !input.accountChecked && (!input.billingContext || input.billingContext.payer === "user")
   if (personal && (await isFreeAccount(input.userId))) return FREE_PLAN
-  if (input.mediaUrl && (await isMarkedVideo(input.mediaUrl))) return MARKED_VIDEO
+  const { pictureUrls = [] } = input
+  if (pictureUrls.length > 0) {
+    return (await isMarked(pictureUrls.flatMap((url) => jobsSeenIn(url, SHOWN)))) ? MARKED_PICTURE : null
+  }
+  if (input.mediaUrl && (await isMarked(jobsSeenIn(input.mediaUrl)))) return MARKED_VIDEO
   return null
 }

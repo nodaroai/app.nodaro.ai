@@ -1,13 +1,14 @@
 /**
  * Lip-sync per-second pricing helpers.
  *
- * KIE.ai Kling AI Avatar 2.0 (May 2026) raised the max input audio from 15s
- * to 5 minutes and bills per-second. A composite credit identifier names the
- * audio's length (e.g. `kling-avatar:42s`), so credit reservation scales with
- * it: Kling AI Avatar has a row for every whole second, the other bucketed
- * models a row per discrete tier (`omnihuman-1-5:60s`).
+ * A composite credit identifier names the length of the audio that drives a run
+ * (e.g. `kling-avatar:42s`), so credit reservation scales with it: Kling AI
+ * Avatar, Volcengine and InfiniTalk (at each resolution, `infinitalk:480p:9s`)
+ * have a row for every whole second, the other bucketed models a row per
+ * discrete tier (`omnihuman-1-5:60s`).
  *
- * InfiniTalk still enforces a 15s upstream cap.
+ * KIE.ai Kling AI Avatar 2.0 (May 2026) raised the max input audio from 15s to
+ * 5 minutes; InfiniTalk still enforces a 15s upstream cap.
  *
  * A model listed in {@link LIP_SYNC_AUDIO_RATES} is priced differently: at a
  * per-second RATE times the seconds of its audio, never by bucket.
@@ -125,7 +126,11 @@ export function infinitalkResolution(resolution: unknown): "480p" | "720p" {
   return resolution === "480p" ? "480p" : "720p"
 }
 
-/** The credit id an InfiniTalk run is held on: its resolution's row, the price of the longest audio it takes. */
+/**
+ * The credit id of an InfiniTalk resolution with no length: the price of the
+ * longest audio it takes. A run is held on its audio's own second
+ * (`infinitalk:480p:9s`, {@link buildLipSyncCreditId}).
+ */
 export function infinitalkCreditId(resolution: unknown): string {
   return `infinitalk:${infinitalkResolution(resolution)}`
 }
@@ -134,9 +139,14 @@ export function infinitalkCreditId(resolution: unknown): string {
  * The bucketed models with one price row for every whole second of audio
  * (`kling-avatar:1s` … `kling-avatar:300s`): the provider bills them per second
  * and every length is priced at its own row, never rounded up to the shared
- * 15 / 30 / 60 / 120 / 300 s tiers.
+ * 15 / 30 / 60 / 120 / 300 s tiers. InfiniTalk has them at each resolution.
  */
-const PER_WHOLE_SECOND_LIP_SYNC_PROVIDERS: ReadonlySet<string> = new Set(["kling-avatar", "kling-avatar-pro"])
+const PER_WHOLE_SECOND_LIP_SYNC_PROVIDERS: ReadonlySet<string> = new Set([
+  "kling-avatar",
+  "kling-avatar-pro",
+  "volcengine-lipsync",
+  "infinitalk",
+])
 
 /** The lengths a bucketed lip-sync model has a price row for, ascending: {@link LIP_SYNC_DURATION_BUCKETS}, or every whole second up to its maximum. */
 export function lipSyncPricedLengths(provider: string): readonly number[] {
@@ -172,8 +182,8 @@ export const LIP_SYNC_MAX_AUDIO_SECONDS: Record<string, number> = {
   "sync-lipsync-v3": 300,
   // Volcengine (KIE) — video-to-video dubbing, per-second, 5-min ceiling.
   "volcengine-lipsync": 300,
-  // LatentSync — its output is as long as its audio, and its run time grows
-  // with that length. 5-min ceiling: longer audio is priced at it and cut to it.
+  // LatentSync — its output ends with its audio (or with its video, when that
+  // is shorter), and its run time grows with the audio's length. 5-min ceiling: longer audio is priced at it and cut to it.
   "latentsync": 300,
   // The per-second-rate models: their own maximum (longer audio is refused; up to the 0.05 s its hold forgives past it, held at the maximum and cut to it).
   ...Object.fromEntries(Object.entries(LIP_SYNC_AUDIO_RATES).map(([provider, rate]) => [provider, rate.maxSeconds])),
@@ -185,32 +195,36 @@ export function getLipSyncMaxAudioSeconds(provider: string): number {
 
 /**
  * The id whose price is a 15-second run of a lip-sync model priced by the
- * length of its audio — the bucket row of a bucketed model (`<provider>:15s`),
- * the 15-second quote of a per-second-rate model — or undefined for a model
- * with one price. A model menu shows a per-second rate from it.
+ * length of its audio — the bucket row of a bucketed model (`<provider>:15s`,
+ * InfiniTalk's at `resolution`), the 15-second quote of a per-second-rate model
+ * — or undefined for a model with one price. A model menu shows a per-second
+ * rate from it. A model priced by its size too is read at the size it renders
+ * by default (720p) when `resolution` is not given.
  */
-export function lipSyncFifteenSecondCreditId(provider: string): string | undefined {
-  const rate = lipSyncAudioRateOf(provider)
+export function lipSyncFifteenSecondCreditId(provider: string, resolution?: unknown): string | undefined {
+  const rate = lipSyncAudioRateOf(provider, resolution)
   if (rate) return unitQuoteCreditId(rate.rateId, LIP_SYNC_UNMEASURED_ESTIMATE_SECONDS)
-  return isPerSecondLipSyncProvider(provider) ? `${provider}:${LIP_SYNC_UNMEASURED_ESTIMATE_SECONDS}s` : undefined
+  return isPerSecondLipSyncProvider(provider) ? buildLipSyncCreditId(provider, LIP_SYNC_UNMEASURED_ESTIMATE_SECONDS, resolution) : undefined
 }
 
 /**
- * Providers whose credit cost varies with audio duration, priced by BUCKET
- * (`<provider>:<bucket>s`). A model charged at a per-second rate
+ * Providers whose credit cost varies with audio duration, priced by a row per
+ * length (`<provider>:<length>s`). A model charged at a per-second rate
  * ({@link LIP_SYNC_AUDIO_RATES}) is never listed here: every caller that
  * branches on this set would bucket it.
  */
 const PER_SECOND_LIP_SYNC_PROVIDERS = new Set([
   "kling-avatar",
   "kling-avatar-pro",
+  // InfiniTalk — one row per second at each resolution (15s cap).
+  "infinitalk",
   // OmniHuman 1.5 — /sec, bucketed by audio length (60s cap).
   "omnihuman-1-5",
   "heygen-lipsync-precision",
   "lipsync-2-pro",
   // Sync Lipsync v3 (fal.ai) — billed per output second (/min).
   "sync-lipsync-v3",
-  // Volcengine (KIE) — video-to-video dubbing, billed per output second.
+  // Volcengine (KIE) — video-to-video dubbing, one row per second.
   "volcengine-lipsync",
   // LatentSync — held by the bucket of its audio's length and charged what the
   // run used (LIP_SYNC_CHARGED_AT_RUN_COST below).
@@ -245,8 +259,10 @@ export function isLipSyncChargedAtRunCost(provider: unknown): boolean {
  * Build the credit identifier for a lip-sync request.
  *
  * For a bucketed model, returns `<provider>:<length>s`: the bucket of the
- * audio, or its own whole second on kling-avatar / kling-avatar-pro
- * ({@link pickLipSyncPricedLength}). For other providers, returns the bare provider name (caller appends
+ * audio, or its own whole second on a model priced for every second
+ * ({@link pickLipSyncPricedLength}). InfiniTalk's id names the size it renders
+ * too (`infinitalk:<480p|720p>:<length>s`, from `resolution`); no other model
+ * reads `resolution` here. For other providers, returns the bare provider name (caller appends
  * any extra dimensions like resolution).
  *
  * If `audioDurationSec` is missing, defaults to the provider's max cap so
@@ -256,11 +272,13 @@ export function isLipSyncChargedAtRunCost(provider: unknown): boolean {
 export function buildLipSyncCreditId(
   provider: string,
   audioDurationSec: number | undefined,
+  resolution?: unknown,
 ): string {
   if (!isPerSecondLipSyncProvider(provider)) return provider
   const cap = getLipSyncMaxAudioSeconds(provider)
   const requested = audioDurationSec === undefined || audioDurationSec <= 0
     ? cap
     : Math.min(audioDurationSec, cap)
-  return `${provider}:${pickLipSyncPricedLength(provider, requested)}s`
+  const priced = provider === "infinitalk" ? infinitalkCreditId(resolution) : provider
+  return `${priced}:${pickLipSyncPricedLength(provider, requested)}s`
 }

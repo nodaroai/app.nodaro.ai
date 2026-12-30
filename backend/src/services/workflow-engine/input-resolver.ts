@@ -15,26 +15,18 @@ import type {
   NodeExecutionState,
   ResolvedInputs,
 } from "./types.js"
-import { extractSourceNodeOutput, extractSourceNodeOutputAsList, extractSavedNodeOutput, extractAllGeneratedResults, getPrimaryOutput, savedOutputFor, unitListPipItemsFor, unitLookPipJsonFor, unitTakeBatchFor, ANALYSIS_PRODUCER_TYPES, type ExtractContext } from "./output-extractor.js"
+import { extractSavedNodeOutput, getPrimaryOutput, savedOutputFor, ANALYSIS_PRODUCER_TYPES } from "./output-extractor.js"
 import {
   pro3DRenderShotStills
 } from "@nodaro/shared/scene3d"
 import {
-  extractGeneratedJsonAsList,
-  resolveNodeRefs,
   RESOLVED_AT_MOST,
-  resolveIndex,
-  selectListItems,
-  type SelectorFields,
-  splitByLoopDelimiter,
-  compactWithRows,
-  pickHeldRow,
-  liveRowColumn,
-  resolveListFanOut,
-  type FanOutCandidate,
+  VARIABLES_HANDLE_ID,
   type ListFanOut,
+  FRAME_TARGET_HANDLES,
   REFERENCE_HANDLE_MAP,
   IMAGE_VIDEO_REFERENCE_NODE_TYPES,
+  isFanOutUrlItem,
   referenceModalityForHandle,
   parseGroupHandle
 } from "@nodaro/shared/workflow"
@@ -48,21 +40,15 @@ import {
   getParameterValue
 } from "@nodaro/shared/catalogs"
 import {
-  FAN_OUT_EACH_TYPES,
-  FAN_OUT_EACH_HANDLES,
-  defaultEdgeOutputMode,
-  listResultsServeHandle,
   VIDEO_PRODUCER_TYPES,
   AUDIO_PRODUCER_TYPES,
   DYNAMIC_PRODUCER_TYPES,
   isFanInEdge,
   isFanInNodeType,
-  ownsItsList,
   clipNotesFrom,
   fanOutItemMeta,
   isRenderNodeType,
   isRenderDataHandle,
-  rendersLatestBatch,
   loneMediaUrlKind,
   isLoneMediaLinkSource,
 } from "@nodaro/shared/nodes"
@@ -79,62 +65,52 @@ import {
   SUNO_TRACK_SOURCE_TYPES,
   sunoSeparateHandleIds,
 } from "@nodaro/shared/models"
-import { isSourceNode } from "./execution-graph.js"
 import { overlayHandleIndex } from "../../providers/image/overlay-contract.js"
 import { editPlanTranscriptOrigin } from "@nodaro/shared/edl"
-import { editPlanProducerKind, handedOnTaskOf, runForwardedVideoLengthSec, splitMediaPartAt, type UpstreamTaskGraph } from "@nodaro/render-rules"
+import {
+  countsAsWords,
+  isOnlyForAFile,
+  CAMERA_SWITCH_SPEAKER_MAP_HANDLE,
+  cameraSwitchSpeakerMapLanding,
+  drawnSourceId,
+  editPlanProducerKind,
+  fileAddress,
+  gatherWire,
+  handedOnTaskOf,
+  isUseCaseNodeType,
+  linkLandsAs,
+  listFanOutOf,
+  listWireDefault,
+  lookedAtOn,
+  pickOnWire,
+  pictureWithNoPlace,
+  placedAs,
+  placeWire,
+  promptWiresLeftOut,
+  readWire,
+  runForwardedVideoLengthSec,
+  scenePicture,
+  usecaseResultIsText,
+  writePlaced,
+  type PlacedSlot,
+  type PlacedValue,
+  type UpstreamTaskGraph,
+  type WirePick,
+} from "@nodaro/render-rules"
 import { UGC_CREATOR_PICKER_TYPES, UGC_NODE_TYPES } from "@nodaro/shared/ugc"
-import { outputPipSourceType } from "@nodaro/shared/entities"
 import { PERSON_FIELD_BY_DIMENSION } from "@nodaro/prompts/person"
 import { PICKER_CATALOGS } from "@nodaro/prompts/picker-catalogs"
 import { SUBJECT_CUSTOM_AGE_KEY } from "@nodaro/prompts/prompt-builder"
 import { promptPlacementField } from "@nodaro/prompts/prompt-fields"
-import { CAMERA_SWITCH_SPEAKER_MAP_HANDLE, cameraSwitchSpeakerMapLanding, isUseCaseNodeType, promptWiresLeftOut, savedListRows, scenesOnWire, usecaseResultIsText } from "@nodaro/render-rules"
 import { routeUseCaseInput } from "./use-case-inputs.js"
 import { routeUnitInput } from "./unit-inputs.js"
-import { buildNodeRefMap } from "./payload-builder.js"
-import { jsonArrayItems, listFor, savedDataAllowed, savedListFor, splitMediaPartsFor } from "./saved-data.js"
-import { columnListFor, isUnitTakePip, resolveLlmChatItems, scenePicturesFor, scenePromptsFor, selectorChannelFor, usecasePlanListFor, wireListsFor } from "./wire-lists.js"
+import { textAt } from "./node-ref-map.js"
+import { savedDataAllowed, splitMediaPartsFor } from "./saved-data.js"
+import { getNodeOutput, outputListOf, sceneAt, shownOutput, wireGraph, type WireGraph } from "./wire-lists.js"
+import { behindTeleports } from "./wire-in-run.js"
 import { IMAGE_URL_RE, VIDEO_URL_RE, AUDIO_URL_RE } from "./inline-executor.js"
 
-/**
- * Resolve a node's primary output from execution state or source node data.
- * Shared helper — deduplicates the check-state-then-source pattern used in
- * resolveNodeInputs, getListInputForNode, and loop column routing.
- *
- * `context` (allNodes + edges) is required when the source is a group or
- * collect node — they compute their output dynamically from children /
- * upstream edges, not from static `data`. When omitted, group/collect emit
- * nothing. Their members are read through `nodeStates` — the same states
- * this call reads — never through a context's own.
- */
-export function getNodeOutput(
-  node: SimpleNode,
-  sourceHandle: string | null | undefined,
-  nodeStates: Record<string, NodeExecutionState>,
-  triggerData?: Record<string, unknown>,
-  context?: Pick<ExtractContext, "nodes" | "edges">,
-): string | undefined {
-  const state = nodeStates[node.id]
-  if (state?.output) {
-    return getPrimaryOutput(state.output, node.type, sourceHandle)
-  }
-  if (isSourceNode(node.type) || node.type === "group" || node.type === "collect") {
-    const srcOutput = extractSourceNodeOutput(node, triggerData, sourceHandle, context && { nodes: context.nodes, edges: context.edges, nodeStates })
-    if (srcOutput) return getPrimaryOutput(srcOutput, node.type, sourceHandle)
-  }
-  return undefined
-}
-
-/** An empty cell of a row-aligned list: the row has no value for this wire. */
-const isBlankCell = (v: unknown): boolean => typeof v !== "string" || v.trim().length === 0
-
-/** Does `sourceHandle` name a column of this List other than its first one? */
-function isNonFirstListColumn(node: SimpleNode, sourceHandle: string | null | undefined): boolean {
-  if (node.type !== "list" || !sourceHandle) return false
-  const columns = node.data.columns as Array<{ handleId: string }> | undefined
-  return Array.isArray(columns) && columns.findIndex((c) => c.handleId === sourceHandle) > 0
-}
+export { getNodeOutput } from "./wire-lists.js"
 
 /**
  * The fields a picker node sets, by its catalog: the value field and every
@@ -160,36 +136,111 @@ function pickerOwnFields(data: Readonly<Record<string, unknown>>, fields: readon
   }))
 }
 
-/** The source type a node unit's image pip routes as (routedAs): the plain image source. */
-const UNIT_IMAGE_PIP_ROUTES_AS = "upload-image"
+/**
+ * What a wire counts as on the input it is on. A pip that emits a plain medium
+ * although its node is no producer of it (UGC Creator's `image`, the lane of a
+ * Group, a typed column of a List, the sheet of a Reference Sheet) is an upload of
+ * that kind, or a Text: what the editor's validators judge the wire by, so it
+ * reaches every input it connects to (`placedAs`, @nodaro/render-rules). A node
+ * unit's image pip (the pip the wire leaves; an edge naming none reads its first
+ * output) is an Upload Image whatever the unit's type (decided 2026-11-11); its
+ * video and audio pips are the unit, by its producer set. Every other wire is its
+ * node. The value was read from the node itself.
+ */
+function countsAs(node: SimpleNode, sourceHandle: string | null | undefined, state: NodeExecutionState | undefined): string {
+  // An older wire out of Split into Chunks names no pip: it hands on the video parts, else the audio parts.
+  if (node.type === "split-media" && !sourceHandle) return splitMediaPartsFor(node, state, "video") ? "upload-video" : "upload-audio"
+  if (node.type === "scene" && state?.output?.sceneOutputs) return SCENE_FILE[sourceHandle ?? ""] ?? "upload-video"
+  const unit = unitDescriptorOf(node.type)
+  return unit && unitPipKindOf(unit, sourceHandle) === "image" ? "upload-image" : placedAs(node, sourceHandle)
+}
+
+type Medium = "image" | "video" | "audio"
+const UPLOAD_OF: Readonly<Record<Medium, string>> = { image: "upload-image", video: "upload-video", audio: "upload-audio" }
+const SCENE_FILE: Readonly<Record<string, string>> = { last_frame: UPLOAD_OF.image, audio_track: UPLOAD_OF.audio }
+/** Nodes that change the first picture on Image and look at the others. */
+const TAKES_FURTHER_PICTURES: ReadonlySet<string> = new Set(["modify-image", "image-to-image"])
+/** A record on an input for a file: the ticket of a clip, which UGC Clips hands UGC Clip, or a post, whose video Video Analysis reads. */
+const isRecordFor = (type: string, value: string): boolean => (UGC_NODE_TYPES.has(type) || type === "video-analysis") && value.trimStart().startsWith("{")
+/** Inputs whose words are a setting of the node, read where its settings are (`resolveFieldMappings`, the sound of a video), never its prompt. */
+const isFieldInput = (handle: string | null | undefined): boolean => handle?.startsWith("field-") === true
+const AUDIO_STYLE = "audio-style"
+const VIDEO_GENERATION_TYPES: ReadonlySet<string> = new Set(["generate-video", "generate-video-pro", "image-to-video", "text-to-video"])
+/**
+ * Sources whose picture, clip or words go, in a run that no list makes, to the main
+ * input of their kind whatever input the wire is on, but for the frames and the
+ * references of a video. In a run that a list makes they land on their own input.
+ */
+const LANDS_BY_ITS_KIND: ReadonlySet<string> = new Set(["group", "collect", "meta-ads-scrape", "instagram-scrape", "reference-sheet"])
+const landsOnItsInput = (type: string, target: string, handle: string | null | undefined): boolean =>
+  !LANDS_BY_ITS_KIND.has(type) || (VIDEO_GENERATION_TYPES.has(target) && (referenceModalityForHandle(handle) !== null || FRAME_TARGET_HANDLES.has(handle ?? "")))
 
 /**
- * The node a wire is routed as. A pip that emits a plain medium although its
- * node is no producer of it (`OUTPUT_PIP_EFFECTIVE_TYPES`: UGC Creator's
- * `image`, the UGC text pips) routes as the producer it behaves as — the type
- * the editor's validators judge the wire by — so it reaches every input it
- * connects to. Its value was read from the node itself. A node unit's image
- * pip (the pip the wire leaves; an edge naming none reads its first output)
- * routes as an image source — an Upload Image, the plain image every image
- * input takes — whatever the unit's type (decided 2026-11-11); its video and
- * audio pips route as the unit, by its producer set. Every other wire routes
- * as its node. Mirrors the frontend node-input-resolver.
+ * A node that ran several times, as the run that made `file`: the supplier's ids it
+ * hands on are those kept with that result, and none where none are kept. Undefined
+ * for a node that holds one result, or none that is this file.
  */
-function routedAs(node: SimpleNode, sourceHandle: string | null | undefined): SimpleNode {
-  const unit = unitDescriptorOf(node.type)
-  if (unit && unitPipKindOf(unit, sourceHandle) === "image") return { ...node, type: UNIT_IMAGE_PIP_ROUTES_AS }
-  const type = outputPipSourceType(node.type, sourceHandle)
-  return type === node.type ? node : { ...node, type }
+function asMakerOf(file: string, source: SimpleNode, nodeStates: Record<string, NodeExecutionState>): { readonly source: SimpleNode; readonly nodeStates: Record<string, NodeExecutionState> } | undefined {
+  const none = { kieTaskId: undefined, outputKieTaskId: undefined, sunoTrackId: undefined, sunoTaskId: undefined }
+  const state = nodeStates[source.id]
+  const as = (ids: object, sunoStemIds?: Record<string, string>) => ({
+    source: { ...source, data: { ...source.data, ...none } },
+    nodeStates: { ...nodeStates, [source.id]: { ...state!, output: { ...state!.output, ...none, sunoStemIds, ...ids } } },
+  })
+  if (state?.output && !savedDataAllowed(state)) {
+    const made = state.output.listResults?.indexOf(file) ?? -1
+    return made < 0 ? undefined : as(state.output.listResultTasks?.[made] ?? {})
+  }
+  const results = Array.isArray(source.data.generatedResults) ? (source.data.generatedResults as ReadonlyArray<Record<string, unknown> | null>) : []
+  const made = results.length > 1 ? results.findIndex((result) => result?.url === file) : -1
+  if (made < 0) return undefined
+  const { kieTaskId, outputKieTaskId, sunoTrackId, sunoTaskId } = results[made]!
+  const data = { ...source.data, kieTaskId, outputKieTaskId, sunoTrackId, sunoTaskId, activeResultIndex: made }
+  return { source: { ...source, data }, nodeStates: state ? as({}, state.output?.sunoStemIds).nodeStates : nodeStates }
+}
+
+/** One wire, with what it is placed as. */
+interface PlacedWire {
+  readonly edge: SimpleEdge
+  /** The node the value was read from, through any teleport. */
+  readonly source: SimpleNode
+  /** The type its value counts as on this input (`countsAs`). */
+  readonly as: string
+  readonly sourceHandle: string | null | undefined
+}
+
+/**
+ * The order the wires are placed in: as drawn, but for two steps of which the list
+ * that makes the runs must come first (the clip of Merge Video & Audio: a further
+ * one is a sound track) or last (a layer of Video Overlay is of the kind of its last wire).
+ */
+function inPlacingOrder(edges: readonly SimpleEdge[], targetType: string, driver: string | undefined): readonly SimpleEdge[] {
+  const makesTheRuns = edges.filter(({ id }) => id === driver)
+  const others = edges.filter(({ id }) => id !== driver)
+  if (targetType === "merge-video-audio") return [...makesTheRuns, ...others]
+  return targetType === "video-overlay" ? [...others, ...makesTheRuns] : edges
+}
+
+/** The file a message carries, on an input that takes a file: its text is no address. */
+function fileOfMessage(source: SimpleNode, sourceHandle: string | null | undefined, handle: string | null | undefined, state: NodeExecutionState | undefined): string | undefined {
+  if (source.type !== "telegram-trigger" && source.type !== "telegram-account-trigger") return undefined
+  if (source.type === "telegram-account-trigger" && isTelegramAccountTriggerNamedHandle(sourceHandle)) return undefined
+  const { imageUrl, videoUrl, audioUrl } = state?.output ?? {}
+  if (/audio|music/i.test(handle ?? "")) return audioUrl ?? videoUrl
+  return /video|clip|sources/i.test(handle ?? "") ? videoUrl ?? audioUrl : imageUrl ?? videoUrl ?? audioUrl
 }
 
 /**
  * Resolve all inputs for a target node from its upstream connected nodes.
  *
  * `listIterationIndex` is the ROW a fan-out iteration reads (`FanOutPlan.rows`),
- * not its iteration number: with Repeat xN the copies of a row share it, and a
- * row whose driving cell is empty keeps its number for the other wires. Every
- * "each" wire contributes the value of THAT row; an empty cell contributes
- * nothing — it never falls back to the list's first value.
+ * not its iteration number: with Repeat xN the copies of a row share it, and a row
+ * whose driving cell is empty keeps its number for the other wires. A run that no
+ * list makes has none. Each wire is read for that row by its own list, range and
+ * mode (`readWire`, @nodaro/render-rules) and lands on its own input; an empty cell
+ * contributes nothing and never falls back to another value. `drivingWires`
+ * (`FanOutPlan.wireIds`) are the wires whose lists make the runs: where an input
+ * holds one value, theirs has the last word.
  */
 export function resolveNodeInputs(
   targetNode: SimpleNode,
@@ -198,444 +249,181 @@ export function resolveNodeInputs(
   allNodes: SimpleNode[],
   triggerData?: Record<string, unknown>,
   listIterationIndex?: number,
+  drivingWires: readonly string[] = [],
 ): ResolvedInputs {
-  // Build an O(1) node index once (replaces per-edge linear `allNodes.find`
-  // scans, including the teleport-chain walk below).
-  const nodeById = new Map(allNodes.map((n) => [n.id, n] as const))
-
-  const incomingEdges = edges.filter((e) => e.target === targetNode.id)
-  const inputs: ResolvedInputs = {}
-  const ctx = { nodes: allNodes, edges, nodeStates }
+  const graph = wireGraph(allNodes, edges, nodeStates, triggerData)
+  const { nodeById } = graph
+  const targetType = targetNode.type
+  const incomingEdges = graph.wiresInto(targetNode.id)
+  const inputs: ResolvedInputs = drivingWires.length > 0 ? { drivingWires } : {}
+  const row = listIterationIndex ?? undefined
+  const hasRow = row !== undefined
+  const driver = drivingWires.at(-1)
 
   // Prompt-handle injection control: a source placed via {label} in the
   // consumer's prompt/negative — or when Inject Prompt is off — must NOT also
   // flow into inputs.prompt (no double). The one rule both engines read.
-  const leavesOut = promptWiresLeftOut(targetNode, promptPlacementField(targetNode.type))
+  const leavesOut = promptWiresLeftOut(targetNode, promptPlacementField(targetType))
 
-  // What each Image References edge added to `referenceImageUrls` — recorded
-  // apart (`imageReferenceHandleUrls`) because a wired asset's images land in
-  // the same list by source type. Flushed at the top of the next edge, so
-  // every `continue` below is covered, and once after the loop.
-  let imageRefEdgeStart: number | undefined
-  const flushImageRefEdge = (): void => {
-    if (imageRefEdgeStart === undefined) return
-    const added = (inputs.referenceImageUrls ?? []).slice(imageRefEdgeStart)
-    if (added.length > 0) inputs.imageReferenceHandleUrls = [...(inputs.imageReferenceHandleUrls ?? []), ...added]
-    imageRefEdgeStart = undefined
+  const place = (into: ResolvedInputs, output: string | undefined, wire: PlacedWire, index: number): PlacedSlot | void => {
+    const made = hasRow && output ? asMakerOf(output, wire.source, nodeStates) : undefined
+    return placeOnInput(into, output, made ? { ...wire, source: made.source } : wire, targetNode, made ? { ...graph, nodeStates: made.nodeStates } : graph, index)
+  }
+  // One value of a wire in a run with a row: an input for a file takes a file.
+  const isRefused = (value: string, handle: string | null | undefined): boolean =>
+    hasRow && (handle === AUDIO_STYLE || isOnlyForAFile(targetType, handle)) && !fileAddress(value) && !isRecordFor(targetType, value)
+  const placedByWire = new Map<string, readonly PlacedValue[]>()
+  let sceneWords: string | undefined
+  /** The pictures of a Bundle after the one its input holds, where the node takes several. */
+  let further: readonly string[] = []
+
+  /** A script's scenes: the picture of each on the wire's own input, and its words as the prompt. */
+  const takeScenes = (wire: PlacedWire, words: readonly string[], scenes: readonly number[], isLeftOut: boolean): void => {
+    const { edge, source } = wire
+    const pictures = scenes.flatMap((scene) => scenePicture(sceneAt(nodeStates[source.id], scene)) ?? [])
+    const isNamed = isOnlyForAFile(targetType, edge.targetHandle) || targetType === "component"
+    const ownPictures = isNamed
+      ? placeWire(inputs, pictures, (into, url, index) => place(into, url, { ...wire, as: UPLOAD_OF.image }, index))
+      : []
+    if (!isNamed && pictures.length > 0) inputs.referenceImageUrls = [...(inputs.referenceImageUrls ?? []), ...pictures]
+    const said = isLeftOut && edge.id !== driver ? "" : words.join("\n")
+    if (isNamed && targetType !== "component") {
+      // The prompt is these words only when nothing else brings it any.
+      sceneWords ??= said || undefined
+      placedByWire.set(edge.id, ownPictures)
+      return
+    }
+    const own = said && ownPictures.length === 0
+      ? placeWire(inputs, [said], (into, value, index) => place(into, value, { ...wire, as: "text-prompt" }, index))
+      : []
+    placedByWire.set(edge.id, [...own, ...ownPictures])
   }
 
-  for (const edge of incomingEdges) {
-    flushImageRefEdge()
-    if (referenceModalityForHandle(edge.targetHandle) === "image") imageRefEdgeStart = inputs.referenceImageUrls?.length ?? 0
-    let sourceNode = nodeById.get(edge.source)
-    if (!sourceNode) continue
-
-    // The effective sourceHandle for downstream resolution. Starts as the
-    // consumer-side edge's sourceHandle. If we walk through teleport
-    // send/receive pairs, the consumer's edge.sourceHandle refers to the
-    // teleport node's "out" port (or similar) — NOT the underlying source's
-    // handle. For handle-discriminated sources like selector (picked/rest),
-    // llm-chat (items vs text), and loop/list (per-column handles), we MUST
-    // surface the original upstream-of-teleport edge's sourceHandle instead,
-    // or downstream channel routing collapses to the default channel
-    // regardless of which channel was actually wired through the teleport pair.
-    let effectiveSourceHandle: string | null | undefined = edge.sourceHandle
-
-    // Teleport transparency: resolve through the chain to the original source
-    if (sourceNode.type === "teleport-send" || sourceNode.type === "teleport-receive") {
-      let current = sourceNode
-      let lastInEdge: SimpleEdge | undefined
-      const visited = new Set<string>()
-      while ((current.type === "teleport-send" || current.type === "teleport-receive") && !visited.has(current.id)) {
-        visited.add(current.id)
-        const inEdge = edges.find((e) => e.target === current.id)
-        if (!inEdge) break
-        const upstream = nodeById.get(inEdge.source)
-        if (!upstream) break
-        // Remember the LAST edge whose source is the final non-teleport
-        // upstream — its sourceHandle is the handle on the real source
-        // (e.g. selector's "picked"/"rest", llm-chat's "items").
-        lastInEdge = inEdge
-        current = upstream
-      }
-      sourceNode = current
-      if (lastInEdge) effectiveSourceHandle = lastInEdge.sourceHandle
-    }
-
-    // Prompt-handle suppression (promptWiresLeftOut above).
-    if (leavesOut(edge.targetHandle, sourceNode)) continue
-
-    // Get output from node state or source node data
-    let output: string | undefined
-    // Set when this wire's list HAS the current row and the cell is empty: the
-    // wire then contributes nothing for the row (no scalar fallback below).
-    let rowIsEmpty = false
-    const state = nodeStates[sourceNode.id]
-
-    const edgeData = edge.data as Record<string, unknown> | undefined
-    const edgeOutputMode = edgeData?.outputMode as string | undefined
+  /** Reads one wire for this run and places what it hands on. */
+  const takeWire = (edge: SimpleEdge): void => {
+    const origin = behindTeleports(edge, graph)
+    if (!origin) return
+    const { source, sourceHandle } = origin
+    const handle = edge.targetHandle
+    const isDriver = edge.id === driver
+    // Prompt-handle suppression. The list that makes the runs still hands each its file.
+    const isLeftOut = leavesOut(handle, source)
+    if (isLeftOut && !isDriver) return
 
     // UGC Cards' notes: each clip's warnings and real length, from UGC Clip's
     // per-item notes channel (fan-out) or its single output — never URLs (spec §6.4.3).
-    if (targetNode.type === "ugc-cards" && edge.targetHandle === "notes") {
-      const out = state?.output
+    if (targetType === "ugc-cards" && handle === "notes") {
+      const out = nodeStates[source.id]?.output
       inputs.clipNotes = clipNotesFrom(out?.listResultMeta, out ? fanOutItemMeta(out) : undefined)
-      continue
+      return
     }
 
-    // The lists this wire reads: the public one an item pick, a range or a
-    // Bundle addresses by position, and its row-aligned twin, which a fan-out
-    // iteration indexes BY ROW.
-    const { items: effectiveListResults, rows: rowAlignedResults } = wireListsFor(sourceNode, effectiveSourceHandle, state)
-    // Generate Text's `items` lists nothing there: it is split again below
-    // (resolveLlmChatItems), never read off a saved history.
-    const isLlmChatItemsEdge = sourceNode.type === "llm-chat" && effectiveSourceHandle === "items"
-    // Split into Chunks: its parts on this wire's pip. A wire in no list mode
-    // reads the part the node's "Output Chunk" names (below).
-    const splitParts = sourceNode.type === "split-media"
-      ? splitMediaPartsFor(sourceNode, state, effectiveSourceHandle)
-      : undefined
-    // A node unit's list pip hands on the files that one run made on it.
-    const unitList = unitListPipItemsFor(sourceNode, state, effectiveSourceHandle)
+    const pick = (edge.data ?? undefined) as WirePick | undefined
+    const unset = listWireDefault(source.type, sourceHandle)
+    const shown = (): string | undefined => (hasRow && source.type === "text-prompt" ? textAt(source, row, graph) : shownOutput(source, sourceHandle, graph))
 
-    // Fan-in targets (collect): consume the entire upstream list as a single
-    // `inputs.inputs` array regardless of edgeOutputMode — collect strategies
-    // fold the list into one value, they are never fanned out per-item. When
-    // upstream has no list (no fan-out happened), wrap its single output as
-    // `[output]` so the strategy still has something to fold. Per EDGE, not per
-    // node: Choose Best folds every wire, Content Ideas only its `recipes` wire
-    // (its `field-brand` wire is a field) — FAN_IN_TARGETS in @nodaro/shared.
-    if (isFanInEdge(targetNode.type, edge.targetHandle)) {
-      // llm-chat `items` edge: the fold source is the current ===NEXT=== split
-      // (not the stale-generatedResults-derived effectiveListResults, which we
-      // zeroed above), so a reduce over `items` folds the same blocks the
-      // frontend would. Falls through to the single-result wrap if no items.
-      // Group / Collect: the fold source is the LANE bucket (every value the
-      // aggregate gathered on out-<type>), read live from the graph — an
-      // aggregate never executes, so it has no state.output.listResults and
-      // no generatedResults for effectiveListResults to find. Without this
-      // the branch fell to the single-result fallback below, which called
-      // getNodeOutput WITHOUT the graph context that group/collect need to
-      // compute anything, and Choose Best received zero candidates on every
-      // server-side run ("no_valid_inputs: All upstream iterations failed").
-      // The bucket extractor returns undefined for ≤1 item (scalar), so the
-      // context-aware single fallback below still covers the one-item case.
-      const isAggregate = sourceNode.type === "group" || sourceNode.type === "collect"
-      const fanInList: string[] | undefined = isLlmChatItemsEdge
-        ? resolveLlmChatItems(sourceNode, effectiveSourceHandle, nodeStates)
-        : isAggregate
-          ? extractSourceNodeOutputAsList(sourceNode, triggerData, effectiveSourceHandle, ctx)
-          : effectiveListResults
-      const filtered: string[] = fanInList && fanInList.length > 0
-        ? selectListItems(fanInList, edgeData as SelectorFields | undefined)
-        : []
-      const collected: string[] = []
-      for (const item of filtered) {
-        if (typeof item === "string" && item.length > 0) collected.push(item)
-      }
-      if (collected.length > 0) {
-        inputs.inputs = [...(inputs.inputs ?? []), ...collected]
-        continue
-      }
-      // Single-result fallback — upstream wasn't fanned out. Pass the graph
-      // context so group/collect can resolve their lane's first value.
-      const single = getNodeOutput(sourceNode, effectiveSourceHandle, nodeStates, triggerData, ctx)
-      if (single) {
-        inputs.inputs = [...(inputs.inputs ?? []), single]
-      }
-      continue
+    // Steps that take a whole list in one run, and fold it into one value. Per
+    // EDGE, not per node: Choose Best folds every wire, Content Ideas only its
+    // `recipes` wire — FAN_IN_TARGETS in @nodaro/shared.
+    if (isFanInEdge(targetType, handle)) {
+      const taken = gatherWire(outputListOf(source, sourceHandle, graph, targetType), pick, targetType, targetType === "split-text" ? unset : "each")
+      const values = taken.kind === "values" ? taken.values : taken.kind === "shown" ? [shown() ?? ""].filter(Boolean) : []
+      if (values.some(Boolean)) inputs.inputs = [...(inputs.inputs ?? []), ...values]
+      return
     }
 
-    // An Edit Plan's clips as the person's review leaves them hold "" at every
-    // dropped clip (TA16). A wire that picks rows of them without iterating (a
-    // selector that leaves one kept clip or none, an item pick) reads the kept
-    // clip it selects, or nothing — never the scalar below, which is the plan's
-    // FIRST kept clip, one this wire may not have selected. Shared with the
-    // browser engine (`pickHeldRow`).
-    if (sourceNode.type === "edit-plan" && effectiveListResults && effectiveListResults.length > 0) {
-      const pick = pickHeldRow(effectiveListResults, edgeData as SelectorFields | undefined, listIterationIndex != null)
-      if (pick.kind === "none") continue
-      if (pick.kind === "value") output = pick.value
+    if (hasRow && isFieldInput(handle)) return
+    const aim = { type: targetType, handle }
+    const read = pickOnWire(source, aim, pick)
+    const reading = readWire(outputListOf(source, sourceHandle, graph), read, unset, row)
+    if (reading.kind === "none") return
+    const isBundle = read?.outputMode === "all"
+    const counted = countsAs(source, sourceHandle, nodeStates[source.id])
+    const as = hasRow || source.type === "scene" || (isBundle && reading.kind === "values") || landsOnItsInput(source.type, targetType, handle)
+      ? counted
+      : source.type
+    const wire: PlacedWire = { edge, source, as, sourceHandle }
+    // Generate Text looks at a file that its Prompt or its References brings on the input of the file's own kind.
+    const lookedAt = (from: PlacedWire, value: string, countedAs = counted): PlacedWire => {
+      const at = lookedAtOn(aim, countedAs, value)
+      return at && at.handle !== handle ? { ...from, as: UPLOAD_OF[at.medium], edge: { ...edge, targetHandle: at.handle } } : from
     }
 
-    if (!output && edgeOutputMode && effectiveListResults && effectiveListResults.length > 0) {
-      if (edgeOutputMode === "item") {
-        // Structured item mode: use resolveIndex on itemIndex expression
-        const itemIndex = edgeData?.itemIndex as string | undefined
-        const idx = resolveIndex(itemIndex ?? "1", effectiveListResults.length)
-        output = effectiveListResults[idx] ?? effectiveListResults[0]
-      } else if (edgeOutputMode.startsWith("item:")) {
-        // Legacy item:N mode (0-based index baked into mode string)
-        const idx = parseInt(edgeOutputMode.split(":")[1], 10)
-        output = effectiveListResults[idx] ?? effectiveListResults[0]
-      } else if (edgeOutputMode === "last") {
-        // "last" = "Selected" in the UI — leave output undefined so we fall
-        // through to getNodeOutput below, which reads state.output (this run's
-        // latest execution) or activeResultIndex (the result the user picked
-        // via the carousel on the frontend). This is DIFFERENT from the word
-        // "last" inside range/list expressions, where it means the final
-        // array index.
-      } else if (edgeOutputMode === "all") {
-        const filtered = selectListItems(
-          effectiveListResults,
-          edgeData as SelectorFields | undefined,
-        )
-        // For array-accumulating targets, route each item individually
-        if (ARRAY_ACCUMULATING_TYPES.has(targetNode.type)) {
-          const routed = routedAs(sourceNode, effectiveSourceHandle)
-          for (const item of filtered) {
-            if (item) routeOutput(inputs, routed, targetNode, item, edge, edges, allNodes, nodeStates, effectiveSourceHandle)
-          }
-          continue
-        }
-        // List sources have no intrinsic media type — items can be mixed
-        // photo/video, so classify per-item via URL regex instead of srcType.
-        if (
-          SOCIAL_POST_NODE_TYPES.has(targetNode.type) &&
-          (targetNode.data?.action as string | undefined) === "post-carousel"
-        ) {
-          for (const item of filtered) {
-            if (!item) continue
-            const type = VIDEO_URL_RE.test(item) ? "video" : "photo"
-            inputs.mediaItems = [...(inputs.mediaItems ?? []), { type, url: item }]
-          }
-          continue
-        }
-        // A node unit's list pip hands EVERY file, each as its own — a Bundle
-        // into Generate Image's references adds each as a reference — into any
-        // other target, never one ", "-joined string (decided 2026-11-11). A
-        // unit target's lane input (unit-inputs.ts) takes each first, as it
-        // takes any wire.
-        if (unitList) {
-          const routed = routedAs(sourceNode, effectiveSourceHandle)
-          // A UGC node reads each wire on its own handle (`inputs.ugc`, the UGC
-          // block below), never the media routes: each item lands there as the
-          // editor's per-item wires do (the last one is the handle's value).
-          const ugcHandle = UGC_NODE_TYPES.has(targetNode.type) && edge.targetHandle && edge.targetHandle !== "pickers" ? edge.targetHandle : undefined
-          for (const item of filtered) {
-            if (!item) continue
-            if (ugcHandle) { inputs.ugc = { ...inputs.ugc, [ugcHandle]: item }; continue }
-            if (routeUnitInput(inputs, targetNode, edge, sourceNode, effectiveSourceHandle, item, TEXT_SOURCE_NODE_TYPES)) continue
-            routeOutput(inputs, routed, targetNode, item, edge, edges, allNodes, nodeStates, effectiveSourceHandle)
-          }
-          continue
-        }
-        output = filtered.join(", ")
-      }
-      // ("each" is resolved by the fan-out block right below — ONE place for a
-      // hand-set Each and a default one, so the two cannot drift apart.)
+    if (reading.kind === "shown") {
+      const file = isOnlyForAFile(targetType, handle) ? fileOfMessage(source, sourceHandle, handle, nodeStates[source.id]) : undefined
+      const value = file ?? shown()
+      if (!value) place(inputs, value, wire, 0)
+      else if (!isRefused(value, handle)) placedByWire.set(edge.id, placeWire(inputs, [value], (into, one, index) => place(into, one, lookedAt(wire, one), index)))
+      return
+    }
+    const values = source.type === "list" ? reading.values.map((value) => value.trim()) : reading.values
+    // A carousel post: every value is a media item, a clip where its ending says so.
+    if (isBundle && SOCIAL_POST_NODE_TYPES.has(targetType) && targetNode.data?.action === "post-carousel") {
+      inputs.mediaItems = [...(inputs.mediaItems ?? []), ...values.map((url) => ({ type: VIDEO_URL_RE.test(url) ? "video" as const : "photo" as const, url }))]
+      return
+    }
+    if (reading.scenes) {
+      takeScenes(wire, values, reading.scenes, isLeftOut)
+      return
     }
 
-    // During fan-out: "each" mode edges from list sources should advance per iteration
-    if (!output && !rowIsEmpty && listIterationIndex != null && effectiveListResults && effectiveListResults.length > 0) {
-      const effectiveMode = edgeOutputMode ?? defaultEdgeOutputMode(sourceNode.type, effectiveSourceHandle)
-      if (effectiveMode === "each") {
-        const filtered = selectListItems(
-          rowAlignedResults ?? effectiveListResults,
-          edgeData as SelectorFields | undefined,
-        )
-        // A list with fewer rows than the fan-out starts over from its first row —
-        // the same rule as a List column below and as the in-browser engine. (A
-        // hand-set Each used to repeat its LAST entry here and a default one fell
-        // back to the source's scalar output, so the two engines disagreed.)
-        const picked = filtered.length > 0 ? filtered[listIterationIndex % filtered.length] : undefined
-        if (filtered.length > 0 && isBlankCell(picked)) rowIsEmpty = true
-        else output = picked
-      }
-    }
-
-    // Generate Text (llm-chat) `items` handle: the ===NEXT===-split list is a
-    // fan-out source exactly like loop/list. Resolve the per-iteration value
-    // from the split items, honoring the edge's item/last/item:N mode + range/
-    // list selector. Mirrors the loop/list per-iteration blocks (and the
-    // frontend node-input-resolver). Only the explicit `items` handle splits —
-    // the default/`text` handle stays scalar and falls through to getNodeOutput
-    // below (full generatedText with delimiters intact).
-    if (!output && !rowIsEmpty && sourceNode.type === "llm-chat" && effectiveSourceHandle === "items") {
-      const raw = resolveLlmChatItems(sourceNode, effectiveSourceHandle, nodeStates)
-      if (raw && raw.length > 0) {
-        const ranged = selectListItems(raw, edgeData as SelectorFields | undefined)
-        if (ranged.length > 0) {
-          if (edgeOutputMode === "item") {
-            const itemIndex = edgeData?.itemIndex as string | undefined
-            output = ranged[resolveIndex(itemIndex ?? "1", ranged.length)] ?? ranged[0]
-          } else if (edgeOutputMode?.startsWith("item:")) {
-            const idx = parseInt(edgeOutputMode.split(":")[1], 10)
-            output = ranged[idx] ?? ranged[0]
-          } else if (edgeOutputMode === "last") {
-            output = ranged[ranged.length - 1]
-          } else if (listIterationIndex != null) {
-            output = ranged[listIterationIndex % ranged.length]
-          }
-          // Non-iteration / non-fan-out context (listIterationIndex undefined,
-          // default/each mode): leave `output` unset so it falls through to
-          // getNodeOutput below — the full generatedText with its ===NEXT===
-          // delimiters intact, preserving the pre-existing scalar prompt value.
-        }
-      }
-    }
-
-    // The row exists and this wire's cell is empty — nothing to route for it.
-    if (rowIsEmpty) continue
-
-    if (!output) {
-      // Loop/list column routing: resolve correct column value by sourceHandle
-      // (matches frontend). Uses resolveListLoopColumnItems which recursively
-      // follows connected-mode chains (list → list → image-source), applying
-      // each intermediate edge's filter. Without recursion, chains of two or
-      // more connected-mode lists couldn't propagate items through the
-      // orchestrator — the downstream gen-image fell back to collectAncestorRefs
-      // and bypassed every filter in between.
-      if (sourceNode.type === "list") {
-        const items = resolveListLoopColumnItems(
-          sourceNode,
-          effectiveSourceHandle,
-          edges,
-          allNodes,
-          nodeStates,
-          triggerData,
-          new Set(),
-          nodeById,
-          // In a fan-out the column is read ROW-ALIGNED (empty cells kept).
-          listIterationIndex != null,
-        )
-        if (items && items.length > 0) {
-          const filtered = selectListItems(items, edgeData as SelectorFields | undefined)
-          if (filtered.length > 0) {
-            if (listIterationIndex != null) {
-              const picked = filtered[listIterationIndex % filtered.length]
-              if (isBlankCell(picked)) rowIsEmpty = true
-              else output = picked
-            } else {
-              output = filtered[0]
-            }
-          }
-        }
-      }
-
-      // The row's cell is empty — do NOT fall back to the column's first value.
-      if (rowIsEmpty) continue
-
-      // A wire from a table's second (third, …) column that resolved to nothing:
-      // that column holds no values. The scalar fallback below only knows the
-      // table's FIRST cell, so it would hand this wire the first column's value.
-      if (!output && isNonFirstListColumn(sourceNode, effectiveSourceHandle)) continue
-
-      // Split into Chunks on a wire that picks no part itself: the part its
-      // "Output Chunk" names, on the wire's pip. Mirrors the editor resolver.
-      if (!output && splitParts) {
-        output = splitMediaPartAt(splitParts, sourceNode.data.outputChunkIndex)
-      }
-
-      if (!output) {
-        output = getNodeOutput(sourceNode, effectiveSourceHandle, nodeStates, triggerData, ctx)
-      }
-    }
-
-    // UGC inputs, by the edge's target handle. Here — after the fan-out pick
-    // and the scalar read, before the parameter skip and the empty-output guard
-    // below — because the four creator pickers are parameter nodes. `output` is
-    // this edge's already-resolved value: the fan-out iteration's item when one
-    // was picked, never a fresh read of the source. Only a UGC output's empty
-    // text is a value (an empty transcript is what UGC Clips said); any other
-    // source's empty value is nothing wired. The Creator look (`pickers`) takes
-    // each creator picker's own set fields, never its single-string value; a
-    // pick that sets no field is skipped, so it never erases an earlier one,
-    // and of two picks of one kind that set fields the later wins.
-    // Mirrors the frontend node-input-resolver.
-    if (UGC_NODE_TYPES.has(targetNode.type) && edge.targetHandle) {
-      if (edge.targetHandle === "pickers") {
-        const fields = UGC_CREATOR_PICKER_TYPES.has(sourceNode.type) ? pickerFieldsOf(sourceNode.type) : undefined
-        const own = fields ? pickerOwnFields(sourceNode.data, fields) : {}
-        if (Object.keys(own).length > 0) {
-          const pickers = { ...(inputs.ugc?.pickers as Record<string, unknown> | undefined), [sourceNode.type]: own }
-          inputs.ugc = { ...inputs.ugc, pickers }
-        }
-        continue
-      }
-      if (UGC_NODE_TYPES.has(sourceNode.type) ? output !== undefined : Boolean(output)) inputs.ugc = { ...inputs.ugc, [edge.targetHandle]: output }
-      continue
-    }
-
-    // Replace Audio's two media inputs, by the edge's target handle: the music
-    // takes an audio or a video (its sound), so the source's type cannot say
-    // which input it fills. Mirrors the frontend node-input-resolver.
-    if (targetNode.type === "replace-audio" && (edge.targetHandle === "in" || edge.targetHandle === "music")) {
-      if (typeof output === "string" && output !== "") {
-        const held = inputs.replaceAudio ?? { music: [] }
-        inputs.replaceAudio = edge.targetHandle === "in" ? { ...held, video: output } : { ...held, music: [...held.music, output] }
-      }
-      continue
-    }
-
-    // Parameter nodes (framing, camera-motion, person, mood, etc.) are
-    // additive enhancements — payload-builder's `collectCinematographyHints`
-    // appends their hint to the prompt. Short-circuit the edge here so we
-    // don't overwrite `inputs.prompt` with the parameter hint, which would
-    // silently erase the consumer's manual prompt.
-    // Slideshow's transition input consumes the transition PARAMETER node as a
-    // VALUE, not a prompt hint, so it must run BEFORE the parameter
-    // short-circuit below. The suno-voice → personaId trap: the routing branch
-    // existed, but an empty-output guard skipped the edge and the pick
-    // silently degraded to the default.
-    if (targetNode.type === "slideshow" && sourceNode.type === "transition") {
-      const pick = getParameterValue(sourceNode.data, "transition")
-      if (pick) inputs.transition = pick
-      continue
-    }
-
-    // Unconditional — NOT `!output && …`. Parameter pickers DO carry output on
-    // every server-side run: orchestrator-worker seeds each one with its prompt
-    // hint as a completed state (`output: { text: hint }`) for {Label} ref
-    // resolution, so an output-gated skip is a no-op and the hint falls through
-    // to routeOutput's `inputs.prompt = output` fallback — last edge wins, and
-    // the user's wired text-prompt is silently replaced by "shot on a Cooke S4
-    // cinema prime". Mirrors the frontend resolver's unconditional parameter
-    // skip. `text-prompt` is both a parameter type and a text source, so the
-    // text-source carve-out keeps it routing into `inputs.prompt`.
-    if (PARAMETER_NODE_TYPES.has(sourceNode.type) && !TEXT_SOURCE_NODE_TYPES.has(sourceNode.type)) continue
-
-    // A node unit's JSON and many-wire inputs, by the input they land on — before
-    // the empty-output skip, so a wired JSON input that got nothing is recorded.
-    if (routeUnitInput(inputs, targetNode, edge, sourceNode, effectiveSourceHandle, output, TEXT_SOURCE_NODE_TYPES)) continue
-
-    // camera-switch's `speakerMap`: before the empty-output skip, so a wired
-    // Speaker Map that produced nothing is recorded ("") and refused.
-    if (targetNode.type === "camera-switch" && edge.targetHandle === CAMERA_SWITCH_SPEAKER_MAP_HANDLE) {
-      const landed = cameraSwitchSpeakerMapLanding(inputs.speakerMapResult, output, { type: sourceNode.type, textSources: TEXT_SOURCE_NODE_TYPES })
-      if (landed !== undefined) inputs.speakerMapResult = landed
-      continue
-    }
-
-    // edit-plan's `offsets` wired but carrying no audio-sync result: record the
-    // wire (null) so the payload builder fails the run rather than plan without
-    // the sync the user wired (B4).
-    if (!output && targetNode.type === "edit-plan" && edge.targetHandle === "offsets") {
-      inputs.editPlanOffsets = null
-      continue
-    }
-
-    // speaker-view's `tracks` wired but its Speaker Frames has no output (it
-    // failed, or never ran): record the wire (null) so the run is refused
-    // rather than rendered as v1 (§5). A real descriptor on another wire wins.
-    if (!output && targetNode.type === "speaker-view" && edge.targetHandle === "tracks") {
-      if (inputs.tracks === undefined) inputs.tracks = null
-      continue
-    }
-
-    if (!output) continue
-
-    // Route the output to the correct input field based on source type + target
-    // node type — the source as the producer its pip behaves as (routedAs).
-    routeOutput(inputs, routedAs(sourceNode, effectiveSourceHandle), targetNode, output, edge, edges, allNodes, nodeStates, effectiveSourceHandle)
+    const holdsWords = countsAsWords(as)
+    // A post takes a lone link out of a text step by its own rule, where its words are placed.
+    const isItsOwn = SOCIAL_POST_NODE_TYPES.has(targetType) && isLoneMediaLinkSource(source.type)
+    const lands = values.map((value): { readonly value: string; readonly file?: Medium; readonly words: boolean } => {
+      const isRead = holdsWords && !isItsOwn && isFanOutUrlItem(value) && (hasRow || isOnlyForAFile(targetType, handle))
+      return { value, ...(isRead ? linkLandsAs(value, aim, isDriver) : { words: true }) }
+    })
+    const told = holdsWords && (isLeftOut || (hasRow && handle === AUDIO_STYLE)) ? [] : lands.filter(({ words, value }) => words && !isRefused(value, handle)).map(({ value }) => value)
+    const isJoined = isBundle && holdsWords && told.length > 1
+    // Video Analysis reads the address of a page as a Text's; a List counts as a source of clips there.
+    const wordsAs: PlacedWire = targetType === "video-analysis" && as === "list" ? { ...wire, as: "text-prompt" } : wire
+    const own = placeWire(inputs, isJoined ? [told.join(", ")] : told, (into, value, index) => place(into, value, lookedAt(wordsAs, value), index))
+    const files = lands.flatMap(({ value, file }) => (file ? [{ value, file }] : []))
+    const ownFiles = placeWire(inputs, files.map(({ value }) => value), (into, value, index) => {
+      const as = UPLOAD_OF[files[index]!.file]
+      return place(into, value, lookedAt({ ...wire, as }, value, as), index)
+    })
+    // The words of a link are an address: they never take the place of a prompt.
+    const isAddress = files.length > 0 || (holdsWords && told.some(isFanOutUrlItem))
+    placedByWire.set(edge.id, [...(isAddress ? [] : own), ...ownFiles])
+    if (isBundle && (targetType === "video-composer" || (handle === "image" && TAKES_FURTHER_PICTURES.has(targetType))) && inputs.imageUrl === values[0]) further = values.slice(1)
   }
-  flushImageRefEdge()
 
-  // --- Post-processing: selectedNodeId fallbacks (matches frontend) ---
-  // The frontend supports dropdown-selected node IDs as a fallback for finding
-  // inputs when no edge is wired. Replicate that here so backend execution
-  // produces the same results.
-  resolveSelectedNodeFallbacks(targetNode, inputs, allNodes, nodeStates, triggerData)
+  for (const edge of inPlacingOrder(incomingEdges, targetType, driver)) {
+    const { startFrameUrl, endFrameUrl, imageUrl } = inputs
+    const references = inputs.referenceImageUrls?.length ?? 0
+    further = []
+    takeWire(edge)
+    const added = (inputs.referenceImageUrls ?? []).slice(references)
+    // What each Image References wire added, recorded apart: a wired asset's images
+    // land in the same list by source type.
+    if (added.length > 0 && referenceModalityForHandle(edge.targetHandle) === "image") {
+      inputs.imageReferenceHandleUrls = [...(inputs.imageReferenceHandleUrls ?? []), ...added]
+    }
+    const pictures = [
+      ...(inputs.startFrameUrl && inputs.startFrameUrl !== startFrameUrl ? [inputs.startFrameUrl] : []),
+      ...(inputs.endFrameUrl && inputs.endFrameUrl !== endFrameUrl ? [inputs.endFrameUrl] : []),
+      ...(inputs.imageUrl && inputs.imageUrl !== imageUrl ? [inputs.imageUrl] : []),
+      ...further,
+      ...added,
+    ]
+    if (pictures.length > 0) {
+      const source = graph.nodeById.get(edge.source)
+      const isWholeSet = source?.type === "reference-sheet" && edge.sourceHandle === "panels"
+      const shown = isWholeSet ? nodeStates[source.id]?.output?.imageUrl ?? savedOutputFor(source, nodeStates[source.id])?.imageUrl : undefined
+      const from = { wireId: edge.id, sourceId: drawnSourceId(edge), targetHandle: edge.targetHandle ?? null, ...(shown && { shown }) }
+      inputs.wiredPictures = [...(inputs.wiredPictures ?? []), ...pictures.map((url) => ({ ...from, url }))]
+    }
+  }
+  if (sceneWords !== undefined && !inputs.prompt) {
+    inputs.prompt = sceneWords
+    if (!hasRow) inputs.overridePrompt = sceneWords
+  }
+  for (const id of drivingWires) writePlaced(inputs, placedByWire.get(id) ?? [])
+
+  // --- Post-processing: the nodes picked in the panel (matches frontend) ---
+  takePickedNodes(targetNode, inputs, incomingEdges, placedByWire, graph, hasRow)
 
   // Entity voice → text-to-speech auto-fill. Read the upstream entity's stored
   // voice DIRECTLY (NOT output-gated — a voice has no rendered output, so
@@ -665,14 +453,140 @@ export function resolveNodeInputs(
   return inputs
 }
 
+/**
+ * Places one value of a wire: the one that `resolveNodeInputs` read for this run,
+ * never a fresh read of the source. Returns the slot it filled where that is a key
+ * of a field that holds one value for each key.
+ */
+function placeOnInput(
+  inputs: ResolvedInputs,
+  output: string | undefined,
+  { edge, source, as, sourceHandle }: PlacedWire,
+  target: SimpleNode,
+  { nodes, edges, nodeStates }: WireGraph,
+  index: number,
+): PlacedSlot | void {
+  const { targetHandle } = edge
+  // Of several clips or songs on one wire the first is the one: a second would
+  // fill the input that is another wire's.
+  if (index > 0 && (target.type === "suno-mashup" || target.type === "video-overlay" || (target.type === "merge-video-audio" && targetHandle !== "audio"))) return
+
+  // UGC inputs, by the edge's target handle. Here — after the fan-out pick
+  // and the scalar read, before the parameter skip and the empty-output guard
+  // below — because the four creator pickers are parameter nodes. `output` is
+  // this edge's already-resolved value: the fan-out iteration's item when one
+  // was picked, never a fresh read of the source. Only a UGC output's empty
+  // text is a value (an empty transcript is what UGC Clips said); any other
+  // source's empty value is nothing wired. The Creator look (`pickers`) takes
+  // each creator picker's own set fields, never its single-string value; a
+  // pick that sets no field is skipped, so it never erases an earlier one,
+  // and of two picks of one kind that set fields the later wins.
+  // Mirrors the frontend node-input-resolver.
+  if (UGC_NODE_TYPES.has(target.type) && targetHandle) {
+    if (targetHandle === "pickers") {
+      const fields = UGC_CREATOR_PICKER_TYPES.has(source.type) ? pickerFieldsOf(source.type) : undefined
+      const own = fields ? pickerOwnFields(source.data, fields) : {}
+      if (Object.keys(own).length > 0) {
+        const pickers = { ...(inputs.ugc?.pickers as Record<string, unknown> | undefined), [source.type]: own }
+        inputs.ugc = { ...inputs.ugc, pickers }
+      }
+      return
+    }
+    if (UGC_NODE_TYPES.has(source.type) ? output !== undefined : Boolean(output)) inputs.ugc = { ...inputs.ugc, [targetHandle]: output }
+    return { field: "ugc", key: targetHandle }
+  }
+
+  // Replace Audio's two media inputs, by the edge's target handle: the music
+  // takes an audio or a video (its sound), so the source's type cannot say
+  // which input it fills. Mirrors the frontend node-input-resolver.
+  if (target.type === "replace-audio" && (targetHandle === "in" || targetHandle === "music")) {
+    if (typeof output === "string" && output !== "") {
+      const held = inputs.replaceAudio ?? { music: [] }
+      inputs.replaceAudio = targetHandle === "in" ? { ...held, video: output } : { ...held, music: [...held.music, output] }
+    }
+    return targetHandle === "in" ? { field: "replaceAudio", key: "video" } : undefined
+  }
+
+  // Parameter nodes (framing, camera-motion, person, mood, etc.) are
+  // additive enhancements — payload-builder's `collectCinematographyHints`
+  // appends their hint to the prompt. Short-circuit the edge here so we
+  // don't overwrite `inputs.prompt` with the parameter hint, which would
+  // silently erase the consumer's manual prompt.
+  // Slideshow's transition input consumes the transition PARAMETER node as a
+  // VALUE, not a prompt hint, so it must run BEFORE the parameter
+  // short-circuit below. The suno-voice → personaId trap: the routing branch
+  // existed, but an empty-output guard skipped the edge and the pick
+  // silently degraded to the default.
+  if (target.type === "slideshow" && source.type === "transition") {
+    const pick = getParameterValue(source.data, "transition")
+    if (pick) inputs.transition = pick
+    return
+  }
+
+  // Unconditional — NOT `!output && …`. Parameter pickers DO carry output on
+  // every server-side run: orchestrator-worker seeds each one with its prompt
+  // hint as a completed state (`output: { text: hint }`) for {Label} ref
+  // resolution, so an output-gated skip is a no-op and the hint falls through
+  // to routeOutput's `inputs.prompt = output` fallback — last edge wins, and
+  // the user's wired text-prompt is silently replaced by "shot on a Cooke S4
+  // cinema prime". Mirrors the frontend resolver's unconditional parameter
+  // skip. `text-prompt` is both a parameter type and a text source, so the
+  // text-source carve-out keeps it routing into `inputs.prompt`.
+  if (PARAMETER_NODE_TYPES.has(source.type) && !TEXT_SOURCE_NODE_TYPES.has(source.type)) return
+
+  // A node unit's JSON and many-wire inputs, by the input they land on — before
+  // the empty-output skip, so a wired JSON input that got nothing is recorded.
+  if (routeUnitInput(inputs, target, edge, source, sourceHandle, output, TEXT_SOURCE_NODE_TYPES)) return
+
+  // camera-switch's `speakerMap`: before the empty-output skip, so a wired
+  // Speaker Map that produced nothing is recorded ("") and refused.
+  if (target.type === "camera-switch" && targetHandle === CAMERA_SWITCH_SPEAKER_MAP_HANDLE) {
+    const landed = cameraSwitchSpeakerMapLanding(inputs.speakerMapResult, output, { type: source.type, textSources: TEXT_SOURCE_NODE_TYPES })
+    if (landed !== undefined) inputs.speakerMapResult = landed
+    return
+  }
+
+  // edit-plan's `offsets` wired but carrying no audio-sync result: record the
+  // wire (null) so the payload builder fails the run rather than plan without
+  // the sync the user wired (B4).
+  if (!output && target.type === "edit-plan" && targetHandle === "offsets") {
+    inputs.editPlanOffsets = null
+    return
+  }
+
+  // speaker-view's `tracks` wired but its Speaker Frames has no output (it
+  // failed, or never ran): record the wire (null) so the run is refused
+  // rather than rendered as v1 (§5). A real descriptor on another wire wins.
+  if (!output && target.type === "speaker-view" && targetHandle === "tracks") {
+    if (inputs.tracks === undefined) inputs.tracks = null
+    return
+  }
+  if (!output) return
+
+  // Route the output to the correct input field based on what it counts as + target node type.
+  return routeOutput(inputs, as === source.type ? source : { ...source, type: as }, target, output, edge, edges, nodes, nodeStates, sourceHandle)
+}
+
 // ---------------------------------------------------------------------------
-// Selected-node-ID fallback resolution (matches frontend execute-node.ts)
+// The nodes picked in a node's panel (matches frontend execute-node.ts)
 // ---------------------------------------------------------------------------
 
-/** Mapping from selectedNodeId data field → ResolvedInputs field, per node type. */
-const SELECTED_NODE_FALLBACKS: Record<string, Array<{ dataField: string; inputField: keyof ResolvedInputs; guard?: (inputs: ResolvedInputs) => boolean }>> = {
+interface PickedNode {
+  /** The setting that holds the picked node's id. */
+  readonly dataField: string
+  readonly inputField: "imageUrl" | "videoUrl" | "audioUrl" | "endFrameUrl"
+  /**
+   * What a pick decides. `wire`: of the wires into the node, the one that is read.
+   * `start`: the first frame, ahead of a picture on an input that names no place.
+   * Unset: what the input holds when no wire fills it.
+   */
+  readonly decides?: "wire" | "start"
+}
+
+/** The settings that name a node, by the input each fills, per node type. */
+const PICKED_NODES: Record<string, readonly PickedNode[]> = {
   "image-to-video": [
-    { dataField: "selectedStartFrameNodeId", inputField: "imageUrl", guard: (i) => !i.startFrameUrl && !i.imageUrl },
+    { dataField: "selectedStartFrameNodeId", inputField: "imageUrl", decides: "start" },
     { dataField: "selectedEndFrameNodeId", inputField: "endFrameUrl" },
     { dataField: "selectedAudioNodeId", inputField: "audioUrl" },
   ],
@@ -682,7 +596,7 @@ const SELECTED_NODE_FALLBACKS: Record<string, Array<{ dataField: string; inputFi
   // endFrame, audio) are handled by REFERENCE_HANDLE_MAP + the generic
   // targetHandle checks in routeOutput, so no extra entries here.
   "generate-video": [
-    { dataField: "selectedStartFrameNodeId", inputField: "imageUrl", guard: (i) => !i.startFrameUrl && !i.imageUrl },
+    { dataField: "selectedStartFrameNodeId", inputField: "imageUrl", decides: "start" },
     { dataField: "selectedEndFrameNodeId", inputField: "endFrameUrl" },
     { dataField: "selectedAudioNodeId", inputField: "audioUrl" },
   ],
@@ -691,7 +605,7 @@ const SELECTED_NODE_FALLBACKS: Record<string, Array<{ dataField: string; inputFi
   // the start-frame dropdown fallback applies. Mirrors the frontend's own
   // fallback in execute-node.ts (`gvpData.selectedStartFrameNodeId`).
   "generate-video-pro": [
-    { dataField: "selectedStartFrameNodeId", inputField: "imageUrl", guard: (i) => !i.startFrameUrl && !i.imageUrl },
+    { dataField: "selectedStartFrameNodeId", inputField: "imageUrl", decides: "start" },
   ],
   // edit-video-pro deliberately has NO entry here (unlike its gvp sibling
   // above): it has no legacy dropdown-selected fields at all — `video` is a
@@ -702,50 +616,55 @@ const SELECTED_NODE_FALLBACKS: Record<string, Array<{ dataField: string; inputFi
   // `referenceImageUrls` via REFERENCE_HANDLE_MAP's "imageReferences" key
   // (keyed by targetHandle, not targetType). Nothing to add here.
   "lip-sync": [
-    { dataField: "selectedImageNodeId", inputField: "imageUrl" },
-    { dataField: "selectedVideoNodeId", inputField: "videoUrl" },
-    { dataField: "selectedAudioNodeId", inputField: "audioUrl" },
+    { dataField: "selectedImageNodeId", inputField: "imageUrl", decides: "wire" },
+    { dataField: "selectedVideoNodeId", inputField: "videoUrl", decides: "wire" },
+    { dataField: "selectedAudioNodeId", inputField: "audioUrl", decides: "wire" },
   ],
   "speech-to-video": [
-    { dataField: "selectedImageNodeId", inputField: "imageUrl" },
-    { dataField: "selectedAudioNodeId", inputField: "audioUrl" },
+    { dataField: "selectedImageNodeId", inputField: "imageUrl", decides: "wire" },
+    { dataField: "selectedAudioNodeId", inputField: "audioUrl", decides: "wire" },
   ],
   // ai-avatar: audio-mode can be driven by a selected upstream audio node.
   // No selectedImageNodeId — the avatar identity comes from the avatarId
   // catalog picker, not from a wired image.
   "ai-avatar": [
-    { dataField: "selectedAudioNodeId", inputField: "audioUrl" },
+    { dataField: "selectedAudioNodeId", inputField: "audioUrl", decides: "wire" },
   ],
 }
 
 /**
- * For nodes with dropdown-selected source node IDs, resolve fallbacks when
- * no edge provides the input. Matches frontend execute-node.ts behavior.
+ * The nodes picked in the panel. A picked node that is wired in is read on its own
+ * wire: what that wire brings this run, the row of a list included. One that is not
+ * wired fills an input that no wire fills, by what the node shows.
  */
-function resolveSelectedNodeFallbacks(
-  targetNode: SimpleNode,
+function takePickedNodes(
+  target: SimpleNode,
   inputs: ResolvedInputs,
-  allNodes: SimpleNode[],
-  nodeStates: Record<string, NodeExecutionState>,
-  triggerData?: Record<string, unknown>,
+  wires: readonly SimpleEdge[],
+  placedByWire: ReadonlyMap<string, readonly PlacedValue[]>,
+  { nodeById, nodeStates, triggerData }: WireGraph,
+  hasRow: boolean,
 ): void {
-  const mappings = SELECTED_NODE_FALLBACKS[targetNode.type]
-  if (!mappings) return
-
-  const nodeById = new Map(allNodes.map((n) => [n.id, n] as const))
-
-  for (const { dataField, inputField, guard } of mappings) {
-    // Skip if the input is already resolved (custom guard or simple truthy check)
-    if (guard ? !guard(inputs) : inputs[inputField]) continue
-    const selectedId = targetNode.data[dataField] as string | undefined
-    if (!selectedId) continue
-    const node = nodeById.get(selectedId)
+  for (const { dataField, inputField, decides } of PICKED_NODES[target.type] ?? []) {
+    const pickedId = target.data[dataField] as string | undefined
+    if (!pickedId || (decides === "start" && inputs.startFrameUrl)) continue
+    const own = wires.filter((wire) => wire.source === pickedId || drawnSourceId(wire) === pickedId)
+    const brought = own
+      .flatMap(({ id }) => placedByWire.get(id) ?? [])
+      .filter(({ field, key, value }) => field === inputField && key === undefined && typeof value === "string" && value !== "")
+      .at(-1)?.value as string | undefined
+    if (decides && brought) inputs[inputField] = brought
+    // An input a wire fills keeps it, but for a first frame picked beside a picture that names no place.
+    if (inputs[inputField] && (decides !== "start" || own.length > 0)) continue
+    // A run of a list whose row is empty on that wire gets nothing in its place.
+    if (hasRow && own.length > 0) continue
+    const node = nodeById.get(pickedId)
     if (!node) continue
     // Reuse getNodeOutput, with saved-data fallback for a node this run did
     // not run or gate (saved-data.ts).
     const url = getNodeOutput(node, undefined, nodeStates, triggerData)
       ?? (savedDataAllowed(nodeStates[node.id]) ? getSavedNodeOutput(node) : undefined)
-    if (url) (inputs as Record<string, unknown>)[inputField] = url
+    if (url) inputs[inputField] = url
   }
 }
 
@@ -758,191 +677,6 @@ function getSavedNodeOutput(node: SimpleNode): string | undefined {
 // ---------------------------------------------------------------------------
 // Fan-out detection — check if a node has list input from upstream
 // ---------------------------------------------------------------------------
-
-/** Node types whose edges default to "each" output mode (fan-out). */
-// Fan-out "each" default set: node types whose list output fans out one
-// downstream run per element on a default (no explicit outputMode) edge.
-// Single source of truth in @nodaro/shared so the backend can't drift from the
-// frontend — it HAD drifted (the four list-transform types were missing here),
-// silently dropping all-but-the-first item on server-side runs.
-const DEFAULT_EACH_TYPES = FAN_OUT_EACH_TYPES
-
-/**
- * Resolve the list of values flowing out of a list/loop column, recursively
- * following connected-mode chains and applying each edge's selector filter.
- *
- * Without this, chained connected-mode lists (e.g. gen-image → list1 → list2 →
- * gen-image2) couldn't propagate their items through the backend orchestrator,
- * because getNodeOutput on an intermediate list returned a single string with
- * no awareness of upstream accumulated results.
- *
- * Mirrors the frontend's resolveLoopColumnValues + resolveUpstreamWithEdgeFilter.
- */
-/**
- * Resolve a legacy global "in" handle (connected mode) on a list/loop node.
- *
- * Old `loop` (Table) workflows wired a single upstream to a bare `"in"` target
- * handle instead of the per-column `${handleId}_in` handles; the node then
- * splits that upstream's output by the column delimiter and fans out. The
- * current list/loop node component (`loop-node.tsx::buildHandles`) no longer
- * emits an `"in"` handle, but un-migrated workflows can still carry such an
- * edge — `loop-node.tsx::connectedRows` and the frontend `resolveLoopColumnValues`
- * BOTH still resolve it. Without this, normalizing loop → list would silently
- * drop the connected-mode fan-out for those legacy nodes (the exact gap the
- * dedicated `loop` branch in `getListInputForNode` used to cover, case b).
- *
- * Applies the "in" edge's own selector internally, exactly like the per-column
- * branch; the caller's `selectListItems` then applies the consumer edge's
- * selector on top. Returns undefined when there is no "in" edge / no items.
- */
-function resolveLegacyInHandleItems(
-  sourceNode: SimpleNode,
-  columns: Array<{ handleId: string; splitDelimiter?: string }> | undefined,
-  edges: SimpleEdge[],
-  allNodes: SimpleNode[],
-  nodeStates: Record<string, NodeExecutionState>,
-  triggerData: Record<string, unknown> | undefined,
-  ctx: { nodes: SimpleNode[]; edges: SimpleEdge[] },
-): string[] | undefined {
-  const legacyInEdge = edges.find(
-    (e) => e.target === sourceNode.id && e.targetHandle === "in",
-  )
-  if (!legacyInEdge) return undefined
-  const upstreamNode = allNodes.find((n) => n.id === legacyInEdge.source)
-  if (!upstreamNode) return undefined
-  const inSelector = legacyInEdge.data as SelectorFields | undefined
-  // Generate Text `items` handle is ALREADY ===NEXT===-split — pass it through
-  // whole rather than re-chopping by the column delimiter.
-  const llmItems = resolveLlmChatItems(upstreamNode, legacyInEdge.sourceHandle, nodeStates)
-  if (llmItems) {
-    const filtered = selectListItems(llmItems, inSelector)
-    if (filtered.length > 0) return filtered
-  }
-  const upstreamText = getNodeOutput(upstreamNode, legacyInEdge.sourceHandle, nodeStates, triggerData, ctx)
-  if (upstreamText) {
-    const lines = splitByLoopDelimiter(upstreamText, columns)
-    const filtered = selectListItems(lines, inSelector)
-    if (filtered.length > 0) return filtered
-  }
-  return undefined
-}
-
-function resolveListLoopColumnItems(
-  sourceNode: SimpleNode,
-  sourceHandle: string | null | undefined,
-  edges: SimpleEdge[],
-  allNodes: SimpleNode[],
-  nodeStates: Record<string, NodeExecutionState>,
-  triggerData: Record<string, unknown> | undefined,
-  visited: Set<string> = new Set(),
-  // Threaded O(1) node index — built once by the top-level caller and reused
-  // across recursion levels. Falls back to a local build for direct callers.
-  nodeById: Map<string, SimpleNode> = new Map(allNodes.map((n) => [n.id, n] as const)),
-  // Fan-out callers pass true: the column comes back ROW-ALIGNED — an empty cell
-  // stays in place as "" instead of pulling the rows below it up, so two columns
-  // of one table (or two Extract Field lists) still pair by row. Every other
-  // caller keeps the compact "values that exist" list.
-  keepEmpty = false,
-): string[] | undefined {
-  if (visited.has(sourceNode.id)) return undefined
-  visited.add(sourceNode.id)
-
-  const ctx: ExtractContext = { nodes: allNodes, edges, nodeStates }
-  const columns = sourceNode.data.columns as
-    | Array<{ id: string; handleId: string; type?: string; splitDelimiter?: string; connectedSourceId?: string; connectedSourceHandle?: string }>
-    | undefined
-  if (!columns || !sourceHandle) {
-    // No typed column routing — fall back to legacy extraction.
-    return extractSourceNodeOutputAsList(sourceNode, triggerData, sourceHandle, ctx)
-  }
-  const colIndex = columns.findIndex((c) => c.handleId === sourceHandle)
-  if (colIndex < 0) {
-    // The consumer's sourceHandle doesn't match a column. A legacy `"in"`
-    // connected-mode edge still fans out the same split list regardless of
-    // which column handle the consumer reads (the old `loop` branch checked
-    // `loopInEdges` unconditionally too), so try it before legacy extraction.
-    const legacyItems = resolveLegacyInHandleItems(sourceNode, columns, edges, allNodes, nodeStates, triggerData, ctx)
-    if (legacyItems) return legacyItems
-    return extractSourceNodeOutputAsList(sourceNode, triggerData, sourceHandle, ctx)
-  }
-  const col = columns[colIndex]
-
-  // Per-column connected source: resolve upstream's items, applying this edge's filter.
-  const colInEdge = edges.find(
-    (e) => e.target === sourceNode.id && e.targetHandle === `${col.handleId}_in`,
-  )
-  if (colInEdge) {
-    const upstreamNode = nodeById.get(colInEdge.source)
-    if (upstreamNode) {
-      const edgeSelector = colInEdge.data as SelectorFields | undefined
-      let upstreamVals: string[] | undefined
-
-      // Generate Text `items` handle: ===NEXT===-split list, ALREADY structured.
-      // Return it whole (after the edge filter), bypassing the `length > 1` gate
-      // and the splitByLoopDelimiter re-chop below — each block may contain
-      // commas/newlines and must NOT be split by this column's delimiter.
-      const llmItems = resolveLlmChatItems(upstreamNode, colInEdge.sourceHandle, nodeStates)
-      if (llmItems) {
-        const filtered = selectListItems(llmItems, edgeSelector)
-        if (filtered.length > 0) return filtered
-      }
-
-      if (upstreamNode.type === "list") {
-        // Recurse into chained lists.
-        upstreamVals = resolveListLoopColumnItems(
-          upstreamNode,
-          colInEdge.sourceHandle,
-          edges,
-          allNodes,
-          nodeStates,
-          triggerData,
-          visited,
-          nodeById,
-          keepEmpty,
-        )
-      } else {
-        upstreamVals = columnListFor(upstreamNode, colInEdge.sourceHandle, nodeStates[upstreamNode.id], keepEmpty)
-      }
-
-      const upstreamText = getNodeOutput(upstreamNode, colInEdge.sourceHandle, nodeStates, triggerData, ctx)
-      // A List read as text is only its first typed cell. Its one item, when it
-      // is another (it came by a wire, or sits in a later row or column), is
-      // handed on whole, as the editor hands it on.
-      const listItem = upstreamNode.type === "list" && upstreamVals?.length === 1 ? upstreamVals[0] : undefined
-      if (upstreamVals && (upstreamVals.length > 1 || (listItem && listItem !== upstreamText))) {
-        const filtered = selectListItems(upstreamVals, edgeSelector)
-        if (filtered.length > 0) return filtered
-      }
-
-      // Single-output upstream (or no multi-item accumulation): split the
-      // primary text output by this column's delimiter (default newline).
-      if (upstreamText) {
-        const lines = splitByLoopDelimiter(upstreamText, columns)
-        if (lines.length > 0) return lines
-      }
-    }
-  }
-
-  // Legacy global "in" handle (connected mode), checked AFTER per-column and
-  // BEFORE manual rows — mirroring the frontend `resolveLoopColumnValues`
-  // ordering (per-column edge → legacy "in" → manual rows).
-  const legacyItems = resolveLegacyInHandleItems(sourceNode, columns, edges, allNodes, nodeStates, triggerData, ctx)
-  if (legacyItems) return legacyItems
-
-  // Manual mode: extract column values directly from rows.
-  const rows = savedListRows(sourceNode.data.rows)
-  const items = keepEmpty
-    ? liveRowColumn(rows, colIndex)
-    : (rows.map((row) => row[colIndex]?.trim()).filter(Boolean) as string[])
-  if (items.some((v) => v.length > 0)) return items
-
-  // Legacy items-string fallback — FIRST column only. The legacy extractor reads
-  // a table's first column whatever handle is asked for, so for any other column
-  // it returned the WRONG column's values: a blank `negative` column wired to a
-  // node's negative input received the prompts. An empty column is empty.
-  if (colIndex > 0) return undefined
-  return extractSourceNodeOutputAsList(sourceNode, triggerData, sourceHandle, ctx)
-}
 
 /**
  * Check if a node receives list input from any upstream source.
@@ -960,14 +694,12 @@ export function getListInputForNode(
 }
 
 /**
- * The fan-out a node receives: the driving items, the ROW each came from, and
- * the handle the driving list is wired to (see `@nodaro/shared` fan-out-rows).
- *
- * Nothing here depends on the order the wires were drawn in: the list holding
- * the most values sets the rows (same rule as the in-browser engine — both call
- * the shared `resolveListFanOut`); among the lists that share its rows — two
- * columns of one table — the one that feeds the prompt drives (its item is what
- * becomes the per-row prompt), and a row runs when any of them has a value in it.
+ * The fan-out a node receives: the driving items, the ROW each came from, the wires
+ * whose lists make the runs and the handle the driving one is on (see
+ * `@nodaro/shared` fan-out-rows). The longest "each" list decides; nothing depends
+ * on the order the wires were drawn in. Lists that fill in a Text wired to the node
+ * make its runs when no wire of its own does. The rule is `listFanOutOf`
+ * (@nodaro/render-rules), one with the in-browser engine's.
  */
 export function getListFanOutForNode(
   targetNode: SimpleNode,
@@ -976,310 +708,46 @@ export function getListFanOutForNode(
   allNodes: SimpleNode[],
   triggerData?: Record<string, unknown>,
 ): ListFanOut | undefined {
-  // Fan-in targets consume the upstream list — they are NOT fanned out themselves.
-  // Returning undefined here keeps the orchestrator from creating one execution
-  // per upstream item and lets resolveNodeInputs populate `inputs.inputs` instead.
+  // Fan-in targets consume the upstream list: they run once, and resolveNodeInputs
+  // hands them the whole of it as `inputs.inputs`.
   if (isFanInNodeType(targetNode.type)) return undefined
 
-  // Build O(1) lookup indexes once (replaces per-edge linear array scans).
-  const nodeById = new Map(allNodes.map((n) => [n.id, n] as const))
-  const edgesByTarget = new Map<string, SimpleEdge[]>()
-  for (const e of edges) {
-    const list = edgesByTarget.get(e.target)
-    if (list) list.push(e)
-    else edgesByTarget.set(e.target, [e])
+  const graph = wireGraph(allNodes, edges, nodeStates, triggerData)
+  const read = (edge: SimpleEdge, source: SimpleNode) => ({
+    list: outputListOf(source, edge.sourceHandle, graph),
+    pick: (edge.data ?? undefined) as WirePick | undefined,
+    unset: listWireDefault(source.type, edge.sourceHandle),
+  })
+  const into = (id: string) => graph.wiresInto(id).flatMap((edge) => {
+    const source = graph.nodeById.get(edge.source)
+    return source ? [{ edge, source }] : []
+  })
+
+  const wires = into(targetNode.id)
+  const own = listFanOutOf(wires.map(({ edge, source }) => ({ wireId: edge.id, targetHandle: edge.targetHandle, ...read(edge, source) })), targetNode.type)
+  if (own) return own
+
+  let length = 0
+  /** Counts what is read, and the nodes that the names of a text lead to: many may share a name. */
+  const spend = (steps: number) => {
+    length += steps
+    if (length > 10 * RESOLVED_AT_MOST) throw new Error("The texts this list makes are too long together. Use fewer rows, or a shorter text.")
   }
-
-  const ctx = { nodes: allNodes, edges, nodeStates }
-  const incomingEdges = edgesByTarget.get(targetNode.id) ?? []
-
-  // Every "each" list that could fan this node out, in wire order. A list
-  // qualifies on the values it HOLDS (>1), not on its row count — an empty cell
-  // is a row, but nothing runs for it.
-  const candidates: FanOutCandidate[] = []
-  const consider = (edge: SimpleEdge, aligned: readonly string[]): void => {
-    if (compactWithRows(aligned).items.length > 1) candidates.push({ targetHandle: edge.targetHandle, aligned })
+  const textOf = (text: SimpleNode) => (_value: string, row: number): string => {
+    const words = textAt(text, row, graph, (steps) => spend(10 * steps))
+    // A text whose names are all blank was read as well.
+    spend(Math.max(words.length, String(text.data.text ?? "").length))
+    return words
   }
-
-  for (const edge of incomingEdges) {
-    const sourceNode = nodeById.get(edge.source)
-    if (!sourceNode) continue
-
-    // Read range config from the edge
-    const edgeData = edge.data as Record<string, unknown> | undefined
-    const selectorArg = edgeData as SelectorFields | undefined
-
-    // generate-script "images" handle fan-out — each scene imagePrompt becomes one item
-    if (sourceNode.type === "generate-script" && edge.sourceHandle === "images") {
-      const items = scenePromptsFor(nodeStates[edge.source])
-      if (items.length > 1) {
-        consider(edge, selectListItems(items, selectorArg))
-        continue
-      }
-    }
-
-    // Generate Text (llm-chat) "items" handle → ===NEXT===-split list (fan-out).
-    // This handle is NOT in DEFAULT_EACH_TYPES, so the generic outputMode gate
-    // below would default it to "last" and `continue` (no fan-out) — it must be
-    // resolved here, handle-aware. The default/`text` handle is left to the
-    // generic path, where llm-chat is a scalar source (no fan-out). Mirrors the
-    // frontend node-input-resolver getListInputForNode branch. Honors the edge's
-    // range/list selector. item/last/item:N pick a single value → no fan-out.
-    if (sourceNode.type === "llm-chat" && edge.sourceHandle === "items") {
-      const llmEdgeMode = edgeData?.outputMode as string | undefined
-      if (llmEdgeMode === "item" || llmEdgeMode === "last" || llmEdgeMode?.startsWith("item:")) {
-        continue
-      }
-      const raw = resolveLlmChatItems(sourceNode, edge.sourceHandle, nodeStates)
-      if (raw && raw.length > 0) consider(edge, selectListItems(raw, selectorArg))
-      continue
-    }
-
-    // Check outputMode from edge data — only fan-out if mode is "each"
-    // List/loop/split-text edges default to "each"; all other edges default to "last"
-    const edgeOutputMode = edgeData?.outputMode as string | undefined
-    const outputMode = edgeOutputMode ?? defaultEdgeOutputMode(sourceNode.type, edge.sourceHandle)
-    if (outputMode !== "each") continue
-
-    // 1. List node (also covers legacy `loop`, normalized to `list` upstream of
-    //    this code) — use the recursive resolver for connected-mode chains.
-    //    `resolveListLoopColumnItems` handles all three legacy loop modes:
-    //    per-column `${handleId}_in` edges, the global `"in"` connected handle,
-    //    and manual-mode column rows. See loop-list-fanout-parity.test.ts.
-    //    Row-aligned (keepEmpty): an empty cell is a hole, not a missing row.
-    if (sourceNode.type === "list") {
-      const items = resolveListLoopColumnItems(
-        sourceNode,
-        edge.sourceHandle,
-        edges,
-        allNodes,
-        nodeStates,
-        triggerData,
-        new Set(),
-        nodeById,
-        true,
-      )
-      if (items && items.length > 1) consider(edge, selectListItems(items, selectorArg))
-      continue
-    }
-
-    // 2. Split-text node — read splitResults from completed state
-    if (sourceNode.type === "split-text") {
-      const state = nodeStates[sourceNode.id]
-      if (state?.output?.splitResults && state.output.splitResults.length > 1) {
-        consider(edge, selectListItems(state.output.splitResults, selectorArg))
-      }
-      continue
-    }
-
-    // 3. Selector — picked vs rest channel selected by edge.sourceHandle.
-    //    Mirrors the filter-list family but routes by handle (selectorChannelFor).
-    const state = nodeStates[sourceNode.id]
-    const savedOk = savedDataAllowed(state)
-    if (sourceNode.type === "selector") {
-      const channel = selectorChannelFor(sourceNode, edge.sourceHandle, state)
-      if (channel && channel.length > 1) consider(edge, selectListItems(channel, selectorArg))
-      continue
-    }
-
-    // 3a. Split into Chunks on an Each wire: its parts on the wire's pip
-    //     (video or audio), this run's or — when allowed — its saved ones.
-    //     It never populates listResults (two lists, one per pip).
-    if (sourceNode.type === "split-media") {
-      const parts = splitMediaPartsFor(sourceNode, state, edge.sourceHandle)
-      if (parts && parts.length > 1) consider(edge, selectListItems(parts, selectorArg))
-      continue
-    }
-
-    // 3b. An Edit Plan: the clips it holds in this run, else its saved clips as
-    //     the person's review leaves them (`listFor` → `editPlanSavedOutput`):
-    //     the PLAN's rows, with "" at every dropped clip (TA13, TA16). Never the
-    //     generic fallbacks below, which re-read the raw plan and would run the
-    //     dropped clips too (one kept clip of four would fan out over all four).
-    if (sourceNode.type === "edit-plan") {
-      const items = listFor(sourceNode, state)
-      if (items && items.length > 1) consider(edge, selectListItems(items, selectorArg))
-      continue
-    }
-
-    // 4a. A node that ran once per upstream item (Camera Switch per clip): its
-    //     "each" handle lists THIS run's per-item results, else its last saved
-    //     batch — never its accumulated history; its other handles never list.
-    if (Object.prototype.hasOwnProperty.call(FAN_OUT_EACH_HANDLES, sourceNode.type)) {
-      if (!listResultsServeHandle(sourceNode.type, edge.sourceHandle)) continue
-      const items = listFor(sourceNode, state)
-      if (items && items.length > 1) consider(edge, selectListItems(items, selectorArg))
-      continue
-    }
-
-    // 4b. A render whose descriptor reads its latest batch (Apply EDL) on its
-    //     media handle: THIS run's per-clip results, else its LATEST saved
-    //     batch only — never its accumulated history, which holds earlier runs'
-    //     clips too (TA6, decided 2026-10-04). A render that ran once lists
-    //     nothing: the edge reads its one result. Its `json` handle keeps the
-    //     generic path below.
-    if (rendersLatestBatch(sourceNode.type) && edge.sourceHandle !== "json") {
-      const items = listFor(sourceNode, state)
-      if (items && items.length > 1) consider(edge, selectListItems(items, selectorArg))
-      continue
-    }
-
-    // 4b'. A use-case node's `json` pip: its plan's list as the person's review
-    //     leaves it — this run's output, else its saved (reviewed) output —
-    //     exactly what a list collector (filter-list) reads off it. Never the
-    //     generic fallbacks below, which re-read the raw plan and would run a
-    //     dropped chapter too. Mirrors the editor's extractNodeOutputAsList.
-    if (isUseCaseNodeType(sourceNode.type) && edge.sourceHandle === "json") {
-      const items = usecasePlanListFor(sourceNode, state, edge.sourceHandle)
-      if (items) consider(edge, selectListItems(items, selectorArg))
-      continue
-    }
-
-    // 4c. A node unit's list pip lists the files that one run made on it — never
-    //     the node's take history, nor another output's (unitListPipItemsFor;
-    //     the editor's extractNodeOutputAsList). An edge with no mode on it is
-    //     an Each wire (defaultEdgeOutputMode, above).
-    const unitList = unitListPipItemsFor(sourceNode, state, edge.sourceHandle)
-    if (unitList) {
-      if (unitList.items) consider(edge, selectListItems(unitList.items.slice(), selectorArg))
-      continue
-    }
-
-    // 4c'. A node unit's look pip lists its own output (an array is its list) —
-    //     never another output's (unitLookPipJsonFor; the editor's extractNodeOutputAsList).
-    const unitJson = unitLookPipJsonFor(sourceNode, state, edge.sourceHandle)
-    if (unitJson) {
-      const items = jsonArrayItems(unitJson.value)
-      if (items) consider(edge, selectListItems(items, selectorArg))
-      continue
-    }
-
-    // 4. Any node with listResults from a prior fan-out execution — read through
-    //    its row-aligned twin when it publishes one (Extract Field), so its holes
-    //    keep the rows of a sibling list in place. The rows a wire picks of that
-    //    twin are its pick: never again of the list without the holes, below.
-    if (state?.output?.listResults && state.output.listResults.length > 1) {
-      const before = candidates.length
-      consider(edge, selectListItems(state.output.alignedListResults ?? state.output.listResults, selectorArg))
-      if (candidates.length > before || state.output.alignedListResults) continue
-    }
-
-    // 4d. The take pip of a node unit whose takes carry side outputs lists only
-    //     its batch of takes from a run once per upstream item — this run's
-    //     (step 4), else its saved last batch — never its saved take history
-    //     (steps 5–6), each take carrying its own side outputs (isUnitTakePip).
-    if (isUnitTakePip(sourceNode.type, edge.sourceHandle)) {
-      const batch = unitTakeBatchFor(sourceNode, state)
-      if (batch && batch.length > 1) consider(edge, selectListItems(batch, selectorArg))
-      continue
-    }
-
-    // A node this run ran (or gated) holds only what THIS run produced: a JSON
-    // array it made (web-scrape) is its list; its saved results are not.
-    if (!savedOk) {
-      const runJson = jsonArrayItems(state?.output?.json)
-      if (runJson) consider(edge, selectListItems(runJson, selectorArg))
-      continue
-    }
-
-    // 5. Extract Field / JSON Process: their own saved list (or Extract Field's
-    //    JSON value) — never a history in generatedResults (saved-data.ts).
-    if (ownsItsList(sourceNode.type)) {
-      const own = savedListFor(sourceNode, state)
-      if (own) consider(edge, selectListItems(own, selectorArg))
-      continue
-    }
-
-    // 5b. Fallback: accumulated generatedResults from multiple manual runs
-    const savedResults = extractAllGeneratedResults(
-      sourceNode.data as Record<string, unknown>,
-    )
-    if (savedResults) {
-      const before = candidates.length
-      consider(edge, selectListItems(savedResults, selectorArg))
-      if (candidates.length > before) continue
-    }
-
-    // 6. JSON array output (e.g. web-scrape generatedJson) — each element is one list item
-    const jsonItems = extractGeneratedJsonAsList(sourceNode.data as Record<string, unknown>)
-    if (jsonItems) consider(edge, selectListItems(jsonItems, selectorArg))
-  }
-
-  // The shared resolver picks the primary (the list holding the most values —
-  // this used to be "whichever wire came first", so the wire order decided how
-  // many times the node ran, and the editor's xN badge disagreed with the run)
-  // and settles it with the lists that share its rows.
-  const direct = resolveListFanOut(candidates, targetNode.type)
-  if (direct) return direct
-
-  // Transitive fan-out: if a direct parent is a text-prompt whose own upstream
-  // is a list-like node with "each" mode, resolve the text template per item.
-  for (const edge of incomingEdges) {
-    const sourceNode = nodeById.get(edge.source)
-    if (!sourceNode || sourceNode.type !== "text-prompt") continue
-
-    const sourceIncoming = edgesByTarget.get(sourceNode.id) ?? []
-    for (const srcEdge of sourceIncoming) {
-      const listNode = nodeById.get(srcEdge.source)
-      if (!listNode || !DEFAULT_EACH_TYPES.has(listNode.type)) continue
-
-      const gpEdgeMode = (srcEdge.data as Record<string, unknown> | undefined)
-        ?.outputMode as string | undefined
-      if ((gpEdgeMode ?? "each") !== "each") continue
-
-      // Read range config from the upstream edge
-      const gpData = srcEdge.data as Record<string, unknown> | undefined
-
-      // Get list items — list routes through extractSourceNodeOutputAsList
-      // (which handles its columns+rows); split-text reads its splitResults
-      // from execution state.
-      let listItems: string[] | undefined
-      if (listNode.type === "list") {
-        listItems = extractSourceNodeOutputAsList(listNode, triggerData, srcEdge.sourceHandle, ctx)
-      } else if (listNode.type === "split-text") {
-        const st = nodeStates[listNode.id]
-        if (st?.output?.splitResults && st.output.splitResults.length > 1) {
-          listItems = st.output.splitResults
-        }
-      }
-      if (!listItems || listItems.length <= 1) continue
-
-      // Apply range/list selection from the upstream edge
-      const filtered = selectListItems(
-        listItems,
-        gpData as SelectorFields | undefined,
-      )
-      if (filtered.length <= 1) continue
-
-      // Build ref map for the text-prompt to resolve nested refs
-      const refMap = buildNodeRefMap(sourceNode.id, {
-        nodes: allNodes,
-        edges,
-        nodeStates,
-      })
-      const listLabel = (listNode.data.label as string) || listNode.type || listNode.id
-      const sourceText = (sourceNode.data.text as string) || ""
-
-      const resolvedItems: string[] = []
-      let length = 0
-      for (const item of filtered) {
-        const itemMap = new Map(refMap)
-        itemMap.set(listLabel, item)
-        const resolved = resolveNodeRefs(sourceText, itemMap)
-        length += resolved.length
-        if (length > 10 * RESOLVED_AT_MOST) throw new Error("The texts this list makes are too long together. Use fewer rows, or a shorter text.")
-        resolvedItems.push(resolved)
-      }
-      // A per-item TEMPLATE, not a column: it has no holes and no siblings to
-      // stay aligned with, so its rows are simply 0..n-1. It drives through the
-      // text-prompt's own wire into the target.
-      if (resolvedItems.length > 1) {
-        return { items: resolvedItems, rowIndices: resolvedItems.map((_, i) => i), targetHandle: edge.targetHandle }
-      }
-    }
-  }
-
-  return undefined
+  const behindTexts = wires
+    .filter(({ source, edge }) => source.type === "text-prompt" && edge.targetHandle !== VARIABLES_HANDLE_ID)
+    .flatMap(({ edge: textEdge, source: text }) => into(text.id).map(({ edge, source }) => ({
+      wireId: textEdge.id,
+      targetHandle: textEdge.targetHandle,
+      ...read(edge, source),
+      itemOf: textOf(text),
+    })))
+  return listFanOutOf(behindTexts, targetNode.type)
 }
 
 // ---------------------------------------------------------------------------
@@ -1641,9 +1109,9 @@ function routeOutput(
   allEdges: SimpleEdge[],
   allNodes: SimpleNode[],
   nodeStates: Record<string, NodeExecutionState>,
-  /** The handle the wire leaves on `src`, through any teleport (`edge.sourceHandle` is the teleport's). */
+  /** The handle the wire leaves on `src`, through any teleport (the edge's own is the teleport's). */
   sourceHandle: string | null | undefined,
-): void {
+): PlacedSlot | void {
   const srcType = src.type
   const targetType = target.type
   // The length the run hands a length-priced step for a video this wire
@@ -1656,9 +1124,8 @@ function routeOutput(
   // Component-specific target routing — route by handle ID, not media type.
   if (target.type === "component" && edge.targetHandle?.startsWith("in_")) {
     const handleId = edge.targetHandle.replace(/^in_/, "")
-    if (!inputs.componentInputMap) inputs.componentInputMap = {}
-    inputs.componentInputMap[handleId] = output
-    return
+    inputs.componentInputMap = { ...inputs.componentInputMap, [handleId]: output }
+    return { field: "componentInputMap", key: handleId }
   }
 
   // A use-case node's inputs route by handle, ahead of any source-type routing.
@@ -1711,7 +1178,7 @@ function routeOutput(
       const next = [...(inputs.overlayImageUrls ?? [])]
       next[idx] = output
       inputs.overlayImageUrls = next
-      return
+      return { field: "overlayImageUrls", key: idx }
     }
     if (handle === "image" || !inputs.imageUrl) {
       inputs.imageUrl = output
@@ -1743,12 +1210,14 @@ function routeOutput(
       // it what is known here — the source, its handle, its declared port medium
       // and a List column's type (which ranks below the file's extension).
       const videoSlots = (inputs.overlayVideoSlots ?? []).filter((s) => s !== slot)
-      const declaredMediaType = declaredOutputMediaType(srcType, src.data, sourceHandle)
-      const columnMediaType = listColumnMediaType(srcType, src.data, sourceHandle)
-      if (videoOverlayWiredLayerKind({ type: srcType, handle: sourceHandle, declaredMediaType, columnMediaType }, output) === "video") videoSlots.push(slot)
+      // So a List is asked about as the List it is, not as an upload of its column's kind.
+      const layerType = allNodes.find(({ id }) => id === src.id)?.type === "list" ? "list" : srcType
+      const declaredMediaType = declaredOutputMediaType(layerType, src.data, sourceHandle)
+      const columnMediaType = listColumnMediaType(layerType, src.data, sourceHandle)
+      if (videoOverlayWiredLayerKind({ type: layerType, handle: sourceHandle, declaredMediaType, columnMediaType }, output) === "video") videoSlots.push(slot)
       if (videoSlots.length > 0) inputs.overlayVideoSlots = videoSlots.sort((a, b) => a - b)
       else delete inputs.overlayVideoSlots
-      return
+      return { field: "overlayImageUrls", key: slot - 1 }
     }
     if (handle === "video" || !inputs.videoUrl) {
       inputs.videoUrl = output
@@ -1775,7 +1244,7 @@ function routeOutput(
   // runs. Mirrors the sub-workflow mediaType routing below; the frontend
   // resolver has the same branch (node-input-resolver.ts).
   if (srcType === "group" || srcType === "collect") {
-    const lane = parseGroupHandle(edge.sourceHandle)
+    const lane = parseGroupHandle(sourceHandle)
     if (lane === "image") {
       if (IMAGE_REFERENCE_TARGET_TYPES.has(targetType)) {
         inputs.referenceImageUrls = [...(inputs.referenceImageUrls ?? []), output]
@@ -1798,7 +1267,7 @@ function routeOutput(
   // lane branch above and the frontend node-input-resolver.
   // Site Capture rides the same routing: a still on `image`, the capture (text) on `json`.
   if (srcType === "meta-ads-scrape" || srcType === "instagram-scrape" || srcType === "site-capture") {
-    const handle = srcType === "site-capture" && !edge.sourceHandle ? "image" : edge.sourceHandle
+    const handle = srcType === "site-capture" && !sourceHandle ? "image" : sourceHandle
     if (handle === "image") {
       if (IMAGE_REFERENCE_TARGET_TYPES.has(targetType)) {
         inputs.referenceImageUrls = [...(inputs.referenceImageUrls ?? []), output]
@@ -1848,7 +1317,7 @@ function routeOutput(
   // composition. Prefers the live job output over the saved snapshot, and
   // MUST precede targetHandle routing for the same reason as reference-sheet.
   // Mirrors the frontend node-input-resolver.ts branch of the same name. ---
-  if (srcType === "pro-3d-render" && edge.sourceHandle === "stills") {
+  if (srcType === "pro-3d-render" && sourceHandle === "stills") {
     // The settled job's own output. There is no node-data fallback here on
     // purpose: `routeOutput` is only reached once `getNodeOutput` produced a
     // value, and 3D Render Pro is an EXECUTED node, so on this engine that
@@ -1872,7 +1341,7 @@ function routeOutput(
   //   • `sheet` → single composited image; route like an image source
   //     (image-targets → referenceImageUrls, everything else → imageUrl).
   if (srcType === "reference-sheet") {
-    if (edge.sourceHandle === "panels") {
+    if (sourceHandle === "panels") {
       const liveUrls = nodeStates[src.id]?.output?.panelUrls
       const dataUrls = src.data.panelUrls as string[] | undefined
       const urls = (liveUrls && liveUrls.length > 0 ? liveUrls : dataUrls) ?? []
@@ -2219,7 +1688,7 @@ function routeOutput(
     // edge's own handle — never the message in its place. An empty one routes
     // nothing. The message handle (`out`, an older `text`, or no handle) is
     // routed by the message's media kind below.
-    if (srcType === "telegram-account-trigger" && isTelegramAccountTriggerNamedHandle(edge.sourceHandle)) {
+    if (srcType === "telegram-account-trigger" && isTelegramAccountTriggerNamedHandle(sourceHandle)) {
       if (output) {
         if (SOCIAL_POST_NODE_TYPES.has(targetType)) inputs.caption = output
         else inputs.prompt = output
@@ -2305,84 +1774,6 @@ function routeOutput(
     }
   }
 
-  // --- List with typed column — route by column type ---
-  // List nodes store columns with typed handles; the output should land in the
-  // matching input slot (image → referenceImageUrls, etc.), not always in
-  // `prompt`. Without this, list → generate-image (reference image) drops the
-  // wired URL and the downstream node falls back to collectAncestorRefs, which
-  // walks raw upstream and ignores edge filters.
-  if (srcType === "list" && Array.isArray(src.data.columns) && edge.sourceHandle) {
-    const columns = src.data.columns as Array<{ handleId: string; type?: string }>
-    let col = columns.find((c) => c.handleId === edge.sourceHandle)
-    // Natively-created list nodes use a fixed "list" output handle (not the
-    // per-column handles that loop-origin migrated nodes keep), so the handleId
-    // lookup won't match. Fall back to the first column so the user's
-    // column-type setting is honoured.
-    if (!col && columns.length > 0) {
-      col = columns[0]
-    }
-    const colType = col?.type ?? "text"
-    const targetAction = (target.data.action as string | undefined) ?? ""
-    const isCarouselTarget = SOCIAL_POST_NODE_TYPES.has(targetType) && targetAction === "post-carousel"
-    if (colType === "image-url") {
-      if (isCarouselTarget) {
-        inputs.mediaItems = [...(inputs.mediaItems ?? []), { type: "photo", url: output }]
-      } else if (targetType === "generate-image" || targetType === "reference-board" || targetType === "edit-image" || targetType === "image-to-image" || targetType === "modify-image") {
-        inputs.referenceImageUrls = [...(inputs.referenceImageUrls ?? []), output]
-      } else {
-        inputs.imageUrl = output
-      }
-      return
-    }
-    if (colType === "video-url") {
-      if (isCarouselTarget) {
-        inputs.mediaItems = [...(inputs.mediaItems ?? []), { type: "video", url: output }]
-      }
-      routeVideoOutput(inputs, output, targetType, src.id, lengthOf(output))
-      return
-    }
-    if (colType === "audio-url") {
-      routeAudioOutput(inputs, output, targetType, src.id, edge.targetHandle)
-      return
-    }
-    // text column falls through to the list text-routing / prompt fallback below
-  }
-
-  // --- List node output mode routing (reads mode from edge data) ---
-  if (srcType === "list") {
-    const edgeMode = (edge.data as Record<string, unknown> | undefined)?.outputMode as string | undefined
-    const outputMode = edgeMode ?? "each" // list edges default to "each"
-    // Prefer modern columns+rows format; fall back to legacy items string.
-    // Without the modern branch, a list in All mode joined only the legacy
-    // items string (empty for modern lists) and each/last/item hit their
-    // `|| output` fallback — producing a single item instead of the full list.
-    const cols = src.data.columns as Array<{ handleId: string }> | undefined
-    const items = cols
-      ? savedListRows(src.data.rows)
-          .map((r) => r[0]?.trim() ?? "")
-          .filter((v) => v.length > 0)
-      : ((src.data.items as string | undefined) || "")
-          .split("\n")
-          .map((l) => l.trim())
-          .filter((l) => l.length > 0)
-    if (outputMode === "all") {
-      inputs.prompt = items.join(", ") || output
-    } else if (outputMode === "last") {
-      // List sources have no user-selection concept, so "Selected" falls back
-      // to the final row. This overlaps with the other meaning of "last" — the
-      // final index in a range/list expression — but only because lists don't
-      // support the Selected semantic that generic nodes use.
-      inputs.prompt = items[items.length - 1] || output
-    } else if (outputMode.startsWith("item:")) {
-      const idx = parseInt(outputMode.split(":")[1], 10)
-      inputs.prompt = items[idx] ?? items[0] ?? output
-    } else {
-      // "each" mode — output first item; fan-out handled separately
-      inputs.prompt = output
-    }
-    return
-  }
-
   // --- Preview node: route by actual item type (matches frontend) ---
   if (srcType === "preview") {
     const state = nodeStates[src.id]
@@ -2411,20 +1802,11 @@ function routeOutput(
 
   // --- Generate-script: handle-based routing ---
   if (srcType === "generate-script") {
-    const handle = edge.sourceHandle
+    const handle = sourceHandle
     const script = getActiveScriptFromState(nodeStates, src.id)
     const scenes = (script?.scenes as Array<Record<string, unknown>>) ?? []
 
-    if (handle === "images" && scenes.length > 0) {
-      const picked = scenesOnWire(scenes, edge)
-      // Pass generated image URLs as referenceImageUrls
-      const imageUrls = scenePicturesFor(nodeStates[src.id], edge)
-      if (imageUrls.length > 0) {
-        inputs.referenceImageUrls = [...(inputs.referenceImageUrls ?? []), ...imageUrls]
-      }
-      // Also pass imagePrompts as text for generate-image list mode
-      if (picked.length > 0) inputs.prompt = picked.map((s) => (s.imagePrompt as string) ?? "").join("\n")
-    } else if (handle === "dialogue") {
+    if (handle === "dialogue") {
       const lines: Array<{ speaker: string; text: string; emotion?: string }> = []
       for (const s of scenes) {
         const dlg = s.dialogue as Array<Record<string, unknown>> | undefined
@@ -2487,7 +1869,7 @@ function routeOutput(
   // of a type whose result is text too) is text, whatever its episode is: the
   // media branches below read the node's type (Trailer is a video producer, and
   // its plan would land as a video). Mirrors the editor's resolver.
-  const usecaseDataPip = isUseCaseNodeType(srcType) && (edge.sourceHandle === "json" || edge.sourceHandle === "text" || (edge.sourceHandle == null && usecaseResultIsText(srcType)))
+  const usecaseDataPip = isUseCaseNodeType(srcType) && (sourceHandle === "json" || sourceHandle === "text" || (sourceHandle == null && usecaseResultIsText(srcType)))
 
   // --- Text/prompt sources ---
   if (TEXT_SOURCE_NODE_TYPES.has(srcType) || usecaseDataPip) {
@@ -2525,6 +1907,16 @@ function routeOutput(
     } else {
       inputs.imageUrl = output
     }
+    return
+  }
+
+  // --- Generate Mask: its `image` pip hands on the picture it was made from, its
+  // `mask` pip the mask, which says nothing on an input that names no place for it
+  // (`pictureWithNoPlace`). A `mask` target handle was routed above.
+  if (srcType === "generate-mask") {
+    const role = pictureWithNoPlace({ type: targetType, handle: edge.targetHandle }, sourceHandle !== "image")
+    if (role === "reference") inputs.referenceImageUrls = [...(inputs.referenceImageUrls ?? []), output]
+    else if (role === "main") inputs.imageUrl = output
     return
   }
 
@@ -2675,22 +2067,13 @@ function routeOutput(
     return
   }
 
-  // --- Split into Chunks → Mix Audio: the part on the wire, video or audio,
-  // is a track (the mix reads its audio). Without this branch the part fell
-  // through to the prompt fallback and the track was silently dropped. Other
-  // targets keep their routing. Mirrors the editor resolver. ---
-  if (srcType === "split-media" && targetType === "mix-audio") {
-    routeAudioOutput(inputs, output, targetType, src.id, edge.targetHandle)
-    return
-  }
-
   // --- Voice-changer → audio (audio mode) or video (video mode) ---
   // Dual-mode like adjust-volume. `output` was already narrowed to the right URL
   // by getPrimaryOutput via the source handle; route it to the matching slot.
   // Default (no explicit handle) prefers video when the node produced one.
   if (srcType === "voice-changer") {
     const producedVideo = producedVideoIn(src, nodeStates)
-    if (edge.sourceHandle === "video" || (edge.sourceHandle !== "audio" && producedVideo)) {
+    if (sourceHandle === "video" || (sourceHandle !== "audio" && producedVideo)) {
       // Into Mix Audio the video is a track (its audio); every other target keeps the single video slot.
       if (targetType === "mix-audio") routeVideoOutput(inputs, output, targetType, src.id, lengthOf(output))
       else inputs.videoUrl = output
@@ -2706,7 +2089,7 @@ function routeOutput(
   // when the node produced one (mirrors the voice-changer pattern exactly).
   if (srcType === "voice-changer-pro") {
     const producedVideo = producedVideoIn(src, nodeStates)
-    if (edge.sourceHandle === "video" || (edge.sourceHandle !== "audio" && producedVideo)) {
+    if (sourceHandle === "video" || (sourceHandle !== "audio" && producedVideo)) {
       // Into Mix Audio the video is a track (its audio); every other target keeps the single video slot.
       if (targetType === "mix-audio") routeVideoOutput(inputs, output, targetType, src.id, lengthOf(output))
       else inputs.videoUrl = output
@@ -2723,7 +2106,7 @@ function routeOutput(
   // the node produced one (mirrors the voice-changer pattern exactly).
   if (srcType === "dubbing") {
     const producedVideo = producedVideoIn(src, nodeStates)
-    if (edge.sourceHandle === "video" || (edge.sourceHandle !== "audio" && producedVideo)) {
+    if (sourceHandle === "video" || (sourceHandle !== "audio" && producedVideo)) {
       // Into Mix Audio the video is a track (its audio); every other target keeps the single video slot.
       if (targetType === "mix-audio") routeVideoOutput(inputs, output, targetType, src.id, lengthOf(output))
       else inputs.videoUrl = output
@@ -2743,7 +2126,7 @@ function routeOutput(
   // `transcript`) are NOT handled here — they were already caught
   // by the apply-edl / add-captions target interceptor, or falls through to the
   // generic json/text routing. Mirrors the frontend node-input-resolver. ---
-  if (isRenderNodeType(srcType) && !isRenderDataHandle(srcType, edge.sourceHandle)) {
+  if (isRenderNodeType(srcType) && !isRenderDataHandle(srcType, sourceHandle)) {
     const producedVideo = producedVideoIn(src, nodeStates)
     if (producedVideo) {
       routeVideoOutput(inputs, output, targetType, src.id, lengthOf(output))
@@ -2872,7 +2255,6 @@ function routeOutput(
     const routeSnapshot = src.data.routeSnapshot as {
       outputPorts?: Array<{ id: string; mediaType: string }>
     } | undefined
-    const sourceHandle = edge.sourceHandle
 
     let mediaType: string | undefined
     if (sourceHandle && routeSnapshot?.outputPorts) {
@@ -2919,9 +2301,9 @@ function routeOutput(
     const paramOutputs = state?.output?.paramOutputs
     const params = src.data.params as Array<{ id: string; name: string; type: string }> | undefined
 
-    if (params && params.length > 0 && paramOutputs && edge.sourceHandle) {
+    if (params && params.length > 0 && paramOutputs && sourceHandle) {
       // Route by param type using the source handle ID
-      const param = params.find((p) => p.id === edge.sourceHandle)
+      const param = params.find((p) => p.id === sourceHandle)
       if (param) {
         const val = paramOutputs[param.id]
         if (val) {

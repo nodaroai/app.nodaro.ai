@@ -70,6 +70,8 @@ describe("Render final in the app runner — every surface is wired", () => {
   ])("%s mounts the provider around its app surfaces", (rel, surfaces) => {
     const src = read(rel)
     expect(src).toContain("AppRenderReviewProvider")
+    // Its final is priced on what the run on show was given.
+    expect(src).toContain("inputValues={runSlots.activeSlot?.inputValues ?? null}")
     for (const surface of surfaces as string[]) {
       const at = src.indexOf(surface)
       expect(at, surface).toBeGreaterThan(-1)

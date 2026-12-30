@@ -74,7 +74,7 @@ describe("a worker unit's JSON outputs — the editor's lanes", () => {
       const node = { id: "m1", type: TYPE, position: { x: 0, y: 0 }, data: { label: "Map" } } as never
       const ctx = { userId: "u1" } as never
       const kit = createUnitExecKit({
-        node, ctx, inputs: {} as never, overrideMediaUrl: undefined,
+        node, ctx, inputs: {} as never,
         poll: vi.fn(), pollJson, setUserPromptTemplate: vi.fn(), getNodeData: () => undefined, updateNodeData: vi.fn(),
       })
       const start = async () => ({ jobId: "j1" })
@@ -92,7 +92,7 @@ describe("a worker unit's JSON outputs — the editor's lanes", () => {
     const pollJson = vi.fn(async () => "")
     const node = { id: "r1", type: "remove-audio", position: { x: 0, y: 0 }, data: { label: "Remove Audio" } } as never
     const kit = createUnitExecKit({
-      node, ctx: { userId: "u1" } as never, inputs: {} as never, overrideMediaUrl: undefined,
+      node, ctx: { userId: "u1" } as never, inputs: {} as never,
       poll: vi.fn(), pollJson, setUserPromptTemplate: vi.fn(), getNodeData: () => undefined, updateNodeData: vi.fn(),
     })
     const start = vi.fn(async () => ({ jobId: "j1" }))

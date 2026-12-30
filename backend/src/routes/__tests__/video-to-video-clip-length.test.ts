@@ -10,9 +10,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import Fastify, { type FastifyInstance } from "fastify"
 
 const ROWS: Record<string, number> = {
-  "wan-videoedit": 320,
-  "wan-videoedit:720p:per-4s": 160,
-  "wan-videoedit:1080p:per-4s": 240,
+  // Wan 2.7 VideoEdit: a row for every second it delivers, at each size.
+  ...Object.fromEntries(Array.from({ length: 9 }, (_, i) => i + 2).flatMap((sec) => [[`wan-videoedit:${sec}s:720p`, 40 * sec], [`wan-videoedit:${sec}s:1080p`, 60 * sec]])),
   "happyhorse-edit:720p:per-4s": 560,
   "happyhorse-edit:1080p:per-4s": 960,
 }
@@ -135,33 +134,34 @@ describe("POST /v1/video-to-video — HappyHorse Edit and Wan 2.7 VideoEdit pric
     expect(vi.mocked(videoQueue.add).mock.calls.map((c) => (c[1] as { resolution?: string }).resolution)).toEqual(["720p", "720p", "1080p"])
   })
 
-  it("Wan 2.7 VideoEdit is charged the larger of its flat row and its rate: 3 s and 5 s stay 320, 6 s is 360, 10 s is 600 (base)", async () => {
-    for (const sec of [3, 5, 6, 10]) {
+  it("Wan 2.7 VideoEdit is held at the row of the clip's seconds, with no minimum, whatever length the request claims", async () => {
+    for (const sec of [2, 3, 5, 6.3, 10]) {
       state.video = sec
-      expect((await run({ provider: "wan-videoedit" })).statusCode).toBe(200)
+      expect((await run({ provider: "wan-videoedit", videoDuration: 1 })).statusCode).toBe(200)
     }
-    expect(state.guardCalls).toEqual([
-      { identifier: "wan-videoedit", base: undefined },
-      { identifier: "wan-videoedit", base: undefined },
-      { identifier: "wan-videoedit:1080p:per-4s", base: 360 },
-      { identifier: "wan-videoedit:1080p:per-4s", base: 600 },
-    ])
-    expect(vi.mocked(reserveCreditsForJob).mock.calls.map((c) => c[3])).toEqual(["wan-videoedit", "wan-videoedit", "wan-videoedit:1080p:per-4s", "wan-videoedit:1080p:per-4s"])
+    const ids = ["wan-videoedit:2s:1080p", "wan-videoedit:3s:1080p", "wan-videoedit:5s:1080p", "wan-videoedit:7s:1080p", "wan-videoedit:10s:1080p"]
+    // The row is the whole price: nothing is multiplied beside it.
+    expect(state.guardCalls).toEqual(ids.map((identifier) => ({ identifier, base: undefined })))
+    expect(vi.mocked(reserveCreditsForJob).mock.calls.map((c) => c[3])).toEqual(ids)
+    expect(vi.mocked(insertJob).mock.calls.map((c) => (c[1] as { input_data: Record<string, unknown> }).input_data.videoToVideoBilledSeconds)).toEqual([2, 3, 5, 7, 10])
     // Wan 2.7 VideoEdit's resolution is sent as given (absent stays absent: the model renders 1080p).
     expect((vi.mocked(videoQueue.add).mock.calls[0]![1] as { resolution?: string }).resolution).toBeUndefined()
   })
 
-  it("Wan 2.7 VideoEdit at 720p is charged at its own rate, and the run asks for 720p", async () => {
-    state.video = 10
-    expect((await run({ provider: "wan-videoedit", resolution: "720p" })).statusCode).toBe(200)
-    expect(state.guardCalls).toEqual([{ identifier: "wan-videoedit:720p:per-4s", base: 400 }])
+  it("Wan 2.7 VideoEdit at 720p is held at the 720p row of its seconds, and the run asks for 720p", async () => {
+    for (const sec of [2, 5, 10]) {
+      state.video = sec
+      expect((await run({ provider: "wan-videoedit", resolution: "720p" })).statusCode).toBe(200)
+    }
+    expect(state.guardCalls.map((c) => c.identifier)).toEqual(["wan-videoedit:2s:720p", "wan-videoedit:5s:720p", "wan-videoedit:10s:720p"])
     expect((vi.mocked(videoQueue.add).mock.calls[0]![1] as { resolution?: string }).resolution).toBe("720p")
   })
 
-  it("Wan 2.7 VideoEdit asked for 5 s of a 10 s clip is billed 5 s (its flat row)", async () => {
-    const res = await run({ provider: "wan-videoedit", videoEditDuration: "5" })
-    expect(res.statusCode).toBe(200)
-    expect(state.guardCalls).toEqual([{ identifier: "wan-videoedit", base: undefined }])
+  it("Wan 2.7 VideoEdit asked for 5 s of a 10 s clip is held for 5 s; of a 3 s clip, for the 3 s it has", async () => {
+    expect((await run({ provider: "wan-videoedit", videoEditDuration: "5" })).statusCode).toBe(200)
+    state.video = 3
+    expect((await run({ provider: "wan-videoedit", videoEditDuration: "5" })).statusCode).toBe(200)
+    expect(state.guardCalls.map((c) => c.identifier)).toEqual(["wan-videoedit:5s:1080p", "wan-videoedit:3s:1080p"])
   })
 
   it.each([

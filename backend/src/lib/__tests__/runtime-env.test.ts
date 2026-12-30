@@ -8,6 +8,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest"
 import {
+  configuredRuntimeEnv,
   getRuntimeEnv,
   namedRuntimeEnv,
   scopeToRuntimeEnv,
@@ -77,6 +78,18 @@ describe("namedRuntimeEnv", () => {
     expect(namedRuntimeEnv()).toBeUndefined()
     process.env.RUNTIME_ENV = "local"
     expect(namedRuntimeEnv()).toBeUndefined()
+  })
+})
+
+describe("configuredRuntimeEnv", () => {
+  it("answers the name the process was given, an explicit \"local\" included, and undefined when it was given none", () => {
+    expect(configuredRuntimeEnv()).toBeUndefined()
+    process.env.RUNTIME_ENV = "   "
+    expect(configuredRuntimeEnv()).toBeUndefined()
+    process.env.RAILWAY_ENVIRONMENT_NAME = "staging"
+    expect(configuredRuntimeEnv()).toBe("staging")
+    process.env.RUNTIME_ENV = "local"
+    expect(configuredRuntimeEnv()).toBe("local")
   })
 })
 

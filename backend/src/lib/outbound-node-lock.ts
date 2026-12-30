@@ -121,7 +121,14 @@ export const NAMED_DESTINATION_FIELDS: ReadonlySet<string> = new Set([
   "tiktok",
   // What a YouTube upload or an X post declares about itself: the same.
   "aiGenerated",
+  "paidPromotion",
   "madeForKids",
+  // Whom an Instagram post invites to show it on their profile: the owner's choice.
+  "collaborators",
+  // Who can reply on X, and what the owner's account says under the post.
+  "replySettings",
+  "firstComment",
+  "firstCommentDelayMinutes",
   // Whether the step publishes itself or its post was moved to the Calendar step:
   // undoing the move would publish the same post twice.
   "movedToCalendar",

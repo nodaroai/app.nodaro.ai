@@ -7,7 +7,9 @@ import { insertInternalJob } from "../lib/insert-job.js"
 import { JobBlockedError } from "../lib/job-policy.js"
 import { hasCredits } from "../lib/config.js"
 import { payloadBillingContext, type BillingContext } from "../lib/billing-context.js"
-import { acquireConnectionLock, releaseConnectionLock } from "../services/social/connection-lock.js"
+import { acquireConnectionLock, keepConnectionLock, releaseConnectionLock } from "../services/social/connection-lock.js"
+import { FIRST_COMMENT_ACTION } from "../services/social/actions.js"
+import { isCharged, saveFirstComment } from "../services/social/first-comment.js"
 import {
   executePublish,
   NotConnectedError,
@@ -15,8 +17,9 @@ import {
 } from "../services/social/execute-publish.js"
 import { resolveMediaRefs, type ScheduledMediaRef } from "../services/social/media-refs.js"
 import type { PublishRequest, SubmissionHooks } from "../services/social/platforms/index.js"
-import { BadBodyError, RefreshTokenError } from "../services/social/providers/types.js"
+import { BadBodyError, NotPublishedError, RefreshTokenError } from "../services/social/providers/types.js"
 import { commitJobCredits, isFinalJobAttempt, refundJobCredits } from "./shared.js"
+import { commitReservedCreditsForJob, refundReservedCreditsForJob } from "../lib/credits-job-lifecycle.js"
 import { mapReserveError } from "../lib/reserve-errors.js"
 import { isUserBlocked } from "../lib/access-blocks.js"
 import { completedJobColumns } from "../lib/job-status.js"
@@ -40,6 +43,13 @@ class AccountBlockedError extends Error {}
  *                              there would re-break the bug it exists to fix.
  * - anything else            → failed BEFORE the provider call: refund this
  *                              attempt, rethrow for BullMQ backoff retry
+ *
+ * A post's first comment (services/social/first-comment.ts) is a row of its own
+ * and follows the same rules. A comment, and a post on X, LinkedIn or YouTube,
+ * is marked right before the call that creates it, so a run cut off after that
+ * is an unknown outcome, never a second one. An id left by a cut-off run stays
+ * on the row through every later failure, unless the network proved that nothing
+ * was posted: without it the next attempt would post again.
  */
 
 interface ScheduledPostRow {
@@ -55,6 +65,66 @@ interface ScheduledPostRow {
   attempts: number
   job_id: string | null
   platform_post_id?: string | null
+  platform_post_url?: string | null
+  last_error?: string | null
+  updated_at?: string
+  scheduled_at?: string | null
+}
+
+/** In `platform_post_id` while a post or a first comment is being sent. */
+const SENDING = "sending"
+
+async function readRow(id: string): Promise<ScheduledPostRow | null> {
+  const { data } = await supabase.from("scheduled_posts").select("*").eq("id", id).single()
+  return data as ScheduledPostRow | null
+}
+
+const canPublish = (row: ScheduledPostRow | null): row is ScheduledPostRow =>
+  row !== null && ["queued", "publishing"].includes(row.status)
+
+/** Put the first comment of a post that is out on the calendar; saving it again changes nothing. */
+function saveCommentOf(
+  row: ScheduledPostRow,
+  connectionId: string,
+  post: { readonly platformPostId?: string | null; readonly platformPostUrl?: string | null },
+  publishedAt: Date,
+): Promise<string | null> {
+  return saveFirstComment({
+    userId: row.user_id,
+    connectionId,
+    platform: row.platform,
+    parentId: row.id,
+    parentPostId: row.id,
+    ...post,
+    publishedAt,
+    text: row.payload?.firstComment,
+    delayMinutes: row.payload?.firstCommentDelayMinutes,
+  })
+}
+
+/** Moved to a later time while it waited to be tried again: the scanner takes it then. */
+const isMovedLater = (row: ScheduledPostRow): boolean =>
+  row.status === "queued" && !!row.scheduled_at && new Date(row.scheduled_at).getTime() > Date.now()
+
+/** Take the row, unless it was cancelled or edited since it was read. */
+async function claimRow(row: ScheduledPostRow): Promise<boolean> {
+  const claim = supabase
+    .from("scheduled_posts")
+    .update({ status: "publishing", attempts: row.attempts + 1, updated_at: new Date().toISOString() })
+    .eq("id", row.id)
+    .eq("status", row.status)
+  const { data, error } = await (row.updated_at ? claim.eq("updated_at", row.updated_at) : claim).select("id")
+  if (error) throw new Error(`could not take the scheduled post: ${error.message}`)
+  return (data?.length ?? 0) > 0
+}
+
+/** Before the call that creates the post or the comment. When it cannot be recorded, nothing is sent. */
+async function markSending(id: string): Promise<void> {
+  const { error } = await supabase
+    .from("scheduled_posts")
+    .update({ platform_post_id: SENDING, updated_at: new Date().toISOString() })
+    .eq("id", id)
+  if (error) throw new Error(`could not record that it is being sent: ${error.message}`)
 }
 
 async function updateRow(id: string, patch: Record<string, unknown>): Promise<void> {
@@ -115,23 +185,43 @@ export async function reserveScheduledCredits(userId: string, jobId: string, bil
   return result.usageLogId
 }
 
+/** The job of a post that is out, when the run that sent it was cut off before closing it. */
+async function closeJobOf(row: ScheduledPostRow): Promise<void> {
+  if (!row.job_id) return
+  await supabase
+    .from("jobs")
+    .update({
+      status: "completed",
+      ...completedJobColumns(),
+      output_data: { platformPostId: row.platform_post_id, platformPostUrl: row.platform_post_url, scheduledPostId: row.id },
+    })
+    .eq("id", row.job_id)
+    .eq("status", "processing")
+  if (hasCredits()) await commitReservedCreditsForJob(row.job_id)
+}
+
 export async function processScheduledPost(job: Job<SocialPublishJobData>, token?: string): Promise<void> {
   const { scheduledPostId } = job.data
 
-  const { data: rowData } = await supabase
-    .from("scheduled_posts")
-    .select("*")
-    .eq("id", scheduledPostId)
-    .single()
-  const row = rowData as ScheduledPostRow | null
+  const found = await readRow(scheduledPostId)
+  // A run cut off right after its post went out left the first comment unsaved.
+  if (found?.status === "published" && found.connection_id && found.payload?.firstComment) {
+    const post = { platformPostId: found.platform_post_id, platformPostUrl: found.platform_post_url }
+    const problem = await saveCommentOf(found, found.connection_id, post, new Date(found.updated_at ?? Date.now()))
+    if (problem) await updateRow(found.id, { last_error: [found.last_error, problem].filter(Boolean).join(" ") })
+  }
+  if (found?.status === "published") {
+    await closeJobOf(found)
+    return
+  }
   // Row gone or no longer publishable (canceled/edited/published elsewhere) — drop silently.
-  if (!row || !["queued", "publishing"].includes(row.status)) return
+  if (!canPublish(found)) return
 
   // Its account is gone. Without an id the publisher would fall back to the
   // person's DEFAULT account, so this must never reach it.
-  const connectionId = row.connection_id
+  const connectionId = found.connection_id
   if (!connectionId) {
-    await updateRow(row.id, { status: "error", last_error: "account_disconnected" })
+    await updateRow(found.id, { status: "error", last_error: "account_disconnected" })
     throw new UnrecoverableError("The account was disconnected.")
   }
 
@@ -142,29 +232,64 @@ export async function processScheduledPost(job: Job<SocialPublishJobData>, token
     throw new DelayedError()
   }
 
+  const stopKeeping = keepConnectionLock(connectionId, lockToken)
+
   let usageLogId: string | null = null
   let jobId: string | null = null
+  let row = found
+  /** The post a cut-off run already sent: this run only follows it, on that run's job and hold. */
+  let sentId: string | null = null
   try {
+    // Read again under the lock: another run may have published it meanwhile.
+    const current = await readRow(scheduledPostId)
+    if (!canPublish(current) || current.connection_id !== connectionId) return
+    row = current
+    const isComment = row.action === FIRST_COMMENT_ACTION
+
+    // Before anything that can fail for another reason: the mark must not be lost.
+    if (row.platform_post_id === SENDING) {
+      if (row.job_id && hasCredits()) await refundReservedCreditsForJob(row.job_id)
+      jobId = row.job_id // The cut-off run's job is closed with this one.
+      throw new UnknownOutcomeError(
+        isComment
+          ? "The comment MAY have been added, so it is not sent again. Check the post."
+          : "The post MAY have been published, so it is not sent again. Check the account before you schedule it again.",
+      )
+    }
+    if (row.status === "publishing" && row.platform_post_id) {
+      sentId = row.platform_post_id
+      jobId = row.job_id
+    }
+
     if (await isUserBlocked(row.user_id)) throw new AccountBlockedError("This account is blocked.")
-    await updateRow(row.id, { status: "publishing", attempts: row.attempts + 1 })
+    if (isMovedLater(row)) return
+    if (!(await claimRow(row))) return
+    // Held by a run that was cut off before it sent anything. This run holds its own.
+    if (!sentId && row.job_id && hasCredits()) await refundReservedCreditsForJob(row.job_id)
 
     // P14: one coalesce for both the job row and the reservation.
     const scheduledCtx = payloadBillingContext({ userId: row.user_id, billingContext: job.data.billingContext })
     jobId = await ensureJobRow(row, scheduledCtx)
-    usageLogId = await reserveScheduledCredits(row.user_id, jobId, scheduledCtx)
+    // A post that is already out is paid from the hold of the run that sent it.
+    if (!sentId && isCharged(row.platform, row.action)) usageLogId = await reserveScheduledCredits(row.user_id, jobId, scheduledCtx)
 
     const payload = row.payload ?? {}
     const request: PublishRequest = {
       action: row.action,
-      caption: payload.caption as string | undefined,
+      caption: (isComment ? payload.commentText : payload.caption) as string | undefined,
       title: payload.title as string | undefined,
       description: payload.description as string | undefined,
       tags: payload.tags as string[] | undefined,
       privacy: payload.privacy as string | undefined,
       tiktok: payload.tiktok as PublishRequest["tiktok"],
       aiGenerated: payload.aiGenerated as boolean | undefined,
+      paidPromotion: payload.paidPromotion as boolean | undefined,
       madeForKids: payload.madeForKids as boolean | undefined,
       categoryId: payload.categoryId as string | undefined,
+      collaborators: payload.collaborators as string[] | undefined,
+      thumbnailUrl: payload.thumbnailUrl as string | null | undefined,
+      replySettings: payload.replySettings as string | undefined,
+      linkUrl: payload.linkUrl as string | null | undefined,
     }
     const media = resolveMediaRefs(row.media ?? [])
     if (media.length === 1) request.mediaUrl = media[0]!.url
@@ -177,8 +302,9 @@ export async function processScheduledPost(job: Job<SocialPublishJobData>, token
     // A row still "publishing" with an id was sent by a run that was cut off
     // (a deploy): follow that post instead of sending it a second time.
     const submission: SubmissionHooks = {
-      ...(row.status === "publishing" && row.platform_post_id ? { submittedPostId: row.platform_post_id } : {}),
+      ...(sentId ? { submittedPostId: sentId } : {}),
       onSubmitted: (submittedPostId) => updateRow(row.id, { platform_post_id: submittedPostId }),
+      onSending: () => markSending(row.id),
     }
     Object.assign(extraMetadata, submission)
 
@@ -187,6 +313,7 @@ export async function processScheduledPost(job: Job<SocialPublishJobData>, token
       platform: row.platform,
       connectionId,
       request,
+      ...(isComment ? { commentOn: payload.targetPostId as string | undefined } : {}),
       extraMetadata,
       jobId,
       // A scheduled post carries no workspace, so its payer always reads as
@@ -194,12 +321,18 @@ export async function processScheduledPost(job: Job<SocialPublishJobData>, token
       accountChecked: true,
     })
 
+    const publishedAt = new Date()
     await updateRow(row.id, {
       status: "published",
-      last_error: null,
+      // Out, though not all that was asked for: kept where the person reads it.
+      last_error: result.warning ?? null,
       platform_post_id: result.platformPostId ?? null,
-      platform_post_url: result.platformPostUrl ?? null,
+      platform_post_url: result.platformPostUrl ?? (isComment ? payload.parentPostUrl : null) ?? null,
     })
+    // After the row says "published": a cut-off run may save the comment twice, never post twice.
+    const commentProblem = isComment ? null : await saveCommentOf(row, connectionId, result, publishedAt)
+    const warning = [result.warning, commentProblem].filter(Boolean).join(" ")
+    if (commentProblem) await updateRow(row.id, { last_error: warning })
     if (jobId) {
       await supabase
         .from("jobs")
@@ -210,11 +343,13 @@ export async function processScheduledPost(job: Job<SocialPublishJobData>, token
             platformPostId: result.platformPostId,
             platformPostUrl: result.platformPostUrl,
             ...(result.processing ? { processing: true } : {}),
+            ...(warning ? { warning } : {}),
             scheduledPostId: row.id,
           },
         })
         .eq("id", jobId)
       await commitJobCredits(usageLogId, jobId)
+      if (sentId && hasCredits()) await commitReservedCreditsForJob(jobId)
     }
   } catch (err) {
     if (err instanceof DelayedError) throw err
@@ -235,14 +370,16 @@ export async function processScheduledPost(job: Job<SocialPublishJobData>, token
       // And spending a purchase lock froze: refused identically until the lock ends.
       mapReserveError(err)?.code === "spending_paused"
 
+    const keptId = err instanceof NotPublishedError ? null : sentId
     if (definitive || isFinalJobAttempt(job)) {
-      await updateRow(row.id, { status: "error", last_error: message, platform_post_id: null })
+      await updateRow(row.id, { status: "error", last_error: message, platform_post_id: keptId })
       if (jobId) {
         await supabase
           .from("jobs")
           .update({ status: "failed", output_data: { error: message }, completed_at: new Date().toISOString() })
           .eq("id", jobId)
         await refundJobCredits(usageLogId, jobId, err)
+        if (sentId && hasCredits()) await refundReservedCreditsForJob(jobId)
       }
       if (definitive) throw new UnrecoverableError(message)
       throw err
@@ -251,9 +388,11 @@ export async function processScheduledPost(job: Job<SocialPublishJobData>, token
     // Retryable (failed BEFORE the provider call): refund this attempt's
     // reservation — the next attempt re-reserves — and let BullMQ back off.
     if (jobId) await refundJobCredits(usageLogId, jobId, err)
-    await updateRow(row.id, { status: "queued", last_error: message, platform_post_id: null })
+    // One that is out stays "publishing", so it cannot be edited or sent anew, and keeps its hold.
+    await updateRow(row.id, { status: keptId ? "publishing" : "queued", last_error: message, platform_post_id: keptId })
     throw err
   } finally {
+    stopKeeping()
     await releaseConnectionLock(connectionId, lockToken)
   }
 }

@@ -10,7 +10,9 @@
 import { Queue } from "bullmq"
 import IORedis from "ioredis"
 import { config } from "../../lib/config.js"
+import { getRuntimeEnv } from "../../lib/runtime-env.js"
 import { supabase } from "../../lib/supabase.js"
+import { withPipelineOwner } from "./owner.js"
 
 const connection = new IORedis(config.REDIS_URL, {
   maxRetriesPerRequest: null,
@@ -35,11 +37,23 @@ export async function enqueuePipelineRun(data: PipelineOrchestrationJobData): Pr
   // (driveWithRedriveLatch in redrive-latch.ts clears + re-checks per drive).
   // Best-effort: a latch-write failure must not block the (more important)
   // enqueue itself, and the no-active-drive case still works via the add() alone.
+  //
+  // The same write records whose queue takes the film (`runtime_env`,
+  // migration 999119; owner.ts): from here on this install, and no other
+  // install on the same database, restarts it. This is the one door to the
+  // queue, so a film somebody continues on another install moves there. The
+  // latch is written even where the database does not have that column yet.
   try {
-    await supabase
-      .from("pipelines")
-      .update({ pending_redrive_at: new Date().toISOString() })
-      .eq("id", data.pipelineId)
+    const latch = { pending_redrive_at: new Date().toISOString() }
+    const { error } = await withPipelineOwner((named) =>
+      supabase
+        .from("pipelines")
+        .update(named ? { ...latch, runtime_env: getRuntimeEnv() } : latch)
+        .eq("id", data.pipelineId),
+    )
+    if (error) {
+      console.error(`[pipelines/queue] failed to stamp redrive latch for ${data.pipelineId}:`, error.message)
+    }
   } catch (err) {
     console.error(
       `[pipelines/queue] failed to stamp redrive latch for ${data.pipelineId}:`,

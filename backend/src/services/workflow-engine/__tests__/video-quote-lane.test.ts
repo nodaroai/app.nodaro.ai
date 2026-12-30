@@ -12,7 +12,7 @@ import {
   videoSizeShown,
   type VideoRunSettings,
 } from "@nodaro/render-rules"
-import { seedanceVideoEditCreditId, videoGenerationCreditId, videoToVideoClipRateOf } from "@nodaro/shared/credits"
+import { isClipPricedV2vProvider, seedanceVideoEditCreditId, videoGenerationCreditId, videoToVideoEstimatePrice } from "@nodaro/shared/credits"
 import { videoRunLevers } from "@nodaro/shared/model-catalog"
 import { isSeedanceVideoEditProvider, resolveVideoProviderForMode, SEEDANCE_V1_PROVIDERS, VIDEO_GEN_PROVIDERS, wanRun } from "@nodaro/shared/models"
 
@@ -158,7 +158,8 @@ describe("Video to Video: the size its menu shows", () => {
   const priceOf = (provider: string, v2vResolution: string | undefined, draft: boolean) =>
     isSeedanceVideoEditProvider(provider)
       ? seedanceVideoEditCreditId(provider, v2vResolution, draft)
-      : wanRun(provider, "video-to-video", { resolution: v2vResolution })?.creditId ?? videoToVideoClipRateOf(provider, v2vResolution)?.rateId
+      : wanRun(provider, "video-to-video", { resolution: v2vResolution })?.creditId
+        ?? (isClipPricedV2vProvider(provider) ? videoToVideoEstimatePrice(provider, v2vResolution, undefined, undefined).creditId : undefined)
 
   it("is the one its run is priced at, whatever the node stores", () => {
     for (const { value: provider } of VIDEO_V2V_MODELS) for (const v2vResolution of [undefined, ...SIZES]) for (const draft of [false, true]) {

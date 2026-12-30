@@ -40,9 +40,30 @@ describe.each(["tiktok-post", "publish-social"] as const)("a TikTok post on %s",
 })
 
 it("sends what was declared about a YouTube video", async () => {
-  const said = { aiGenerated: false, madeForKids: true, categoryId: "27" }
+  const said = { aiGenerated: false, paidPromotion: true, madeForKids: true, categoryId: "27" }
   await run("publish-social", { platform: "youtube", action: "upload-video", ...said })
   expect(publish).toHaveBeenCalledWith(expect.objectContaining({ platform: "youtube", ...said }))
+})
+
+it("sends a YouTube video's thumbnail, never a Short's, and keeps what YouTube did not take", async () => {
+  const youtubeThumbnailUrl = "https://media.example.com/t.png"
+  publish.mockResolvedValue({ jobId: "j1", platformPostUrl: "https://youtu.be/1", warning: "no thumbnail" })
+  await run("publish-social", { platform: "youtube", action: "upload-video", youtubeThumbnailUrl })
+  expect(publish).toHaveBeenLastCalledWith(expect.objectContaining({ thumbnailUrl: youtubeThumbnailUrl }))
+  expect(useWorkflowStore.getState().nodes[0]!.data).toMatchObject({ youtubeThumbnailUrl, platformPostWarning: "no thumbnail" })
+  await run("publish-social", { platform: "youtube", action: "upload-short", youtubeThumbnailUrl })
+  expect(publish.mock.lastCall![0].thumbnailUrl).toBeUndefined()
+})
+
+it("sends a first comment, who can reply and a link card only where they exist", async () => {
+  const said = { replySettings: "verified", linkUrl: "https://a.test", firstComment: "more", firstCommentDelayMinutes: 5 }
+  const comment = { firstComment: "more", firstCommentDelayMinutes: 5 }
+  await run("publish-social", { platform: "x", action: "post-tweet", ...said })
+  expect(publish).toHaveBeenLastCalledWith(expect.objectContaining({ replySettings: "verified", linkUrl: undefined, ...comment }))
+  await run("publish-social", { platform: "linkedin", action: "post-text", ...said })
+  expect(publish).toHaveBeenLastCalledWith(expect.objectContaining({ replySettings: undefined, linkUrl: "https://a.test", ...comment }))
+  await run("publish-social", { platform: "facebook", action: "post-text", ...said })
+  expect(publish.mock.lastCall![0]).not.toHaveProperty("firstComment")
 })
 
 it("sends no TikTok choices to another network", async () => {

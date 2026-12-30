@@ -2,6 +2,8 @@
 // by its source and target: a pure rule, read by the edge component
 // (animated-flow-edge.tsx) and its tests.
 
+import { listWireDefault } from "@nodaro/render-rules"
+
 // NOTE: outputMode "last" is semantically "the currently selected result"
 // (reads activeResultIndex from the source node). This is DIFFERENT from the
 // word "last" appearing inside range/list expressions (e.g. rangeTo: "last",
@@ -25,6 +27,11 @@ const LIST_LIKE_SOURCE_TYPES = new Set(["list", "split-text"])
 // work while the UI steers new ones to "all".
 const LIST_LIKE_TARGET_TYPES = new Set(["list"])
 
+// Steps that make one text of every item: a wire into one hands on all of them
+// until its mode names one (`gatherWire`, @nodaro/render-rules). Split Text, which
+// gathers a list too, takes the one text that a step shows which ran several times.
+const TAKES_ALL_UNLESS_NAMED = new Set(["combine-text", "extract-field"])
+
 // Target node types that accept multiple items in a single invocation
 // (arrays/bundles). Only these can meaningfully receive Bundle mode — the
 // multiple items land in referenceImageUrls / videoUrls / audioUrls etc.
@@ -43,7 +50,7 @@ const MULTI_INPUT_TARGET_TYPES = new Set([
   // Manual edit / composite accept multiple inputs
   "manual-edit", "composite",
   // Text combiners
-  "combine-text",
+  "combine-text", "extract-field",
   // List targets collect into a column
   "list",
   // Social posts — carousels/galleries/threads accept multiple media items.
@@ -60,9 +67,15 @@ const UNIT_LIST_PIP_EXTRA_BUNDLE_TARGETS: ReadonlySet<string> = new Set(["image-
 
 export type EdgeMenuMode = (typeof MODE_OPTIONS)[number]["value"]
 
+/** What a wire hands on while no mode is set on it, as its runs read it; undefined for the one value its source shows. */
+export function modeWhileUnset(sourceType: string | undefined, sourceHandle: string | null | undefined, targetType: string | undefined): "all" | "each" | undefined {
+  if (LIST_LIKE_TARGET_TYPES.has(targetType ?? "") || TAKES_ALL_UNLESS_NAMED.has(targetType ?? "")) return "all"
+  return listWireDefault(sourceType ?? "", sourceHandle) === "each" ? "each" : undefined
+}
+
 /**
  * A wire's mode menu (menu order) and its default — the runtime's: into a list
- * column "all", from a list-like source or a unit list pip "each", else "last"
+ * column, Combine Text or Extract Field "all", from a list-like source or a unit list pip "each", else "last"
  * (Selected). Selected is hidden from a list-like source, Each into a list
  * column, Bundle where the target takes one item (it would collapse or drop).
  */
@@ -77,5 +90,5 @@ export function edgeModeMenu(edge: { readonly sourceNodeType?: string; readonly 
   const takesMany = MULTI_INPUT_TARGET_TYPES.has(target) || (fromListPip && UNIT_LIST_PIP_EXTRA_BUNDLE_TARGETS.has(target))
   const modes = MODE_OPTIONS.map((o) => o.value).filter((mode) =>
     !(mode === "last" && listSource) && !(mode === "each" && listTarget) && !(mode === "all" && !takesMany))
-  return { modes, defaultMode: listTarget ? "all" : listSource ? "each" : "last" }
+  return { modes, defaultMode: listTarget || TAKES_ALL_UNLESS_NAMED.has(target) ? "all" : listSource ? "each" : "last" }
 }

@@ -15,8 +15,8 @@ export const executor: UnitExecutor = {
     // Run only for a split-into-layers node (UNIT_EXECUTORS is keyed by type).
     if (!isNodeOf(node, "split-into-layers")) return Promise.reject(new Error("Not a split-into-layers node"))
     const d = node.data
-    // A list fan-out's item wins, then the wired image, then an upload on the node.
-    const imageUrl = kit.overrideMediaUrl ?? kit.inputs.imageUrl ?? d.imageUrl
+    // The wired image (a list's item of this run), then an upload on the node.
+    const imageUrl = kit.inputs.imageUrl ?? d.imageUrl
     if (!imageUrl) {
       toast.error(kit.nodeRunError("nodeRun.noSourceImageFoundWire"))
       return Promise.reject(new Error("No image"))

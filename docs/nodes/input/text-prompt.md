@@ -35,6 +35,7 @@ The Text Prompt node is the most common starting point for workflows. It provide
 
 - Text Prompt outputs can fan out to multiple downstream nodes simultaneously
 - For batch workflows, use a List node instead, which feeds items one at a time
+- Name a wired [List](./list.md) in the text (`{My list}`) and connect the text onward on an **Each** wire: the next node runs once per row, each run with the text written out for its own row
 - Node references allow you to dynamically include output from other nodes in your text
 - A reference can carry a default: `{Label || fallback}` uses the trimmed `fallback` when nothing provides `Label`. `{Label || }` (empty after `||`) resolves to nothing
 - On node types that compose their prompt through the shared prompt composer, a plain `{Label}` (no `||`) naming a node that exists but produced nothing also resolves to empty text; a `{Label}` naming no node anywhere in the workflow refuses the run with an `unresolved_reference` error before anything is dispatched or charged. Text that arrives through a wired input (rather than a `{Label}` reference) is data, not a reference, and is never rewritten

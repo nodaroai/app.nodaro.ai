@@ -15,6 +15,7 @@ export { deliveredVideoClips, videoRepairSource, savedVideoSources, repairedCanv
 // A Teleport pair passes on exactly what entered it: both engines and the canvas read the bypassed graph.
 export {
   bypassTeleports,
+  carriedFieldMappings,
   carriedNodeSettings,
   carriedWireAliases,
   drawnSourceId,
@@ -87,23 +88,16 @@ export {
   type RenderEstimateLength,
 } from "./apply-edl-estimate"
 export {
-  clipFanOut,
-  clipWireCarriesNothing,
   editPlanClipFanOut,
-  heldBatchFanOut,
-  inheritedClipFanOut,
   selectedFanOutCount,
   type FanOutGraphEdge,
 } from "./clip-fan-out"
-export { keepsAsManyOfLonger, selectedItemCount } from "./selected-count"
+export { keepsAsManyOfLonger, namesTooManyToWrite, selectedItemCount } from "./selected-count"
 export { UNIT_LIST_RULE_MODELS, UNIT_LIST_RULES, type UnitListRule, type UnitListRuleModels } from "./unit-list-rules"
 export { settingsRead, unitListCountOpens, unitListOpenModels, type SettingsRead } from "./unit-list-reads"
 export { UNIT_LIST_OUTPUTS } from "./unit-list-outputs.generated"
 export {
-  baseFanOut,
   EACH_WIRE_FAN_OUT,
-  fanInClipCount,
-  nodeFanOut,
   nodeProviders,
   nodeRepeats,
   providersOfRun,
@@ -311,7 +305,7 @@ export { nodeReferenceRun, AUTO_EDIT_MARGIN_SEC, CONFIGURED_DURATION_VIDEO_TYPES
 export { AUDIO_LENGTH_RULES, CLIP_REMAKING_KEPT_LENGTH_TYPES, DYNAMIC_VIDEO_OUTPUT_TYPES, LONG_OVERSHOOT_PLANNED_CLIP_SLACK_SEC, PASS_THROUGH_VIDEO_TYPES, SLIDESHOW_MAX_IMAGES, VIDEO_LENGTH_RULES, VIDEO_LENGTH_UNBOUNDED_REASONS, knownOutputLength, lengthRuleOf, longestCatalogVideoSec, longestClipOfVideoModels, motionTransferCeilingSec, seedanceEditChargedLength, usecaseLength, wireKindOf, type OutputLengthContext, type MeasuredFileReading, type OutputLengthNode, type OutputLengthRule, type OutputWireInput, type OutputWireKind, type OutputWireLength } from "./video-output-length"
 export { ENGINE_SKIPPED_NODE_TYPES } from "./engine-skipped-types"
 export { combineTargetFps, combineVideosRunFields, GRACED_VIDEO_UTILITY_TYPES, UNREADABLE_CLIP_FPS, trimVideoBranches, trimVideoCutsFixedWindow, trimVideoRunFields, videoUtilityPricedClipSec, videoUtilityUnitsOf, videoUtilityUnitsOfRuns, type TrimVideoBranch, type VideoUtilityClipRun } from "./video-utility-units"
-export { lipSyncAudioSourceId, lipSyncRateQuoteSeconds, lipSyncRateQuotedAudioSec, type LipSyncRunEngine } from "./lip-sync-audio-source"
+export { lipSyncAudioSourceId, lipSyncRateQuoteSeconds, lipSyncRateQuotedAudioSec } from "./lip-sync-audio-source"
 export { AAC_FRAME_SAMPLES, AAC_LOWEST_SAMPLE_RATE_HZ, recordingDecodeOverhangSec } from "./recorded-audio-decode"
 export { EXACT_QUOTE_PLANNED_CLIP_SLACK_SEC, GENERATED_VOICE_NODE_TYPES, LENGTH_DECIDING_MAPPABLE_FIELDS, MASK_COMPOSITE_PLANNED_CLIP_SLACK_SEC, MEASURED_INPUT_PLANNED_CLIP_SLACK_SEC, MEASURED_INPUT_READING, VIDEO_OVERLAY_READING, RECORDING_SOURCE_TYPES, LIP_SYNC_AUDIO_WIRE_READ_OPTIONS, mappedLengthFields, NEMOTRON_WIRE_READ_OPTIONS, recordedTakeSec, VIDEO_OVERLAY_PLANNED_CLIP_SLACK_SEC, VIDEO_UTILITY_PLANNED_CLIP_SLACK_SEC, VIDEO_UTILITY_PRICE_GRACE_SEC, VIDEO_UTILITY_READING, measuredWireLengthSec, plannedVideoLengthSec, recordingLengthSec, type MeasuredInputStepType, type MeasuredWireKnownOnlyRead, type MeasuredWireLengthOptions, type MeasuredWirePlanningRead, type MeasuredWireReadOptions, type PlannedVideoLengthOptions, type VideoUtilityStepType } from "./measured-wire-length"
 // Every measuring step's allowances past a planned length, declared together (the overshoot guard holds them to the made clip's overshoot).
@@ -432,6 +426,7 @@ export { APP_IMPLICIT_INPUT_TYPES, appInputItems, appInputNodeIds, presentationI
 export {
   LEFT_OUT_CHOICES_SETTINGS_KEY,
   ROUTE_HIDDEN_CHOICE_REASON,
+  appOfferedValues,
   leftOutChoiceInGraph,
   leftOutChoiceOf,
   leftOutChoicePatterns,
@@ -447,6 +442,18 @@ export {
   type LeftOutPatternEntry,
   type LeftOutValueOf,
 } from "./app-left-out-choices"
+export { APP_SETTING_FIELDS, appSettingCorrection, isAppSettingField, type AppSetting, type AppSettingRun } from "./app-setting-choices"
+export {
+  isInSettingRange,
+  listCardCorrection,
+  menuCardCorrection,
+  settingMovePatch,
+  settingValueOf,
+  staleSettingPatch,
+  type SettingCard,
+  type SettingMenu,
+  type SettingOption,
+} from "./setting-correction"
 export {
   SPEAKER_FRAMES_BARE_VIDEO_SOURCE_ID,
   SPEAKER_FRAMES_CREDIT_ID,
@@ -688,12 +695,14 @@ export {
   usecaseListDrivenMessageOf,
 } from "./use-case-fan-out"
 export { clipPackNoneRenderedMessage, parseClipPackNoneRendered, usecaseCancelledMessage } from "./use-case-messages"
+export { DEAD_RUN_CANCELLED_MESSAGE, DEAD_RUN_RETURNED_MESSAGE } from "./dead-run-messages"
 export {
   expandUseCaseNodes,
   runsUseCaseRenderFinal,
   usecaseMediaKindOf,
   usecaseRenameInnerIds,
   withUseCaseMembers,
+  type UseCaseChain,
   type UseCaseExpandOptions,
   type UseCaseExpandedEdge,
   type UseCaseExpandedNode,
@@ -843,6 +852,7 @@ export {
   type SpeakerMapRunBody,
   type SpeakerMapRunProblem,
 } from "./speaker-map-run-inputs"
+export * from "./instagram-collaborators"
 export * from "./social-calendar-run"
 // Camera Switch's `speakerMap` input: how a wire is recorded, and when a run is refused (both engines).
 export {
@@ -1062,22 +1072,26 @@ export {
 } from "./topaz-pricing.js"
 // The wires a node leaves out of its prompt (both engines' rule), and what the server gives a run the item that drives it as: a price reads both too.
 export { promptWiresLeftOut } from "./prompt-wires"
-export { drivingLinkMedium, drivingPictureOf } from "./driving-item"
+export { drivingLinkMedium } from "./driving-item"
 // A saved list read back, by both engines and by a price; and which of a node's lists a price asks an engine for.
-export { firstListCell, savedListRows, savedStringList } from "./saved-string-list"
-export { scenePicturesOnWire, scenesOnWire } from "./script-scenes"
-export type { ListRead } from "./video-start-outputs"
-// The runs of a node, as the engine that makes them reads the graph: how often its lists run it, and what a Generate Video starts from.
-export { BROWSER_READING, SERVER_READING, type RunEngineReading } from "./run-engine-reading"
-export { runsCounted, type NodeRuns } from "./node-run-lists"
+export { enteredListRows, firstListCell, savedListRows, savedStringList } from "./saved-string-list"
+export { savedScenes, scenePicture, scenePicturesOnWire, scenesOnWire, scriptSceneList } from "./script-scenes"
+// The runs of a node, as both engines make them of the graph: how often its lists run it, what each gets, and what a Generate Video starts from.
+export { pickedFrames, type RestOfRuns, type RunGroup } from "./run-groups"
+// What those runs cost together: every estimate adds a node's groups up here.
+export { creditsOfRuns, pricesOfRuns, SETTINGS_TRIED_AT_MOST, shapesOf, triesOfOneEstimate, type SettingsTries } from "./group-prices"
+export type { NodeRuns } from "./node-run-lists"
+export type { RunCounter } from "./run-counter"
+export { withSettingsWired } from "./wired-settings"
 export { graphRunsOf, videoWireSources, type GraphRuns, type VideoRuns } from "./video-run-start"
 // A Topaz Video Upscale's quote: the run's resolver over the clip's known frame and rate (the documented minimum where unknown).
 export { runWireFrame, topazLegacyFactorOf, topazQuotedTarget, topazVideoQuoteUnits, topazWiredSource, withoutMediaShape, type TopazWiredSource, type VideoFrame } from "./topaz-video-quote.js"
 // What a Generate Video run starts from (the pictures its wires hand on) and the lane it is quoted in: one answer for the estimate, the listing and the editor's quotes.
 export { videoRunStarts, type VideoRunStart, type VideoStartGraphNode, type VideoStartReaders } from "./video-run-start"
-export { generateVideoQuoteLane, laneDefaultResolution, type VideoQuoteLane } from "./video-quote-lane"
+export { generateVideoQuoteLane, laneDefaultResolution, quotesFramesWithReferences, type VideoQuoteLane } from "./video-quote-lane"
 // The size and length that run renders for what the node stores (what every menu shows), those a menu offers, and what choosing a size writes.
 export { offersVideoLength, offersVideoSize, videoEditRunSize, videoRunLength, videoRunSize, videoSizeChoice, videoSizeShown, type VideoRunSettings } from "./video-quote-lane"
+export { draftLockedResolutions, hdrResolutionOptions, staleVideoHdrPatch } from "./video-size-choices"
 // How many items an app's page takes into a List its user fills.
 export { appListItemLimit } from "./app-list-limit"
 // Nodaro Image Upscale: the output's size, its price tier and the limits a run is refused past.
@@ -1430,6 +1444,7 @@ export {
   nodeHiddenRouteChoice,
   nodeRouteChoiceAsk,
   nodeRouteRequestSettings,
+  menuHiddenChoices,
   nodeSettingHiddenChoices,
   offeredAppInputOptions,
   offeredRouteChoiceOptions,
@@ -1472,17 +1487,29 @@ export { MCP_ANONYMOUS_CONNECTION_NAMES, MCP_API_KEY_CONNECTION_NAME, MCP_CLIENT
 export { stillVideoCredits, STILL_VIDEO_RATE } from "./still-video-charge.js"
 // The model an image node's run goes to and the pictures its price counts, as the server's estimate and the editor's quote them.
 export { estimatedImageRun, type EstimatedImageRun, type ImageRunGraph } from "./estimated-image-run"
-export { wiredImageCount } from "./wired-images"
+export { picturesByRow, wiredImageCount } from "./wired-images"
+export { longestTakes, showingTakes, takesByRow } from "./takes-by-row"
 export type { WiredImageGraph } from "./wired-entity-pictures"
 // What one output of a node hands on: a picture, a clip, a sound, words or data.
 export { ENTITY_PICTURE_TYPES, outputMedium } from "./output-medium"
 // What the prompt of an image or a video may mention, read off its graph before the run.
-export { oncePerGraph } from "./graph-index"
-export { bringsWords, knownPromptMentions, mentionsIn } from "./known-prompt-mentions"
-export { mostPicturesSent, withAddedPictures } from "./video-run-pictures"
+export { oncePerGraph, wiresInto, withoutWires } from "./graph-index"
+export { bringsWords, knownPromptMentions, mentionsIn, promptMentionsByRow, promptMentionsWithin, walksOfOneEstimate, type PromptWalks, type ValueInRun } from "./known-prompt-mentions"
+export { mostPicturesSent, willSendFramesWithReferences, withAddedPictures } from "./video-run-pictures"
 export type { CharacterView, RunPictures } from "./video-run-pictures"
 // The pictures of a Location: which variant stands for it and which reference photos a run sends.
-export { LOCATION_VARIANT_BUCKETS, pickSmartVariant, placePhotos } from "./place-pictures"
+export { LOCATION_VARIANT_BUCKETS, namedInPrompt, pictureOfPlace, placePhotos } from "./place-pictures"
+// What a wire hands one run of a node, by the run's row, and where it lands: both run engines and the prices read it here.
+export { columnRows, gatherWire, isOneText, listFanOutOf, listWireDefault, namesAPart, namesOneValue, readWire, rowsThatRun, takesTheDigest } from "./wire-reading"
+export type { OutputList, WireDefault, WireIntoNode, WirePick, WireReading } from "./wire-reading"
+export { countsAsWords, fileAddress, isOnlyForAFile, isPromptOfRun, linkLandsAs, lookedAtOn, pickOnWire, pictureWithNoPlace, placeWire, placedAs, writePlaced } from "./wire-landing"
+export type { PlacedSlot, PlacedValue } from "./wire-landing"
+export { picturesFurtherUp, type PictureReader } from "./further-pictures"
+export { sceneOutput } from "./scene-output"
+export { framesOfVideoRun, type VideoRunFramesGiven } from "./video-run-frames"
+export { modifyImageSources, picturesInHandOrder, type WiredPicture } from "./wired-pictures"
+export { generateVideoProLevers, generateVideoProPricingArgs } from "./generate-video-pro-levers"
+export { addedPicturesStayReferences, type BesideAddedPictures } from "./video-run-pictures"
 // Whether a GLB file is one a viewer may open: complete in itself, naming no file outside it (the server marks a stored model with it, the browser checks the bytes it downloaded).
 export { GLB_DECODER_EXTENSIONS, GLB_LIMITS, GLB_MAX_JSON_BYTES, GLB_MAX_JSON_DEPTH, glbDocumentProblem, inspectGlb, inspectGlbBytes, type GlbInspection, type GlbReader, type GlbRefusal } from "./glb-self-contained"
 export { imageHeaderSize, type ImageBytesReader, type ImageHeaderSize } from "./glb-image-size"

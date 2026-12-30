@@ -292,7 +292,7 @@ describe("buildSyncHttpBody — field shape matches route Zod schemas", () => {
     })
 
     it("hands on what the person declared about a YouTube video", () => {
-      const said = { aiGenerated: false, madeForKids: true, categoryId: "27" }
+      const said = { aiGenerated: false, paidPromotion: true, madeForKids: true, categoryId: "27" }
       expect(buildSyncHttpBody(node("youtube-upload", said), {}, CTX)).toMatchObject(said)
     })
   })
@@ -419,5 +419,18 @@ describe("buildSyncHttpBody — a scraper run features its FIRST result", () => 
     expect(wired).toMatchObject({ mode: "post", targets: ["https://www.instagram.com/reel/Zz9/"] })
     const legacy = buildSyncHttpBody(node("instagram-scrape", { targets: "nike" }), {}, CTX)
     expect(legacy).toMatchObject({ mode: "profile", targets: ["nike"] })
+  })
+})
+
+describe("buildSyncHttpBody — video-composer builds with every wired picture", () => {
+  const assetsOf = (inputs: ResolvedInputs): unknown => buildSyncHttpBody(node("video-composer", { compositionPrompt: "a reel" }), inputs, CTX).assets
+
+  it("one picture, which has an input of its own, as well as several", () => {
+    expect(assetsOf({ imageUrl: "https://cdn.test/a.png" })).toEqual([{ id: "img_0", type: "image", url: "https://cdn.test/a.png" }])
+    const wired = ["a", "b"].map((name) => ({ wireId: name, sourceId: name, targetHandle: "in", url: `https://cdn.test/${name}.png` }))
+    expect(assetsOf({ imageUrl: "https://cdn.test/b.png", referenceImageUrls: ["https://cdn.test/a.png"], wiredPictures: wired })).toEqual([
+      { id: "img_0", type: "image", url: "https://cdn.test/a.png" },
+      { id: "img_1", type: "image", url: "https://cdn.test/b.png" },
+    ])
   })
 })

@@ -85,6 +85,8 @@ async function listed(app: RandomApp, { publishType = "app", past }: { publishTy
 
 /** The limit of a test that prices hundreds of graphs. */
 const SLOW = scaledTimeout(15_000)
+/** Of one that prices an app again for every List with more items: each run is priced by what it gets, and the largest apps drawn take half a minute on a CI host of usual speed. */
+const SLOWEST = scaledTimeout(40_000)
 
 const count = (n: number) => Array.from({ length: n }, (_, i) => i)
 /** A clip of this model costs 60 from a picture, 130 from text. */
@@ -116,15 +118,19 @@ const beside = (a: RandomApp, b: RandomApp): RandomApp => app({
 const seeds = (nodeId: string, values: number) => ({ nodeId, field: "seed", allowedValues: count(values).map((i) => i + 1) })
 const TWO_FIELDS: RandomApp["fields"] = [{ nodeId: "v0", field: "duration", allowedValues: [5, 10] }, { nodeId: "v0", field: "resolution", allowedValues: ["480p", "720p", "1080p"] }]
 
+/** How many graphs a listing of one List reads at the most, "from" and "up to" together. */
+const MOST_READ_FOR_A_LIST = 70
+
 describe("the work one listing takes", () => {
   it.each([2, 12, 120])("%i videos with pictures of their own: the graph is priced once at each choice, whatever its size", async (n) => {
     const { floor, ceiling, priced, read, toldApart } = await listed(ownPictures(n, TWO_FIELDS))
     expect({ priced, read, toldApart }).toEqual({
       // The saved settings, then the most a run costs at them and at each of the eight choices: a length, and a size or none (the model's own).
       priced: 1 + 1 + 8,
-      // For what each video starts from and for how many runs its lists make at each pricing; and for the most a run
-      // costs, three times to tell the runs apart and once more for the videos without their pictures.
-      read: 2 + (3 + 3) * 9,
+      // For the runs each node makes and what each of them starts from, once at each pricing; and for the most a run
+      // costs, three times to tell the runs apart and once more for the videos without their pictures. And for
+      // the settings a run of the app is made at, once for what is sent of the first video: nothing, a length, a size.
+      read: 3 + 1 + (1 + 3 + 1) * 9,
       toldApart: true,
     })
     // The first video at ten seconds and 1080p, every other as saved: each from text.
@@ -169,14 +175,15 @@ describe("the work one listing takes", () => {
   it("prices a field left as its creator saved it beside the choices its menu offers, not in every one of them", async () => {
     // Four videos, each with a menu of its own; saved at a value the menu offers, and at one that it does not.
     const listing = (saved: readonly unknown[]) => {
-      const MENUS = [["duration", [5, 10]], ["resolution", ["480p", "720p", "1080p"]], ["duration", [5, 10]], ["resolution", ["480p", "720p"]]] as const
+      const MENUS = [["seed", [1, 2]], ["resolution", ["480p", "720p", "1080p"]], ["seed", [1, 2]], ["resolution", ["480p", "720p"]]] as const
       const drawn = ownPictures(4, MENUS.map(([field, allowedValues], i) => ({ nodeId: `v${i}`, field, allowedValues })))
       const set = new Map<string, Record<string, unknown>>(MENUS.map(([field], i) => [`v${i}`, { [field]: saved[i] }] as const))
       return listed({ ...drawn, nodes: drawn.nodes.map((n) => ({ ...n, data: { ...n.data, ...set.get(n.id) } })) })
     }
-    const [offered, asSaved] = [await listing([5, "480p", 5, "480p"]), await listing([7, "2160p", 7, "2160p"])]
     // The saved settings, "from" and "up to", and each of the twenty-four choices; then each field as saved, by itself, and all of them together.
-    expect([offered.priced, asSaved.priced]).toEqual([1 + 1 + 24, 1 + 1 + 24 + 4 + 1])
+    // A size that is not offered is moved to one that is, so no run is made at it as saved.
+    const [offered, seedsAsSaved, asSaved] = [await listing([1, "480p", 1, "480p"]), await listing([7, "480p", 7, "480p"]), await listing([7, "2160p", 7, "2160p"])]
+    expect([offered.priced, seedsAsSaved.priced, asSaved.priced]).toEqual([1 + 1 + 24, 1 + 1 + 24 + 2 + 1, 1 + 1 + 24 + 2 + 1])
   })
 
   it("tells the runs apart up to the limit on reading, and past it takes each video at its dearest", async () => {
@@ -249,8 +256,27 @@ describe("the work one listing takes", () => {
     const [every, once] = [await listed(layered), await listed(layered, { past: "lists" })]
     expect(once.ceiling).toEqual(every.ceiling)
     // As saved, with one item in every List and in all but each of the ten, with one in the five shorter; and for each List
-    // at the most it takes, beside the others as saved and at one. Each time the lists of a video are first put in order.
-    expect(every.read - once.read).toBeGreaterThanOrEqual(11 * 2 * (1 + 1 + 10 + 1 + 2 * 10))
+    // at the most it takes, beside the others as saved and at one.
+    expect(every.read - once.read).toBeGreaterThanOrEqual(11 * (1 + 1 + 10 + 1 + 2 * 10))
+  })
+
+  it("looks once for the items from which a List runs what another hid from it, and not at the longest lists", async () => {
+    // Beside a List of the creator's, each video takes the rows of one of its user's from a place of its own on.
+    const ranged = (lists: number, videos: number): RandomApp => app({
+      nodes: [promptsOf("own", 4), ...count(lists).flatMap((i) => [promptsOf(`list${i}`, 1), ...count(videos).map((j) => video(`v${i}-${j}`))])],
+      wires: count(lists).flatMap((i) => count(videos).flatMap((j) => [
+        { ...wire("own", `v${i}-${j}`, "prompt", "p"), data: { outputMode: "each" } },
+        { ...wire(`list${i}`, `v${i}-${j}`, "in", "p"), data: { outputMode: "each", selectorMode: "range", rangeFrom: `${j + 1}`, rangeTo: "last" } },
+      ])),
+      lists: count(lists).map((i) => `list${i}`),
+    })
+    const [three, one, two] = [await listed(ranged(1, 3), { publishType: "component" }), await listed(ranged(1, 8), { publishType: "component" }), await listed(ranged(2, 8), { publishType: "component" })]
+    // Eleven items run the last of eight a further time: five longer Lists are read to find that, however many videos there are.
+    expect(one.read).toBeLessThanOrEqual(MOST_READ_FOR_A_LIST)
+    // Five more videos are looked for in the same search: a doubling or two of it, never a search each.
+    expect(one.read).toBeLessThanOrEqual(three.read + 16)
+    expect(two.read).toBeLessThanOrEqual(2 * one.read)
+    expect(one.ceiling.previewPerItem).toBe(8 * 130)
   })
 
   it("follows a wire into the one column of a List that reads it, not into every one", async () => {
@@ -408,6 +434,6 @@ describe.each([
         expect(held, `seed ${seed}, past ${past}, run ${run}`).toBeLessThanOrEqual(most.ceiling.preview + further * at(most.ceiling, "previewPerItem"))
       }
     }
-  }, SLOW)
+  }, SLOWEST)
   it("most of them have a picture that a user may leave out", () => expect(pictures).toBeGreaterThan(40))
 })

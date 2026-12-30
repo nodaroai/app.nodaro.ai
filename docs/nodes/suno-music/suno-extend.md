@@ -11,7 +11,7 @@ Suno Extend takes a previously generated Suno track (identified by its Audio ID)
 |-------|------|---------|-------------|
 | Audio ID | string | `""` | Suno audio ID (required). Inherited from the connected Suno node's **selected** track — the panel shows "Inherited from *Suno Create Music*: `<id>`" under the field, so nothing needs pasting; switch tracks on the source node and Extend follows. A manual value applies only without a connection. |
 | Continue From | number (seconds) | `0` | Timestamp in seconds where the extension begins. Must be greater than 0; leave it at 0 (or empty) and the node extends the track using Suno's own parameters instead of the custom ones. |
-| Extension Prompt | string | `""` | Prompt describing the desired continuation. Max length is per-version (5000 for V6.1 / V6 / V4.5+ / V5, 3000 for V4); longer input is truncated rather than rejected. |
+| Extension Prompt | string | `""` | Prompt describing the desired continuation. Words wired into the Prompt input take its place; a List there gives each run its own. Max length is per-version (5000 for V6.1 / V6 / V4.5+ / V5, 3000 for V4); longer input is truncated rather than rejected. |
 | Model | enum | `"V6_1"` | New nodes use `V6_1` for clearer vocals. Choose `V6_1_WILD` for more variation. API requests without a model still use `V6`. Other choices include `V6` (greater musical expression, more natural vocals, richer details), `V6_WILD` (bolder, more distinctive, less predictable), `V6_MINI` (lightweight and fast), `V5_5`, `V5`, `V4_5PLUS`, `V4_5ALL`, `V4_5`, `V4`. |
 | Title | string (max 80) | `""` | Title for the extended track. |
 | Style | string (max 1000) | `""` | Genre and style tags for the extension. Max **1000** for V6.1 / V6 / V4.5+ / V5, **200** for V4. |

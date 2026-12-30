@@ -10,6 +10,10 @@
  * routers treat differently cannot pass both guards — that would be a routing
  * parity bug, and this is where it surfaces.
  *
+ * The text is read as a run that a list makes reads it, in its row. In such a run a
+ * field's own input (`field-…`) and Audio Style bring nothing here: their value goes
+ * to that setting.
+ *
  * Handles where text lands in a media slot (`imageUrl`, a numbered one such as
  * Song Mashup's `audioUrl2`, …), an array, or nowhere are not text lanes and
  * are ignored.
@@ -29,13 +33,13 @@ const TEXT = "FANOUT-TEXT-PROBE"
 type Lane = "prompt" | "other-text" | "not-a-text-lane"
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-function laneOf(nodeType: string, handle: string): { lane: Lane; key?: string } {
+function laneOf(nodeType: string, handle: string, inARun = true): { lane: Lane; key?: string } {
   const source: any = { id: "src", type: "text-prompt", position: { x: 0, y: 0 }, data: { label: "Probe Source", text: TEXT } }
   const target: any = { id: "tgt", type: nodeType, position: { x: 0, y: 0 }, data: { label: "Probe Target" } }
   const edge: any = { id: "e", source: "src", sourceHandle: "text", target: "tgt", targetHandle: handle }
   let inputs: Record<string, unknown>
   try {
-    inputs = resolveNodeInputs(target, [source, target], [edge]) as unknown as Record<string, unknown>
+    inputs = resolveNodeInputs(target, [source, target], [edge], inARun ? 0 : undefined, inARun ? ["e"] : undefined) as unknown as Record<string, unknown>
   } catch {
     return { lane: "not-a-text-lane" }
   }
@@ -70,10 +74,13 @@ describe("NON_PROMPT_TEXT_LANES matches the in-browser router", () => {
     expect(wrong).toEqual([])
   })
 
+  // An input that takes a file alone gets no words from a list; a Text wired to it still lands there.
   it("every table entry is a real lane here too (no stale handles, no stale node types)", () => {
     const stale: string[] = []
     for (const [handle, scope] of Object.entries(NON_PROMPT_TEXT_LANES)) {
-      const diverting = textLanes.filter((p) => p.handle === handle && p.lane === "other-text").map((p) => p.nodeType)
+      const diverting = pairs
+        .filter((p) => p.handle === handle && (p.lane === "other-text" || laneOf(p.nodeType, handle, false).lane === "other-text"))
+        .map((p) => p.nodeType)
       if (diverting.length === 0) stale.push(`${handle} (no node type diverts it)`)
       if (scope !== "*") for (const nodeType of scope) if (!diverting.includes(nodeType)) stale.push(`${nodeType}.${handle}`)
     }

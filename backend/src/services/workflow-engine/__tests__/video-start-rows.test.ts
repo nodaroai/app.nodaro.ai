@@ -41,6 +41,8 @@ describe("a list the run makes", () => {
       ...bounds.flatMap((rangeFrom) => bounds.map((rangeTo): SelectorFields => ({ selectorMode: "range", rangeFrom, rangeTo }))),
       ...["1", "2,1", "1,1,1", "last", "1..last:2", "9", "", "x"].map((listExpression): SelectorFields => ({ selectorMode: "list", listExpression })),
     ]
+    // From the second to the first: a run that is handed nothing starts from words, which may cost more, so the one item is not said to be there.
+    const oneOrNothing = { count: 1, item: "", open: true, priced: 1, capped: true }
     for (const count of [1, 2, 3, 7]) for (const data of selectors) {
       const rows = { count, item: PICTURE }
       const keptOf = (length: number) => selectListItems(writtenOut({ ...rows, count: length }), data).length
@@ -49,7 +51,7 @@ describe("a list the run makes", () => {
       // One that may be longer is still, but where the pick is as many of any longer one. One that nothing counts has an item at least, whatever is picked.
       const longer = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((more) => keptOf(count + more))
       expect(picked({ ...rows, open: true }, wire), `${count} items or more, ${JSON.stringify(data)}`)
-        .toEqual(count === 1 ? { ...rows, open: true } : { item: PICTURE, count: keptOf(count), open: longer.some((kept) => kept !== keptOf(count)) })
+        .toEqual(count === 1 ? (longer.at(-1) === 0 && longer.every((kept) => kept <= 1) ? oneOrNothing : { ...rows, open: true }) : { item: PICTURE, count: keptOf(count), open: longer.some((kept) => kept !== keptOf(count)) })
     }
   })
 })

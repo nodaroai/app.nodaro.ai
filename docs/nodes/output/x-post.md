@@ -11,6 +11,10 @@ The X Post node publishes content from your workflow directly to a connected X (
 | Action | enum | `"post-tweet"` | Publishing action. Default: `post-tweet`. |
 | Caption | string | `""` | Post text content. Maximum 280 characters. |
 | Label as AI-generated | toggle | on | Tells X that the picture or video was made with AI. A post with text only carries no label. |
+| Paid promotion (disclosure) | toggle | off | Turn it on when you were paid, or given a product or a perk, for this post. X labels the post as a paid partnership. It buys no ad. |
+| Who can reply | selector | Everyone | Everyone, accounts you follow, only accounts you mention, verified accounts, or your subscribers. |
+| First comment | string | `""` | A comment the node adds under the post by itself. Maximum 280 characters. X counts it as another post, so it is charged like one when it goes out. |
+| How long after the post | hours and minutes | 0 | Counted from the moment the post goes out, up to 30 days. Until then the comment waits on your calendar, where you can cancel it. |
 | Connection | selector | none | Connected X account (configured in Integrations). |
 
 ### Content Specifications

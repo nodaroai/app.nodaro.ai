@@ -111,16 +111,7 @@ export async function runPipelineWorkerJob(
   // reporting pair + the DB privacy clamp), read ONCE here and reused below.
   const { getPipelineBillingContext } = await import("../pipeline-payer.js")
   const billingContext = await getPipelineBillingContext(supabase, pipelineId, userId)
-  // Pipeline jobs reserve without the route guard's preflight, so the two
-  // refusals that guard answers BEFORE a row exists are asked here: a model an
-  // admin switched off (any job), and the free-credit video limits (a video
-  // job — an account that never paid cannot reach Kling, the director's
-  // default, or a long / high-resolution clip through a pipeline either).
-  await assertModelAdmitted(userId, jobName, modelIdentifier, inputData, billingContext, creditOverride)
-  // A model served only by a route runs only where its route admission placed
-  // the run, which a pipeline's hold never asks: refused before any row or hold.
-  const routeOnlyRefusal = routeOnlyHoldRefusal({ priceId: modelIdentifier, jobType: jobName, input: inputData, unseen: "unadmitted" })
-  if (routeOnlyRefusal) throw routeOnlyRefusal
+  await assertJobAdmitted(args, billingContext)
   const { data: job, error: insertErr } = await insertInternalJob(
     `pipeline:${jobName}`,
     {
@@ -199,6 +190,48 @@ export async function runPipelineWorkerJob(
   }
 }
 
+/** The job a check is asked of, before it is made. */
+type JobToMake = Pick<RunPipelineWorkerJobArgs, "supabase" | "pipelineId" | "userId" | "inputData" | "jobName" | "modelIdentifier" | "creditOverride">
+type PipelineBillingContext = Awaited<ReturnType<typeof import("../pipeline-payer.js").getPipelineBillingContext>>
+
+/**
+ * Throws when this job would be refused, or when the balance does not cover it
+ * together with `first`, the price id of a step it needs that is charged on its
+ * own. Asked before that step is paid for (the frame a continued shot starts
+ * on), so a job that is refused costs nothing.
+ *
+ * It holds nothing: what only a hold can answer (a workspace's budget, a
+ * deployment's outside wallet, credits spent in between) is still answered by
+ * the job's own.
+ */
+export async function assertPipelineJobPayable(job: JobToMake, first: string): Promise<void> {
+  const { getPipelineBillingContext } = await import("../pipeline-payer.js")
+  const billingContext = await getPipelineBillingContext(job.supabase, job.pipelineId, job.userId)
+  await assertJobAdmitted(job, billingContext)
+  const { checkRunSetCredits, getModelCreditCostFromDB } = await import("../../billing/credits.js")
+  const own = job.creditOverride ?? (await getModelCreditCostFromDB(job.modelIdentifier)).creditCost
+  const balance = await checkRunSetCredits(job.userId, own + (await getModelCreditCostFromDB(first)).creditCost, { billingContext })
+  if (!balance.sufficient) throw new Error(balance.message)
+}
+
+/**
+ * The refusals of a job that are answered before any row or hold of it exists.
+ *
+ * Pipeline jobs reserve without the route guard's preflight, so the two
+ * refusals that guard answers BEFORE a row exists are asked here: a model an
+ * admin switched off (any job), and the free-credit video limits (a video
+ * job — an account that never paid cannot reach Kling, the director's
+ * default, or a long / high-resolution clip through a pipeline either).
+ */
+async function assertJobAdmitted(job: Omit<JobToMake, "supabase" | "pipelineId">, billingContext: PipelineBillingContext): Promise<void> {
+  const { userId, jobName, modelIdentifier, inputData, creditOverride } = job
+  await assertModelAdmitted(userId, jobName, modelIdentifier, inputData, billingContext, creditOverride)
+  // A model served only by a route runs only where its route admission placed
+  // the run, which a pipeline's hold never asks: refused before any row or hold.
+  const routeOnlyRefusal = routeOnlyHoldRefusal({ priceId: modelIdentifier, jobType: jobName, input: inputData, unseen: "unadmitted" })
+  if (routeOnlyRefusal) throw routeOnlyRefusal
+}
+
 /**
  * Throws the refusals the route guard answers before anything exists — the
  * reservation itself reads none of them, so without this a pipeline RAN a
@@ -223,7 +256,7 @@ async function assertModelAdmitted(
   jobName: string,
   modelIdentifier: string,
   inputData: Record<string, unknown>,
-  billingContext: Awaited<ReturnType<typeof import("../pipeline-payer.js").getPipelineBillingContext>>,
+  billingContext: PipelineBillingContext,
   creditOverride: number | undefined,
 ): Promise<void> {
   const base = modelIdentifier.split(":")[0] || modelIdentifier

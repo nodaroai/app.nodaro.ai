@@ -1,5 +1,5 @@
+import { withSettingsWired } from "@nodaro/render-rules"
 import { ltxRetakeDurationSec } from "@nodaro/shared/credits"
-import { withWiredSettings } from "@nodaro/shared/nodes"
 import type { WorkflowEdge, WorkflowNode } from "@/types/nodes"
 
 /**
@@ -13,6 +13,6 @@ export function videoRetakePricingUnits(
   allNodes: ReadonlyArray<WorkflowNode>,
   edges: ReadonlyArray<WorkflowEdge>,
 ): number {
-  const data = (withWiredSettings(node, allNodes, edges).data ?? {}) as Record<string, unknown>
+  const data = (withSettingsWired(node, allNodes, edges).data ?? {}) as Record<string, unknown>
   return ltxRetakeDurationSec(data.retakeDuration)
 }

@@ -380,7 +380,7 @@ export function isContinuationTrigger(trigger: RunConfirmInfo["trigger"]): trigg
 /**
  * Run-confirmation gate. Returns true to proceed, false to abort. It writes
  * nothing, so callers confirm BEFORE any mutation; a run set holding UGC nodes,
- * or a component left without a picture, waits here (5 s at most) for the
+ * or a component whose own run is priced, waits here (5 s at most) for the
  * server's figure, before the caller marks anything pending. Execute-All (`alwaysConfirm`) confirms regardless of cost;
  * other triggers confirm only when the estimate exceeds RUN_CONFIRM_CREDITS.
  * `skip` bypasses (e.g. "Run instead", which already confirmed via its discard
@@ -513,7 +513,8 @@ export async function confirmRunOrAbort(
   if (isContinuationTrigger(trigger)) {
     const pricesUgc = hasCredits() && executable.length > 0 && ugcRunParts(executable, allNodes, edges) !== null;
     const priced = pricesUgc ? await runCreditsWithUgc(executable, allNodes, edges, getCachedCredits) : null;
-    if (!priced && hasCredits()) await componentPricesIn(executable, edges);
+    const isComponentMissing = !priced && hasCredits() && (await componentPricesIn(executable, allNodes, edges));
+    const unchecked = isComponentMissing ? "component" : priced?.unchecked;
     if (!alive()) return false;
     const own = estimateRunCreditLines(executable, allNodes, edges, hasCredits() ? getCachedCredits : () => undefined);
     if (priced) opts?.onPriced?.(priced);
@@ -525,12 +526,12 @@ export async function confirmRunOrAbort(
       edges,
     );
     const estimatedCredits = hasCredits() ? sumRunCreditLines(detail.lines) : null;
-    const notes = ugcPriceNotes(priced);
+    const notes = ugcPriceNotes(priced, unchecked);
     if (!ctx.confirmRun) {
-      if (priced?.unchecked) toast.info(notes[0]!);
+      if (unchecked) toast.info(notes[0]!);
       return true;
     }
-    return (await ctx.confirmRun({ trigger, nodeCount: runs.length, estimatedCredits, alwaysConfirm: true, ...detail, ...priceFields(priced, notes) })) && alive();
+    return (await ctx.confirmRun({ trigger, nodeCount: runs.length, estimatedCredits, alwaysConfirm: true, ...detail, ...priceFields(unchecked, notes) })) && alive();
   }
   if (executable.length === 0) return true;
   // A run set holding UGC nodes is priced with the server's figure for its UGC
@@ -545,15 +546,16 @@ export async function confirmRunOrAbort(
   // the lines still add up to the one figure the run is priced at.
   if (renderId && (trigger === "render-final" || trigger === "update-preview")) {
     const priced = pricesUgc ? await runCreditsWithUgc(executable, allNodes, edges, getCachedCredits) : null;
-    if (!priced && hasCredits()) await componentPricesIn(executable, edges);
+    const isComponentMissing = !priced && hasCredits() && (await componentPricesIn(executable, allNodes, edges));
+    const unchecked = isComponentMissing ? "component" : priced?.unchecked;
     if (!alive()) return false;
     const own = estimateRunCreditLines(executable, allNodes, edges, hasCredits() ? getCachedCredits : () => undefined);
     if (priced) opts?.onPriced?.(priced);
     const shares = priced?.nodeCredits;
     const lines = shares ? own.map((l) => (shares.has(l.nodeId) ? { ...l, credits: shares.get(l.nodeId)! } : l)) : own;
     const estimatedCredits = hasCredits() ? sumRunCreditLines(lines) : null;
-    const notes = ugcPriceNotes(priced);
-    if (!priced?.unchecked) {
+    const notes = ugcPriceNotes(priced, unchecked);
+    if (!unchecked) {
       if (skip || !ctx.confirmRun) return true;
       if (!alwaysConfirm && (estimatedCredits === null || estimatedCredits <= RUN_CONFIRM_CREDITS)) return true;
     } else if (!ctx.confirmRun) {
@@ -561,7 +563,7 @@ export async function confirmRunOrAbort(
       return true;
     }
     const detail = renderConfirmDetail(renderId, trigger, executable, lines, allNodes, edges);
-    return (await ctx.confirmRun({ trigger, nodeCount: runs.length, estimatedCredits, alwaysConfirm, ...detail, ...priceFields(priced, notes) })) && alive();
+    return (await ctx.confirmRun({ trigger, nodeCount: runs.length, estimatedCredits, alwaysConfirm, ...detail, ...priceFields(unchecked, notes) })) && alive();
   }
   // The browser makes a node's own Run, the server every other: each is priced for the runs its engine makes.
   const engine = trigger === "single" ? "browser" : "server";
@@ -591,27 +593,26 @@ export async function confirmRunOrAbort(
     ? groupCreditSubtotals(estimateRunCreditLines(executable, allNodes, edges, getCachedCredits, engine), allNodes)
         .map((g) => ({ id: g.groupId, label: g.label, credits: g.credits }))
     : [];
-  return (await ctx.confirmRun({ trigger, nodeCount: runs.length, estimatedCredits, alwaysConfirm, ...priceFields(priced, notes), ...(groups.length > 0 ? { groups } : {}) })) && alive();
+  return (await ctx.confirmRun({ trigger, nodeCount: runs.length, estimatedCredits, alwaysConfirm, ...priceFields(priced?.unchecked, notes), ...(groups.length > 0 ? { groups } : {}) })) && alive();
 }
 
 /**
- * What a confirmation says under a UGC run's figure: why the price is not the
+ * What a confirmation says under a run's figure: why the price is not the
  * server's checked one (first, the one a toast carries alone), that the clips
  * hold about twice their price while they render, and that unchanged clips are
  * reused at no cost.
  */
-function ugcPriceNotes(priced: UgcRunPriced | null): string[] {
-  if (!priced) return [];
+function ugcPriceNotes(priced: UgcRunPriced | null, unchecked: UgcRunPriced["unchecked"] = priced?.unchecked): string[] {
   return [
-    ...(priced.unchecked ? [tx(ugcPriceNoteKey(priced.unchecked))] : []),
-    ...(priced.rendersClips ? [tx("ugc.price.holdNote")] : []),
-    ...(priced.mayReuseClips ? [tx("ugc.price.reuseNote")] : []),
+    ...(unchecked ? [tx(ugcPriceNoteKey(unchecked))] : []),
+    ...(priced?.rendersClips ? [tx("ugc.price.holdNote")] : []),
+    ...(priced?.mayReuseClips ? [tx("ugc.price.reuseNote")] : []),
   ];
 }
 
 /** The confirmation's price fields: its notes, and whether the price went unchecked. */
-function priceFields(priced: UgcRunPriced | null, notes: readonly string[]): Pick<RunConfirmInfo, "priceNotes" | "priceUnchecked"> {
-  return { ...(notes.length > 0 ? { priceNotes: notes } : {}), ...(priced?.unchecked ? { priceUnchecked: true } : {}) };
+function priceFields(unchecked: UgcRunPriced["unchecked"], notes: readonly string[]): Pick<RunConfirmInfo, "priceNotes" | "priceUnchecked"> {
+  return { ...(notes.length > 0 ? { priceNotes: notes } : {}), ...(unchecked ? { priceUnchecked: true } : {}) };
 }
 
 /**
@@ -1068,7 +1069,7 @@ export async function handleRunSingleNode(
   // A Continue is one run of the node, the run it names: never fanned out (the
   // executor refuses it on a list-driven node, before anything is sent).
   const execution = opts?.usecaseContinue
-    ? executeNode(node, ctx, undefined, undefined, undefined, undefined, undefined, undefined, { usecaseContinue: opts.usecaseContinue })
+    ? executeNode(node, ctx, undefined, undefined, undefined, undefined, undefined, { usecaseContinue: opts.usecaseContinue })
     : expanded
       ? executeNodeForList(node, expanded.items, ctx, expanded)
       : executeNode(node, ctx);

@@ -31,7 +31,8 @@ interface ParityCase {
   readonly run?: readonly string[]
   readonly frame: boolean
   readonly rows?: number
-  readonly overQuotes?: boolean
+  /** Some of its rows have a frame and some have none. */
+  readonly hasUnlikeRows?: boolean
 }
 
 const F = JSON.parse(
@@ -88,13 +89,11 @@ describe("Hailuo 02 Standard at 512P: the run estimate is the price of the clip 
     for (const duration of [6, 10]) {
       const graph = graphOf(c, duration)
       const row = c.frame ? `hailuo-standard:${duration}s:512p` : `hailuo-standard:${duration}s`
-      const quote = quoted(graph)
-      expect(quote, `${duration} s, quoted`).toBe((c.rows ?? 1) * STATIC_CREDIT_COSTS[row]!)
-
       const rows = reserved(graph)
-      const charge = rows.reduce((sum, id) => sum + STATIC_CREDIT_COSTS[id]!, 0)
       expect(rows, `${duration} s, runs`).toHaveLength(c.rows ?? 1)
-      if (c.overQuotes) expect(charge, `${duration} s, charged`).toBeLessThan(quote)
+      // Each run at its own price: rows with a picture and rows without were once all quoted at the dearer clip.
+      expect(quoted(graph), `${duration} s, quoted`).toBe(rows.reduce((sum, id) => sum + STATIC_CREDIT_COSTS[id]!, 0))
+      if (c.hasUnlikeRows) expect(new Set(rows), `${duration} s, reserved`).toEqual(new Set([row, `hailuo-standard:${duration}s:512p`]))
       else expect(rows, `${duration} s, reserved`).toEqual(rows.map(() => row))
     }
   })

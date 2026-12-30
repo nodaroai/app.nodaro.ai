@@ -33,6 +33,7 @@ const NOT_PER_WIRE: Record<string, string> = {
   selectedObjectIds: "ids of objects in a 3D scene, not nodes",
   createdNodeIds: "nodes a writer CREATED downstream, never a wire into it",
   exposedSettings: "an app's exposed settings, keyed by field",
+  replySettings: "who can reply to a post on X, one fixed word",
   strategyConfig: "Reduce's strategy options, keyed by option",
   speakerMap: "speaker label → the EDL's camera id, minted by Edit Plan's run (already the run's id)",
   speakerMapByOrder: "speaker ordinal (1st, 2nd heard) → the EDL's camera id, minted by the run, never a node id",

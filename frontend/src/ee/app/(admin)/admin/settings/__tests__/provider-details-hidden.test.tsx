@@ -58,6 +58,7 @@ describe("Admin → Settings where the deployment hides its provider details", (
     expect(document.body).not.toHaveTextContent(/cost us|KIE|balance movement/i)
     // What is not about providers stays.
     expect(screen.getByLabelText("Copilot enabled")).toBeInTheDocument()
+    expect(screen.getByLabelText("Return the credits of interrupted text runs")).toBeInTheDocument()
   })
 
   it("never saves a markup typed before the deployment's answer came", async () => {
@@ -80,6 +81,9 @@ describe("Admin → Settings where the deployment hides its provider details", (
     expect(screen.getByRole("heading", { name: "Cost Markup" })).toBeInTheDocument()
     expect(screen.getByRole("heading", { name: "Pricing safety" })).toBeInTheDocument()
     expect(screen.getByText(/what those runs cost us in USD/)).toBeInTheDocument()
+    // The two rules that decide about credits by themselves, one after the other.
+    const cards = screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)
+    expect(cards[cards.indexOf("Pricing safety") + 1]).toBe("Interrupted text runs")
     fireEvent.change(screen.getByLabelText("Markup Percentage"), { target: { value: "35" } })
     fireEvent.click(save())
     await waitFor(() => expect(mutateAsync).toHaveBeenCalledWith({ key: "cost_markup_percent", value: 35 }))

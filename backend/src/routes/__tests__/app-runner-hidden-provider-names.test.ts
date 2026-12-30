@@ -70,7 +70,11 @@ const runRow = () => ({
     status: "failed",
     node_states: {
       n1: { status: "failed", error: "Replicate prediction failed", errorDetail: "replicate.delivery returned 503", jobId: "j1" },
-      n2: { status: "completed", output: { imageUrl: "https://cdn.example/x.png" }, jobId: "j2" },
+      n2: {
+        status: "completed",
+        output: { imageUrl: "https://cdn.example/x.png", listResults: ["https://cdn.example/x.png"], listResultTasks: [{ kieTaskId: "task-9", fallbackUsed: true }] },
+        jobId: "j2",
+      },
     },
     total_nodes: 2,
     completed_nodes: 1,
@@ -140,7 +144,12 @@ describe("GET /v1/app/:slug/runs/:runId — where the deployment hides its provi
     const { execution, raw } = await readRun()
     expect(execution.errorMessage).toBe("The provider task failed on 1 node")
     expect(execution.nodeStates.n1).toEqual({ status: "failed", error: "The provider prediction failed", jobId: "j1" })
-    expect(execution.nodeStates.n2).toEqual(runRow().workflow_executions.node_states.n2)
+    // It ran once for each row of a list: each result's task under its public name.
+    expect(execution.nodeStates.n2).toEqual({
+      status: "completed",
+      output: { imageUrl: "https://cdn.example/x.png", listResults: ["https://cdn.example/x.png"], listResultTasks: [{ providerTaskId: "task-9" }] },
+      jobId: "j2",
+    })
     expect(raw).not.toMatch(NAMES)
   })
 })

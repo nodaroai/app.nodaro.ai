@@ -76,7 +76,8 @@ describe("what a Tighten Episode hands on", () => {
     expect(resolveNodeInputs(mix, [edge("t1", "m", "media", "in")], audio, [ta, mix]).audioUrls).toEqual(["https://r2/ep.m4a"])
     const json = resolveNodeInputs(extract, [edge("t1", "x", "json", "in")], video, [tv, extract])
     expect(json.videoUrl).toBeUndefined()
-    expect(json.prompt).toBe(JSON.stringify({ v: 1 }))
+    // Extract Field gathers what is wired into it, a plan as one record.
+    expect(json.inputs).toEqual([JSON.stringify({ v: 1 })])
   })
 
   it("live: json is the plan, any other pip the episode", () => {

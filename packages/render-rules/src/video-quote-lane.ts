@@ -14,6 +14,8 @@ import { pricedVideoSelection, videoToVideoSentResolution } from "@nodaro/shared
 import { isAutoVideoDuration, normalizeVideoRequestParams, VIDEO_DURATION_AUTO, videoRunLevers } from "@nodaro/shared/model-catalog"
 import {
   applyDefaultVideoSelection,
+  canonicalVideoProvider,
+  FRAMES_WITH_REFERENCES_APART_PROVIDERS,
   grokImagineResolution,
   hailuoRender,
   isGrokExtendSourceModel,
@@ -24,17 +26,23 @@ import {
   kling3RenderMode,
   type Kling3Mode,
   normalizeWan27VideoResolution,
+  pricesFramesWithReferencesApart,
   resolveVideoModeForInputs,
   resolveVideoProviderForMode,
   seedanceV1RenderResolution,
+  sendsFramesWithReferences,
   snapToNearestDuration,
   supportsAutoVideoDuration,
   videoDefaultDurationSec,
   videoDurationCappedAt,
+  type VideoRunPictureCounts,
   wanRun,
 } from "@nodaro/shared/models"
+import { SETTINGS_INPUT_HANDLE } from "@nodaro/shared/nodes"
 import { uiResolutionFill } from "@nodaro/shared/video"
-import type { VideoRunStart } from "./video-run-start"
+import type { FanOutGraphEdge } from "./clip-fan-out"
+import type { GraphRuns, VideoRunStart } from "./video-run-start"
+import type { VideoStartGraphNode } from "./video-start-outputs"
 
 export type VideoQuoteLane = "image-to-video" | "text-to-video"
 
@@ -48,6 +56,39 @@ export type VideoQuoteLane = "image-to-video" | "text-to-video"
 export function generateVideoQuoteLane(provider: string | undefined, start: VideoRunStart | undefined): VideoQuoteLane {
   return resolveVideoModeForInputs(provider, { hasStartFrame: start === "frame", hasImageRefs: start === "images" })
 }
+
+/**
+ * Whether the run of a video node on `row` is quoted at the price of one that
+ * sends its frames together with reference images, on a model that has one for it
+ * (`sendsFramesWithReferences`). Without a row it is asked of all the runs of the
+ * node: whether any of them may. Wires that are not known are quoted at the
+ * dearer price of the two.
+ */
+export function quotesFramesWithReferences(
+  provider: string | undefined,
+  { id, type, data }: { readonly id?: string; readonly type?: string | null; readonly data?: unknown },
+  picturesSent: GraphRuns["picturesSent"],
+  row?: number,
+): boolean {
+  if (!pricesFramesWithReferencesApart(provider)) return false
+  const sent = picturesSent(id, row)
+  if (!sent) return true
+  const { frameDelivery } = (data ?? {}) as { readonly frameDelivery?: unknown }
+  // A Generate Video on such a model starts from a frame, or its run is refused: one that is charged has a frame, wherever it comes from.
+  const framesOf = (frames: number): number => (type === "generate-video" ? Math.max(frames, 1) : frames)
+  return sent.some((run) => sendsFramesWithReferences(provider, { ...run, frames: framesOf(run.frames), frameDelivery }))
+}
+
+/** Whether a video node may run on a model that charges a run with frames and reference images apart: its own, one of several, or one that a wire names. */
+export function mayPriceFramesWithReferences({ data }: { readonly data?: unknown }, wiresIn: readonly FanOutGraphEdge[]): boolean {
+  const { provider, providers, fieldMappings } = (data ?? {}) as { readonly provider?: unknown; readonly providers?: unknown; readonly fieldMappings?: Readonly<Record<string, unknown>> | null }
+  if (fieldMappings?.provider || wiresIn.some(({ targetHandle }) => targetHandle === "field-provider" || targetHandle === SETTINGS_INPUT_HANDLE)) return true
+  return [provider, ...(Array.isArray(providers) ? providers : [])].some((name) => typeof name === "string" && pricesFramesWithReferencesApart(canonicalVideoProvider(name)))
+}
+
+/** Tells apart the runs of a video by the models that charge what they send (`sent`, by row) at another price. */
+export const framesWithReferencesBy = (video: VideoStartGraphNode, sent: (row: number | undefined) => readonly VideoRunPictureCounts[]) => (row: number | undefined): string =>
+  [...FRAMES_WITH_REFERENCES_APART_PROVIDERS].map((provider) => Number(quotesFramesWithReferences(provider, video, () => sent(row)))).join("")
 
 /**
  * The size a run on `lane` renders, and is priced at, when the node names none,

@@ -11,7 +11,7 @@ export const executor: UnitExecutor = {
     const d = node.data
     // The GIF arrives as an image input (an uploaded .gif) or via the node's
     // own upload dropzone (data.gifUrl).
-    const gifUrl = kit.overrideMediaUrl ?? kit.inputs.imageUrl ?? d.gifUrl
+    const gifUrl = kit.inputs.imageUrl ?? d.gifUrl
     if (!gifUrl) {
       toast.error(kit.nodeRunError("nodeRun.noGIFWireAnImage"))
       return Promise.reject(new Error("No GIF"))

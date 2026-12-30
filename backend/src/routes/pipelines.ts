@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify"
 import { z } from "zod"
-import { CHAT_ENABLED_STAGES, CHAT_TURN_CAPS, CHAT_WIRED_STAGES, ENTITY_TYPES, EntityRejectInputSchema, IMAGE_CRITIC_UNRESOLVABLE, PIPELINE_STAGE_NAMES, PipelineInputSchema, PipelineStageNameSchema, ANIMATE_SUB_GATES, AnimateSubGateSchema, MATCH_CUT_BREAK_GATE, clearImageCriticMetadata, clearVideoCriticMetadata, type ChatEnabledStage, type EntityType, type JsonPatch, type PipelineStageName, type ProposedChange, type ShowrunnerPlan } from "@nodaro/shared/pipeline"
+import { CHAT_ENABLED_STAGES, CHAT_TURN_CAPS, CHAT_WIRED_STAGES, ENTITY_TYPES, EntityRejectInputSchema, IMAGE_CRITIC_UNRESOLVABLE, PIPELINE_STAGE_NAMES, PipelineInputSchema, PipelineStageNameSchema, ANIMATE_SUB_GATES, AnimateSubGateSchema, MATCH_CUT_BREAK_GATE, clearImageCriticMetadata, clearVideoCriticMetadata, type ChatEnabledStage, type EntityType, type JsonPatch, type PipelineStageName, type ProposedChange, type SceneNodeData, type ShowrunnerPlan } from "@nodaro/shared/pipeline"
 import { getIdentityLockClause } from "@nodaro/prompts/doctrine"
 import { hasCredits } from "../lib/config.js"
 import { insertSyncJob } from "../lib/insert-job.js"
@@ -2009,6 +2009,16 @@ export async function pipelinesRoutes(app: FastifyInstance) {
     },
   )
 
+  /** Why a shot set to continue an earlier one is not made again, as the clip editor shows it. */
+  const CANNOT_CONTINUE_SHOT = {
+    video_model_cannot_continue_a_clip:
+      "This shot continues an earlier one, and its video model takes no clip. Pick a Seedance 2 or 2.5 model.",
+    continues_no_earlier_shot:
+      "This shot is set to continue a shot that is not before it in its scene.",
+    continued_shot_has_no_clip:
+      "The shot this one continues has no clip yet. Make that one first.",
+  } as const
+
   // ── POST /v1/pipelines/:id/scenes/:scene_id/shots/:shot_id/reanimate ───────
   //
   // Phase 3 — clip editor "Regenerate clip": re-animate ONE shot into a fresh
@@ -2016,6 +2026,9 @@ export async function pipelinesRoutes(app: FastifyInstance) {
   // then persist the new `video_url`. Reuses the Stage-7 `pipelineAnimateShot`
   // path. Synchronous (awaits the i2v job → needs the media worker) and charges
   // credits. Lets the user redo a clip with an edited prompt or a new model.
+  // A shot that continues an earlier one is made from that shot's clip as it is
+  // now, at the price of a run with that reference video. The new clip is not
+  // lip-synced, whatever the film's setting: only making the scene does that.
   app.post<{ Params: { id: string; scene_id: string; shot_id: string } }>(
     "/v1/pipelines/:id/scenes/:scene_id/shots/:shot_id/reanimate",
     async (req, reply) => {
@@ -2098,15 +2111,67 @@ export async function pipelinesRoutes(app: FastifyInstance) {
         priorLastFrame: null,
       })
 
+      // A shot that cannot go on from the clip it names is refused here; one
+      // the model, the free limits or the balance refuse is refused by the step
+      // that makes it, before the frame it starts on is paid for.
+      const { continuedShotId, shotContinuationProblem } = await import(
+        "../ee/pipelines/shot-continuation.js"
+      )
+      const sceneToMake = sndForAnimate as unknown as SceneNodeData
+      const continuedFrom = continuedShotId(sceneToMake, sceneToMake.shots[idx]!)
+      let priorClipUrl: string | undefined
+      if (continuedFrom !== undefined) {
+        priorClipUrl = sceneToMake.shots.find((s) => s.shot_id === continuedFrom)?.video_url
+        const problem =
+          shotContinuationProblem(sceneToMake, idx) ??
+          (priorClipUrl ? undefined : "continued_shot_has_no_clip")
+        if (problem) {
+          return reply
+            .status(409)
+            .send({ error: { code: problem, detail: CANNOT_CONTINUE_SHOT[problem] } })
+        }
+      }
+
       let result: { assetUrl: string }
       try {
+        let shotToMake = ownedShot
+        let continuation: { priorClipUrl: string; priorLastFrameUrl: () => Promise<string> } | undefined
+        if (priorClipUrl) {
+          const videoUrl = priorClipUrl
+          continuation = {
+            priorClipUrl: videoUrl,
+            // Read off the clip itself: the stored last frame stays behind when
+            // the earlier shot is made again.
+            priorLastFrameUrl: async () => {
+              const { pipelineExtractFrame } = await import(
+                "../ee/pipelines/services/pipeline-extract-frame.js"
+              )
+              const lastFrame = await pipelineExtractFrame({
+                supabase,
+                pipelineId: req.params.id,
+                pipelineEntityId: req.params.scene_id,
+                userId,
+                videoUrl,
+                mode: "last",
+              })
+              return lastFrame.assetUrl
+            },
+          }
+          // Such a shot is asked for by its action, so the motion direction the
+          // user can edit goes with it.
+          shotToMake = {
+            ...ownedShot,
+            action: [ownedShot.action, ownedShot.motion_prompt].filter(Boolean).join("\n\n"),
+          }
+        }
         result = await pipelineAnimateShot({
           supabase,
           pipelineId: req.params.id,
           pipelineEntityId: req.params.scene_id,
           userId,
-          shot: ownedShot as never,
+          shot: shotToMake as never,
           sceneNodeData: sndForAnimate as never,
+          ...continuation,
           startFrameUrl,
           referenceUrls: refs.map((r) => r.url),
           pipelineMode: "manual",
@@ -2124,7 +2189,10 @@ export async function pipelinesRoutes(app: FastifyInstance) {
         })
       }
 
-      const mergedShot = { ...shot, video_url: result.assetUrl }
+      // The lips were moved to the line in the clip this one replaces: nothing
+      // may take the new clip for one that says it.
+      const { lipsynced_url: _lipsUrl, lipsynced_asset_id: _lipsAsset, ...unsynced } = shot
+      const mergedShot = { ...unsynced, video_url: result.assetUrl }
       const newShots = shots.map((s, i) => (i === idx ? mergedShot : s))
       const { error: updErr } = await supabase
         .from("pipeline_entities")

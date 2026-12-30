@@ -230,8 +230,10 @@ the request is decided, priced and sent the same way:
 
 - **The price is the live one.** The editor, run estimates, `/v1/quote`, the
   API and MCP show the price of the route chosen right now. The prices
-  written in these docs are the default provider's; a model on the
-  alternate route can cost less or more than they say.
+  written in these docs for Seedance 2, Seedance 2 Fast and Seedance 2 Mini
+  are the ones Nodaro Cloud charges. For every other model they are the
+  default provider's, and a run on the alternate route can cost less or more
+  than they say.
 - **A generation at Auto length is never priced on the route.** On every
   model, a run that lets the model pick its length is not taken by the
   route (an edit, whose length is its clip's, is). Where such a run goes to

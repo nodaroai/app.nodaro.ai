@@ -1,4 +1,5 @@
 import type { ReconcileOpts } from "../../providers/provider.interface.js"
+import type { ProviderKind } from "./types.js"
 
 /**
  * Fire an async provider client's `onTaskCreated` hook with crash-safety.
@@ -21,4 +22,14 @@ export async function fireOnTaskCreated(
   } catch (err) {
     console.warn(`${logPrefix} onTaskCreated callback threw:`, err)
   }
+}
+
+/**
+ * `opts` with its task saved under `kind`: for a runner of a model that is made
+ * in more than one place, where the kind its model stands for
+ * (`providerKindForVideoModel`) would send the recovery to the wrong one.
+ */
+export function withTaskKind(opts: ReconcileOpts | undefined, kind: ProviderKind): ReconcileOpts | undefined {
+  const save = opts?.onTaskCreated
+  return save ? { ...opts, onTaskCreated: (taskId) => save(taskId, kind) } : opts
 }

@@ -57,6 +57,8 @@ const PRICES: Record<string, number> = {
   "hailuo-2.3:6s": 88,
   "kling-turbo:5s": 176,
   "kling-turbo:10s": 352,
+  "kling-3-omni:5s:720p:audio": 286,
+  "kling-3-omni:frame-refs:5s:720p:audio": 616,
 }
 
 function client(): QueryClient {
@@ -102,6 +104,13 @@ const CASES = [
   { name: "an image on two models, one model mapped onto it: a picture for each, on that one", nodes: [banana, image({ ...SEVERAL, ...mappedTo("provider").saved })], edges: [], credits: 2 * 3 },
 ]
 
+const pictureInto = (id: string, targetHandle: string) => workflowEdge(id, RUN, { id: `e-${id}`, sourceHandle: "image", targetHandle })
+const omni = video({ provider: "kling-3-omni", duration: 5 })
+const OMNI_CASES = [
+  { name: "a Kling 3 Omni video from a picture", nodes: [...pictures, omni], edges: [pictureInto("p1", "startFrame")], credits: 286 },
+  { name: "the same with a reference image beside the picture", nodes: [...pictures, omni], edges: [pictureInto("p1", "startFrame"), pictureInto("p2", "imageReferences")], credits: 616 },
+]
+
 beforeEach(() => {
   // What the page reads of a browser that jsdom has not.
   vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 404 })))
@@ -131,18 +140,27 @@ function NodeOnCanvas() {
   return <Component {...nodeProps({ id: RUN, type: node.type, data: node.data })} />
 }
 
-describe.each([
+const NODE_AND_PANEL = [
   ["the node itself", {}, <NodeOnCanvas key="node" />],
   ["the settings panel", { selectedNodeId: RUN }, <ConfigPanel key="panel" />],
-  ["the prompt window", { promptEditNodeId: RUN }, <PromptQuickEditModal key="window" />],
-])("the Run button of %s", (_name, open, surface) => {
-  it.each(CASES)("$name", async ({ nodes, edges, credits }) => {
+] as const
+
+const itShowsOneOf = (cases: typeof CASES, open: object, surface: React.ReactNode) =>
+  it.each(cases)("$name", async ({ nodes, edges, credits }) => {
     useWorkflowStore.setState({ nodes: [...nodes], edges: [...edges] })
     show(surface)
     await act(async () => { useWorkflowStore.setState(open) })
     expect(screen.queryAllByRole("button").map((b) => b.textContent)).not.toEqual([])
     expect(buttonsNaming(credits)).toHaveLength(1)
   })
+
+describe.each([...NODE_AND_PANEL, ["the prompt window", { promptEditNodeId: RUN }, <PromptQuickEditModal key="window" />] as const])("the Run button of %s", (_name, open, surface) => {
+  itShowsOneOf(CASES, open, surface)
+})
+
+// No menu lists this model: the prompt window moves such a node to one its own menu does.
+describe.each(NODE_AND_PANEL)("the Run button of %s", (_name, open, surface) => {
+  itShowsOneOf(OMNI_CASES, open, surface)
 })
 
 describe("the Run button of a Generate Video Pro node", () => {

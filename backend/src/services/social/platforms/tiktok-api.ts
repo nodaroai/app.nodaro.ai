@@ -63,20 +63,27 @@ const REASONS: Readonly<Record<string, string>> = {
   spam_risk: "TikTok refused the post as a spam risk.",
   spam_risk_text: "TikTok refused the caption as a spam risk. Change the caption and try again.",
   url_ownership_unverified:
-    "TikTok can only post videos stored on this app. Save the video to storage first, then post it.",
+    "TikTok can only post files stored on this app. Save the file to storage first, then post it.",
   duration_check_failed: "The video's length is not allowed for this TikTok account.",
   file_format_check_failed: "TikTok does not support this video format. Use MP4, MOV or WebM.",
   frame_rate_check_failed: "TikTok needs a video between 23 and 60 frames per second.",
   picture_size_check_failed: "TikTok needs a video between 360 and 4096 pixels on each side.",
   video_pull_failed: "TikTok could not download the video.",
+  photo_pull_failed: "TikTok could not download the pictures.",
   publish_cancelled: "The TikTok post was cancelled.",
+}
+
+/** The same codes, where a picture post means something else by them. */
+const PHOTO_REASONS: Readonly<Record<string, string>> = {
+  file_format_check_failed: "TikTok did not accept one of the pictures.",
+  picture_size_check_failed: "TikTok did not accept the size of one of the pictures.",
 }
 
 /** Refusals only a new sign-in fixes. */
 const RECONNECT_CODES: ReadonlySet<string> = new Set(["access_token_invalid", "scope_not_authorized"])
 
-export function tiktokReason(code: string, message = ""): string {
-  return REASONS[code] ?? `TikTok refused the post: ${message || code}`
+export function tiktokReason(code: string, message = "", photos = false): string {
+  return (photos ? PHOTO_REASONS[code] : undefined) ?? REASONS[code] ?? `TikTok refused the post: ${message || code}`
 }
 
 /**

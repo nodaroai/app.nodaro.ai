@@ -6,7 +6,7 @@
  * route-choices.ts).
  *
  * What a control may hide follows the ONE decision the server reads too
- * (`routeChoiceJudgedSettings`, through `nodeSettingHiddenChoices`): only a
+ * (`routeChoiceJudgedSettings`, through `menuHiddenChoices`): only a
  * generation node (Generate Video, Image to Video, Text to Video) filters the
  * values of the settings its run is judged on. A lane judged by its mode alone
  * (a Video to Video edit, an Extend Video, a Lip Sync, a voiced run, a declared
@@ -25,8 +25,8 @@
  */
 import {
   isRouteChoiceHidden,
+  menuHiddenChoices,
   nodeHiddenRouteChoice,
-  nodeSettingHiddenChoices,
   offeredRouteChoiceOptions,
   routeChoiceKey,
   routeChoiceModelOfNode,
@@ -63,14 +63,8 @@ export interface RouteChoiceNode {
 const hiddenOf = (model: string): RouteHiddenChoices | null => routeHiddenChoicesOf(model)
 
 /** The hidden values of `setting` a node's control leaves out: null where its run is not judged on it. */
-function hiddenForControl(node: RouteChoiceNode, setting: RouteChoiceSetting): RouteHiddenChoices | null {
-  const hidden = nodeSettingHiddenChoices(node.nodeType, node.data, setting, hiddenOf)
-  const { provider, draft } = node.data
-  if (provider !== "kling-4-5-preview" || (draft !== true && videoSoundOn(provider, node.data))) return hidden
-  const blocked = setting === "duration" ? "3" : setting === "aspectRatio" ? "auto"
-    : setting === "resolution" && draft !== true ? "480p" : undefined
-  return blocked ? { ...hidden, [setting]: [...(hidden?.[setting] ?? []), blocked] } : hidden
-}
+const hiddenForControl = (node: RouteChoiceNode, setting: RouteChoiceSetting): RouteHiddenChoices | null =>
+  menuHiddenChoices(node.nodeType, node.data, setting, hiddenOf)
 
 /**
  * What is wired into a node, as the choices read it (the shared reading the

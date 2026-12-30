@@ -34,7 +34,8 @@ export function buildConditionVariables<
   targetNodeId: string,
   edges: ReadonlyArray<E>,
   nodes: ReadonlyArray<N>,
-  extractOutput: (node: N) => string | undefined,
+  /** What the source hands on by this wire: its own pip, and the item or the range set on it. */
+  extractOutput: (node: N, edge: E) => string | undefined,
 ): Map<string, string> {
   const pairs: Array<{ label: string; output: string }> = []
   for (const edge of edges) {
@@ -44,7 +45,7 @@ export function buildConditionVariables<
     if (!src) continue
     // Surrounding whitespace is never part of a variable: a model's answer
     // ("<id>\n") must still equal the field it is compared with.
-    const output = extractOutput(src)?.trim()
+    const output = extractOutput(src, edge)?.trim()
     if (output === undefined || output === "") continue
     const label = (src.data.label as string) || src.type || src.id
     pairs.push({ label, output })

@@ -348,3 +348,19 @@ describe("composeSoundHintFromConnections — Text to Audio", () => {
     expect(out.warnings.length).toBeGreaterThan(0)
   })
 })
+
+describe("composeSoundHintFromConnections — words on Audio Style", () => {
+  const picker = { id: "genre", type: "music-genre", data: { genre: "electronic" } }
+
+  it("stand behind what the pickers say, and alone where there is none", () => {
+    const beside = composeSoundHintFromConnections(sunoConsumer(), "suno-generate", ctx([picker], [audioStyleEdge("genre")]))
+    const both = composeSoundHintFromConnections(sunoConsumer(), "suno-generate", ctx([picker], [audioStyleEdge("genre")]), [" slow strings ", ""])
+    expect(both.text).toBe(`${beside.text}, slow strings`)
+    expect(composeSoundHintFromConnections(sunoConsumer(), "suno-generate", ctx([], []), ["slow strings"]).text).toBe("slow strings")
+  })
+
+  it("describe the voice of a voice step", () => {
+    const voice = { id: "consumer", type: "voice-design", data: {} }
+    expect(composeSoundHintFromConnections(voice, "voice-design", ctx([], []), ["a warm low voice"]).fields.voiceDescription).toBe("a warm low voice")
+  })
+})

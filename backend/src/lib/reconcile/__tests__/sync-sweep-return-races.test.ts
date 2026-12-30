@@ -19,7 +19,7 @@
  * job is live). Each is placed before this sweep's flip, between its flip and
  * its refund, and after its refund.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const JOB = "11111111-1111-4111-8111-111111111111"
 const LOG = "22222222-2222-4222-8222-222222222222"
@@ -263,6 +263,13 @@ beforeEach(() => {
       await hook()
     }
   })
+})
+
+/** Every report carries the name an admin looks for it by: the sweep's, or the settle's for the one a route's late settle files. */
+afterEach(() => {
+  for (const { kind, node } of h.db.reports) {
+    expect({ kind, node }).toEqual({ kind, node: kind === "metered-settle-found-hold-returned" ? "llm-billing-settle" : "llm-billing-sweep" })
+  }
 })
 
 /** One pass of the live sweep over the row as the cron read it. */

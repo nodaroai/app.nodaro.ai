@@ -20,7 +20,6 @@ const node = (data: Record<string, unknown> = {}) =>
 function kit(over: Partial<UnitExecKit> = {}): UnitExecKit {
   return {
     inputs: {},
-    overrideMediaUrl: undefined,
     userId: "user-1",
     runProcessingNode: vi.fn(async (start: () => Promise<{ jobId: string }>) => { await start(); return "https://r2.test/merged.png" }),
     runJsonNode: vi.fn(),
@@ -63,8 +62,8 @@ describe("merge-layers executor", () => {
     expect(keys[2]).not.toBe(keys[0])
   })
 
-  it("the node's settings ride along; a list's item is the base, then the wire, then the node's own picture", async () => {
-    await executor.execute(node({ layersToMerge: [2], format: "jpeg", imageUrl: "https://media.test/own.png" }), kit({ inputs: wired(DATA), overrideMediaUrl: "https://media.test/item.png" }))
+  it("the node's settings ride along; the base is the wire's picture, which in a list's run is its row's, then the node's own", async () => {
+    await executor.execute(node({ layersToMerge: [2], format: "jpeg", imageUrl: "https://media.test/own.png" }), kit({ inputs: wired(DATA, "https://media.test/item.png") }))
     expect(m.mergeLayersApi).toHaveBeenLastCalledWith({ imageUrl: "https://media.test/item.png", layerData: DATA, layersToMerge: [2], format: "jpeg" }, "user-1", expect.any(String))
     await executor.execute(node({ imageUrl: "https://media.test/own.png" }), kit({ inputs: { unitInputs: { layerData: JSON.stringify(DATA) } } }))
     expect(m.mergeLayersApi).toHaveBeenLastCalledWith({ imageUrl: "https://media.test/own.png", layerData: DATA, format: "png" }, "user-1", expect.any(String))

@@ -13,7 +13,7 @@ import { extractSourceNodeOutputAsList } from "../output-extractor.js"
 import { computeRouterGatedIds } from "../execution-graph.js"
 import { buildPayload } from "../payload-builder.js"
 import { freshRunInputs } from "../use-case-request.js"
-import type { SimpleNode, SimpleEdge, NodeExecutionState } from "../types.js"
+import type { SimpleNode, SimpleEdge, NodeExecutionState, ResolvedInputs } from "../types.js"
 
 function node(id: string, type: string, data: Record<string, unknown> = {}): SimpleNode {
   return { id, type, data: { label: id, ...data } }
@@ -58,7 +58,10 @@ describe("the orchestrator's graph through a Teleport pair", () => {
       const t = teleported(c)
       const through = resolveNodeInputs(consumer, t.edges, c.states ?? {}, t.nodes)
       expect(Object.keys(direct).length).toBeGreaterThan(0)
-      expect(through).toEqual(direct)
+      // A picture's source is the node its wire was drawn from: an order set by hand names the Teleport.
+      const drawnFrom = ({ wiredPictures, ...rest }: ResolvedInputs, id: string) => ({ ...rest, ...(wiredPictures && { wiredPictures: wiredPictures.map((picture) => ({ ...picture, sourceId: id })) }) })
+      if (through.wiredPictures) expect(through.wiredPictures.map(({ sourceId }) => sourceId)).toEqual(["r"])
+      expect(drawnFrom(through, "o")).toEqual(drawnFrom(direct, "o"))
     })
   }
 

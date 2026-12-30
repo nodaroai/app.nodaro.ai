@@ -14,7 +14,7 @@ export const REPEATABLE_NODE_TYPES = new Set([
 ])
 
 /** Sentinel value used as list item for repeat-only execution (no list fan-out input).
- *  executeNodeForList skips the overridePrompt/overrideMediaUrl when it sees this. */
+ *  executeNodeForList skips the prompt override when it sees this. */
 export const REPEAT_PLACEHOLDER = "__repeat__"
 
 /** Sentinel prefix for per-iteration provider override.

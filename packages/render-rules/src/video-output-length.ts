@@ -30,6 +30,7 @@ import {
   lipSyncAudioRateOf,
   ltxExtendDurationSec,
   speechToVideoRun,
+  wanVideoEditAskedSeconds,
 } from "@nodaro/shared/credits"
 import { AUDIO_PRODUCER_TYPES, DYNAMIC_PRODUCER_TYPES, RENDER_NODE_TYPE_IDS, VIDEO_PRODUCER_TYPES, settingsProviderModels } from "@nodaro/shared/nodes"
 import { MODEL_CATALOG } from "@nodaro/shared/model-catalog"
@@ -401,7 +402,7 @@ function videoToVideoLength(node: OutputLengthNode, inputs: readonly OutputWireI
     return input ? maxLen(input, edit) : edit
   }
   if (!input) return "unknown"
-  const set = Math.max(0, num(data.v2vDuration) ?? 0, num(data.videoEditDuration) ?? 0)
+  const set = Math.max(0, num(data.v2vDuration) ?? 0, wanVideoEditAskedSeconds(data.videoEditDuration))
   return maxLen(input, fixed(set))
 }
 

@@ -55,7 +55,7 @@ import { audioReferencesLabel, sendsReferenceVideo } from "@/lib/audio-reference
 import { seedanceTaskTypeRunDuration } from "@/lib/seedance-task-type"
 import { sendsPricedReferenceVideo } from "@/lib/seedance-ref-quote"
 import { SETTINGS_INPUT_HANDLE } from "@nodaro/shared/nodes"
-import { videoRunStart } from "@/components/editor/workflow-editor/video-run-start"
+import { isQuotedForFramesWithReferences, videoRunStart } from "@/components/editor/workflow-editor/video-run-start"
 import { copyToClipboard, computeDeleteResultUpdates } from "@/lib/utils"
 import type { GenerateVideoNodeData, GeneratedResult, WorkflowNode } from "@/types/nodes"
 import { downloadVideoFile } from "@/lib/video-result-download"
@@ -182,6 +182,7 @@ function GenerateVideoNodeComponent({ id, type, data, selected }: NodeProps) {
   // Audio-to-video (LTX 2.5 Fast with an audio clip wired): the row of the clip's length, as the Run quotes it.
   const drivingAudioId = useWorkflowStore((s) => drivingAudioQuotedCreditId({ id, data: runData as Record<string, unknown> }, s.nodes as WorkflowNode[], s.edges))
   const runStart = useWorkflowStore((s) => videoRunStart(id, s.nodes, s.edges))
+  const framesWithReferences = useWorkflowStore((s) => isQuotedForFramesWithReferences(provider, { id, type, data: runData }, s.nodes, s.edges))
   const creditIdentifier = drivingAudioId ?? videoGenerationCreditId({
     provider,
     duration: runDuration,
@@ -196,6 +197,7 @@ function GenerateVideoNodeComponent({ id, type, data, selected }: NodeProps) {
     fps: runData.fps,
     multiShot: runData.multiShot,
     shots: runData.shots,
+    framesWithReferences,
   })
   // Kling 4.0 HDR: its add-on's own row on top of the clip's, as the run holds both.
   const hdrAddonCredits = useModelCredits(hdrAddonCreditIdOf({ type, data: runData }), 0)

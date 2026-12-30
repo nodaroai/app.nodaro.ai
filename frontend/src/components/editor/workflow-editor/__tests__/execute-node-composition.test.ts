@@ -154,6 +154,12 @@ vi.mock("../node-input-resolver", () => ({
   resolveNodeInputs: (...args: unknown[]) => mockResolveNodeInputs(...args),
 }))
 
+// The reader of a wire asks for what a node shows here; the module that registers it is replaced below.
+vi.mock("@/lib/node-output-reader", async (original) => ({
+  ...(await original<typeof import("@/lib/node-output-reader")>()),
+  readNodeOutput: (...args: unknown[]) => mockExtractNodeOutput(...args),
+}))
+
 vi.mock("../execution-graph", () => ({
   extractNodeOutput: (...args: unknown[]) => mockExtractNodeOutput(...args),
   detectPreviewItemType: (_nodeType: string, value?: string) => {

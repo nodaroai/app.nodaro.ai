@@ -123,7 +123,10 @@ describe("useRunSetPrice", () => {
     const nodes = [n("ideas", "content-ideas"), n("script", "ugc-script", { targetDurationSec: 15 })]
     const edges = [e("ideas", "script", "site")]
     h.estimate.mockResolvedValue(ANSWER)
-    expect((await runCreditsWithUgc([nodes[1]!], nodes, edges, () => undefined)).credits).toBe(5 * PARTS.script)
+    const ideas = estimateRunCredits([nodes[0]!], nodes, edges, () => undefined)
+    expect((await runCreditsWithUgc(nodes, nodes, edges, () => undefined)).credits).toBe(ideas + 5 * PARTS.script)
+    // Left out of the run and never run, it hands on nothing: the script is written once.
+    expect((await runCreditsWithUgc([nodes[1]!], nodes, edges, () => undefined)).credits).toBe(PARTS.script)
   })
 
   it("a set with no UGC part never asks and is never marked", () => {

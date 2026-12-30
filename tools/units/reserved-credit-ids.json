@@ -15,6 +15,7 @@
     "gpt-image-2-6-sunburst-i2i",
     "ideogram-4-6-dev",
     "ideogram-4-6-dev-i2i",
+    "infinitalk",
     "instagram-analysis",
     "kling",
     "kling-3-omni",
@@ -33,6 +34,7 @@
     "seed-audio-1-5-separation",
     "seed-audio-1-5-v2a",
     "seedream-5-5",
-    "seedream-5-5-i2i"
+    "seedream-5-5-i2i",
+    "volcengine-lipsync"
   ]
 }

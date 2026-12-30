@@ -195,7 +195,7 @@ describe("a List of one picture and no words, beside the user's prompts", () => 
 describe("an app with more than four things for its user to leave short", () => {
   const kling = (id: string) => video(id, "kling-3.0", { duration: 5 })
 
-  it("a list behind a Text Prompt runs the video once the one before it is short, while the pictures it asks for are given", async () => {
+  it("the longest list behind a Text Prompt runs the video, also beside a shorter one that was wired first, while the pictures it asks for are given", async () => {
     // Each picture fills a column of two of the creator's: left out, those two run the video instead.
     const filledBy = (picture: string, list: string, input: string) => [wire(picture, "image", list, "q_in"), wire(list, "q", "v", input)]
     const wires = [...behindText("three", "v", "first"), ...behindText("four", "v", "second"), ...filledBy("one", "ones", "startFrame"), ...filledBy("two", "twos", "endFrame"), wire("other", "p", "w", "prompt")]
@@ -206,7 +206,8 @@ describe("an app with more than four things for its user to leave short", () => 
     const { from, upTo } = await listed(graph(3, ""), wires, { exposes: ["three", "four", "one", "two", "other"] })
     expect(from).toBe(reserved(graph(3, PIC), wires))
     expect(upTo).toBe(reserved(graph(1, PIC), wires))
-    expect(upTo).toBeGreaterThan(from)
+    // The list wired first used to say how often it runs, so a short one there added a run. Now the longest does, however short that one is.
+    expect(upTo).toBe(from)
   })
 
   it("Lists of theirs that fill one another: up to the longest, once those before it are left blank", async () => {
@@ -279,14 +280,14 @@ describe("the picture columns of one List", () => {
     expect((await listed(graph(count(rows).map(() => [PIC, PIC])), wires, { exposes: ["mine"] })).upTo).toBe(Math.max(...runs))
   })
 
-  it("in two Lists run a video with a start frame each time, whichever cells are blank: no row costs more", async () => {
+  it("in two Lists, one of them references: up to every run on a reference alone, once the other is left blank", async () => {
     const wires = [wire("mine", "q"), wire("other", "q", "v", "imageReferences")]
     const cells = (rows: number, blank: number) => count(rows).map((row) => ((blank >> row) & 1 ? "" : PIC))
     const graph = (mine: number, other: number) => [pictures("mine", cells(4, mine)), pictures("other", cells(3, other)), video()]
-    // Each List leaves out its blanks. With none of theirs the video runs once, from text.
+    // Each List leaves out its blanks. A picture on Image References stays a reference in the runs it makes by itself: it was once their start frame.
     const runs = count(2 ** 4).flatMap((mine) => count(2 ** 3).map((other) => reserved(graph(mine, other), wires)))
     expect((await listed(graph(0, 0), wires, { exposes: ["mine", "other"] })).upTo).toBe(Math.max(...runs))
-    expect(Math.max(...runs)).toBe(4 * fromPicture!)
+    expect(Math.max(...runs)).toBe(3 * fromText!)
   })
 
   // A row says "#" for a picture and "." for a blank cell; each holds words beside it.
@@ -295,7 +296,7 @@ describe("the picture columns of one List", () => {
   const [litePicture, liteOther] = [STATIC_CREDIT_COSTS["bytedance-lite:5s:480p"]!, STATIC_CREDIT_COSTS["bytedance-lite:5s:720p"]!]
 
   it.each<readonly [name: string, other: SimpleNode | undefined, wires: DrawnWire[], dearest: readonly [mine: string, other: string], most: number]>([
-    ["another List of theirs, its pictures references", undefined, [wire("mine", "q"), wire("other", "q", "v", "imageReferences")], ["##..", "..##"], 4 * liteOther],
+    ["another List of theirs, its pictures references", undefined, [wire("mine", "q"), wire("other", "q", "v", "imageReferences")], ["....", "####"], 4 * liteOther],
     ["the creator's pictures as references, two rows of them blank", inRows("other", "##.."), [wire("mine", "q"), wire("other", "q", "v", "imageReferences")], ["..##", ""], 4 * liteOther],
     ["the creator's words, two rows of them blank", shots("other", [["a fox", PIC], ["a hare", PIC], ["", PIC], ["", PIC]]), [wire("mine", "q"), wire("other", "p", "v", "prompt")], ["..##", ""], 4 * liteOther],
     // The rows of both that hold a picture, and no more.
@@ -377,7 +378,10 @@ describe("the creator's pictures, with none in one of their rows, beside the use
     for (const [wires, without] of [[[prompt, picture, given], 70], [[picture, prompt, given], 40]] as const) {
       expect(reservedForVideo(graph(""), wires, "v")).toHaveLength(3)
       expect(Math.max(...reservedForVideo(graph(""), wires, "v"))).toBe(without)
-      expect(await listed(graph(""), wires, { exposes: ["mine", "pic"] })).toMatchObject({ from: 3 * 40, upTo: 3 * without })
+      // Only the run beside the blank row starts from words: the listing used to count all three as that one.
+      const dearest = sum(reservedForVideo(graph(""), wires, "v"))
+      expect(dearest).toBe(2 * 40 + without)
+      expect(await listed(graph(""), wires, { exposes: ["mine", "pic"] })).toMatchObject({ from: 3 * 40, upTo: dearest })
     }
   })
 
@@ -389,7 +393,9 @@ describe("the creator's pictures, with none in one of their rows, beside the use
     ]
     const runs = [[PIC, PIC], ["", PIC], [PIC, ""], ["", ""]].map(([first, second]) => reservedForVideo(graph(first!, second!), wires, "v"))
     expect(runs.map((run) => Math.max(...run))).toEqual([40, 40, 40, 70])
-    expect(await listed(graph(PIC, PIC), wires, { exposes: ["rows", "pic"] })).toMatchObject({ from: 4 * 40, upTo: 4 * 70 })
+    expect(await listed(graph(PIC, PIC), wires, { exposes: ["rows", "pic"] })).toMatchObject({ from: 4 * 40, upTo: Math.max(...runs.map(sum)) })
+    // The rows beside the creator's picture still start from it: two of the four.
+    expect(Math.max(...runs.map(sum))).toBe(2 * 40 + 2 * 70)
   })
 })
 
@@ -416,12 +422,14 @@ describe("a video with Inject Prompt off", () => {
 })
 
 describe("a choice that changes how many items a list has", () => {
-  it("is told apart on its own: fewer layers leave the video to its prompts, and to the picture its user gives", async () => {
+  it("is told apart on its own: more layers than prompts run the video more often, dearest without the picture its user gives", async () => {
     const graph = (maxLayers: number, provider: string, picture = PIC): SimpleNode[] =>
       [prompts("shots", 15), upload("own", PIC), { id: "split", type: "split-into-layers", data: { maxLayers } }, upload("pic", picture), video("v", provider)]
     const wires = [wire("shots", "p", "v", "prompt"), wire("own", "image", "split", "image"), wire("split", "layers", "v", "imageReferences", { outputMode: "each" }), wire("pic", "image")]
     const fields = [{ nodeId: "split", field: "maxLayers", allowedValues: [1, 20] }, { nodeId: "v", field: "provider", allowedValues: ["grok-i2v", "bytedance-pro"] }]
-    const dearest = CreditsService.estimateWorkflowBaseCredits(graph(1, "bytedance-pro", "") as EstimateNode[], wires as EstimateEdge[])
+    // The layers are references in every run, so the most of them cost the most: they were once the start frames of the runs they made.
+    const dearest = CreditsService.estimateWorkflowBaseCredits(graph(20, "bytedance-pro", "") as EstimateNode[], wires as EstimateEdge[])
+    expect(dearest).toBeGreaterThan(CreditsService.estimateWorkflowBaseCredits(graph(1, "bytedance-pro", "") as EstimateNode[], wires as EstimateEdge[]))
     for (const saved of [20, 1]) expect((await listed(graph(saved, "grok-i2v"), wires, { exposes: ["pic"], fields })).upTo, `saved at ${saved} layers`).toBe(dearest)
   })
 })

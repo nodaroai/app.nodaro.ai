@@ -92,8 +92,13 @@ function composeNonPromptLanes(
   return out
 }
 
-/** Does a TEXT list wired to `targetHandle` of a `nodeType` node feed its prompt slot? */
+/**
+ * Does a TEXT list wired to `targetHandle` of a `nodeType` node feed its prompt slot?
+ * Never on a field's own input (`field-<name>`), which sets that field, nor on
+ * Audio Style, which describes the sound.
+ */
 export function fanOutTextFeedsPrompt(nodeType: string | null | undefined, targetHandle: string | null | undefined): boolean {
+  if (targetHandle?.startsWith("field-") || targetHandle === "audio-style") return false
   const scope = Object.hasOwn(NON_PROMPT_TEXT_LANES, targetHandle ?? "") ? NON_PROMPT_TEXT_LANES[targetHandle ?? ""] : undefined
   if (scope === undefined) return true
   return scope !== "*" && !scope.includes(nodeType ?? "")
@@ -176,6 +181,8 @@ export interface FanOutCandidate {
   targetHandle: string | null | undefined
   /** The wire's values in row order — may hold "" for an empty row. */
   aligned: readonly string[]
+  /** The wire's id, for `ListFanOut.wireIds`. */
+  readonly wireId?: string
 }
 
 /**
@@ -214,10 +221,12 @@ export function resolveListFanOut<C extends FanOutCandidate>(
   for (let row = 0; row < primary.aligned.length; row++) {
     if (space.some((c) => !isBlank(c.aligned[row]))) rowIndices.push(row)
   }
+  const wireIds = [...space.filter((c) => c !== driver), driver].flatMap(({ wireId }) => wireId ?? [])
   return {
     items: rowIndices.map((row) => (isBlank(driver.aligned[row]) ? "" : driver.aligned[row])),
     rowIndices,
     targetHandle: driver.targetHandle,
+    ...(wireIds.length > 0 && { wireIds }),
   }
 }
 
@@ -270,6 +279,8 @@ export interface ListFanOut {
   rowIndices: number[]
   /** Target handle of the consumer-side wire that drives the fan-out. */
   targetHandle: string | null | undefined
+  /** The wires whose lists make the runs (every list of the shared row space), the driver last; undefined where the candidates name none. */
+  wireIds?: readonly string[]
 }
 
 /** The iterations a node will run, in order. */
@@ -280,6 +291,8 @@ export interface FanOutPlan {
   rows: Array<number | undefined>
   /** Handle the driving list is wired to; undefined when nothing is list-driven. */
   targetHandle: string | null | undefined
+  /** `ListFanOut.wireIds` of the lists that make the runs; undefined when nothing is list-driven. */
+  wireIds?: readonly string[]
 }
 
 /**
@@ -302,6 +315,7 @@ export function planFanOut(
     items,
     rows: items.map((_, k) => fanOut.rowIndices[Math.floor(k / perRow)]),
     targetHandle: fanOut.targetHandle,
+    ...(fanOut.wireIds && { wireIds: fanOut.wireIds }),
   }
 }
 

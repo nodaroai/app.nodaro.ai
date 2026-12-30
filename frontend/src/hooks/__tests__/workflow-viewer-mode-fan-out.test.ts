@@ -39,7 +39,7 @@ const created: string[] = []
 vi.mock("@/components/editor/workflow-editor/execute-node", async () => {
   const { pollJobWithNodeUpdate } = await import("@/components/editor/workflow-editor/poll-job")
   return {
-    executeNode: vi.fn((node: { id: string }, ctx: unknown, _prompt?: string, _mediaUrl?: string, i?: number) =>
+    executeNode: vi.fn((node: { id: string }, ctx: unknown, _prompt?: string, i?: number) =>
       pollJobWithNodeUpdate(
         node.id,
         async () => {

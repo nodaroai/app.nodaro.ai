@@ -4,7 +4,9 @@ import type { MusicTimelineResult } from "../music-timeline.js"
 import type { EditorCutDecision, EditorShotInput } from "../llms/editor.js"
 import type { FinalMergeSceneInput } from "../services/pipeline-final-merge.js"
 import { reduceTimeline } from "../_freecut-timeline.js"
+import { linesMayLengthenScene, sceneSpeaksALine } from "../shot-speech.js"
 import { withOwnedSceneRows } from "../../../lib/pipeline-asset-ownership.js"
+import { settledOrThrow } from "../../../lib/settled-or-throw.js"
 
 /**
  * Phase 1C.3 Task A1 — Table-driven sub-step loop for Stage 7
@@ -63,6 +65,7 @@ export interface SubStepContext {
   }
   /**
    * Target pipeline duration in seconds. Feeds `runMusicTimeline.totalDurationSec`
+   * (or the film's own length, when its lines made it longer: `musicLengthSec`)
    * AND `runEditor.targetDurationSec`. Loaded from `pipelines.target_duration_seconds`
    * at handler entry (default 60).
    */
@@ -120,12 +123,12 @@ export interface SubStepDef {
 /* --- Helpers shared across wrappers ---------------------------------- */
 
 /**
- * Loads the Showrunner plan for sub-steps that need it (narration, music,
- * editor). Returns null when the script stage has no plan attached. Each
- * step calls this lazily so a stage where narration is disabled doesn't pay
- * the round-trip.
+ * Loads the Showrunner plan for whoever needs it (the scene loop of a film with
+ * a spoken line; the narration, music and editor sub-steps). Returns null when
+ * the script stage has no plan attached. Each calls this lazily so a stage where
+ * narration is disabled doesn't pay the round-trip.
  */
-async function loadShowrunnerPlan(
+export async function loadShowrunnerPlan(
   supabase: SupabaseClient,
   pipelineId: string,
 ): Promise<ShowrunnerPlan | null> {
@@ -248,6 +251,7 @@ function loadScenesWithCutDecisions(
         duration_seconds: s.duration_seconds,
         cut_decision: s.cut_decision,
       })),
+      speaksLine: sceneSpeaksALine({ video_model: sceneNodeData?.video_model, shots: sceneNodeData?.shots ?? [] }),
     })
   }
   return out
@@ -341,6 +345,39 @@ async function runSilentCutStep(ctx: SubStepContext): Promise<SubStepResult> {
   return { kind: "continue" }
 }
 
+/** How many finished scenes are measured at once. */
+const SCENE_MEASURE_CONCURRENCY = 8
+
+/**
+ * How long the film's music plays: as long as the film was planned. A line
+ * longer than its shot makes that shot, and the film with it, longer than
+ * planned, so a film with a lip-synced line is measured and its music lasts as
+ * long as its scenes do, when that is longer. A film whose scenes cannot be
+ * read keeps the planned length.
+ */
+async function musicLengthSec(ctx: SubStepContext): Promise<number> {
+  const planned = ctx.targetDurationSec
+  const mayBeLonger = ctx.scenes.some((scene) =>
+    linesMayLengthenScene({ shots: (scene.metadata?.scene_node_data as SceneNodeData | undefined)?.shots ?? [] }),
+  )
+  if (ctx.config.music_enabled === false || !mayBeLonger) return planned
+  try {
+    const { probeVideoStreamDurationSource } = await import("../../../providers/video/ffmpeg-utils.js")
+    const scenes = loadScenesWithCutDecisions(await withOwnedSceneRows(ctx.supabase, ctx.userId, ctx.scenes))
+    const lengths = await settledOrThrow(
+      scenes.map((scene) => () => probeVideoStreamDurationSource(scene.compositeUrl)),
+      SCENE_MEASURE_CONCURRENCY,
+    )
+    return Math.max(planned, lengths.reduce((total, sec) => total + sec, 0))
+  } catch (err) {
+    console.warn(
+      `[animate-audio-edit] the scenes of pipeline=${ctx.pipelineId} could not be measured, so its music is ${planned} s as planned:`,
+      err instanceof Error ? err.message : err,
+    )
+    return planned
+  }
+}
+
 /**
  * 7f + 7g — Music timeline. Suno generation + beat-grid extract.
  * Paid (Suno) — must checkpoint after success. The result lands on
@@ -356,7 +393,7 @@ async function runMusicStep(ctx: SubStepContext): Promise<SubStepResult> {
     pipelineId: ctx.pipelineId,
     stageId: ctx.stageId,
     userId: ctx.userId,
-    totalDurationSec: ctx.targetDurationSec,
+    totalDurationSec: await musicLengthSec(ctx),
     config: { music_enabled: ctx.config.music_enabled },
     plan: plan ? { music_plan: plan.music_plan } : {},
   })

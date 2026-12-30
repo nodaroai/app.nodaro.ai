@@ -26,6 +26,7 @@ import {
   STOPPED_FINISHING_MESSAGE,
   TIMED_OUT_FINISHING_CODE,
   TIMED_OUT_FINISHING_MESSAGE,
+  UNSENT_FILTER_COLUMNS,
   type StopRuleRow,
   type UnsentFilterable,
 } from "../stop-rule.js"
@@ -126,7 +127,7 @@ describe("the read and the write agree, row by row", () => {
   it("a cancel's write flips exactly the rows the rule would cancel", async () => {
     const db = memorySupabase({ tables: { jobs: rows.map((r) => ({ ...r })) } })
     const write = withUnsentFilters((db.from("jobs") as unknown as Replay).update!({ status: "cancelled" }), true)
-    const { data } = await (write.select!("id") as unknown as PromiseLike<{ data: Array<{ id: string }> | null }>)
+    const { data } = await (write.select!(`id, ${UNSENT_FILTER_COLUMNS}`) as unknown as PromiseLike<{ data: Array<{ id: string }> | null }>)
     const flipped = new Set((data ?? []).map((r) => r.id))
     for (const row of rows) {
       expect({ id: row.id, flipped: flipped.has(row.id as string) }).toEqual({ id: row.id, flipped: !finishesWhenStopped(row) })

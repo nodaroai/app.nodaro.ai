@@ -32,9 +32,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from "react"
 import type { AiPanelVideo } from "@nodaro/shared/media"
-import { WAN_VIDEOEDIT_FLOOR_CREDIT_ID } from "@nodaro/shared/credits"
 import { translate, type TFunction } from "@/lib/i18n"
-import { fetchModelCredits } from "@/hooks/use-model-credit-cost"
 import { editPlanPerMinuteReported } from "@/lib/edit-plan-modes"
 import { RunStopped } from "@/ee/lib/freecut-ai/run/types"
 import { readTimelineView, type EditStep } from "@/ee/lib/freecut-ai/edit-plan"
@@ -43,7 +41,7 @@ import { lockedSteps } from "@/ee/lib/freecut-ai/panel-model"
 import { limitStateOf } from "@/ee/lib/freecut-ai/agent/agent-api"
 import type { RunPort, RunControls, ServerQuote, LimitState, RunAnswer } from "@/ee/lib/freecut-ai/agent/run-port"
 import { editPlanOf, planWords, type AgentRunPlan } from "@/ee/lib/freecut-ai/agent/run-plan"
-import { pictureRateId, quoteOf, sameParts, type TabQuoteAnswer } from "@/ee/lib/freecut-ai/agent/run-quote"
+import { quoteOf, sameParts, type TabQuoteAnswer } from "@/ee/lib/freecut-ai/agent/run-quote"
 import { createRunReporter, reasonOf, type RunReporter } from "@/ee/lib/freecut-ai/agent/run-reporter"
 import { runVideoOf } from "@/ee/lib/freecut-ai/agent/run-video"
 import { AgentRunAttribution } from "../agent/agent-run-attribution"
@@ -143,9 +141,6 @@ export function useAgentRuns({ port, session, link, videos, capabilities, matchB
     const video = runVideoOf(view, named, { videos: now.videos, agentVideos: port?.agentVideos() ?? [], chosen: now.session.video, matchByName: now.matchByName })
     if (!video) return { refused: refuse<never>("video_not_listed", "The panel has no file it can run on for that video.", named ? { video: named } : {}) }
     const memory = now.session.memoryOf(video.url)
-    // The two prices a changed shot can be held under, read only for a plan that changes one.
-    const rateId = pictureRateId()
-    const [floor, rate] = plan.steps.includes("picture") && rateId ? await Promise.all([fetchModelCredits(WAN_VIDEOEDIT_FLOOR_CREDIT_ID), fetchModelCredits(rateId)]) : [undefined, undefined]
     const quote = quoteOf(plan, {
       video: { mediaId: video.mediaId, name: video.name, seconds: video.seconds },
       capabilities: now.capabilities,
@@ -154,9 +149,8 @@ export function useAgentRuns({ port, session, link, videos, capabilities, matchB
       locked: lockedSteps(memory.outcomes),
       framed: !!memory.framing,
       perMinute: editPlanPerMinuteReported(),
-      pictureRows: { floor, rate },
     })
-    if (quote === "quote_unavailable") return { refused: refuse<never>("quote_unavailable", "A price the quote needs is not loaded in the tab yet.") }
+    if (quote === "quote_unavailable") return { refused: refuse<never>("quote_unavailable", "The editor has not reported the video's length yet.") }
     return { quote, video }
   }, [port])
 

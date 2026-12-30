@@ -40,7 +40,7 @@ export async function noteRefVideoPricing(req: FastifyRequest, args: {
   const { editBilledOnSourceClip, pricedWithStoredRows, seedance2RefVideoExpectedBaseCredits } = await import("../ee/billing/seedance2-ref-video-credits.js")
   const measured = args.durationsSec.filter(usable)
   const totalSec = Math.round(measured.reduce((a, d) => a + d, 0) * 10) / 10
-  // A Gemini Omni Video or Flash 1.2 edit bills the source clip alone: the hold is its price.
+  // A Gemini Omni edit bills the source clip alone: the hold is its price.
   const sourceClipOnly = geminiOmniBillsSourceClip(args.provider)
   // An edit billed on its source clip (Seedance 2.6 Flash, decided 2026-12-22)
   // bills the clip's seconds twice, whatever comes back: the hold is its price.

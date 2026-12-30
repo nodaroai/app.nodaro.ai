@@ -15,6 +15,7 @@ import {
   IMAGE_ROUTE_RECOVER_KINDS,
   COPILOT_KINDS,
   isSyncKind,
+  recoveryKindOf,
   type ProviderKind,
 } from "./types.js"
 import { sweepStaleSyncJob } from "./sync-sweep.js"
@@ -174,7 +175,9 @@ export async function reconcileInflightJobs(): Promise<ReconcileResult> {
       continue
     }
 
-    const kind = row.provider_kind as ProviderKind | null
+    // Where the row's task is read: its saved kind, except for the rows whose
+    // model has moved since (`recoveryKindOf`).
+    const kind = recoveryKindOf(row) as ProviderKind | null
 
     try {
       if (kind === null || isSyncKind(kind)) {
@@ -202,7 +205,7 @@ export async function reconcileInflightJobs(): Promise<ReconcileResult> {
         const { reconcileReplicateJob } = await import("./replicate.js")
         await reconcileReplicateJob({
           id: row.id,
-          provider_kind: row.provider_kind,
+          provider_kind: kind,
           provider_task_id: row.provider_task_id,
           reconcile_attempts: row.reconcile_attempts,
           job_type: row.job_type,

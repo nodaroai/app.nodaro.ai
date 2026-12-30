@@ -1037,6 +1037,8 @@ export function useAdminSettings() {
         content_rights_required: (settings.content_rights_required as boolean | undefined) ?? false,
         // Cost-shortfall auto-pause (ee/billing/cost-shortfall-sweep.ts). An absent row means on.
         cost_shortfall_auto_pause_enabled: (settings.cost_shortfall_auto_pause_enabled as boolean | undefined) ?? true,
+        // Returning the credits of interrupted text runs. On only for a stored `true`, as the server reads it.
+        metered_sweep_return_unknown_cost: settings.metered_sweep_return_unknown_cost === true,
         copilot_default_tier: (settings.copilot_default_tier as string) ?? "",
         copilot_tier_caps: (settings.copilot_tier_caps && typeof settings.copilot_tier_caps === "object"
           ? settings.copilot_tier_caps

@@ -28,7 +28,6 @@ import {
   videoDurationCappedAt,
   videoSourceTrimMaxSec,
   videoTakesHdr,
-  videoRunsHdr,
 } from "@nodaro/shared/models"
 import {
   uiDurationFill,
@@ -286,47 +285,5 @@ export function videoHdrSnap(
   return updates
 }
 
-/**
- * Whether a node's HDR holds: HDR on, on a model with the setting, at a size
- * HDR renders at (catalog `hdr.resolutions`; none stored: the size it renders).
- */
-function hdrHoldsAt(provider: string, data: { readonly dynamicRange?: unknown; readonly resolution?: unknown }): boolean {
-  if (!videoRunsHdr(provider, data.dynamicRange)) return false
-  const size = typeof data.resolution === "string" ? data.resolution : uiResolutionFill(provider)
-  return size !== undefined && (getModel(provider)?.hdr?.resolutions ?? []).includes(size)
-}
-
-/**
- * A model's resolution options with HDR on at a size HDR renders: only those
- * sizes (catalog `hdr.resolutions`), so a menu never offers the pair the run
- * refuses. The list unchanged with HDR off, on a model without the setting,
- * and on a node whose HDR is stale (on at a size HDR does not render: a model
- * switch made with the panel closed, an import): there the HDR choice is what
- * gives way ({@link staleVideoHdrPatch}), never the stored size (decided
- * 2026-12-19) — a menu filtered to the HDR sizes would snap the size up.
- */
-export function hdrResolutionOptions<O extends { value: string }>(
-  provider: string,
-  data: { readonly dynamicRange?: unknown; readonly resolution?: unknown },
-  opts: readonly O[] | undefined,
-): readonly O[] | undefined {
-  if (!opts || !hdrHoldsAt(provider, data)) return opts
-  const sizes = getModel(provider)?.hdr?.resolutions ?? []
-  return opts.filter((o) => sizes.includes(o.value))
-}
-
-/**
- * The patch that turns a stale HDR off, keeping the size: `{ dynamicRange:
- * undefined }` on a node with HDR on at a size HDR does not render (or on a
- * model without the setting), else undefined. The one rule the menus' fail-safes
- * and a size picked from the run strip apply — what a workflow or MCP write
- * does (`normalizeModelInput`): nothing the person did not choose raises the size.
- */
-export function staleVideoHdrPatch(
-  provider: string,
-  data: { readonly dynamicRange?: unknown; readonly resolution?: unknown },
-): { dynamicRange: undefined } | undefined {
-  // Unset, cleared (an app run's values carry a cleared field as null) or SDR: nothing to turn off.
-  if (data.dynamicRange == null || data.dynamicRange === "" || data.dynamicRange === "sdr") return undefined
-  return hdrHoldsAt(provider, data) ? undefined : { dynamicRange: undefined }
-}
+/** What HDR leaves of a model's sizes, and what turns a stale HDR off: the rule an app's run shares. */
+export { hdrResolutionOptions, staleVideoHdrPatch } from "@nodaro/render-rules"

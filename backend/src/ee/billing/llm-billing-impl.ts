@@ -242,11 +242,12 @@ export interface LlmSettleObserver {
 
 /**
  * A settle whose commit missed because the hold had already been REFUNDED
- * by the live sweep's return (it returned the hold while the call was still
- * being answered): the answer went out and nothing can be charged for it.
+ * by the live sweep's return, or by the cancel of a run that read as dead (it
+ * returned the hold while the call was still being answered): the answer went
+ * out and nothing can be charged for it.
  * Filed for the admins, so every free answer that gets through is seen.
- * Only for a job of the watched kind (HEARTBEAT_SYNC_KIND) — the only jobs the
- * live sweep returns, and written only while its setting is on — so every
+ * Only for a job of the watched kind (HEARTBEAT_SYNC_KIND) — the only jobs
+ * either of them returns, and written only while its setting is on — so every
  * other settle (a worker's, a plugin's, a side hold's, a cancel's) files
  * nothing new. On a commit that missed, the log's state is read; the job is
  * read only when the log is in fact refunded. Never throws.
@@ -497,7 +498,10 @@ const RETURN_ATTEMPTS = 2
 /**
  * The return of a job's holds after the live sweep failed it on a `returned`
  * verdict — run only by the sweep whose flip landed (pinned to the stamps the
- * scan read and to a row that recorded no billed call). In order:
+ * scan read and to a row that recorded no billed call) — or, with `by:
+ * "cancel"`, after a cancel that found its text call already dead cancelled it
+ * (`lib/cancel-dead-text-call.ts`: the same facts, held by the filters of the
+ * write that cancelled it). In order:
  *
  *  1. The row's billing is read AGAIN: a route that was in fact alive may have
  *     recorded its billed answer between the settle's read and the flip, or
@@ -515,7 +519,8 @@ const RETURN_ATTEMPTS = 2
  *  3. Every other hold of the job (not metered) is refunded the same way.
  *
  * Each metered hold is reported ONCE, by its final state in this pass:
- *  - `metered-hold-returned-at-cap` — this sweep's refund moved it;
+ *  - `metered-hold-returned-at-cap` — this sweep's refund moved it
+ *    (`metered-hold-returned-on-cancel` when a cancel returned it);
  *  - `metered-hold-charged-when-billing-arrived` — this sweep charged it
  *    (step 1), at its actual or whole;
  *  - `metered-hold-charged-by-another-writer` — committed by another writer
@@ -532,10 +537,12 @@ const RETURN_ATTEMPTS = 2
  * credits were returned. Never throws (`insertAppReport` catches; a refund or
  * commit that throws counts as one that did not land).
  */
-export async function returnSweptMeteredHoldsImpl(jobId: string, attempts: number): Promise<{ allReturned: boolean }> {
+export async function returnSweptMeteredHoldsImpl(jobId: string, attempts: number, opts: { by?: "sweep" | "cancel" } = {}): Promise<{ allReturned: boolean }> {
   type LogRow = { id?: unknown; action?: unknown; credits_used?: unknown; status?: unknown; credits_charged?: unknown }
+  const byCancel = opts.by === "cancel"
+  const who = byCancel ? "the cancel" : "the sweep"
   const report = (kind: string, title: string, payload: Record<string, unknown>) =>
-    insertAppReport({ node: "llm-billing-sweep", kind, severity: "error", title, payload: { ...payload, attempts }, jobId })
+    insertAppReport({ node: byCancel ? "llm-billing-cancel" : "llm-billing-sweep", kind, severity: "error", title, payload: { ...payload, attempts }, jobId })
   let rows: LogRow[] | undefined
   try {
     const { data, error } = await supabase.from("usage_logs").select("id, action, credits_used, status, credits_charged").eq("job_id", jobId)
@@ -577,7 +584,7 @@ export async function returnSweptMeteredHoldsImpl(jobId: string, attempts: numbe
       allBack = false
       await report(
         "hold-return-unconfirmed",
-        `Job ${jobId}: the sweep went to return a hold beside its metered one, and it is not confirmed returned`,
+        `Job ${jobId}: ${who} went to return a hold beside its metered one, and it is not confirmed returned`,
         { usageLogId: r.id, action: r.action ?? null, hold: holdOf(r) ?? null, status: typeof after?.status === "string" ? after.status : null },
       )
     }
@@ -633,19 +640,19 @@ export async function returnSweptMeteredHoldsImpl(jobId: string, attempts: numbe
         console.warn(`[llm-billing] sweep: job ${jobId}'s call was recorded billed after its failure — charged ${ours.how === "whole" ? "its hold whole" : "its actual"} (${ours.charged} credits), not returned`)
         await report(
           "metered-hold-charged-when-billing-arrived",
-          `Metered LLM job ${jobId}: its call was recorded billed while the sweep returned its hold — charged ${ours.how === "whole" ? "its hold whole" : "its actual"}, not returned`,
+          `Metered LLM job ${jobId}: its call was recorded billed while ${who} returned its hold — charged ${ours.how === "whole" ? "its hold whole" : "its actual"}, not returned`,
           { usageLogId: id, action: log.action, hold: holdOf(log) ?? null, charged: ours.charged, how: ours.how, readBack: after === undefined ? "failed" : String(after.status) },
         )
       } else if (after?.status === "committed") {
         await report(
           "metered-hold-charged-by-another-writer",
-          `Metered LLM job ${jobId}: the sweep went to return its hold, but another writer had committed it`,
+          `Metered LLM job ${jobId}: ${who} went to return its hold, but another writer had committed it`,
           { usageLogId: id, action: log.action, hold: holdOf(log) ?? null, charged: typeof after.creditsCharged === "number" ? after.creditsCharged : null },
         )
       } else {
         await report(
           "metered-hold-return-unconfirmed",
-          `Metered LLM job ${jobId}: its call was recorded billed while the sweep returned its hold, and its charge is not confirmed`,
+          `Metered LLM job ${jobId}: its call was recorded billed while ${who} returned its hold, and its charge is not confirmed`,
           { usageLogId: id, action: log.action, hold: holdOf(log) ?? null, status: typeof after?.status === "string" ? after.status : null },
         )
       }
@@ -663,11 +670,12 @@ export async function returnSweptMeteredHoldsImpl(jobId: string, attempts: numbe
     const after = log.status === "reserved" ? finalMetered.get(id) : { status: log.status, creditsCharged: log.credits_charged }
     if (log.status === "reserved" && after?.status === "refunded") {
       moved++
+      const [when, ended] = byCancel ? ["", "cancelled"] : [` after ${attempts} attempts`, "failed"]
       await report(
-        "metered-hold-returned-at-cap",
+        byCancel ? "metered-hold-returned-on-cancel" : "metered-hold-returned-at-cap",
         billingReread === "read"
-          ? `Metered LLM job ${jobId}: interrupted mid-call, its cost not recorded when the sweep returned its hold after ${attempts} attempts`
-          : `Metered LLM job ${jobId}: interrupted mid-call, its cost not recorded when the sweep failed it; its billing could not be read again before its hold was returned after ${attempts} attempts`,
+          ? `Metered LLM job ${jobId}: interrupted, its cost not recorded when ${who} returned its hold${when}`
+          : `Metered LLM job ${jobId}: interrupted, its cost not recorded when ${who} ${ended} it; its billing could not be read again before its hold was returned${when}`,
         { usageLogId: id, action: log.action, hold: holdOf(log) ?? null, status: "refunded", billingReread },
       )
       continue
@@ -676,13 +684,13 @@ export async function returnSweptMeteredHoldsImpl(jobId: string, attempts: numbe
     if (after?.status === "committed") {
       await report(
         "metered-hold-charged-by-another-writer",
-        `Metered LLM job ${jobId}: the sweep went to return its hold, but another writer had committed it`,
+        `Metered LLM job ${jobId}: ${who} went to return its hold, but another writer had committed it`,
         { usageLogId: id, action: log.action, hold: holdOf(log) ?? null, charged: typeof after.creditsCharged === "number" ? after.creditsCharged : null },
       )
     } else {
       await report(
         "metered-hold-return-unconfirmed",
-        `Metered LLM job ${jobId}: the sweep went to return its hold, and it is not confirmed returned`,
+        `Metered LLM job ${jobId}: ${who} went to return its hold, and it is not confirmed returned`,
         { usageLogId: id, action: log.action, hold: holdOf(log) ?? null, status: typeof after?.status === "string" ? after.status : null },
       )
     }
@@ -738,8 +746,10 @@ async function readLogState(usageLogId: string): Promise<{ status: unknown; cred
  *       be priced;
  *     · every hold charged whole is reported (`metered-hold-charged-whole`).
  *  - at the cap WITHOUT `liveSweep` (the setting off; and always the
- *    cancelled-hold sweep: the person chose when to cancel, so a hold is never
- *    returned there): a billed or cost-unknown hold is charged whole, as before.
+ *    cancelled-hold sweep: the call may have been alive when its owner
+ *    cancelled it, so a hold is never returned there; a run dead before its
+ *    cancel never gets here, `lib/cancel-dead-text-call.ts`): a billed or
+ *    cost-unknown hold is charged whole, as before.
  *  - a hold still without a receipt at the cap is charged through the plain
  *    `commit_credits(log, hold)` (actual = hold, no overrun), CONFIRMED by
  *    re-reading the log's status, and an app report filed; only then

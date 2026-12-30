@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { describe, it, expect } from "vitest"
 import { collectAudioStyleHints } from "../audio-style-hints"
 import type { WorkflowNode, WorkflowEdge } from "@/types/nodes"

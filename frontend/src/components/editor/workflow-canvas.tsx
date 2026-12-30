@@ -7,6 +7,7 @@ import { isModalDialogOpen, refuseDeleteUnderModal } from "@/lib/modal-open"
 import { buildRangeLabel as buildRangeLabelShared, isCollectInEdge, type SelectorMode } from "@nodaro/shared/workflow"
 import { isListOutputHandle, withWiredSettings } from "@nodaro/shared/nodes"
 import { bypassTeleports } from "@nodaro/render-rules"
+import { modeWhileUnset } from "./edge-mode-menu"
 import {
   ReactFlow,
   MiniMap,
@@ -188,17 +189,7 @@ const FIELD_LABELS: Record<string, string> = {
   resolution: "Resolution",
 }
 
-/** Source types whose edges default to "each" (fan-out) when no explicit mode is set. */
-const DEFAULT_EACH_SOURCE_TYPES = new Set(["list", "split-text"])
-/** Target types whose incoming edges default to "all" (Bundle). Mirrors the dropdown in animated-flow-edge. */
-const DEFAULT_ALL_TARGET_TYPES = new Set(["list"])
-
-/** Resolve the effective output mode, mirroring the dropdown defaults so the
- *  edge label agrees with the radio selection. Target-based "all" wins over
- *  source-based "each" (matches animated-flow-edge). A wire from a pip that
- *  carries the list one run made (a node unit's list output — isListOutputHandle,
- *  the rule both engines' defaultEdgeOutputMode reads) is an Each wire too; the
- *  same node's other pips are not. */
+/** The mode a wire runs with: the one set on it, else what it hands on without one (`modeWhileUnset`, the menu's own rule). */
 function resolveEffectiveOutputMode(
   edge: WorkflowEdge,
   sourceNode: { type?: string } | undefined,
@@ -206,10 +197,7 @@ function resolveEffectiveOutputMode(
 ): string | undefined {
   const explicit = (edge.data as Record<string, unknown> | undefined)?.outputMode as string | undefined
   if (explicit) return explicit
-  if (targetNode?.type && DEFAULT_ALL_TARGET_TYPES.has(targetNode.type)) return "all"
-  if (sourceNode?.type && DEFAULT_EACH_SOURCE_TYPES.has(sourceNode.type)) return "each"
-  if (isListOutputHandle(sourceNode?.type, edge.sourceHandle)) return "each"
-  return undefined
+  return modeWhileUnset(sourceNode?.type, edge.sourceHandle, targetNode?.type)
 }
 
 /** Get the output mode label for display (separate from the edge label).

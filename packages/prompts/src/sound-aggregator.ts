@@ -81,9 +81,12 @@ export function composeSoundHintFromConnections(
   consumer: HintNodeLike,
   consumerType: SoundConsumerType,
   ctx: HintGraphContext,
+  /** The words that wires on Audio Style bring this run (a Text's, a List's row), which stand behind the pickers'. */
+  words: readonly string[] = [],
 ): SoundComposition {
   const sources = collectAudioStyleSources(consumer, ctx)
-  if (sources.length === 0) {
+  const described = words.map((each) => each.trim()).filter(Boolean)
+  if (sources.length === 0 && described.length === 0) {
     return { text: "", fields: {}, warnings: [] }
   }
 
@@ -163,7 +166,7 @@ export function composeSoundHintFromConnections(
     }
   }
 
-  const text = acceptedHints.join(", ")
+  const text = [...acceptedHints, ...described].join(", ")
 
   // Voice Design / Voice Remix: also surface the composed text as
   // voiceDescription so callers can drop it straight into the API field.

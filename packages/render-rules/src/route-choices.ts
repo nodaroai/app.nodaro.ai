@@ -299,6 +299,28 @@ export function nodeSettingHiddenChoices(
   return hiddenOf(model)
 }
 
+/**
+ * {@link nodeSettingHiddenChoices} as a node's own menu takes it: also what
+ * Kling 4.5 Preview's menus leave out while the node makes a draft, or a clip
+ * without sound (its 3 s and Auto, and 480p on a clip that is no draft). Its
+ * strip, its panel, the cards of an app's page and an app's run all read it.
+ */
+export function menuHiddenChoices(
+  nodeType: string | undefined,
+  data: Readonly<Record<string, unknown>>,
+  setting: RouteChoiceSetting,
+  hiddenOf: (model: string) => RouteHiddenChoices | null,
+): RouteHiddenChoices | null {
+  const hidden = nodeSettingHiddenChoices(nodeType, data, setting, hiddenOf)
+  if (data.provider !== "kling-4-5-preview") return hidden
+  const drafts = data.draft === true
+  // `kling3Sound` is the older name of `sound`.
+  const sound = videoAudioIntent(data.provider, { sound: (data.sound ?? data.kling3Sound) as boolean | undefined, generateAudio: data.generateAudio as boolean | undefined }) ?? true
+  if (!drafts && sound) return hidden
+  const left = setting === "duration" ? "3" : setting === "aspectRatio" ? "auto" : setting === "resolution" && !drafts ? "480p" : undefined
+  return left ? { ...hidden, [setting]: [...(hidden?.[setting] ?? []), left] } : hidden
+}
+
 function routableModelOfProvider(nodeType: string | undefined, data: Readonly<Record<string, unknown>> | null | undefined): string | null {
   const provider = data?.provider
   if (typeof provider !== "string" || provider.length === 0) return null

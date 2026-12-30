@@ -32,8 +32,16 @@ describe("list operators are fan-in targets", () => {
     }
   })
 
-  it("the text producers that feed them are not fan-in targets", () => {
-    for (const type of ["split-text", "list", "llm-chat", "combine-text", "extract-field"]) {
+  // Each of the three makes one value, or one list, of all that is wired into it:
+  // behind a List they used to run once per row, so a joined text was never joined.
+  it.each(["combine-text", "split-text", "extract-field"])("%s takes its list in one run", (type) => {
+    expect(isFanInNodeType(type)).toBe(true)
+    expect(isFanInEdge(type, "text")).toBe(true)
+    expect(isFanInEdge(type, "in")).toBe(true)
+  })
+
+  it("the producers that feed them are not fan-in targets", () => {
+    for (const type of ["list", "llm-chat", "json-process"]) {
       expect(isFanInNodeType(type)).toBe(false)
     }
   })

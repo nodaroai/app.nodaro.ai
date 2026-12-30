@@ -56,7 +56,7 @@ export async function buildPayloadWithSourceSize(
   // ask itself), and at worst the run is handed back once, with nothing held.
   // A drain during the ask rejects with its DrainAbortError: the run is handed back.
   if (namesHouseModel([node.data, resolvedInputs.provider])) await refreshHouseModelsServed()
-  let photoUrl = autoAspectSourceImageUrl(node, resolvedInputs, ctx)
+  let photoUrl = autoAspectSourceImageUrl(node, resolvedInputs)
   // A run that follows its photo's size (an edit on "auto" of a model that
   // renders its source at the source's own size) stores the photo first. Only
   // a node that may be one is built once to ask.

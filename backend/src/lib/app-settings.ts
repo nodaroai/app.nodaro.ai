@@ -298,9 +298,10 @@ export interface AppSettings {
    * Whether the live reconcile sweep returns, at its attempt cap, the hold of a
    * metered text-model run whose call started and whose cost was never
    * recorded (`METERED_SWEEP_RETURN_UNKNOWN_COST_KEY`, read through
-   * {@link meteredSweepReturnsUnknownCost}). Only a stored `true` is on;
-   * absent, any other value, or a read that failed: off — the sweep then
-   * charges that hold whole at the cap, as before.
+   * {@link meteredSweepReturnsUnknownCost}), and whether the cancel of such a
+   * run that was already dead returns it too. Only a stored `true` is on;
+   * absent, any other value, or a read that failed: off — that hold is then
+   * charged whole at the cap, as before.
    */
   metered_sweep_return_unknown_cost?: boolean
   signup_grant_enabled?: boolean
@@ -338,13 +339,15 @@ export interface AppSettings {
 /**
  * The app_settings row that switches on the live reconcile sweep's return of a
  * metered text-model run's hold when its call started and its cost was never
- * recorded (`lib/reconcile/sync-sweep.ts`). Off unless it holds `true`.
- * Switched by a platform operator through `PUT /v1/admin/settings/:key`.
+ * recorded (`lib/reconcile/sync-sweep.ts`), and the same return by the cancel
+ * of a run that was already dead (`lib/cancel-dead-text-call.ts`). Off unless
+ * it holds `true`. Switched by a platform operator on the admin settings page
+ * (`PUT /v1/admin/settings/:key`).
  * One row for every environment that shares the database, so they all flip
  * at once. Switch it on only once the analytics lane function
  * (`analytics_run_lane`) maps `anthropic-sync-heartbeat` as it maps
- * `anthropic-sync` (migration 993): while it is on, streamed runs carry that
- * kind, and are otherwise filed under an unknown lane in the admin numbers.
+ * `anthropic-sync` (migration 993): while it is on, text runs carry that kind,
+ * and are otherwise filed under an unknown lane in the admin numbers.
  */
 export const METERED_SWEEP_RETURN_UNKNOWN_COST_KEY = "metered_sweep_return_unknown_cost"
 

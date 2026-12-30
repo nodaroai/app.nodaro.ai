@@ -19,6 +19,7 @@ import {
   KIE_SPEECH_TO_VIDEO_MODELS, KIE_SPECIAL_MODELS, LTX_2_5_FAST_AUDIO_TO_VIDEO_MODEL,
   VIDU_Q4_REFERENCE_MODEL,
   MAGI_2_REFERENCE_TO_VIDEO_MODEL,
+  KLING_3_OMNI_REFERENCE_MODEL,
   KLING_4_FLASH_KEYFRAME_MODEL,
   KLING_45_PREVIEW_REFERENCE_MODEL,
 } from "../../providers/kie/models.js"
@@ -229,6 +230,10 @@ export function buildModelMap(): Map<string, ModelMapping[]> {
   // MAGI-2: one key over three KIE task models — the reference-to-video id is
   // not any config's `model` (the image and text ones are), so map it back too.
   addAlias(MAGI_2_REFERENCE_TO_VIDEO_MODEL, "magi-2", "i2v")
+
+  // Kling 3 Omni: one key over two KIE endpoints — the reference endpoint is
+  // not any config's `model` (the image endpoint is), so map it back too.
+  addAlias(KLING_3_OMNI_REFERENCE_MODEL, "kling-3-omni", "i2v")
 
   // Kling 4.0 Flash: one key over two KIE endpoints — the keyframe endpoint is
   // not any config's `model` (the reference endpoint is), so map it back too.

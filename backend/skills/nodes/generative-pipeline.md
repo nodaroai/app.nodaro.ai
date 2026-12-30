@@ -21,6 +21,7 @@ generated_from: b83a9467d
 - `output_resolution?: "480p" | "720p" | "1080p" | "4K"`
 - `mode?: PipelineMode`
 - `video_critic_frame_count?: VideoCriticFrameMode`
+- `lipsync_enabled?: boolean`
 - `image_model?: PipelinePinnableImageModel`
 - `video_model?: PipelinePinnableVideoModel`
 - `script_llm?: PipelinePinnableScriptLlm`

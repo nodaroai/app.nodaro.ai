@@ -299,6 +299,8 @@ describe("payload-builder-image-mentions.test.ts", () => {
   }
 
   const TOWN_URL = "https://r2/town.png"
+  /** What the resolver records of a wire's pictures. */
+  const from = (sourceId: string, ...urls: string[]) => urls.map((url) => ({ wireId: `${sourceId}->gen-1`, sourceId, targetHandle: null, url }))
 
   /** An images-only graph: a NAMED `upload-image` node wired into generate-image. */
   function buildUploadImagePayload(prompt: string) {
@@ -307,7 +309,7 @@ describe("payload-builder-image-mentions.test.ts", () => {
       prompt,
       provider: "nano-banana-pro",
     })
-    const inputs: ResolvedInputs = { referenceImageUrls: [TOWN_URL] }
+    const inputs: ResolvedInputs = { referenceImageUrls: [TOWN_URL], wiredPictures: from("upload-1", TOWN_URL) }
     return buildPayload(generateImage, "job-1", inputs, undefined, {
       nodes: [upload, generateImage],
       edges: [edge("upload-1", "gen-1")],
@@ -319,7 +321,7 @@ describe("payload-builder-image-mentions.test.ts", () => {
   function buildUnnamedUploadPayload(prompt: string) {
     const upload = node("upload-1", "upload-image", { imageUrl: TOWN_URL })
     const generateImage = node("gen-1", "generate-image", { prompt, provider: "nano-banana-pro" })
-    return buildPayload(generateImage, "job-1", { referenceImageUrls: [TOWN_URL] }, undefined, {
+    return buildPayload(generateImage, "job-1", { referenceImageUrls: [TOWN_URL], wiredPictures: from("upload-1", TOWN_URL) }, undefined, {
       nodes: [upload, generateImage],
       edges: [edge("upload-1", "gen-1")],
       nodeStates: {},
@@ -443,13 +445,10 @@ describe("payload-builder-image-mentions.test.ts", () => {
     })
   })
 
-  describe("payload-builder: the node-name lookup is forfeited when the ref zip is not 1:1", () => {
-    // `refUrlMap` zips `wiredSourceIds` (edge sources FILTERED to image types)
-    // against `chainRefs` POSITIONALLY. A `reference-sheet` upstream spreads its
-    // whole `panels` set into `referenceImageUrls` AND is not an image type, so
-    // both halves of the zip shift: `chainRefs[0]` (a panel) would be keyed
-    // "upload-1" and stamped with the upload node's label "Town". A mention would
-    // then bind the WRONG image with no error.
+  describe("payload-builder: a wired picture goes by the node its wire comes from", () => {
+    // A `reference-sheet` upstream hands on several panels, so a picture's place
+    // in the list says nothing about its node: the resolver records the node
+    // (`wiredPictures`), and `@town:1` is the picture of the node named "Town".
     const PANEL_1 = "https://r2/panel1.png"
     const PANEL_2 = "https://r2/panel2.png"
 
@@ -460,7 +459,7 @@ describe("payload-builder-image-mentions.test.ts", () => {
       return buildPayload(
         generateImage,
         "job-1",
-        { referenceImageUrls: [PANEL_1, PANEL_2, TOWN_URL] },
+        { referenceImageUrls: [PANEL_1, PANEL_2, TOWN_URL], wiredPictures: [...from("sheet-1", PANEL_1, PANEL_2), ...from("upload-1", TOWN_URL)] },
         undefined,
         {
           nodes: [sheet, upload, generateImage],
@@ -470,19 +469,16 @@ describe("payload-builder-image-mentions.test.ts", () => {
       )
     }
 
-    it("a multi-URL non-image upstream shifts the zip → `@town:1` stays literal, never mis-binds", () => {
+    it("behind a node with several pictures `@town:1` is its own", () => {
       const result = withHybridEnv(() => buildShiftedZipPayload("a wide shot of @town:1 at dusk"))
       const prompt = result.payload.prompt as string
-      // The failure this pins shut: `@town:1` resolving to "reference image A",
-      // which is the reference SHEET's first panel, not the node named "Town".
-      expect(prompt).toContain("@town:1")
-      expect(prompt).not.toContain("reference image A")
-      // Forfeiting the names forfeits the branch widening too → flat branch,
-      // byte-identical to pre-P3.
-      expect(result.payload.referenceImageUrls as string[]).toEqual([PANEL_1, PANEL_2, TOWN_URL])
+      expect(prompt).not.toContain("@town:1")
+      // Named first, so sent first, with the others behind it.
+      expect(prompt).toContain("reference image A")
+      expect(result.payload.referenceImageUrls as string[]).toEqual([TOWN_URL, PANEL_1, PANEL_2])
     })
 
-    it("mention-free on the same shifted graph is unchanged (the guard adds no behavior)", () => {
+    it("mention-free on the same graph the prompt is as typed", () => {
       const result = withHybridEnv(() => buildShiftedZipPayload("a wide shot of a quiet town square"))
       expect(result.payload.prompt as string).toBe("a wide shot of a quiet town square")
       expect(result.payload.referenceImageUrls as string[]).toEqual([PANEL_1, PANEL_2, TOWN_URL])

@@ -79,7 +79,7 @@ export interface Seedance2RefVideoQuoteRequest {
   durationsSec: readonly number[]
   /** Wired clips whose length is not known (the worst case; `min` = the cheapest length they can have). */
   unknownClips: number
-  /** The node's trim of its source clip (Gemini Omni Video and Flash 1.2: it decides what is billed). */
+  /** The node's trim of its source clip (the Gemini Omni models: it decides what is billed). */
   videoTrim?: VideoSourceTrim
   /** A Kling 4.0 HDR run's add-on, in BASE credits (0 or absent without one): its own line on the output
    *  seconds, added to every figure before the markup, as the run holds it — never on the reference ladder. */
@@ -123,7 +123,7 @@ export function seedance2RefVideoQuote(
   const floorLengths = args.referenceTaskType !== undefined && editFrom > shortest && editFrom <= refVideoWorstCaseSecFor(provider)
     ? [shortest, editFrom]
     : [shortest]
-  // A Gemini Omni Video edit bills one second at least wherever its trim starts,
+  // A Gemini Omni Video or Flash 1.1 edit bills one second at least wherever its trim starts,
   // so its floor is read without the trim, whose start a clip this short may not
   // reach (Flash 1.2's floor still reads it).
   const floorTrim = isGeminiOmniPerSecondProvider(provider) ? videoTrim : undefined

@@ -585,6 +585,9 @@ describe("payload-builder-auto-aspect-source.test.ts", () => {
      * size must be read from THAT image — the one the provider is sent — not from
      * whatever arrived on the `image` input.
      */
+    /** Both on Image, as the resolver records them. */
+    const PICTURES = ["a", "b"].map((sourceId, i) => ({ wireId: `e${i + 1}`, sourceId, targetHandle: "image", url: `https://cdn.example.com/${sourceId}.png` }))
+
     it("follows a reorder to the image the payload sends", () => {
       const a = node("upload-image", {}, "a")
       const b = node("upload-image", {}, "b")
@@ -598,9 +601,9 @@ describe("payload-builder-auto-aspect-source.test.ts", () => {
       ]
       for (const b0 of BRANCHES) {
         const target = node(b0.type, { provider: b0.provider, prompt: "x", aspectRatio: "auto", connectedMediaOrder: ["b", "a"] }, "t")
-        const inputs = { imageUrl: "https://cdn.example.com/a.png", referenceImageUrls: ["https://cdn.example.com/b.png"] }
+        const inputs = { imageUrl: "https://cdn.example.com/a.png", referenceImageUrls: ["https://cdn.example.com/b.png"], wiredPictures: PICTURES }
         const ctx: PayloadBuildContext = { nodes: [a, b, target], edges, nodeStates: states }
-        const url = autoAspectSourceImageUrl(target, inputs, ctx)
+        const url = autoAspectSourceImageUrl(target, inputs)
         expect(url, b0.type).toBe("https://cdn.example.com/b.png")
         vi.spyOn(console, "warn").mockImplementation(() => {})
         const result = buildPayload(target, "job-1", inputs, undefined, { ...ctx, sourceImage: landscape })
@@ -619,7 +622,7 @@ describe("payload-builder-auto-aspect-source.test.ts", () => {
         { id: "e1", source: "a", target: "t", targetHandle: "image" },
         { id: "e2", source: "b", target: "t", targetHandle: "image" },
       ]
-      const inputs = { imageUrl: "https://cdn.example.com/a.png", referenceImageUrls: ["https://cdn.example.com/b.png"] }
+      const inputs = { imageUrl: "https://cdn.example.com/a.png", referenceImageUrls: ["https://cdn.example.com/b.png"], wiredPictures: PICTURES }
       const edit = node("modify-image", { provider: "nano-banana-edit", prompt: "x", connectedMediaOrder: ["b", "a"] }, "t")
       const editResult = buildPayload(edit, "job-1", inputs, undefined, { nodes: [a, b, edit], edges, nodeStates: states })
       expect(editResult.jobName).toBe("edit-image")

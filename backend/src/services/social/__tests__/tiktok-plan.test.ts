@@ -160,3 +160,12 @@ describe("tiktokPlanProblem", () => {
     await expect(check({ mediaUrl: ours })).rejects.toBeInstanceOf(NotPublishedError)
   })
 })
+
+describe("a picture post", () => {
+  const pictureUrls = ["https://elsewhere.test/a.png", `https://media.test/images/${JOB}.png`]
+  it("is refused when one of its pictures was made on the free plan", async () => {
+    expect(await check({ pictureUrls })).toBeNull()
+    jobs = { [JOB]: { should_watermark: true } }
+    expect(await check({ pictureUrls })).toMatch(/One of these pictures/)
+  })
+})

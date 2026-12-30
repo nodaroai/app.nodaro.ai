@@ -1,6 +1,7 @@
-// @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { nodeFanOut, OBJECT_SEGMENT_MAX_OBJECTS, OBJECT_SEGMENT_OBJECTS, objectSegmentImagesHeld, UNIT_LIST_RULES } from "@nodaro/render-rules"
+import { OBJECT_SEGMENT_MAX_OBJECTS, OBJECT_SEGMENT_OBJECTS, objectSegmentImagesHeld, UNIT_LIST_RULES } from "@nodaro/render-rules"
+import { runsOf } from "@/lib/run-counts"
+import "@/components/editor/workflow-editor/video-run-start"
 import { definition } from "../definition.generated"
 
 /**
@@ -14,6 +15,8 @@ import { definition } from "../definition.generated"
  * the node's own run rule, never a type named in the estimate.
  */
 const node = (id: string, type: string, data: Record<string, unknown> = {}) => ({ id, type, data })
+/** How often a run of `ids` executes the node, as every price in the editor counts it. */
+const runsMade = (of: unknown, nodes: unknown, edges: unknown, ids: ReadonlySet<string>): number => runsOf(of as never, nodes as never, edges as never, ids)
 const objectsWire = { id: "s-up", source: "s", target: "up", sourceHandle: "objects", targetHandle: "image" }
 const up = node("up", "upscale-image")
 const NAMES = ["the mug", "the lamp", "the cat", "the chair", "the plant", "the book"]
@@ -32,7 +35,7 @@ describe("Segment Objects: the downstream count follows the objects named", () =
     for (const count of [7, 50, 100_000]) {
       const data = { objects: Array.from({ length: count }, (_, i) => `object ${i + 1}`), resolution: "1K" }
       const s = node("s", definition.type, data)
-      const runs = nodeFanOut(up, [s, up], [objectsWire], new Set(["s", "up"]))
+      const runs = runsMade(up, [s, up], [objectsWire], new Set(["s", "up"]))
       expect(runs, `${count} names`).toBe(OBJECT_SEGMENT_MAX_OBJECTS)
       expect(runs).toBe(objectSegmentImagesHeld(data))
     }
@@ -42,7 +45,7 @@ describe("Segment Objects: the downstream count follows the objects named", () =
     it(`${count} name(s): the next node runs ${count} time(s), the cutouts the node is held for`, () => {
       const data = { objects: NAMES.slice(0, count), resolution: "1K" }
       const s = node("s", definition.type, data)
-      const runs = nodeFanOut(up, [s, up], [objectsWire], new Set(["s", "up"]))
+      const runs = runsMade(up, [s, up], [objectsWire], new Set(["s", "up"]))
       expect(runs).toBe(count)
       expect(runs).toBe(objectSegmentImagesHeld(data))
     })
@@ -53,14 +56,14 @@ describe("Segment Objects: the downstream count follows the objects named", () =
     const intoSegment = { id: "l-s", source: "l", target: "s", targetHandle: "image" }
     const data = { objects: NAMES.slice(0, 3), resolution: "2K" }
     const s = node("s", definition.type, data)
-    expect(nodeFanOut(up, [pictures, s, up], [intoSegment, objectsWire], new Set(["l", "s", "up"]))).toBe(2 * objectSegmentImagesHeld(data))
+    expect(runsMade(up, [pictures, s, up], [intoSegment, objectsWire], new Set(["l", "s", "up"]))).toBe(2 * objectSegmentImagesHeld(data))
   })
 
   it("no names (a marked picture alone): the most one run makes, exactly what the node holds for", () => {
     for (const objects of [[], undefined, null]) {
       const data = { objects, resolution: "1K" }
       const s = node("s", definition.type, data)
-      const runs = nodeFanOut(up, [s, up], [objectsWire], new Set(["s", "up"]))
+      const runs = runsMade(up, [s, up], [objectsWire], new Set(["s", "up"]))
       expect(runs, JSON.stringify(objects)).toBe(objectSegmentImagesHeld(data))
       expect(runs).toBe(OBJECT_SEGMENT_MAX_OBJECTS)
     }
@@ -71,7 +74,7 @@ describe("Segment Objects: the downstream count follows the objects named", () =
       const data = { objects, resolution: "1K" }
       const s = node("s", definition.type, data)
       const held = objectSegmentImagesHeld(data)
-      const runs = nodeFanOut(up, [s, up], [objectsWire], new Set(["s", "up"]))
+      const runs = runsMade(up, [s, up], [objectsWire], new Set(["s", "up"]))
       // A hold of one is one run (an Each wire over one item does not fan out).
       expect(runs, JSON.stringify(objects)).toBe(Math.max(1, held))
     }
@@ -80,7 +83,7 @@ describe("Segment Objects: the downstream count follows the objects named", () =
   it("after a run, the cutouts it made replace the count", () => {
     const data = { objects: [], resolution: "1K", generatedObjectUrls: ["https://r2/a.png", "https://r2/b.png"] }
     const s = node("s", definition.type, data)
-    expect(nodeFanOut(up, [s, up], [objectsWire], new Set(["up"]))).toBe(2)
+    expect(runsMade(up, [s, up], [objectsWire], new Set(["up"]))).toBe(2)
   })
 
   it("two Segment Objects wired into each other (a cycle, which never runs): a finite count, no endless walk", () => {
@@ -93,7 +96,7 @@ describe("Segment Objects: the downstream count follows the objects named", () =
     ]
     const nodes = [a, b, up]
     for (const target of nodes) {
-      const runs = nodeFanOut(target, nodes, edges, new Set(["a", "b", "up"]))
+      const runs = runsMade(target, nodes, edges, new Set(["a", "b", "up"]))
       expect(Number.isFinite(runs), target.id).toBe(true)
       expect(runs).toBeGreaterThanOrEqual(1)
     }

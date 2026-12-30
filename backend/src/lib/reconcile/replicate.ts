@@ -1,5 +1,6 @@
 import { replicateOutputCost } from "../../providers/replicate/output-cost.js"
-import { kling3OmniCostUsd, kling3OmniRender, type Kling3OmniRequest } from "../../providers/replicate/kling-omni-cost.js"
+import { kling3OmniCostUsd } from "../../providers/replicate/kling-omni-cost.js"
+import { kling3OmniRender, type Kling3OmniRequest } from "../../providers/kling3-omni-render.js"
 import { extractCost } from "../../providers/replicate/client.js"
 import { FACE_SWAP_COST_MODEL_KEY } from "../../providers/replicate/face-swap.js"
 import { isLipSyncChargedAtRunCost, usdToCredits } from "@nodaro/shared/credits"

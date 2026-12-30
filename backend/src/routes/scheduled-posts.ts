@@ -5,8 +5,11 @@ import { rejectProgrammaticAuth } from "../lib/api-auth-mode.js"
 import { sendInternalError } from "../lib/http-errors.js"
 import { socialCalendarReady } from "../lib/social-calendar-column.js"
 import { supabase } from "../lib/supabase.js"
-import { VALID_ACTIONS } from "../services/social/actions.js"
+import { FIRST_COMMENT_ACTION, VALID_ACTIONS } from "../services/social/actions.js"
 import type { ScheduledMediaRef } from "../services/social/media-refs.js"
+import { TIKTOK_MAX_PHOTOS } from "../services/social/post-rules.js"
+import { passedProblem, timingOfEdit, type KnownTiming, rememberAudience, timingFields, timingOf, type TimingColumns } from "../services/social/recommended-time/post-timing.js"
+import { socialPostTimesReady } from "../lib/social-post-times-column.js"
 import {
   buildScheduledPayload,
   loadOwnConnections,
@@ -14,6 +17,7 @@ import {
   ownMediaRefs,
   scheduledPayloadFields,
   scheduledPostProblem,
+  thumbnailProblem,
   type ScheduledPostDraft,
   type ScheduledProblem,
 } from "../services/social/schedule-post.js"
@@ -27,6 +31,9 @@ const scheduledMediaSchema = z.object({
   url: z.string().url().optional(),
 })
 
+/** The most any network takes in one post. */
+const MAX_MEDIA = TIKTOK_MAX_PHOTOS
+
 const when = z.string().datetime({ offset: true })
 
 const scheduledPostSchema = z.object({
@@ -35,7 +42,8 @@ const scheduledPostSchema = z.object({
   /** Left out or null only on a draft. */
   scheduledAt: when.nullish(),
   status: z.enum(["queued", "draft"]).default("queued"),
-  media: z.array(scheduledMediaSchema).max(20).optional(),
+  media: z.array(scheduledMediaSchema).max(MAX_MEDIA).optional(),
+  ...timingFields,
   ...scheduledPayloadFields,
 })
 
@@ -44,7 +52,8 @@ const scheduledPostPatchSchema = z.object({
   action: z.enum(VALID_ACTIONS).optional(),
   scheduledAt: when.nullable().optional(),
   status: z.enum(["queued", "draft"]).optional(),
-  media: z.array(scheduledMediaSchema).max(20).optional(),
+  media: z.array(scheduledMediaSchema).max(MAX_MEDIA).optional(),
+  ...timingFields,
   ...scheduledPayloadFields,
 })
 
@@ -67,7 +76,9 @@ const listSchema = z.object({
 
 const EDITABLE_STATUSES = ["draft", "queued"]
 
-interface EditableRow extends Omit<ScheduledPostDraft, "status"> {
+type NewRow = ScheduledPostDraft & Partial<TimingColumns> & { user_id: string }
+
+interface EditableRow extends Omit<ScheduledPostDraft, "status">, KnownTiming {
   readonly status: string
 }
 
@@ -83,14 +94,16 @@ async function toRows(
   req: FastifyRequest,
   userId: string,
   posts: readonly ScheduledPostInput[],
-): Promise<{ rows: Array<ScheduledPostDraft & { user_id: string }> } | { problem: ScheduledProblem; index: number }> {
+): Promise<{ rows: NewRow[] } | { problem: ScheduledProblem; index: number }> {
   const connections = await loadOwnConnections(userId, posts.map((post) => post.connectionId))
-  const rows: Array<ScheduledPostDraft & { user_id: string }> = []
+  const rows: NewRow[] = []
   for (const [index, post] of posts.entries()) {
     const platform = connections.get(post.connectionId)
     if (!platform) return { index, problem: { status: 400, code: "not_connected", message: "Connection not found." } }
     const media = await ownMediaRefs(userId, post.media ?? [])
     if (isProblem(media)) return { index, problem: media }
+    const badThumbnail = await thumbnailProblem(userId, post.thumbnailUrl)
+    if (badThumbnail) return { index, problem: badThumbnail }
     const row = {
       user_id: userId,
       connection_id: post.connectionId,
@@ -101,9 +114,14 @@ async function toRows(
       scheduled_at: post.scheduledAt ?? null,
       status: post.status,
     }
-    const problem = await scheduledPostProblem(row, { userId, billingContext: req.billingContext })
+    const problem = passedProblem(row.scheduled_at, post) ?? (await scheduledPostProblem(row, { userId, billingContext: req.billingContext }))
     if (problem) return { index, problem }
-    rows.push(row)
+    const alongside = posts
+      .filter((other, at) => at !== index && other.connectionId === post.connectionId && other.status === "queued" && other.scheduledAt)
+      .map((other) => new Date(other.scheduledAt!))
+    const timing = await timingOf(row, post, { userId, alongside })
+    if ("problem" in timing) return { index, problem: timing.problem }
+    rows.push({ ...row, ...timing.columns })
   }
   return { rows }
 }
@@ -124,6 +142,7 @@ export async function scheduledPostsRoutes(app: FastifyInstance) {
       if ("problem" in judged) return sendProblem(reply, judged.problem)
       const { data: row, error } = await supabase.from("scheduled_posts").insert(judged.rows[0]!).select("*").single()
       if (error || !row) return sendInternalError(reply, req, error, "Failed to save the post")
+      await rememberAudience(userId, [parsed.data])
       return reply.status(201).send({ scheduledPost: row })
     } catch (err) {
       return sendInternalError(reply, req, err, "Failed to save the post")
@@ -150,6 +169,7 @@ export async function scheduledPostsRoutes(app: FastifyInstance) {
         .insert(judged.rows.map((row) => ({ ...row, group_id: groupId })))
         .select("*")
       if (error || !data) return sendInternalError(reply, req, error, "Failed to save the posts")
+      await rememberAudience(userId, parsed.data.posts)
       return reply.status(201).send({ groupId, scheduledPosts: data })
     } catch (err) {
       return sendInternalError(reply, req, err, "Failed to save the posts")
@@ -202,14 +222,21 @@ export async function scheduledPostsRoutes(app: FastifyInstance) {
     try {
       const { data: found } = await supabase
         .from("scheduled_posts")
-        .select("connection_id, platform, action, payload, media, scheduled_at, status")
+        .select(`connection_id, platform, action, payload, media, scheduled_at, status${socialPostTimesReady() ? ", time_choice, audience_country" : ""}`)
         .eq("id", id)
         .eq("user_id", userId)
         .maybeSingle()
-      const before = found as EditableRow | null
+      const before = found as unknown as EditableRow | null
       if (!before || !EDITABLE_STATUSES.includes(before.status)) {
         return reply.status(409).send({
           error: { code: "not_editable", message: "Post not found or already publishing/published." },
+        })
+      }
+
+      // Sent under its own post, at its own time: it can only be cancelled.
+      if (before.action === FIRST_COMMENT_ACTION) {
+        return reply.status(409).send({
+          error: { code: "not_editable", message: "A first comment cannot be edited. Cancel it, and add another one on the network." },
         })
       }
 
@@ -219,6 +246,8 @@ export async function scheduledPostsRoutes(app: FastifyInstance) {
       if (!platform) return sendProblem(reply, { status: 400, code: "not_connected", message: "Connection not found." })
       const media = patch.media ? await ownMediaRefs(userId, patch.media) : (before.media ?? [])
       if (isProblem(media)) return sendProblem(reply, media)
+      const badThumbnail = await thumbnailProblem(userId, patch.thumbnailUrl)
+      if (badThumbnail) return sendProblem(reply, badThumbnail)
 
       const payloadPatch = buildScheduledPayload(patch)
       // The TikTok choices merge one by one: changing one must not drop a saved
@@ -238,13 +267,16 @@ export async function scheduledPostsRoutes(app: FastifyInstance) {
       // A date that passed while the post sat as a draft blocks nothing but
       // scheduling it: its text can still be edited.
       const stale = after.status === "draft" && patch.scheduledAt === undefined
-      const problem = stale ? null : await scheduledPostProblem(after, { userId, billingContext: req.billingContext })
+      const problem = passedProblem(after.scheduled_at, patch) ?? (stale ? null : await scheduledPostProblem(after, { userId, billingContext: req.billingContext }))
       if (problem) return sendProblem(reply, problem)
+      const timing = await timingOfEdit(before, after, patch, { userId, postId: id })
+      if ("problem" in timing) return sendProblem(reply, timing.problem)
 
       const { data: updated, error } = await supabase
         .from("scheduled_posts")
         .update({
           ...after,
+          ...timing.columns,
           ...(after.status === "queued" ? { last_error: null } : {}),
           updated_at: new Date().toISOString(),
         })
@@ -259,6 +291,7 @@ export async function scheduledPostsRoutes(app: FastifyInstance) {
           error: { code: "not_editable", message: "Post not found or already publishing/published." },
         })
       }
+      await rememberAudience(userId, [{ ...patch, connectionId: after.connection_id }])
       return { scheduledPost: updated[0] }
     } catch (err) {
       return sendInternalError(reply, req, err, "Failed to save the post")

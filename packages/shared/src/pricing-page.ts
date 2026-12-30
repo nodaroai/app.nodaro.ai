@@ -71,6 +71,13 @@ export interface PricingPageSetting {
   readonly quality: string | null
   /** The price is for a run with reference media (an image or a video it follows). */
   readonly withReference: boolean
+  /**
+   * Additive, only beside `withReference: true`: the price is for a run that sends
+   * a start or end frame together with reference images (Kling 3 Omni). A run of
+   * that model from reference images alone is at the price without a reference,
+   * so "with a reference" would say too much. Absent everywhere else.
+   */
+  readonly framesWithReferences?: true
   /** The price is for a video with its own sound. */
   readonly withAudio: boolean
   /**

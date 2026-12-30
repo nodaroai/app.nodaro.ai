@@ -304,3 +304,34 @@ export function carriedNodeSettings<N extends { readonly id: string; readonly da
   }
   return { ...node, data: next }
 }
+
+/**
+ * The nodes with every field mapping that names a Teleport naming the node behind
+ * the pair, and the output it leaves from (`sourceHandle`), as `bypassTeleports`
+ * does for a wire. A mapping onto a teleport with no origin, or behind a skipped
+ * one, stays, and so does an older mapping that is not an object. Returns the input
+ * array itself when nothing changes. Never write its result back to a stored graph.
+ */
+export function carriedFieldMappings<N extends { readonly id: string; readonly type?: string | null; readonly data?: unknown }>(
+  nodes: readonly N[],
+  edges: readonly TeleportEdgeLike[],
+): readonly N[] {
+  if (!nodes.some((n) => isTeleportNodeType(n.type))) return nodes
+  const byId = new Map(nodes.map((n) => [n.id, n] as const))
+  const originOf = teleportOrigins((id) => byId.get(id)?.type, edges, (id) => (byId.get(id)?.data as { skipped?: unknown } | null | undefined)?.skipped === true)
+  let changed = false
+  const carried = (mapping: unknown): unknown => {
+    const sourceNodeId = (mapping as { sourceNodeId?: unknown } | null | undefined)?.sourceNodeId
+    const origin = typeof sourceNodeId === "string" ? originOf(sourceNodeId) : null
+    return origin ? { ...(mapping as object), sourceNodeId: origin.nodeId, sourceHandle: origin.sourceHandle } : mapping
+  }
+  const out = nodes.map((node) => {
+    const mappings = (node.data as { fieldMappings?: unknown } | null | undefined)?.fieldMappings
+    if (!mappings || typeof mappings !== "object") return node
+    const entries = Object.entries(mappings).map(([field, mapping]) => [field, mapping, carried(mapping)] as const)
+    if (entries.every(([, before, after]) => before === after)) return node
+    changed = true
+    return { ...node, data: { ...(node.data as object), fieldMappings: Object.fromEntries(entries.map(([field, , after]) => [field, after])) } }
+  })
+  return changed ? out : nodes
+}

@@ -12,7 +12,8 @@ A spatial container for organizing related nodes. Drop nodes into the Group's bo
 
 - Output handles appear dynamically based on the types of children inside.
 - A Group with 3 text-prompt children + 1 generate-image child exposes **two outputs**: `out-text` (3-item array) and `out-image` (1-item array).
-- Output arrays plug into list-aware consumers (Loop, Merge Lists, list-handling nodes). Connecting to a single-string input passes only the first item.
+- Output arrays plug into list-aware consumers (Loop, Merge Lists, list-handling nodes). An input that takes one value gets the first item; set the wire to **Item** to name another, or to **Each** to run the node once per member.
+- Wired to **Image References**, **Video References** or **Audio References** of a video node, a Group hands on every member of that kind, each as a reference. It never becomes the start frame there.
 
 ## Appearance
 

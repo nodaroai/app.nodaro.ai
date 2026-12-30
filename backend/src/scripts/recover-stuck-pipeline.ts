@@ -15,21 +15,29 @@
  * completed/failed/cancelled), or if a live BullMQ job already exists.
  *
  * Usage:
- *   cd backend && npx tsx src/scripts/recover-stuck-pipeline.ts <pipeline-id>
- *   cd backend && npx tsx src/scripts/recover-stuck-pipeline.ts <pipeline-id> --dry
+ *   cd backend && RUNTIME_ENV=<install> npx tsx src/scripts/recover-stuck-pipeline.ts <pipeline-id>
+ *   cd backend && RUNTIME_ENV=<install> npx tsx src/scripts/recover-stuck-pipeline.ts <pipeline-id> --dry
  *
  * Hard-requires `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` + `REDIS_URL`
- * in backend/.env.
+ * in backend/.env. The pipeline is queued in that Redis and recorded as this
+ * install's (`RUNTIME_ENV`), so RUNTIME_ENV must be the name of the install the
+ * Redis belongs to (`local` for one that has no name). Without it the script
+ * refuses, unless the pipeline is already recorded as `local`: that install
+ * would no longer restart it. Where several installs share the database, check the
+ * "install" line first: a live job in ANOTHER install's queue cannot be seen
+ * from here.
  */
 import { config } from "../lib/config.js"
 import { createClient } from "@supabase/supabase-js"
+import { getRuntimeEnv } from "../lib/runtime-env.js"
 import { pipelineOrchestrationQueue, enqueuePipelineRun } from "../ee/pipelines/queue.js"
+import { shellWouldMisnameFilm } from "../ee/pipelines/owner.js"
 
 const pipelineId = process.argv[2]
 const dryRun = process.argv.includes("--dry") || process.argv.includes("--dry-run")
 
 if (!pipelineId) {
-  console.error("Usage: tsx src/scripts/recover-stuck-pipeline.ts <pipeline-id> [--dry]")
+  console.error("Usage: RUNTIME_ENV=<install> tsx src/scripts/recover-stuck-pipeline.ts <pipeline-id> [--dry]")
   process.exit(1)
 }
 
@@ -37,7 +45,8 @@ const supabase = createClient(config.SUPABASE_URL, config.SUPABASE_SERVICE_ROLE_
 
 const { data: pipeline, error } = await supabase
   .from("pipelines")
-  .select("id, user_id, status, current_progress_message, failure_reason, created_at")
+  // The whole row: `runtime_env` cannot be named before its migration reaches the database.
+  .select("*")
   .eq("id", pipelineId)
   .single()
 
@@ -48,6 +57,7 @@ if (error || !pipeline) {
 
 console.log(`Found pipeline ${pipelineId}:`)
 console.log(`  status:          ${pipeline.status}`)
+console.log(`  install:         ${pipeline.runtime_env ?? "(none recorded)"} (this shell: ${getRuntimeEnv()})`)
 console.log(`  user_id:         ${pipeline.user_id}`)
 console.log(`  created_at:      ${pipeline.created_at}`)
 console.log(`  progress:        ${pipeline.current_progress_message ?? "(null)"}`)
@@ -78,6 +88,13 @@ if (existing) {
   console.log(`  (existing job in state ${state} — will let removeOn* handle it)`)
 } else {
   console.log(`  bullmq job:      none`)
+}
+
+if (shellWouldMisnameFilm(pipeline.runtime_env as string | null | undefined)) {
+  console.error(
+    `RUNTIME_ENV is not set — refusing to re-enqueue: the pipeline would be recorded as "${getRuntimeEnv()}", and the install this Redis belongs to would stop restarting it. Set RUNTIME_ENV to that install's name ("local" if it has none).`,
+  )
+  process.exit(1)
 }
 
 if (dryRun) {

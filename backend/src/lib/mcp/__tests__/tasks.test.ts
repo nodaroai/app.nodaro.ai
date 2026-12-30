@@ -62,7 +62,7 @@ vi.mock("../../content-check-audit.js", async (orig) => ({
 // The path is relative to tasks.ts, not to this test file.
 vi.mock("../../supabase.js", () => {
   // The fast CAS: update().eq().in(status).or(provider), the stop rule's
-  // filters (is / or), then select(). Every filter is REPLAYED, as the database
+  // filters (is / or), then select(), its columns included. Every filter is REPLAYED, as the database
   // runs it, over the row as it stands when the flip lands (`atFlip`, else the
   // read's `row`, else a live job): a row whose paid call went out, or that is
   // not pending/processing, is not flipped. A row that passes answers `cancelFlipped`.
@@ -83,14 +83,14 @@ vi.mock("../../supabase.js", () => {
         return chain
       }
     }
-    chain.select = async () => {
+    chain.select = async (columns: unknown) => {
       const { memorySupabase } = await import("../../../test/memory-tables.js")
       const id = calls.find(([method, args]) => method === "eq" && args[0] === "id")?.[1][1]
       const row = { status: "processing", provider: null, ...(taskDb.atFlip ?? taskDb.row ?? {}), id }
       let replay = (memorySupabase({ tables: { jobs: [row] } }).from("jobs") as unknown as Replay).update!(patch)
       for (const [method, args] of calls) replay = replay[method]!(...args)
-      const { data } = await (replay.select!("id") as unknown as PromiseLike<{ data: unknown[] | null }>)
-      return { data: (data ?? []).length > 0 ? taskDb.cancelFlipped : [], error: null }
+      const { data, error } = await (replay.select!(columns) as unknown as PromiseLike<{ data: unknown[] | null; error: unknown }>)
+      return error ? { data: null, error } : { data: (data ?? []).length > 0 ? taskDb.cancelFlipped : [], error: null }
     }
     return chain
   })

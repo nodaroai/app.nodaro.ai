@@ -22,7 +22,7 @@ There is no provider selection -- the node uses Grounded SAM (`schananas/grounde
 
 **Outputs:**
 - `image` -- the original input image, unchanged (passthrough). Use this to feed the same image into the downstream inpainting node alongside the mask.
-- `mask` -- the generated PNG mask. White areas are the selected subject; black areas are background.
+- `mask` -- the generated PNG mask. Wire it to a `mask` input: on a prompt or an assets input it brings nothing. White areas are the selected subject; black areas are background.
 
 ## Credits
 

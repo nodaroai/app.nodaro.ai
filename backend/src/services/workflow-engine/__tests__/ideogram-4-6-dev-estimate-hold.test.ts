@@ -38,6 +38,7 @@ vi.mock("@/lib/auto-source-input.js", async (importOriginal) => {
 
 import { buildPayloadWithSourceSize } from "../source-size-build.js"
 import type { SimpleEdge, SimpleNode } from "../types.js"
+import { serverRunsOf } from "../video-run-start.js"
 import { getNodeModelIdentifier, imageNodeGraphFacts } from "../../../ee/billing/credits.js"
 
 const PHOTO = "https://media.nodaro.ai/photo.png"
@@ -52,8 +53,10 @@ const upload = (id: string, width: number, height: number, url = PHOTO, more: Re
 const generate = (data: Record<string, unknown>): SimpleNode => ({ id: "gen", type: "generate-image", data: { prompt: "the same poster in snow", provider: "ideogram-4-6-dev", ...data } })
 const wire = (source: string): SimpleEdge => ({ id: `e-${source}`, source, target: "gen", targetHandle: "references" } as SimpleEdge)
 
+const factsOf = (node: SimpleNode, nodes: SimpleNode[], edges: SimpleEdge[], rerunIds?: ReadonlySet<string>) =>
+  imageNodeGraphFacts(node as never, nodes as never, edges as never, serverRunsOf(nodes, edges, rerunIds ?? new Set([node.id])).itemsOnWire, rerunIds)
 const estimateId = (node: SimpleNode, nodes: SimpleNode[], edges: SimpleEdge[]) =>
-  getNodeModelIdentifier(node as never, imageNodeGraphFacts(node as never, nodes as never, edges as never) as never)
+  getNodeModelIdentifier(node as never, factsOf(node, nodes, edges) as never)
 const held = async (node: SimpleNode, nodes: SimpleNode[], edges: SimpleEdge[], urls: string[]) =>
   buildPayloadWithSourceSize(node, "job-1", { referenceImageUrls: urls }, "usage-1", { nodes, edges, runUserId: "u1" } as never)
 
@@ -121,7 +124,7 @@ describe("Ideogram 4.6 Dev on a server workflow: the estimate is never below the
     const node = generate({ resolution: "2K" })
     for (const [width, height] of [[320, 180], [2048, 1152], [1024, 768]] as const) {
       const source: SimpleNode = { id: "up", type: "generate-image", data: { generatedResults: [{ url: PHOTO, width, height }], activeResultIndex: 0 } }
-      const facts = (reruns: string[]) => imageNodeGraphFacts(node as never, [source, node] as never, [wire("up")] as never, new Set(reruns))
+      const facts = (reruns: string[]) => factsOf(node, [source, node], [wire("up")], new Set(reruns))
       expect(getNodeModelIdentifier(node as never, facts(["gen"]) as never)).toBe("ideogram-4-6-dev-i2i:4K")
       expect(getNodeModelIdentifier(node as never, facts(["up", "gen"]) as never)).toBe("ideogram-4-6-dev-i2i:4K")
     }

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { BillingContext } from "../../lib/billing-context.js"
-import { type PipelineInput, validateDurationForFormat, validateModeActivation } from "@nodaro/shared/pipeline"
+import { type PipelineInput, filmLipSyncEnabled, validateDurationForFormat, validateModeActivation } from "@nodaro/shared/pipeline"
 import { resolveEffectiveTier } from "@nodaro/shared/credits"
 import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
 import { coverageOf, payerCoverage } from "../../lib/deployment-payer.js"
@@ -198,7 +198,7 @@ export async function createPipeline(
     mode,
     musicEnabled: config.music_enabled ?? true,
     narrationEnabled: config.narration_enabled ?? true,
-    lipsyncEnabled: config.lipsync_enabled ?? true,
+    lipsyncEnabled: filmLipSyncEnabled(config),
     videoCriticFrameCount: input.video_critic_frame_count,
   })
   // Under a deployment payer the ladder runs at the payer account's grade

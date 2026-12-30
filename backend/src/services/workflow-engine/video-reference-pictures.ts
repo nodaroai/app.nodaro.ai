@@ -14,6 +14,8 @@ import { hasFeature } from "@nodaro/shared/model-catalog"
 import { referenceModalityForHandle } from "@nodaro/shared/workflow"
 import { resolveVideoReferenceCore, type CharacterMeta } from "@nodaro/prompts/assembly"
 import { backendHybridRoles } from "../../lib/reference-format.js"
+import { picturesInHandOrder as inHandOrder, type WiredPicture } from "@nodaro/render-rules"
+
 import { applyOrder, getNodeImageUrl, type SourceImageGraph } from "./source-image.js"
 import type { SimpleEdge, SimpleNode } from "./types.js"
 import { aliasRetiredMentionsOf, buildExtraRefCharacterContextLookup, collectCharacterElementInjections, expandWiredCharacterRefs } from "./wired-character-refs.js"
@@ -296,21 +298,30 @@ function applyOrderToReferenceUrls(
 }
 
 /**
- * The wired reference pictures of a video node in the order its user put them
- * in, one for each node they come from (the picture that node shows). Undefined
- * with no order set, and when none of those nodes has a picture: the run then
- * sends what the wires bring.
+ * The wired reference pictures of a video node in the order its user put them in.
+ * `wired` is what the wires brought this run (`ResolvedInputs.wiredPictures`): all
+ * pictures of a node move together. Without it, for a figure given before a run, one
+ * for each node they come from (the picture that node shows). Undefined with no
+ * order set, and when no picture is wired there: the run then sends what the wires
+ * bring.
  *
  * Generate Video and Image to Video sort their Image References, never a frame.
  * Text to Video has no frame, so it sorts a picture on any of its inputs — but
  * on a `keyframes` model, whose Image References are its in-between frames.
  */
-export function picturesInHandOrder(node: SimpleNode, provider: string, graph: SourceImageGraph | undefined): string[] | undefined {
+export function picturesInHandOrder(node: SimpleNode, provider: string, graph: SourceImageGraph | undefined, wired?: readonly WiredPicture[]): string[] | undefined {
   const { id, type, data } = node
-  const onReferences = (edge: SimpleEdge) => referenceModalityForHandle(edge.targetHandle) === "image"
+  const onReferences = (edge: { readonly targetHandle?: string | null }) => referenceModalityForHandle(edge.targetHandle) === "image"
+  const order = (type === "generate-video" ? data.referenceImageOrder : data.connectedRefImageOrder) as string[] | undefined
+  if (wired && order?.length) {
+    const sorted = type === "text-to-video" && !hasFeature(provider, "keyframes")
+      ? wired
+      : wired.filter((picture) => onReferences(picture) || (type === "generate-video" && picture.targetHandle === "reference-images"))
+    return sorted.length > 0 ? [...new Set(inHandOrder(sorted, order))] : undefined
+  }
   if (type === "generate-video") {
-    return applyOrderToReferenceUrls(id, data.referenceImageOrder as string[] | undefined, graph, (e) => onReferences(e) || e.targetHandle === "reference-images")
+    return applyOrderToReferenceUrls(id, order, graph, (e) => onReferences(e) || e.targetHandle === "reference-images")
   }
   const anyInput = type === "text-to-video" && !hasFeature(provider, "keyframes")
-  return applyOrderToReferenceUrls(id, data.connectedRefImageOrder as string[] | undefined, graph, anyInput ? (_e, source) => VIDEO_REF_IMAGE_SOURCE_TYPES.has(source.type) : onReferences)
+  return applyOrderToReferenceUrls(id, order, graph, anyInput ? (_e, source) => VIDEO_REF_IMAGE_SOURCE_TYPES.has(source.type) : onReferences)
 }

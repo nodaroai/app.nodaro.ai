@@ -4,7 +4,7 @@ import { isMissingFunctionError } from "../../lib/postgrest-errors.js"
 import { retryCreditTransaction } from "./credit-transaction-retry.js"
 import { BALANCE_FIGURE_COLUMNS, balanceFiguresOf } from "./balance-figures.js"
 import { pluginServicesLoaded } from "../../lib/private-plugins/services-registry.js"
-import { routableExtendSource, routedEstimateRun } from "./routed-estimate-inputs.js"
+import { routableExtendSource, routedEstimateRun, routedPriceOfAllItems } from "./routed-estimate-inputs.js"
 import { routedWorkflowVideoAddonBase } from "../../lib/loop-trim-addon.js"
 import {
   usdToCredits,
@@ -39,7 +39,6 @@ import {
   motionTransferEstimateSeconds,
   motionTransferBaseCharge,
   isClipPricedV2vProvider,
-  v2vSeededRowCredits,
   videoToVideoEstimatePrice,
   videoToVideoSentResolution,
   AUDIO_ISOLATION_RATE_ID,
@@ -87,7 +86,6 @@ import {
   videoOverlayVideoUnits,
   geminiOmniExtendQuoteCreditId,
   estimatedAutoSourceResolution,
-  infinitalkCreditId,
   speechToVideoRun,
 } from "@nodaro/shared/credits"
 import {
@@ -99,6 +97,7 @@ import {
   resolveVideoDepthProvider,
   VIDEO_DEPTH_LIMITS,
 } from "@nodaro/shared/media"
+import { HANDLE_PORT_SEPARATOR } from "@nodaro/shared/apps"
 import { PARAMETER_NODE_TYPES } from "@nodaro/shared/catalogs"
 import { pricedAsId } from "../../lib/retired-price-id.js"
 import { claimAnalysisOffer } from "../lib/analysis-offers.js"
@@ -106,7 +105,7 @@ import { COVERED_METADATA_KEY, coveredMarkOf, type CoveredMark } from "../../lib
 import { aiAvatarCreditIdOf, switchXQuoteCreditId } from "../../lib/probed-credit-ids.js"
 import { nodaroTransparentAvailable } from "../../lib/nodaro-transparent-available.js"
 import { estimatedCaptionEngine } from "../../lib/add-captions-transcription.js"
-import { defaultEdgeOutputMode, withWiredSettings, renderNodeOf, isRenderNodeType, withRunOverrides, transcribeNodeReturnsWords, nodeAspectRatio, autoSourcePricingOfNode } from "@nodaro/shared/nodes"
+import { defaultEdgeOutputMode, renderNodeOf, isRenderNodeType, withRunOverrides, transcribeNodeReturnsWords, nodeAspectRatio, autoSourcePricingOfNode } from "@nodaro/shared/nodes"
 import {
   MUSIC_CREDIT_ID,
   dialogueProviderOf,
@@ -169,7 +168,7 @@ import { ugcGraphVideos, ugcRunSetVideos, ugcVideoEstimate } from "./ugc-run-set
 import { UgcListingUnpricedError, UgcPartUnpricedError } from "./ugc-listing-unpriced.js"
 import { refuseListingAboveCreditLimit } from "../../lib/listing-price-limit.js"
 import { replaceAudioNodeCreditId } from "@nodaro/render-rules"
-import { AI_AVATAR_PLANNED_CLIP_SLACK_SEC, aiAvatarAudioSourceId, aiAvatarPlaysAudio, aiAvatarQuoteCreditId, EXTEND_VIDEO_DEFAULT_PROVIDER, LIP_SYNC_DEFAULT_PROVIDER, NEMOTRON_WIRE_READ_OPTIONS, lipSyncAudioSourceId, LIP_SYNC_AUDIO_WIRE_READ_OPTIONS, lipSyncRateQuoteSeconds, MEASURED_INPUT_PLANNED_CLIP_SLACK_SEC, type MeasuredInputStepType, RECORDING_SOURCE_TYPES, measuredWireLengthSec, type MeasuredWireLengthOptions, recordingLengthSec, bypassTeleports, withNamedHandles, keptLengthWire, expandUseCaseNodes, usecaseFanOutRefused, USE_CASE_FEE_STATIC_CREDITS, withUseCaseMembers, fanInClipCount, inlineEdlMinutes, LENGTH_PRICED_UTILITY_TYPES, trimVideoCutsFixedWindow, nodeFanOut, nodeProviders, nodeRepeats, oncePerGraph, providersOfRun, renderFinalRunSet, resolveApplyEdlEstimateLength, runWireFps, runWireLengthSec, videoDepthClipSec, videoMaskClipSec, videoSfxClipSec, maskCompositeLeadSec, videoOverlayBaseSec, videoOverlayQuotesVideo, resolveApplyEdlEstimateMinutes, resolveEditPlanEpisodeSec, resolveEditPlanEstimateDurationSec, resolveGraphOrigin, mediaLengthSecOf, withoutMediaLength, withoutMediaShape, renderEstimateCreditId, speakerViewPriceTier, type SpeakerViewWireSettings, SPEAKER_FRAMES_CEILING_BLOCKS, SPEAKER_FRAMES_CREDIT_ID, SPEAKER_FRAMES_CREDITS_PER_BLOCK, speakerFramesEstimateBlocks, ugcChains, ugcFiguresPerNode, ugcSumPerNode, type UgcEstimateInput, dubbingQuotedMinutes, dubbingSourceHandle, DUBBING_MAX_SPAN_MINUTES, TOPAZ_VIDEO_UNIT_CREDIT_ID, topazVideoQuoteUnits, topazWiredSource, type UseCaseViewerFlags, forwardedVideoLengthSec, nodaroImageUpscaleCreditId, nodaroVideoUpscaleCreditId, nodaroVideoUpscaleEstimateUnits, nodaroVideoUpscaleRefusesLength, nodaroVideoUpscaleTierOf, nodaroVideoUpscaleModeCreditId, nodaroVideoUpscaleModeEstimateUnits, nodaroVideoUpscaleModeTierOf, nodaroVideoUpscaleDecidedMode, topazRheaCreditId, topazRheaEstimateUnits, topazRheaTargetOf, extendSourceEstimateSec, geminiOmniExtendEstimateSource, geminiOmniExtendResolution, isGeminiOmniExtendProvider, isSeedanceExtendPricedBySecondsSent, seedanceExtend4kSourceProblem, seedanceExtendPrice, seedanceExtendRateCreditId, SEEDANCE_EXTEND_SENT_PRICED_PROVIDER, measuringStepReadOptions, measuredInputStepId, type MeasuringStepId, type VideoUtilityStepType, appListItemLimit, generateVideoQuoteLane, runsCounted, type GraphRuns, type VideoRunStart } from "@nodaro/render-rules"
+import { pricesOfRuns, triesOfOneEstimate, type SettingsTries, walksOfOneEstimate, type PromptWalks, picturesByRow, longestTakes, showingTakes, takesByRow, withoutWires, type ValueInRun, AI_AVATAR_PLANNED_CLIP_SLACK_SEC, aiAvatarAudioSourceId, aiAvatarPlaysAudio, aiAvatarQuoteCreditId, EXTEND_VIDEO_DEFAULT_PROVIDER, LIP_SYNC_DEFAULT_PROVIDER, NEMOTRON_WIRE_READ_OPTIONS, lipSyncAudioSourceId, LIP_SYNC_AUDIO_WIRE_READ_OPTIONS, lipSyncRateQuoteSeconds, MEASURED_INPUT_PLANNED_CLIP_SLACK_SEC, type MeasuredInputStepType, RECORDING_SOURCE_TYPES, measuredWireLengthSec, type MeasuredWireLengthOptions, recordingLengthSec, bypassTeleports, withNamedHandles, keptLengthWire, expandUseCaseNodes, usecaseFanOutRefused, USE_CASE_FEE_STATIC_CREDITS, withUseCaseMembers, inlineEdlMinutes, LENGTH_PRICED_UTILITY_TYPES, trimVideoCutsFixedWindow, nodeProviders, nodeRepeats, oncePerGraph, providersOfRun, renderFinalRunSet, resolveApplyEdlEstimateLength, runWireFps, runWireLengthSec, videoDepthClipSec, videoMaskClipSec, videoSfxClipSec, maskCompositeLeadSec, videoOverlayBaseSec, videoOverlayQuotesVideo, resolveApplyEdlEstimateMinutes, resolveEditPlanEpisodeSec, resolveEditPlanEstimateDurationSec, resolveGraphOrigin, mediaLengthSecOf, withoutMediaLength, withoutMediaShape, renderEstimateCreditId, speakerViewPriceTier, type SpeakerViewWireSettings, SPEAKER_FRAMES_CEILING_BLOCKS, SPEAKER_FRAMES_CREDIT_ID, SPEAKER_FRAMES_CREDITS_PER_BLOCK, speakerFramesEstimateBlocks, ugcChains, ugcFiguresPerNode, ugcSumPerNode, type UgcEstimateInput, dubbingQuotedMinutes, dubbingSourceHandle, DUBBING_MAX_SPAN_MINUTES, TOPAZ_VIDEO_UNIT_CREDIT_ID, topazVideoQuoteUnits, topazWiredSource, type UseCaseViewerFlags, forwardedVideoLengthSec, nodaroImageUpscaleCreditId, nodaroVideoUpscaleCreditId, nodaroVideoUpscaleEstimateUnits, nodaroVideoUpscaleRefusesLength, nodaroVideoUpscaleTierOf, nodaroVideoUpscaleModeCreditId, nodaroVideoUpscaleModeEstimateUnits, nodaroVideoUpscaleModeTierOf, nodaroVideoUpscaleDecidedMode, topazRheaCreditId, topazRheaEstimateUnits, topazRheaTargetOf, extendSourceEstimateSec, geminiOmniExtendEstimateSource, geminiOmniExtendResolution, isGeminiOmniExtendProvider, isSeedanceExtendPricedBySecondsSent, seedanceExtend4kSourceProblem, seedanceExtendPrice, seedanceExtendRateCreditId, SEEDANCE_EXTEND_SENT_PRICED_PROVIDER, measuringStepReadOptions, measuredInputStepId, type MeasuringStepId, type VideoUtilityStepType, appListItemLimit, generateVideoQuoteLane, withSettingsWired as withWiredSettings, type GraphRuns, type RunGroup, type UseCaseChain, type VideoRunStart, quotesFramesWithReferences } from "@nodaro/render-rules"
 import { editPlanPerMinuteActive } from "../../lib/private-plugins/edit-plan-per-minute.js"
 import { supabase } from "../../lib/supabase.js"
 import { plainEntityCreditIdentifier, workflowEntityCreditIdentifier } from "../../lib/entity-credit-identifier.js"
@@ -197,6 +196,7 @@ import { LlmUnpricedModelError, llmChargeId, llmEstimateBaseCredits, llmUsageBas
 import { LLM_TYPICAL_USAGE } from "./llm-typical-usage.js"
 // The model a Generate Script run resolves (a legacy script provider maps to one) — the DAG step's own rule.
 import { resolveScriptModelId, type ScriptProvider } from "../../providers/script/script-model-id.js"
+import { offeredAppSettings } from "../../lib/app-setting-corrections.js"
 import { getAppSettings } from "../../lib/app-settings.js"
 import { forgetModelPricingVersion, modelPricingVersion } from "./model-pricing-version.js"
 import { APPLY_EDL_CREDITS_PER_OUTPUT_MINUTE, APPLY_EDL_PROXY_CREDITS_PER_OUTPUT_MINUTE } from "../../lib/apply-edl-plan.js"
@@ -209,7 +209,7 @@ import { getLlmModel, getLlmTier, defaultReasoningEffort, llmDefaultsFeature, LL
 import { FLUX2_RES_MP, MODEL_CATALOG, SEEDANCE_DRAFT_FINALIZE_PROVIDER, seedanceDraftFinalizeCreditId, seedanceDraftFinalizeResolutionOf, type Flux2Model, type SeedanceDraftFinalizeSize } from "@nodaro/shared/model-catalog"
 import { renderVideoCreditId, scene3DRenderTierCredits } from "@nodaro/shared/scene3d"
 import { META_ADS_SCRAPE_CREDIT_COSTS, metaAdsScrapeCreditIdFromNode, INSTAGRAM_SCRAPE_CREDIT_COSTS, instagramScrapeCreditIdFromNode, SCRAPE_ANALYSIS_FEATURE, scrapeAnalysisPriceParts, SOCIAL_SEARCH_CREDIT_COSTS, socialSearchCreditIdFromNode, COMPETITOR_SCAN_CREDIT_COSTS, SCAN_PAGE_CREDIT_COSTS } from "@nodaro/shared/social"
-import { countRefModalityEdges, firstSentImageSize, nodeIsMasked, referenceModalityForHandle, wiredImageSize } from "@nodaro/shared/workflow"
+import { countRefModalityEdges, firstSentImageSize, getEffectiveProviders, nodeIsMasked, referenceModalityForHandle, wiredImageSize } from "@nodaro/shared/workflow"
 // Provider-$ cost formulas — CORE lib (not @nodaro/shared, an irrevocably
 // published Apache package). See the 2026-07-06 public-flip IP audit, S5.
 import { flux2BaseCredits } from "../../lib/pricing/flux2-cost.js"
@@ -221,6 +221,7 @@ import { flux3KleinStaticCosts } from "./flux-3-klein-pricing.js"
 import { ideogram46DevStaticCosts } from "./ideogram-4-6-dev-pricing.js"
 import { kling45PreviewStaticCosts } from "./kling-45-preview-pricing.js"
 import { klingStaticCosts } from "./kling-pricing.js"
+import { lipSyncPerSecondStaticCosts } from "./lip-sync-per-second-pricing.js"
 import { defaultImageModelForNode, imageFormatLeversOf, isFlux3Klein, isIdeogram46Dev, isPricedPerInputImage, isKlingImage4, imageResolutionFor8K, klingImage4SetCount, maskedEditResolution, resolutionAtAspectRatio, type SourceImageSize } from "@nodaro/shared/model-catalog"
 import { AI_AVATAR_RATE_USD_PER_SEC, aiAvatarHoldCredits } from "../../lib/pricing/ai-avatar-cost.js"
 import { applyServiceMarkup } from "./service-margin.js"
@@ -238,7 +239,8 @@ import { HOST_ROUTES_PER_MODEL } from "../../lib/video-route-host.js"
 import { seedanceDraftFinalizeEstimateCredits, seedanceFinalizeDraftQuoteOf, seedanceRefVideoEstimateCredits } from "./seedance-ref-video-estimate.js"
 import { refVideoClipSources, unpricedWiredClip } from "./seedance-ref-video-estimate-input.js"
 import { uploadClipSec, withUploadClipLengths } from "./upload-clip-lengths.js"
-import { listingCeiling, listingChoiceCount, listingFieldDomains, listingOpenListKeys, listingOpenModelDomains, listingOpenValueNodeIds, listingTurns, partwiseMax, type ListingReach } from "./listing-range.js"
+import { textLinesIn, textsThatFillLists, withLinesInEach } from "./listing-text-lines.js"
+import { appFieldDomains, listingCeiling, listingChoiceCount, listingFieldDomains, listingOpenListKeys, listingOpenModelDomains, listingOpenValueNodeIds, listingTurns, partwiseMax, withRunValues, type AppRuns, type ListingReach } from "./listing-range.js"
 import { EVERY_MIX_OF_AT_MOST, inputsLeftEmpty, LEFT_OUT_NODES_PRICED_AT_MOST, leftOutPlan, mixesOf, mostOverPictures, nodeOfOne, oneOf, type FurtherItemPrice, type LeftOutGroup, type LeftOutPlan, type LeftShort, type ListedRun, type PictureGraph, type PricedGroup, SHORT_LISTS_NODES_READ_AT_MOST, SHORT_LISTS_NODES_READ_AT_ONCE, type StartsByRow } from "./listing-left-out-pictures.js"
 import type { LeftOutChoices } from "@nodaro/render-rules"
 import { dubbingModelIdentifier } from "../../lib/dubbing-model.js"
@@ -257,12 +259,13 @@ import { CINEMATIC_RATE_USD_PER_SEC, cinematicHoldCredits } from "../../lib/pric
 import { UNIT_PRICES } from "../nodes/_generated/prices.js"
 import { composeRecord, unitStaticCosts } from "../../lib/unit-compose.js"
 import { videoNodeAsRun } from "../../lib/video-run-levers.js"
-import { minimaxH3EstimateBaseCredits } from "./minimax-h3-price.js"
-import { minimaxH3WiredPictures } from "./minimax-h3-wired-pictures.js"
+import { MINIMAX_H3_ID, minimaxH3EstimateBaseCredits } from "./minimax-h3-price.js"
+import type { SentPictures } from "./known-video-runs.js"
+import { minimaxH3PicturesByRow, type PicturesByRow } from "./minimax-h3-wired-pictures.js"
 import { videoProEstimateCredits, withEditedVideos, type EditedVideos } from "./video-pro-node-estimate.js"
 import type { PricedProRun } from "./video-route-planned.js"
 import { heldNodeOutput } from "../../services/workflow-engine/output-extractor.js"
-import { serverRunsOf, serverVideoRunsOf, videoRunStartsOf, videoWireSourcesOf } from "../../services/workflow-engine/video-run-start.js"
+import { serverRunsOf, serverVideoRunsOf, videoRunStartsOf, videoWireSourcesOf, type HandedOn } from "../../services/workflow-engine/video-run-start.js"
 // Every saved sentence that names a credit figure, or advises a purchase, is worded there, in the deployment's own terms where it has them.
 import {
   appCreditsShortfallMessage,
@@ -2097,21 +2100,30 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "gemini-omni-video:4k:vref:1s": 60, "gemini-omni-video:4k:vref:2s": 110, "gemini-omni-video:4k:vref:3s": 170, "gemini-omni-video:4k:vref:4s": 220, "gemini-omni-video:4k:vref:5s": 280,
   "gemini-omni-video:4k:vref:6s": 330, "gemini-omni-video:4k:vref:7s": 390, "gemini-omni-video:4k:vref:8s": 440, "gemini-omni-video:4k:vref:9s": 500, "gemini-omni-video:4k:vref:10s": 550,
   // ── Gemini Omni Flash (KIE google/gemini-omni-flash-1-1) — sibling of
-  //    gemini-omni-video: same request shape and the same 4/6/8/10s ladder.
-  //    Priced by (resolution band × duration), flat per
-  //    generation when a source video is supplied (":vref"). Lowercase 4k.
-  //    Nodaro credits = ceil(KIE cr × 2.5 ÷ 10) × 10. ──
-  "gemini-omni-flash": 270,        // base = the 8s default render (720p/1080p band)
-  "gemini-omni-flash:4":       160,
-  "gemini-omni-flash:6":       210,
-  "gemini-omni-flash:8":       270,
-  "gemini-omni-flash:10":      320,
-  "gemini-omni-flash:4k:4":    370,
-  "gemini-omni-flash:4k:6":    420,
-  "gemini-omni-flash:4k:8":    480,
-  "gemini-omni-flash:4k:10":   530,
-  "gemini-omni-flash:vref":    420,
-  "gemini-omni-flash:4k:vref": 630,
+  //    gemini-omni-video: same request shape, the same 4/6/8/10s ladder and
+  //    the same price for the same clip, row for row. ──
+  "gemini-omni-flash": 180,
+  "gemini-omni-flash:4": 90,
+  "gemini-omni-flash:6": 140,
+  "gemini-omni-flash:8": 180,
+  "gemini-omni-flash:10": 230,
+  "gemini-omni-flash:1080p:4": 100,
+  "gemini-omni-flash:1080p:6": 150,
+  "gemini-omni-flash:1080p:8": 200,
+  "gemini-omni-flash:1080p:10": 250,
+  "gemini-omni-flash:4k:4": 220,
+  "gemini-omni-flash:4k:6": 330,
+  "gemini-omni-flash:4k:8": 440,
+  "gemini-omni-flash:4k:10": 550,
+  "gemini-omni-flash:vref": 230,
+  "gemini-omni-flash:1080p:vref": 250,
+  "gemini-omni-flash:4k:vref": 550,
+  "gemini-omni-flash:vref:1s": 30, "gemini-omni-flash:vref:2s": 50, "gemini-omni-flash:vref:3s": 70, "gemini-omni-flash:vref:4s": 90, "gemini-omni-flash:vref:5s": 120,
+  "gemini-omni-flash:vref:6s": 140, "gemini-omni-flash:vref:7s": 160, "gemini-omni-flash:vref:8s": 180, "gemini-omni-flash:vref:9s": 210, "gemini-omni-flash:vref:10s": 230,
+  "gemini-omni-flash:1080p:vref:1s": 30, "gemini-omni-flash:1080p:vref:2s": 50, "gemini-omni-flash:1080p:vref:3s": 80, "gemini-omni-flash:1080p:vref:4s": 100, "gemini-omni-flash:1080p:vref:5s": 130,
+  "gemini-omni-flash:1080p:vref:6s": 150, "gemini-omni-flash:1080p:vref:7s": 180, "gemini-omni-flash:1080p:vref:8s": 200, "gemini-omni-flash:1080p:vref:9s": 230, "gemini-omni-flash:1080p:vref:10s": 250,
+  "gemini-omni-flash:4k:vref:1s": 60, "gemini-omni-flash:4k:vref:2s": 110, "gemini-omni-flash:4k:vref:3s": 170, "gemini-omni-flash:4k:vref:4s": 220, "gemini-omni-flash:4k:vref:5s": 280,
+  "gemini-omni-flash:4k:vref:6s": 330, "gemini-omni-flash:4k:vref:7s": 390, "gemini-omni-flash:4k:vref:8s": 440, "gemini-omni-flash:4k:vref:9s": 500, "gemini-omni-flash:4k:vref:10s": 550,
   // ── Gemini Omni Flash 1.2 (KIE google/gemini-omni-flash-1-2) — per second of
   // video at 4 / 9 / 10 / 22 KIE cr/s (360p / 720p / 1080p / 4K). Base = KIE
   // credits × 2.5, rounded up to the next 10. A video edit bills the same rows
@@ -3174,13 +3186,18 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "wan-flash:5s:1080p": 80, "wan-flash:10s:1080p": 150,
   "wan-flash:5s:720p:audio": 100, "wan-flash:10s:720p:audio": 200,
   "wan-flash:5s:1080p:audio": 150, "wan-flash:10s:1080p:audio": 300,
-  // Wan 2.7 VideoEdit (decided 2026-11-18, `videoToVideoClipPrice`): charged
-  // per second of the clip it delivers at the per-4s row (the price of FOUR
-  // seconds) of the size it renders, but never below the flat row — a run is
-  // charged the larger of the two. Seeded by migrations 677 and 999017 (720p).
-  "wan-videoedit": 320,
+  // Wan 2.7 VideoEdit (`wanVideoEditCreditId`) — ONE ROW PER SECOND of the clip
+  // it delivers, 2-10s, at the size it renders (1080p unless the run asks for
+  // 720p). Generated with migration 999115 — never edit one value by hand. The
+  // bare id (5s 1080p) and the per-4s rows (four seconds) are the ids of
+  // earlier runs: none is charged them now.
+  "wan-videoedit": 300,
   "wan-videoedit:720p:per-4s": 160,
   "wan-videoedit:1080p:per-4s": 240,
+  "wan-videoedit:2s:720p": 80, "wan-videoedit:3s:720p": 120, "wan-videoedit:4s:720p": 160, "wan-videoedit:5s:720p": 200, "wan-videoedit:6s:720p": 240,
+  "wan-videoedit:7s:720p": 280, "wan-videoedit:8s:720p": 320, "wan-videoedit:9s:720p": 360, "wan-videoedit:10s:720p": 400,
+  "wan-videoedit:2s:1080p": 120, "wan-videoedit:3s:1080p": 180, "wan-videoedit:4s:1080p": 240, "wan-videoedit:5s:1080p": 300, "wan-videoedit:6s:1080p": 360,
+  "wan-videoedit:7s:1080p": 420, "wan-videoedit:8s:1080p": 480, "wan-videoedit:9s:1080p": 540, "wan-videoedit:10s:1080p": 600,
   "wan-t2v": 270,                // (T2V 5s 1080p default)
   "wan-t2v:5s:720p": 180, "wan-t2v:10s:720p": 350, "wan-t2v:15s:720p": 530,
   "wan-t2v:5s:1080p": 270, "wan-t2v:10s:1080p": 530, "wan-t2v:15s:1080p": 790,
@@ -3347,6 +3364,9 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "wan-animate-replace:720p": 410, // (same as move)
   // ── Lip Sync ──
   // Kling AI Avatar and Avatar Pro: one row per whole second (klingStaticCosts above).
+  // Volcengine and InfiniTalk: one row per whole second too, every row of each
+  // (lip-sync-per-second-pricing.ts).
+  ...lipSyncPerSecondStaticCosts(),
   // OmniHuman 1.5 — /sec → ceil(27×s/4). Bare = worst-case 60s
   // (reserved on unknown-duration workflow runs; reconciled down by the worker).
   "omnihuman-1-5": 4050,
@@ -3386,16 +3406,6 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "sync-lipsync-v3:60s": 4000,            // 60s ×
   "sync-lipsync-v3:120s": 8000,           // 120s ×
   "sync-lipsync-v3:300s": 20000,          // 300s × — 5-min ceiling
-  // Volcengine video-to-video lip sync (KIE). (/sec) — billed per output
-  // second, bucketed via buildLipSyncCreditId. Base: credits =
-  // = 20 cr/sec. lip-sync sets no meteredCost, so
-  // the reserved bucket is committed verbatim as the charge.
-  "volcengine-lipsync": 6000,             // bare = 300s ceiling
-  "volcengine-lipsync:15s": 300,          // 15s ×
-  "volcengine-lipsync:30s": 600,          // 30s ×
-  "volcengine-lipsync:60s": 1200,         // 60s ×
-  "volcengine-lipsync:120s": 2400,        // 120s ×
-  "volcengine-lipsync:300s": 6000,        // 300s × — 5-min ceiling
   // Video Depth — fal Video Depth Anything + Replicate Depth Anything (run per
   // frame), priced by the probed clip length via videoDepthCreditId; each bare
   // id is the provider's longest clip. The reserved row is committed verbatim as the charge.
@@ -3567,9 +3577,6 @@ export const STATIC_CREDIT_COSTS: Record<string, number> = composeRecord("STATIC
   "elevenlabs-voice-remix": 40,    // ElevenLabs voice remix/preview
   "elevenlabs-voice-design": 50,   // ElevenLabs voice design (full controls)
   "elevenlabs-forced-alignment": 30, // ElevenLabs forced alignment
-  "infinitalk": 450,              // fallback (720p default), up to 15 s of audio
-  "infinitalk:480p": 120,
-  "infinitalk:720p": 450,
   // ── Speech-to-Video ── (per second of the clip, speechToVideoRun; a bare id is the default 5 s run)
   "speech-to-video": 150,
   "speech-to-video:580p": 230,
@@ -5042,7 +5049,7 @@ export interface ChargedPriceTable {
   readonly uploadClipSec?: ReadonlyMap<string, number>
   /** The picture inputs filled before the run starts, by an app's user, a template's cloner or the workflow a
    *  component runs in: a video that starts from one is priced from a picture, though the saved graph holds none.
-   *  A List or a prompt among them is filled in (`runsGiven`). */
+   *  A List, a prompt or a port of a component (`ComponentHandle.id`) among them is filled in (`runsGiven`). */
   readonly givenPictureIds?: ReadonlySet<string>
   /** The Lists whose rows an app's user or a component's caller writes: each row counts as an item, though it is blank now.
    *  An app's are among `givenPictureIds` too: its user writes them, where a component's caller leaves its creator's. */
@@ -7133,7 +7140,8 @@ export class CreditsService {
   ): AppListingEstimate {
     const { nodes: graph, edges: wires } = asListedGraph(nodes, edges)
     const flags = usecaseExpandFlags(options)
-    const split = atOnce(listingEstimate(graph, wires ?? [], prices, publishType, undefined, options?.speechTextCaps, options?.replaceableMediaNodeIds, listingOpenValues(options, graph), options?.exposedListNodeIds, flags, undefined, onNode))
+    const openValues = listingOpenValues(options, graph)
+    const split = atOnce(listingEstimate(graph, wires ?? [], prices, publishType, undefined, options?.speechTextCaps, options?.replaceableMediaNodeIds, openValues, itemInputsOf(publishType, options?.exposedListNodeIds, openValues, graph, wires ?? []), flags, undefined, onNode))
     return listingHoldsMeteredEstimate(graph, wires, flags, undefined) ? { ...split, estimate: true } : split
   }
 
@@ -7154,8 +7162,16 @@ export class CreditsService {
   }
 }
 
-/** A listing's tally: one priced node's fixed and per-minute credits, in the part they are summed into. */
-export type ListingTally = (nodeId: string, part: "preview" | "final", fixed: number, perMinute: number) => void
+/** A listing's tally: one priced node's fixed and per-minute credits, in the part they are summed into, and its runs. */
+export type ListingTally = (nodeId: string, part: "preview" | "final", fixed: number, perMinute: number, runs?: ListedRuns) => void
+
+/** How often a listing counts a node as run, and what the dearest of those runs costs. */
+export interface ListedRuns {
+  readonly count: number
+  readonly dearest: number
+  /** What they cost together where none of them is on a row that its user leaves blank. */
+  readonly noneBlank: number
+}
 
 /**
  * The nodes whose value a listing's app user types with no domain the range
@@ -7173,6 +7189,25 @@ function listingOpenValues(
   const typed = Object.keys(options?.speechTextCaps ?? {}).map((key) => key.slice(0, key.lastIndexOf(":")))
   return new Set([...listingOpenValueNodeIds(options?.snapshotSettings, nodes), ...typed])
 }
+
+/**
+ * The inputs a listing names the price of one more item of: the Lists its user fills, and in an app the texts they type
+ * that fill one, a line at a time (`textsThatFillLists`). A template has none: its cloner edits the workflow itself.
+ */
+function itemInputsOf(
+  publishType: ListingPublishType,
+  exposedListNodeIds: ReadonlySet<string> | undefined,
+  openValueNodeIds: ReadonlySet<string>,
+  nodes: ReadonlyArray<EstimateNode>,
+  edges: ReadonlyArray<EstimateEdge>,
+): ReadonlySet<string> | undefined {
+  const texts = publishType === "app" ? textsThatFillLists(openValueNodeIds, nodes, edges) : new Set<string>()
+  return texts.size > 0 ? new Set([...(exposedListNodeIds ?? []), ...texts]) : exposedListNodeIds
+}
+
+/** The Lists among such inputs, or the texts. */
+const itemInputsOfType = (type: "list" | "text-prompt", nodes: ReadonlyArray<EstimateNode>, itemInputIds: ReadonlySet<string> | undefined): ReadonlySet<string> | undefined =>
+  itemInputIds && new Set(nodes.flatMap((n) => (n.id && n.type === type && itemInputIds.has(n.id) ? [n.id] : [])))
 
 /** What a listing priced without the database is given (`estimateWorkflowListingAt`). */
 type BaseListingOptions = {
@@ -7231,9 +7266,12 @@ export type WorkflowEstimateOptions = {
    *  2026-11-12): each such finalize is priced exactly, as its gate prices it,
    *  never at the provider's bare row. Absent: priced as before. */
   existingDrafts?: ExistingSeedanceDrafts
-  /** A component's picture inputs (`componentPictureInputIds`), each priced as given: the workflow that
-   *  uses the component fills them before the run starts. Absent: the pictures the graph holds. */
-  pictureInputNodeIds?: ReadonlySet<string>
+  /** A run that goes on from an earlier one: what that run left the nodes this one does not make, which says how often
+   *  the steps after them run. Absent: what the graph holds. */
+  handedOn?: HandedOn
+  /** The inputs of a component that are given (`componentRunOf`), by `ComponentHandle.id`: the workflow that uses
+   *  the component fills them before the run starts, with a picture or with words. Absent: what the graph holds. */
+  givenInputIds?: ReadonlySet<string>
 }
 
 /**
@@ -7268,7 +7306,7 @@ function usecaseExpandFlags(flags: UseCaseViewerFlags | undefined): UseCaseViewe
  * known when it is listed (an Edit Plan's planning pass, a tighten's render)
  * lists that part per minute, never at the 180-minute maximum and never at a
  * guessed length. A listing with no such part has 0 per minute and reads
- * exactly as before. A node is counted once per run it makes (`nodeFanOut`:
+ * exactly as before. A node is counted once per run it makes (`runsGiven`:
  * clips, list items, ideas, repeats), each of several providers at its own price.
  * A recording the app user or a template's cloner replaces has no known
  * length, whatever sample the creator saved (review F2, decided 2026-10-07):
@@ -7286,8 +7324,9 @@ export interface AppListingEstimate {
   /** The final part's credits per minute of the episode (0 when none). */
   readonly finalPerMinute: number
   /** The preview part's credits per item beyond the creator's saved count, for
-   *  a List the app's user fills (decided 2026-10-07; absent when none). A
-   *  part per minute that a further item adds is folded in at 180 minutes. */
+   *  a List the app's user fills (decided 2026-10-07), or per line of a text of
+   *  theirs that fills one (absent when none). A part per minute that a further
+   *  item adds is folded in at 180 minutes. */
   readonly previewPerItem?: number
   /** The final part's credits per further item (absent when none). */
   readonly finalPerItem?: number
@@ -7340,7 +7379,7 @@ const STATIC_BASE_PRICES: ChargedPriceTable = {
   charge: (_identifier, baseCredits) => baseCredits,
 }
 
-/** The price table of a run that has these picture inputs filled before it starts too. */
+/** The price table of a run that has these inputs filled before it starts too. */
 const withGivenPictures = (prices: ChargedPriceTable, inputs: ReadonlySet<string> | undefined): ChargedPriceTable =>
   inputs?.size ? { ...prices, givenPictureIds: new Set([...(prices.givenPictureIds ?? []), ...inputs]) } : prices
 
@@ -7380,6 +7419,15 @@ function asListedGraph(savedNodes: ReadonlyArray<EstimateNode>, savedEdges: Read
     return settings.some(isOdd) ? { ...n, data: Object.fromEntries(settings.filter((setting) => !isOdd(setting))) } : n
   })
   return { nodes, edges: savedEdges?.filter((e) => typeof e.source === "string" && typeof e.target === "string") }
+}
+
+/**
+ * How the runs of an app start from its saved graph: a length, a size or a shape its user is not offered moves to one
+ * they are, on the app's page and by the server alike (`offeredAppSettings`).
+ */
+function appRunsOf(nodes: ReadonlyArray<EstimateNode>, edges: ReadonlyArray<EstimateEdge> | undefined, settings: Record<string, unknown> | null | undefined): AppRuns {
+  const { valuesOfEach, leftAlone } = offeredAppSettings({ nodes: listingGateNodes(nodes), wires: listingGateEdges(edges ?? []), settings })
+  return { nodesOf: (values) => withRunValues(nodes, valuesOfEach(values)), leftAlone }
 }
 
 /** The run estimate of the graph a run EXECUTES (overrides merged): `estimateWorkflowCredits`' core. */
@@ -7423,7 +7471,10 @@ async function estimateRunGraphFigures(
   // counts as its fixed lines, stay out of the per-node sum; they stay IN the graph the sum reads, so the
   // preview stop rule still sees every wire.
   // A run of a subset prices only the UGC parts of the nodes it executes.
-  const ugc = await ugcPartOf(nodes, edges, options?.runNodeIds)
+  const ugc = await ugcPartOf(nodes, edges, options?.runNodeIds, undefined, undefined, () => {
+    const { nodeRuns } = runsGiven(nodes, edges, rerunIds, options?.givenInputIds, options?.handedOn)
+    return (n) => runsOfNode(n, nodeRuns)
+  })
   if (onNode) for (const [id, figure] of ugc?.perNode ?? []) onNode(id, figure.credits, figure.estimate)
   const rest = sumWorkflowEstimate(nodes, edges, prices, options, ugc?.skip, onNode)
   return { credits: rest + (ugc?.credits ?? 0), hold: rest + (ugc?.hold ?? 0) }
@@ -7508,7 +7559,7 @@ function sumWorkflowEstimate(
   /** Told each priced node's figure, when a detailed estimate is asked for. */
   onNode?: NodeTally,
 ): number {
-  const prices = withGivenPictures(table, options?.pictureInputNodeIds)
+  const prices = withGivenPictures(table, options?.givenInputIds)
   // A use-case node is priced as the chain it builds, wired to its real
   // source, plus its fee (decided 2026-10-13): the one expansion every
   // estimator shares. The expanded graph holds no use-case node.
@@ -7532,9 +7583,11 @@ function sumWorkflowEstimate(
     const reruns = runSet ?? new Set(nodes.flatMap((n) => (n.id && !isFrozenNode(n) ? [n.id] : [])))
     const fees = uc.fees.filter((f) => (!runSet || runSet.has(f.nodeId)) && !elsewhere?.has(f.nodeId))
     const feeOf = (id: string) => usecaseFeeCredits(prices, id)
+    const { nodeRuns } = runsGiven(nodes, edges, reruns, prices.givenPictureIds, options?.handedOn)
+    const runsOf = (n: EstimateNode) => runsOfNode(n, nodeRuns)
     // A fee is a fixed price, each one the node's own line (the total adds them one by one).
-    if (onNode) for (const f of fees) onNode(f.nodeId, usecaseFeesTotal([f], feeOf, nodes, edges, reruns), false)
-    return steps + usecaseFeesTotal(fees, feeOf, nodes, edges, reruns)
+    if (onNode) for (const f of fees) onNode(f.nodeId, usecaseFeesTotal([f], feeOf, nodes, runsOf), false)
+    return steps + usecaseFeesTotal(fees, feeOf, nodes, runsOf)
   }
   // A run stops at a Preview render: what it gates runs only after Render
   // final, so the estimate of this run leaves it out (the stop rule, through
@@ -7565,7 +7618,7 @@ function sumWorkflowEstimate(
     if (runNodeIds && !(node.id && runNodeIds.has(node.id))) return false
     if (node.id && previewGated.has(node.id)) return false
     return !skip?.(node)
-  }, rerunIds, options?.speechTextCaps, onNode)
+  }, rerunIds, options?.speechTextCaps, onNode, options?.handedOn)
 }
 
 /** One run's fee of a use-case node, at its pricing row (the static figure when it is priced nowhere): the one lookup every quote reads. */
@@ -7578,7 +7631,7 @@ const isFrozenNode = (n: EstimateNode): boolean => (n.data as { skipped?: unknow
 
 /**
  * The run estimate of the nodes `include` keeps: each node once per run it
- * makes (`nodeFanOut`: a clips plan's clips, a List's items, a Content Ideas'
+ * makes (`runsGiven`: a clips plan's clips, a List's items, a Content Ideas'
  * ideas and other Each wires, times the Repeat count), each of several
  * providers at its own price, an Apply EDL render at the minutes it will
  * render (`graphPricingUnits`). The same rules the listing reads
@@ -7598,17 +7651,21 @@ function sumEstimatedNodes(
   speechTextCaps?: ExposedTextCaps,
   /** Told each priced node's figure (`estimateWorkflowCreditsDetailed`). */
   onNode?: NodeTally,
+  /** What an earlier run left the nodes this one does not make (see `WorkflowEstimateOptions.handedOn`). */
+  handedOn?: HandedOn,
 ): number {
-  const gateNodes = listingGateNodes(nodes)
-  const gateEdges = listingGateEdges(edges ?? [])
-  const wires = runWireReadersOf(nodes, edges, rerunIds, undefined, undefined, prices.givenPictureIds)
-  const unitsOf = (n: EstimateNode) => graphPricingUnits(n, nodes, edges, rerunIds, wires.measuredSec, undefined, (id) => prices.base(id))
+  const counted = runsGiven(nodes, edges, rerunIds, prices.givenPictureIds, handedOn)
+  const wires = runWireReadersOf(nodes, edges, rerunIds, counted)
+  const unitsOf: UnitsOf = (n, wired) => graphPricingUnits(n, nodes, wired, rerunIds, wires.measuredSec)
+  const showing = lengthsShowing(nodes, (shown) => {
+    const read = runWireReadersOf(shown, edges, rerunIds, counted)
+    return { nodes: shown, read, unitsOf: (n, wired) => graphPricingUnits(n, shown, wired, rerunIds, read.measuredSec) }
+  })
   return nodes.reduce((sum, node) => {
     if (!include(node)) return sum
-    const counted = nodeFanOut({ id: node.id ?? "", type: node.type, data: node.data }, gateNodes, gateEdges, rerunIds)
-    const runs = runsCounted(node, counted, wires.nodeRuns)
+    const runs = runsOfNode(node, wires.nodeRuns)
     if (runs === 0) return sum
-    const credits = runs * oneRunCredits(node, runs, nodes, edges, prices, speechTextCaps, unitsOf, wires, rerunIds)
+    const credits = sumOfRuns(pricedRuns(node, runs, nodes, edges, prices, speechTextCaps, unitsOf, wires, rerunIds, showing))
     // Its line is an estimate when the node is priced at a metered call — as
     // it runs: a wired Settings input may set the model, never the type — or
     // is a Component whose published price holds one (`componentHoldsMeteredEstimate`).
@@ -7629,6 +7686,141 @@ function componentHoldsMeteredEstimate(node: EstimateNode): boolean {
   return node.type === "component" && (node.data as { estimatedCreditsIsEstimate?: unknown } | undefined)?.estimatedCreditsIsEstimate === true && llmMeteredPricing()
 }
 
+/** The units a node is priced by (`graphPricingUnits`), with these wires into it: a run whose list is blank has no wire there. */
+type UnitsOf = (node: EstimateNode, edges: ReadonlyArray<EstimateEdge> | undefined) => number
+
+/** How the lengths of a graph are read whose cards show other takes than they do. */
+interface ShownLengths {
+  readonly nodes: ReadonlyArray<EstimateNode>
+  readonly read: Pick<RunWireReaders, "sec" | "measuredSec" | "knownSec" | "fps" | "trimFps">
+  readonly unitsOf: UnitsOf
+}
+/** By the takes that a group of runs gets (`RunGroup.takes`). */
+type LengthsShowing = (takes: ReadonlyMap<string, number>) => ShownLengths
+
+/** The most such graphs of one estimate. Past them the runs are priced on the longest takes of all. */
+const GRAPHS_SHOWN_AT_MOST = 64
+
+function lengthsShowing(nodes: ReadonlyArray<EstimateNode>, readOf: (shown: ReadonlyArray<EstimateNode>) => ShownLengths): LengthsShowing {
+  const made = new Map<string, ShownLengths>()
+  let longest: ShownLengths | undefined
+  return (takes) => {
+    const key = [...takes].join(" ")
+    const known = made.get(key)
+    if (known) return known
+    if (made.size >= GRAPHS_SHOWN_AT_MOST) return (longest ??= readOf(showingTakes(nodes, longestTakes(nodes))))
+    const shown = readOf(showingTakes(nodes, takes))
+    made.set(key, shown)
+    return shown
+  }
+}
+
+/** So many runs of a node, each at the same price. */
+interface PricedRuns {
+  readonly runs: number
+  readonly credits: number
+}
+
+const sumOfRuns = (priced: readonly PricedRuns[]): number => priced.reduce((sum, { runs, credits }) => sum + runs * credits, 0)
+
+/**
+ * All `runs` of a node: those that get the same inputs at the price of one of them,
+ * times how many they are (`pricesOfRuns`). A run whose row of a list is blank has no
+ * wire there, and a setting that a list fills in is the run's own. One that its model
+ * refuses is never charged; where it refuses them all, so is the node.
+ */
+function pricedRuns(
+  node: EstimateNode,
+  runs: number,
+  nodes: ReadonlyArray<EstimateNode>,
+  edges: ReadonlyArray<EstimateEdge> | undefined,
+  prices: ChargedPriceTable,
+  speechTextCaps: ExposedTextCaps | undefined,
+  unitsOf: UnitsOf,
+  wires: RunWireReaders,
+  rerunIds: ReadonlySet<string>,
+  /** The graph for a run that gets another take than the one a card shows. */
+  showing: LengthsShowing,
+  /** What every run of a video starts from, whatever its row brings. */
+  start?: VideoRunStart,
+): readonly PricedRuns[] {
+  const { id } = node
+  const startingFrom = (from: VideoRunStart | undefined): RunWireReaders["videoRuns"] => (asked) => (asked === id && from ? { ...wires.videoRuns(id)!, start: from } : wires.videoRuns(asked))
+  const pictures = id === undefined || !edges ? undefined : picturesByRow({ ...node, id }, { ...imageGraphOf(id, nodes, edges, rerunIds, wires.itemsOnWire), walks: wires.walks }, wires.valueOnWire)
+  const sent = id === undefined || !edges || pictures ? undefined : h3PicturesOf(node, nodes, edges, prices, wires, rerunIds)
+  const takes = id === undefined || !edges || pictures ? undefined : takesByRow(id, nodes, listingGateEdges(edges), runs, wires.valueOnWire)
+  const alike = pictures?.alike ?? ((sent || takes) && ((row: number | undefined) => JSON.stringify([sent?.on(row), takes?.alike(row)])))
+  const told = id === undefined || !edges ? [] : wires.groups(id, alike)
+  const groups = takes?.on(told) ?? told
+  if (id === undefined || !edges || groups.length === 0) {
+    return [{ runs, credits: oneRunCredits(node, runs, nodes, edges, prices, speechTextCaps, unitsOf, start ? { ...wires, videoRuns: startingFrom(start) } : wires, rerunIds) }]
+  }
+  const { provider } = videoNodeAsRun(withWiredSettings(node, nodes, edges)).data ?? {}
+  let refusal: unknown
+  let isPriced = false
+  // The runs that lack the same wires share one graph: what is remembered of a graph is kept by its wires.
+  const wiresOf: WiresMade = { places: new Map(), byLack: new Map() }
+  const credits = pricesOfRuns(groups, provider, (group) => {
+    const run = asRunOf(group, node, edges, wiresOf)
+    const row = pictures?.rowOf(group.row)
+    const shown = group.takes && showing(group.takes)
+    const ofGroup: RunWireReaders = {
+      ...wires,
+      ...(shown && { sec: shown.read.sec, measuredSec: shown.read.measuredSec, knownSec: shown.read.knownSec, fps: shown.read.fps, trimFps: shown.read.trimFps }),
+      ...(row !== undefined && { inRun: (wire) => wires.valueOnWire(wire, row) }),
+      ...(sent && { h3Pictures: group.rest ? sent.atMost : sent.on(group.row) }),
+      ...(group.sent && { picturesSent: (asked: string | undefined, ofRow?: number) => (asked === id ? group.sent : wires.picturesSent(asked, ofRow)) }),
+      videoRuns: startingFrom(start ?? group.start),
+    }
+    try {
+      const price = oneRunCredits(run.node, runs, shown?.nodes ?? nodes, run.edges, prices, speechTextCaps, shown?.unitsOf ?? unitsOf, ofGroup, rerunIds)
+      isPriced = true
+      return price
+    } catch (err) {
+      refusal = err
+      return refusedIsFree(err) ?? 0
+    }
+  }, wires.tries)
+  if (!isPriced && refusal !== undefined) throw refusal
+  return groups.map((group, i) => ({ runs: group.runs, credits: credits[i]! }))
+}
+
+/** The graph around an image node, as its pictures are counted. */
+const imageGraphOf = (nodeId: string, nodes: ReadonlyArray<EstimateNode>, edges: ReadonlyArray<EstimateEdge>, rerunIds: ReadonlySet<string> | undefined, itemsOnWire: GraphRuns["itemsOnWire"]): ImageRunGraph =>
+  ({ nodeId, nodes: listingGateNodes(nodes), edges: listingGateEdges(edges), rerunIds, itemsOnWire })
+
+/** The graphs made of one node's for its runs, by the wires each lacks. `places`: a number for each such wire. */
+interface WiresMade {
+  readonly places: Map<EstimateEdge, number>
+  readonly byLack: Map<string, ReadonlyArray<EstimateEdge>>
+}
+
+/** A node and the wires into it as the runs of a group have them. The last is what was made for the node's other groups. */
+function asRunOf({ empty, settings }: RunGroup, node: EstimateNode, edges: ReadonlyArray<EstimateEdge>, { places, byLack }: WiresMade): { readonly node: EstimateNode; readonly edges: ReadonlyArray<EstimateEdge> } {
+  const fields = Object.keys(settings)
+  if (node.id === undefined || (fields.length === 0 && empty.size === 0)) return { node, edges }
+  const gone: ReadonlySet<EstimateEdge> = empty
+  const filled = new Set(fields.map((field) => `field-${field}`))
+  const { fieldMappings, ...data } = node.data ?? {}
+  const mapped = Object.entries((fieldMappings ?? {}) as Record<string, unknown>).filter(([field]) => !(field in settings))
+  const placeOf = (wire: EstimateEdge): number => {
+    const place = places.get(wire) ?? places.size
+    places.set(wire, place)
+    return place
+  }
+  const lack = `${[...empty].map(placeOf).sort((a, b) => a - b).join()} ${[...filled].sort().join()}`
+  const made = byLack.get(lack)
+  const wires = made ?? withoutWires(listingGateEdges(edges), node.id, (edge) => gone.has(edge) || filled.has(edge.targetHandle ?? ""))
+  if (!made) {
+    gateGraphs.add(wires)
+    byLack.set(lack, wires)
+  }
+  return {
+    node: fields.length === 0 ? node : { ...node, data: { ...data, ...settings, ...(mapped.length > 0 && { fieldMappings: Object.fromEntries(mapped) }) } },
+    edges: wires,
+  }
+}
+
 /**
  * One of the runs of a node that makes `runs`: each of several providers at
  * its own price where the run reads them (`providersOfRun`), else the node at
@@ -7642,7 +7834,7 @@ function oneRunCredits(
   edges: ReadonlyArray<EstimateEdge> | undefined,
   prices: ChargedPriceTable,
   speechTextCaps: ExposedTextCaps | undefined,
-  unitsOf: (node: EstimateNode, priced: EstimateNode) => number,
+  unitsOf: UnitsOf,
   /** How a run estimate reads the video on a wire (`runWireReadersOf`). */
   wires: RunWireReaders,
   /** The nodes the priced run executes: a render's price tier reads its graph through them. */
@@ -7693,8 +7885,25 @@ interface RunWireReaders {
    * runs in.
    */
   readonly videoRuns: GraphRuns["videoRuns"]
-  /** How often its lists run a node (`runsCounted`). */
+  /** The most pictures the runs of a video node send, by the same reading: of the run on a row, or of them all. */
+  readonly picturesSent: GraphRuns["picturesSent"]
+  /** How often a node runs (`runsOfNode`). */
   readonly nodeRuns: GraphRuns["nodeRuns"]
+  /** How many items a wire hands a node that takes them all in one run. */
+  readonly itemsOnWire: GraphRuns["itemsOnWire"]
+  /** How many runs a wire makes of the node it enters by itself. */
+  readonly runsOnWire: GraphRuns["runsOnWire"]
+  /** The runs of a node by what they get (`asRunOf`). */
+  readonly groups: GraphRuns["groups"]
+  readonly valueOnWire: GraphRuns["valueOnWire"]
+  /** Of the runs of one group: what a wire gives them, where that tells how many pictures they send. */
+  readonly inRun?: ValueInRun
+  /** And the pictures each of them sends on MiniMax H3. */
+  readonly h3Pictures?: SentPictures
+  /** How many ways of setting its nodes this estimate still tries (`pricesOfRuns`). */
+  readonly tries: SettingsTries
+  /** How far it still reads what the prompts of its runs mention (`promptMentionsByRow`). */
+  readonly walks: PromptWalks
 }
 
 /** The wire readings of a run estimate, over one graph and one run set. */
@@ -7702,36 +7911,63 @@ function runWireReadersOf(
   nodes: ReadonlyArray<EstimateNode>,
   edges: ReadonlyArray<EstimateEdge> | undefined,
   rerunIds: ReadonlySet<string>,
+  /** The runs of that graph (`runsGiven`). */
+  runs: GraphRuns,
   /** A listing's app inputs typed with no enumerable domain (`listingOpenValues`); a run estimate has none. */
   openSourceIds?: ReadonlySet<string>,
   /** A listing's media the app user replaces: no frame trim is read at their sample's rate. */
   replacedMediaIds: ReadonlySet<string> = new Set(),
-  /** The picture inputs filled before the run starts (`ChargedPriceTable.givenPictureIds`). */
-  givenPictureIds: ReadonlySet<string> = new Set(),
 ): RunWireReaders {
   const fps = runWireFpsOf(nodes, edges)
   const trimFps = replacedMediaIds.size === 0 ? fps : runWireFpsOf(withoutReplacedShape(nodes, replacedMediaIds), edges)
-  const { videoRuns, nodeRuns } = runsGiven(nodes, edges, rerunIds, givenPictureIds)
-  return { sec: runWireLengthOf(nodes, edges, rerunIds), measuredSec: measuredWireLengthOf(nodes, edges, rerunIds, openSourceIds), knownSec: knownWireLengthOf(nodes, edges, rerunIds, openSourceIds), fps, trimFps, videoRuns, nodeRuns }
+  return { tries: triesOfOneEstimate(), walks: walksOfOneEstimate(), sec: runWireLengthOf(nodes, edges, rerunIds), measuredSec: measuredWireLengthOf(nodes, edges, rerunIds, openSourceIds), knownSec: knownWireLengthOf(nodes, edges, rerunIds, openSourceIds), fps, trimFps, ...runs }
 }
 
 /**
  * The runs of a graph's nodes (`serverRunsOf`) whose `given` inputs are filled before it starts: a picture in each, words
- * in a prompt saved without any, and in a List a value in every cell of the rows it was saved with. How many of those
- * there are says whether its pictures run a video, each as what its run starts from, or a single one goes where its wire
- * lands.
+ * in a prompt saved without any, in a port of a component what the port is for, and in a List a value in every cell of
+ * the rows it was saved with. How many of those there are says whether its pictures run a video, each as what its run
+ * starts from, or a single one goes where its wire lands.
  */
 function runsGiven(
   nodes: ReadonlyArray<EstimateNode>,
   edges: ReadonlyArray<EstimateEdge> | undefined,
   rerunIds: ReadonlySet<string>,
   given: ReadonlySet<string> = new Set(),
+  handedOn?: HandedOn,
 ): GraphRuns {
-  const written = new Set(nodes.flatMap((n) => (n.id && given.has(n.id) && (n.type === "list" || n.type === "text-prompt") ? [n.id] : [])))
-  const writtenIn = ({ type, data }: EstimateNode) => (type === "list" ? withEveryCell(data) : { ...data, text: String(data?.text ?? "").trim() || WRITTEN_IN })
-  const filled = written.size === 0 ? nodes : nodes.map((n) => (n.id && written.has(n.id) ? { ...n, data: writtenIn(n) } : n))
-  return serverRunsOf(listingGateNodes(filled), edges && listingGateEdges(edges), rerunIds, (id) => given.has(id) && !written.has(id))
+  const written = new Set<string>()
+  const filled = given.size === 0 ? nodes : nodes.map((n) => {
+    const data = filledIn(n, given)
+    if (!data) return n
+    written.add(n.id!)
+    return { ...n, data }
+  })
+  return serverRunsOf(listingGateNodes(written.size === 0 ? nodes : filled), edges && listingGateEdges(edges), rerunIds, (id) => given.has(id) && !written.has(id), undefined, handedOn)
 }
+
+/** What a node holds once the run's `given` inputs are filled in, where that is more than one picture on each of its outputs. */
+function filledIn({ id, type, data }: EstimateNode, given: ReadonlySet<string>): Record<string, unknown> | undefined {
+  if (!id) return undefined
+  if (type === "sub-workflow-input" && !given.has(id)) return withPortsFilledIn(id, data, given)
+  if (!given.has(id)) return undefined
+  if (type === "list") return withEveryCell(data)
+  return type === "text-prompt" ? { ...data, text: String(data?.text ?? "").trim() || WRITTEN_IN } : undefined
+}
+
+/** A Sub-workflow Input's data with a value in each port that is `given` (`ComponentHandle.id`), beside those the run is known to bring it. Undefined where none is. */
+function withPortsFilledIn(id: string, data: Record<string, unknown> | undefined, given: ReadonlySet<string>): Record<string, unknown> | undefined {
+  const ports: readonly ({ readonly id?: unknown; readonly mediaType?: unknown } | null)[] = Array.isArray(data?.ports) ? data.ports : []
+  const filled = ports.flatMap((port) => (port && given.has(`${id}${HANDLE_PORT_SEPARATOR}${port.id}`) ? [[port.id, NOT_WRITTEN_YET[String(port.mediaType)] ?? WRITTEN_IN] as const] : []))
+  if (filled.length === 0) return undefined
+  return { ...data, __injectedPortValues: { ...Object.fromEntries(filled), ...(data?.__injectedPortValues as Record<string, unknown> | undefined) } }
+}
+
+/** How often a node runs, by its graph's `nodeRuns`: as often as its Repeat says where the wires into it are not known. */
+const runsOfNode = (node: EstimateNode, nodeRuns: GraphRuns["nodeRuns"]): number => nodeRuns(node.id)?.count ?? nodeRepeats(node.type, node.data)
+
+/** A wire as the counter reads one: one that names no source brings nothing. */
+const asCounted = (wire: EstimateEdge) => ({ ...wire, source: wire.source ?? "" })
 
 /** A graph whose recordings the app user replaces say nothing of their file's size or rate (`withoutMediaShape`). */
 function withoutReplacedShape(nodes: ReadonlyArray<EstimateNode>, replacedMediaIds: ReadonlySet<string>): EstimateNode[] {
@@ -7845,7 +8081,7 @@ const recordedSourceSec = (origin: { type?: string | null; data?: unknown }): nu
 /**
  * The wires into `node`, each with the number of CLIPS it hands the node in
  * one run: a Bundle wire (a fan-in) every clip its source hands on
- * (`fanInClipCount`: every run of a fanned-out source, every item of a list),
+ * (`itemsOnWire`: every run of a fanned-out source, every item of a list),
  * any other wire one. Trim / Loop / Combine Videos / Assemble Narrated Video
  * are priced by these, as the run accumulates every clip into them (decided
  * 2026-10-13) — per wire, by count, never clip by clip, so a price costs the
@@ -7853,16 +8089,13 @@ const recordedSourceSec = (origin: { type?: string | null; data?: unknown }): nu
  */
 function fanInClipGroups(
   node: EstimateNode,
-  nodes: ReadonlyArray<EstimateNode>,
   edges: ReadonlyArray<EstimateEdge> | undefined,
-  rerunIds: ReadonlySet<string>,
+  itemsOnWire: GraphRuns["itemsOnWire"],
 ): Array<{ readonly edge: EstimateEdge; readonly clips: number }> {
   if (node.id === undefined || !edges) return []
-  const gateNodes = listingGateNodes(nodes)
-  const gateEdges = listingGateEdges(edges)
   return edges
     .filter((e) => e.target === node.id)
-    .map((e) => ({ edge: e, clips: e.source === undefined ? 1 : fanInClipCount({ ...e, source: e.source }, gateNodes, gateEdges, rerunIds) }))
+    .map((e) => ({ edge: e, clips: itemsOnWire(asCounted(e)) }))
 }
 
 /**
@@ -7874,7 +8107,7 @@ function fanInClipGroups(
  */
 function aiAvatarAudioSecOf(node: EstimateNode, nodes: ReadonlyArray<EstimateNode>, edges: ReadonlyArray<EstimateEdge> | undefined, measuredSec: MeasuredWireSecOf): number | undefined {
   if (!aiAvatarPlaysAudio(node.data)) return undefined
-  const source = aiAvatarAudioSourceId(node, nodes, edges, "server")
+  const source = aiAvatarAudioSourceId(node, nodes, edges)
   return source === undefined ? undefined : measuredSec(source, "ai-avatar")
 }
 
@@ -7891,13 +8124,19 @@ export function imageNodeGraphFacts(
   node: EstimateNode,
   nodes: ReadonlyArray<EstimateNode>,
   edges: ReadonlyArray<EstimateEdge> | undefined,
+  /** How many values one wire brings one run, by the estimate's own count. */
+  itemsOnWire: GraphRuns["itemsOnWire"],
   /** The nodes the run executes: a wired picture one of them makes again has no size yet. */
   rerunIds?: ReadonlySet<string>,
   /** The node with the settings wired into it, as its run reads them (unset: the node as stored). */
   priced: EstimateNode = node,
+  /** What a wire gives the one run that is asked about; unset for the run with the most pictures. */
+  inRun?: ValueInRun,
+  /** What the estimate may still read of its nodes' prompts. */
+  walks?: PromptWalks,
 ): { imageRefsWired?: number; imageInputGraph?: ImageRunGraph; sourceImage?: SourceImageSize; firstSentImage?: SourceImageSize; masked?: boolean } {
   // An image node and its graph: its pictures (Kling Image 4.0: its input items) are counted as its run sends them.
-  const imageGraph = edges && node.id ? { nodeId: node.id, nodes: listingGateNodes(nodes), edges: listingGateEdges(edges), rerunIds } : undefined
+  const imageGraph = edges && node.id ? { ...imageGraphOf(node.id, nodes, edges, rerunIds, itemsOnWire), inRun, walks } : undefined
   return {
     // Counted as the estimate counts them (`wiredImageCount`): the pictures of a wired character, place, group or bundle as the run sends them.
     imageRefsWired: imageGraph && wiredImageCount({ id: imageGraph.nodeId, type: node.type, data: priced.data }, imageGraph),
@@ -7917,7 +8156,7 @@ function estimateNodeCredits(
   edges: ReadonlyArray<EstimateEdge> | undefined,
   prices: ChargedPriceTable,
   speechTextCaps: ExposedTextCaps | undefined,
-  unitsOf: (node: EstimateNode, priced: EstimateNode) => number,
+  unitsOf: UnitsOf,
   wires: RunWireReaders,
   rerunIds: ReadonlySet<string>,
 ): number {
@@ -8028,7 +8267,7 @@ function estimateNodeCredits(
     // stands at the estimators' 8-second fallback, a minimum. Frame trims at
     // each clip's rate where the graph knows it (`runWireFps`), else none
     // cut: the bound (decided 2026-11-14).
-    const clipWires = fanInClipGroups(node, nodes, edges, rerunIds).map(({ edge: e, clips }) => ({
+    const clipWires = fanInClipGroups(node, edges, wires.itemsOnWire).map(({ edge: e, clips }) => ({
       sec: MEASURED_VIDEO_UTILITY_JOBS.has(node.type) ? wires.measuredSec(e.source, node.type as VideoUtilityStepType) : wireSec(e.source),
       fps: wires.trimFps(e.source),
       count: clips,
@@ -8097,7 +8336,7 @@ function estimateNodeCredits(
   if (prices.routedNode && routedRun) {
     const routedId = getNodeModelIdentifier({ ...priced, data: { ...priced.data, provider: routedRun.run.provider } }, {})
     routedListed = prices.routes?.(routedId) === true
-    const routedPrice = prices.routedNode({ ...routedRun, priceId: routedId })
+    const routedPrice = routedPriceOfAllItems(prices.routedNode, { ...routedRun, priceId: routedId }, node, edges, wires.itemsOnWire)
     // Some of the requests the run may send are declined by a route that falls back (lib/route-choices.ts):
     // the most of the route's quote and the default price, each as admission would hold it.
     if (routedPrice?.kind === "route" && routedPrice.alsoDefault && prices.unrouted) {
@@ -8127,7 +8366,7 @@ function estimateNodeCredits(
   const finalize = seedanceDraftFinalizeEstimateCredits(node, nodes, edges, rerunIds, prices)
   if (finalize !== undefined) return finalize
   // Motion Transfer on Wan Animate: never below its flat row for the size (the run's own floor rule).
-  const motionFloor = node.type === "motion-transfer" ? motionTransferFloorCredits(node, nodes, edges, prices, unitsOf(node, priced)) : undefined
+  const motionFloor = node.type === "motion-transfer" ? motionTransferFloorCredits(node, nodes, edges, prices, unitsOf(node, edges)) : undefined
   if (motionFloor !== undefined) return motionFloor
   const gateNodes = listingGateNodes(nodes)
   const gateEdges = edges && listingGateEdges(edges)
@@ -8141,12 +8380,10 @@ function estimateNodeCredits(
     videoDepthSec: node.type === "video-depth" ? videoDepthClipSecOf(node, nodes, edges, measuredFor("video-depth"), prices) : undefined,
     // Motion Transfer: its `video` wire (the driving video) by the measured walk, with its slack.
     motionTransferSec: node.type === "motion-transfer" ? motionTransferVideoSecOf(node, edges, measuredFor("motion-transfer")) : undefined,
-    // Video to Video on HappyHorse Edit / Wan 2.7 VideoEdit: its `video` wire by the wire-length walk, with its slack;
-    // Wan 2.7 VideoEdit's flat row against its rate read from the price table's base rows.
+    // Video to Video on HappyHorse Edit / Wan 2.7 VideoEdit: its `video` wire by the wire-length walk, with its slack.
     videoToVideoSec: node.type === "video-to-video" ? videoToVideoClipSecOf(node, edges, measuredFor("video-to-video")) : undefined,
-    rowCredits: (id) => prices.base(id),
     pitchTempoSec: node.type === "pitch-tempo" ? pitchTempoInputSecOf(node, edges, measuredFor("pitch-tempo")) : undefined,
-    // AI Avatar in audio mode: the audio its run plays (`aiAvatarAudioSourceId`, the server's engine) by the measured walk, with its slack.
+    // AI Avatar in audio mode: the audio its run plays (`aiAvatarAudioSourceId`) by the measured walk, with its slack.
     aiAvatarAudioSec: node.type === "ai-avatar" ? aiAvatarAudioSecOf(priced, nodes, edges, wires.measuredSec) : undefined,
     // Lip Sync on a model priced by a length bucket: its audio wire as OmniHuman 2.0's is read (graphPricingUnits), an AAC recording at its decoded length.
     lipSyncAudioSec: node.type === "lip-sync"
@@ -8163,10 +8400,11 @@ function estimateNodeCredits(
     videoFaceMeshSec: node.type === "video-face-mesh" ? videoMaskClipSecOf(node, edges, wireSec, wireFps) : undefined,
     videoRefWired: videoRefWired(priced, edges, nodes),
     videoStart: videoRuns?.start,
+    framesWithReferences: quotesFramesWithReferences(priced.data?.provider as string | undefined, priced, wires.picturesSent),
     // Audio-to-video (LTX 2.5 Fast): its first audio wire, read as Lip Sync's audio wire is read.
     ...drivingAudioWireOf(priced, edges, (sourceId) => wires.measuredSec(sourceId, "lip-sync", LIP_SYNC_AUDIO_WIRE_READ_OPTIONS)),
     // An image node's pictures, as its run sends them: how many, their graph, the wired photo's size, the first one sent, a mask.
-    ...imageNodeGraphFacts(node, nodes, edges, rerunIds, priced),
+    ...imageNodeGraphFacts(node, nodes, edges, wires.itemsOnWire, rerunIds, priced, wires.inRun, wires.walks),
     // A node unit priced by the inputs it is sent: which of its inputs carry a wire.
     wiredInputs: edges && node.id ? wiredInputIdsOf(edges, node.id) : undefined,
     // Grok Extend: the clip its source made, when the source does not make a new one in this run (else its setting).
@@ -8179,17 +8417,17 @@ function estimateNodeCredits(
   // can only raise a quote). Without it (or invalid): as before.
   if (hdrBase > 0) {
     const clipBase = prices.base(modelId)
-    if (clipBase !== undefined) return prices.charge(modelId, quoteBaseCredits(clipBase + hdrBase, unitsOf(node, priced)))
+    if (clipBase !== undefined) return prices.charge(modelId, quoteBaseCredits(clipBase + hdrBase, unitsOf(node, edges)))
   }
   // MiniMax H3 with reference clips, or with more pictures than come free: what its run holds for them, marked up at its row.
-  const h3Base = routedListed || prices.refuses?.(modelId) ? undefined : minimaxH3NodeBaseCredits(priced, nodes, edges, prices, rerunIds, videoRuns)
+  const h3Base = routedListed || prices.refuses?.(modelId) ? undefined : minimaxH3NodeBaseCredits(priced, nodes, edges, prices, rerunIds, wires)
   if (h3Base !== undefined) return prices.charge(modelId, h3Base)
   const sized = node.type === "llm-chat" ? expectedLlmUsageOf(priced.data) : null
   if (sized) {
-    const credits = meteredUsageCredits(prices, modelId, sized, unitsOf(node, priced))
+    const credits = meteredUsageCredits(prices, modelId, sized, unitsOf(node, edges))
     if (credits !== undefined) return credits
   }
-  return (meteredChargedOrThrow(prices, modelId, unitsOf(node, priced)) ?? chargedCredits(prices, node.type) ?? 0)
+  return (meteredChargedOrThrow(prices, modelId, unitsOf(node, edges)) ?? chargedCredits(prices, node.type) ?? 0)
 }
 
 /**
@@ -8211,6 +8449,33 @@ function videoHdrEstimateBaseCredits(node: EstimateNode, prices: ChargedPriceTab
 /** The code's row of an id, never an admin's price: where a run reads its rates a second and its flat fees. */
 const codeRowBase = (identifier: string): number | undefined => STATIC_CREDIT_COSTS[identifier]
 
+const NO_PICTURES: SentPictures = { startFrame: false, endFrame: false, pictures: 0 }
+
+/** The pictures each run of a node sends on MiniMax H3, which charges for those past the free ones; undefined where none sends more, or no run is on that model. */
+function h3PicturesOf(
+  node: EstimateNode,
+  nodes: ReadonlyArray<EstimateNode>,
+  edges: ReadonlyArray<EstimateEdge>,
+  prices: ChargedPriceTable,
+  { valueOnWire, itemsOnWire, runsOnWire, groups, walks }: RunWireReaders,
+  rerunIds: ReadonlySet<string>,
+): PicturesByRow | undefined {
+  const { id, data } = node
+  if (id === undefined) return undefined
+  const { provider } = videoNodeAsRun(withWiredSettings(node, nodes, edges)).data ?? {}
+  // A model that only the run knows may be this one.
+  const models = [provider, ...(getEffectiveProviders(data ?? {}) ?? []), ...groups(id).flatMap(({ settings, rest }) => [...("provider" in settings ? [settings.provider] : []), ...(rest?.settings.provider ?? [])].map((model) => model ?? MINIMAX_H3_ID))]
+  if (!models.some((model) => typeof model === "string" && isMinimaxH3Provider(model))) return undefined
+  const given = filledIds(prices)
+  return minimaxH3PicturesByRow({ ...node, data: { ...data, provider: MINIMAX_H3_ID } }, nodes, listingGateEdges(edges), {
+    videoRunsIn: (graph, drawn) => runsGiven(graph, drawn, rerunIds, given).videoRuns,
+    wires: { valueOnWire, itemsOnWire, runsOnWire },
+    walks,
+    rerunIds,
+    givenIds: given,
+  })
+}
+
 /**
  * The BASE credits a video generation node on MiniMax H3 holds beyond its row
  * (`minimaxH3EstimateBaseCredits`): the seconds of its reference clips and the
@@ -8223,7 +8488,7 @@ function minimaxH3NodeBaseCredits(
   edges: ReadonlyArray<EstimateEdge> | undefined,
   prices: ChargedPriceTable,
   rerunIds: ReadonlySet<string>,
-  runs: ReturnType<GraphRuns["videoRuns"]>,
+  wires: RunWireReaders,
 ): number | undefined {
   if (!edges || !node.id || !isMinimaxH3Provider(node.data?.provider as string | undefined)) return undefined
   const wired = routedEstimateRun(node, nodes, edges, prices, rerunIds)
@@ -8231,12 +8496,7 @@ function minimaxH3NodeBaseCredits(
   return minimaxH3EstimateBaseCredits({
     duration: wired.run.levers.duration,
     resolution: wired.run.levers.resolution,
-    ...minimaxH3WiredPictures(node, nodes, edges, {
-      videoRunsIn: (graph, drawn) => runsGiven(graph, drawn, rerunIds, prices.givenPictureIds).videoRuns,
-      runs,
-      rerunIds,
-      givenIds: prices.givenPictureIds,
-    }),
+    ...(wires.h3Pictures ?? h3PicturesOf(node, nodes, edges, prices, wires, rerunIds)?.on(undefined) ?? NO_PICTURES),
     sounds: wired.audioRefCount,
     clipsSec: wired.clipsSec,
     unknownClips: wired.unknownClips,
@@ -8443,7 +8703,7 @@ function lipSyncAudioWireSecOf(
   edges: ReadonlyArray<EstimateEdge> | undefined,
   wireSec: WireSecOf,
 ): number | undefined {
-  const source = lipSyncAudioSourceId(node, nodes, edges, "server")
+  const source = lipSyncAudioSourceId(node, nodes, edges)
   return source === undefined ? undefined : wireSec(source)
 }
 
@@ -8938,13 +9198,14 @@ function utilityListingParts(
   prices: ChargedPriceTable,
   replacedMediaIds: ReadonlySet<string>,
   rerunIds: ReadonlySet<string>,
+  itemsOnWire: GraphRuns["itemsOnWire"],
   speechTextCaps: ExposedTextCaps | undefined,
   /** The listing's measured walk (`listingUtilityWireSecOf`): the steps a run charges the length it measures read their clips through it. */
   measuredSec?: MeasuredWireSecOf,
 ): ListingParts | undefined {
   // Each wire with the clips it hands the node (a Bundle from a fanned-out source counts each clip), as the run
   // estimate reads it: priced per wire, by count.
-  const groups = fanInClipGroups(node, nodes, edges, rerunIds)
+  const groups = fanInClipGroups(node, edges, itemsOnWire)
   const incoming = groups.map((g) => g.edge)
   const episodeIds = episodeRecordingIds(nodes, edges, replacedMediaIds)
   const step = listingMeasuringStepOf(node.type, node.data?.provider)
@@ -9092,6 +9353,8 @@ function lengthDependentParts(
   edges: ReadonlyArray<EstimateEdge>,
   prices: ChargedPriceTable,
   rerunIds: ReadonlySet<string>,
+  /** How many clips a wire hands a step that joins them. */
+  itemsOnWire: GraphRuns["itemsOnWire"],
   replacedMediaIds: ReadonlySet<string> = new Set(),
   speechTextCaps?: ExposedTextCaps,
   /** The listing's measured walk, for the steps that read it (Trim, Loop, Combine Videos, Video SFX, Pitch & Tempo, Dubbing). */
@@ -9099,7 +9362,7 @@ function lengthDependentParts(
 ): ListingParts | undefined {
   if (!node.id) return undefined
   const self = { id: node.id, type: node.type, data: node.data }
-  if (LENGTH_PRICED_UTILITY_TYPES.has(node.type)) return utilityListingParts(node, nodes, edges, prices, replacedMediaIds, rerunIds, speechTextCaps, measuredSec)
+  if (LENGTH_PRICED_UTILITY_TYPES.has(node.type)) return utilityListingParts(node, nodes, edges, prices, replacedMediaIds, rerunIds, itemsOnWire, speechTextCaps, measuredSec)
   if (node.type === "dubbing") return dubbingListingParts(node, nodes, edges, prices, replacedMediaIds, rerunIds, speechTextCaps, measuredSec)
   if (isRenderNodeType(node.type)) {
     const length = resolveApplyEdlEstimateLength(self, listingGateNodes(nodes), listingGateEdges(edges), rerunIds)
@@ -9137,27 +9400,13 @@ function unlessRefused<T>(price: () => T): T | undefined {
 type FilledInputs = Pick<ChargedPriceTable, "givenPictureIds" | "writtenListIds" | "runsAtLeast">
 const filledIds = ({ givenPictureIds, writtenListIds }: FilledInputs): ReadonlySet<string> => new Set([...(givenPictureIds ?? []), ...(writtenListIds ?? [])])
 
-/**
- * How many times a listing counts each node of a graph as run, as the run
- * estimate does: as `nodeFanOut` says, and a Generate Video node or one of
- * several models by the lists as its run reads them (`runsCounted`), which makes
- * none of a creator's blank row. `edges` hold each video's longest list first
- * (`longestListFirst`).
- */
-function listedRunsOf(
-  nodes: ReadonlyArray<EstimateNode>,
-  edges: ReadonlyArray<EstimateEdge>,
-  rerunIds: ReadonlySet<string>,
-  filled: FilledInputs,
-): (node: EstimateNode) => number {
-  const gateNodes = listingGateNodes(nodes)
-  const gateEdges = listingGateEdges(edges)
-  const { nodeRuns } = runsGiven(nodes, edges, rerunIds, filledIds(filled))
-  return (node) => {
-    const counted = nodeFanOut({ id: node.id ?? "", type: node.type, data: node.data }, gateNodes, gateEdges, rerunIds)
-    return Math.max(runsCounted(node, counted, nodeRuns), filled.runsAtLeast?.get(node.id ?? "") ?? 0)
-  }
-}
+/** How many times a listing counts a node of a graph as run: as the run estimate does (`runsOfNode`), and no less than `runsAtLeast`. */
+const listedRuns = ({ nodeRuns }: GraphRuns, { runsAtLeast }: FilledInputs) => (node: EstimateNode): number =>
+  Math.max(runsOfNode(node, nodeRuns), runsAtLeast?.get(node.id ?? "") ?? 0)
+
+/** The same, of a graph with every input its user fills filled in: a row its creator left blank in a List of their own makes no run. */
+const listedRunsOf = (nodes: ReadonlyArray<EstimateNode>, edges: ReadonlyArray<EstimateEdge> | undefined, rerunIds: ReadonlySet<string>, filled: FilledInputs) =>
+  listedRuns(runsGiven(nodes, edges, rerunIds, filledIds(filled)), filled)
 
 /** Whether a wire runs the node it lands on once per item it hands on: as set on the wire, else as its source does by default. */
 function runsPerItemIn(nodes: ReadonlyArray<EstimateNode>): (wire: EstimateEdge) => boolean {
@@ -9166,45 +9415,31 @@ function runsPerItemIn(nodes: ReadonlyArray<EstimateNode>): (wire: EstimateEdge)
     ((data as { outputMode?: unknown } | null | undefined)?.outputMode ?? defaultEdgeOutputMode(typeOf.get(source), sourceHandle)) === "each"
 }
 
-/** How often each of the lists that stand beside each other on a video would run it by itself, by the wire that brings it. */
-function runsByList(nodes: ReadonlyArray<EstimateNode>, edges: ReadonlyArray<EstimateEdge>, rerunIds: ReadonlySet<string>, filled: FilledInputs): ReadonlyMap<EstimateEdge, number> {
+/** The wires of the lists that stand beside each other on a video, of which the longest runs it. */
+function listsBeside(nodes: ReadonlyArray<EstimateNode>, edges: ReadonlyArray<EstimateEdge>): ReadonlyArray<EstimateEdge> {
   const perItem = runsPerItemIn(nodes)
   const lists = new Map(nodes.flatMap((n): Array<[string, EstimateEdge[]]> => (n.id && n.type === "generate-video" ? [[n.id, []]] : [])))
   for (const e of edges) if (lists.has(e.target) && perItem(e)) lists.get(e.target)!.push(e)
-  const beside = [...lists.values()].filter((wires) => wires.length > 1).flat()
-  if (beside.length === 0) return new Map()
-  // Each list is asked about once, as the one wire into a video that stands for all it runs.
-  const standIn = ({ source, sourceHandle, data }: EstimateEdge) => `\u0000${JSON.stringify([source, sourceHandle, data])}`
-  const alone = new Map(beside.map((e) => [standIn(e), { ...e, target: standIn(e) }] as const))
-  const wires = [...edges, ...alone.values()]
-  const { videoRuns } = runsGiven([...nodes, ...[...alone.keys()].map((id) => ({ id, type: "generate-video", data: {} }))], wires, rerunIds, filledIds(filled))
-  let gate: { readonly nodes: ReturnType<typeof listingGateNodes>; readonly edges: ReturnType<typeof listingGateEdges> } | undefined
-  const runsOn = (id: string): number => {
-    const runs = videoRuns(id)
-    if (runs && !runs.open) return runs.count
-    gate ??= { nodes: listingGateNodes(nodes), edges: listingGateEdges(wires) }
-    return runsCounted({ id, type: "generate-video" }, nodeFanOut({ id }, gate.nodes, gate.edges, rerunIds), () => runs)
-  }
-  const runs = new Map([...alone.keys()].map((id) => [id, runsOn(id)] as const))
-  return new Map(beside.map((e) => [e, runs.get(standIn(e)) ?? 0] as const))
+  return [...lists.values()].filter((wires) => wires.length > 1).flat()
 }
 
-/**
- * The graph's wires, into each video that several lists run the longest of them
- * first: the one with the most values, which sets how often a video runs
- * (`resolveListFanOut`), as wired where several have as many. Its runs, and the
- * clips a step after it joins, are read off the first (`nodeFanOut`).
- */
-function longestListFirst(nodes: ReadonlyArray<EstimateNode>, edges: ReadonlyArray<EstimateEdge>, rerunIds: ReadonlySet<string>, filled: FilledInputs, runsBy = runsByList(nodes, edges, rerunIds, filled)): ReadonlyArray<EstimateEdge> {
-  if (runsBy.size === 0) return edges
-  // They change places among themselves: what is wired beside them stays where it was drawn, as a run reads the last text on a prompt.
-  const longestFirst = edges.filter((e) => runsBy.has(e)).sort((a, b) => runsBy.get(b)! - runsBy.get(a)!).values()
-  return edges.map((e) => (runsBy.has(e) ? longestFirst.next().value! : e))
+/** The dearest of these runs. */
+const dearestOf = (priced: readonly PricedRuns[]): number => priced.reduce((most, { credits }) => Math.max(most, credits), 0)
+
+/** The most that `made` of these runs cost together: all of them, any past them as the dearest, or the dearest of them where they are more. */
+function dearestRuns(priced: readonly PricedRuns[], made: number): number {
+  let left = made
+  const first = [...priced].sort((a, b) => b.credits - a.credits).reduce((sum, { runs, credits }) => {
+    const taken = Math.min(left, runs)
+    left -= taken
+    return sum + taken * credits
+  }, 0)
+  return first + left * dearestOf(priced)
 }
 
 /**
  * The listed parts of the nodes `include` keeps: each node's fixed and
- * per-minute credits, times every run the node makes (`nodeFanOut`, the
+ * per-minute credits, times every run the node makes (`listedRunsOf`, the
  * editor's own rule: a clips plan's clips, a List's items, a Content Ideas'
  * ideas and other Each wires, times the Repeat count), each of several
  * providers at its own price (decided 2026-10-07).
@@ -9223,7 +9458,7 @@ function longestListFirst(nodes: ReadonlyArray<EstimateNode>, edges: ReadonlyArr
  */
 function sumListingParts(
   nodes: ReadonlyArray<EstimateNode>,
-  drawnEdges: ReadonlyArray<EstimateEdge>,
+  edges: ReadonlyArray<EstimateEdge>,
   prices: ChargedPriceTable,
   include: (node: EstimateNode) => boolean,
   rerunIds: ReadonlySet<string>,
@@ -9233,55 +9468,82 @@ function sumListingParts(
   /** Nodes whose value the app user types with no enumerable domain: a length mapped from one is open. */
   openValueNodeIds: ReadonlySet<string> | undefined,
   /** Told each priced node's parts (times the runs it makes), when a caller asks. */
-  onNode?: (nodeId: string, fixed: number, perMinute: number) => void,
+  onNode?: (nodeId: string, fixed: number, perMinute: number, runs: ListedRuns | undefined) => void,
 ): ListingParts {
-  const edges = longestListFirst(nodes, drawnEdges, rerunIds, prices)
   // The graph the length rules read: a replaced source's sample length removed
   // (`withoutMediaLength`), so a render or plan that follows it lists per minute.
   const lengthNodes = nodes.map((n) => (n.id && replacedMediaIds.has(n.id) ? { ...n, data: withoutMediaLength(n.data) } : n))
   const utilityWireSec = listingUtilityWireSecOf(lengthNodes, edges, rerunIds, openValueNodeIds, speechTextCaps)
-  /** One run of a node on these wires: of a video from what it starts from there, or from `start`. */
-  const oneRunOn = (kept: ReadonlyArray<EstimateEdge>, start?: VideoRunStart) => {
-    const read = runWireReadersOf(lengthNodes, kept, rerunIds, openValueNodeIds, replacedMediaIds, prices.givenPictureIds)
-    const wires: RunWireReaders = start ? { ...read, videoRuns: (id) => ({ ...read.videoRuns(id)!, start }) } : read
+  const filled = filledIds(prices)
+  // How many clips a wire hands on goes by their length too.
+  let joined: GraphRuns | undefined
+  const itemsOnWire: GraphRuns["itemsOnWire"] = (wire) => (joined ??= runsGiven(lengthNodes, edges, rerunIds, filled)).itemsOnWire(wire)
+  /** The runs of a node on these wires, priced: of a video from what each starts from there, or all of them from `start`. */
+  const runsOn = (kept: ReadonlyArray<EstimateEdge>, start?: VideoRunStart) => {
+    const counted = runsGiven(nodes, kept, rerunIds, filled)
+    const wires: RunWireReaders = { ...runWireReadersOf(lengthNodes, kept, rerunIds, counted, openValueNodeIds, replacedMediaIds), itemsOnWire }
     // The listing's own measured walk (a generated voice by its script, as Pitch & Tempo and Dubbing read it).
-    const unitsOf = (n: EstimateNode) => graphPricingUnits(n, lengthNodes, kept, rerunIds, utilityWireSec, replacedMediaIds, (id) => prices.base(id))
+    const unitsOf: UnitsOf = (n, wired) => graphPricingUnits(n, lengthNodes, wired, rerunIds, utilityWireSec, replacedMediaIds)
     // Several providers on one node: each its run reads, at its own price
     // (`providersOfRun`), as the run estimate and the editor's estimate sum them.
-    return (node: EstimateNode, runs: number): number => oneRunCredits(node, runs, nodes, kept, prices, speechTextCaps, unitsOf, wires, rerunIds)
+    const showing = lengthsShowing(lengthNodes, (shown) => {
+      const wireSec = listingUtilityWireSecOf(shown, edges, rerunIds, openValueNodeIds, speechTextCaps)
+      return {
+        nodes: shown,
+        read: runWireReadersOf(shown, kept, rerunIds, counted, openValueNodeIds, replacedMediaIds),
+        unitsOf: (n, wired) => graphPricingUnits(n, shown, wired, rerunIds, wireSec, replacedMediaIds),
+      }
+    })
+    const priced = (node: EstimateNode, runs: number) => pricedRuns(node, runs, nodes, kept, prices, speechTextCaps, unitsOf, wires, rerunIds, showing, start)
+    return { counted, priced }
   }
-  const oneRun = oneRunOn(edges)
-  const runsOf = listedRunsOf(nodes, edges, rerunIds, prices)
+  const { counted, priced: pricedAsDrawn } = runsOn(edges)
+  const runsOf = listedRuns(counted, prices)
   // The runs that leave a video without some of its pictures: one its model refuses is never charged.
   const { sets = [], byRow } = prices.leftOutPictures ?? {}
   const listById = new Map(byRow ? nodes.map((n) => [n.id, n] as const) : [])
   const itemsIn = (listId: string) => listItemCount(listById.get(listId)?.data)
-  // Each with how many rows of a video it may be.
-  const withoutPictures = [
-    ...sets.map((gone) => ({ rowsOf: new Map([...gone].map((e) => [e.target, () => Infinity] as const)), least: 1, oneRun: oneRunOn(edges.filter((e) => !gone.has(e))) })),
-    ...(["images", "text"] as const).flatMap((start) => (byRow?.[start].size ? [{ rowsOf: byRow[start], least: ROWS_WITH_A_BLANK, oneRun: oneRunOn(edges, start) }] : [])),
-  ]
+  /** All runs of a video may be without the pictures of one set. */
+  const withoutASet = sets.map((gone) => ({ targets: new Set([...gone].map((e) => e.target)), ...runsOn(edges.filter((e) => !gone.has(e))) }))
+  /** And as many as may be on a row that is blank for it, each as if it started from less. */
+  const onBlankRows = (["images", "text"] as const).flatMap((start) => (byRow?.[start].size ? [{ rowsOf: byRow[start], ...runsOn(edges, start) }] : []))
   const readsShortened = prices.shortenedListIds?.size ? reachesIn(nodes, edges)(prices.shortenedListIds) : undefined
   /** What a node's runs are listed at: no less than those of a user who leaves one item in the List behind them. */
-  const allRuns = (node: EstimateNode, runs: number): number => {
+  const allRuns = (node: EstimateNode, runs: number): { readonly credits: number; readonly dearest: number; readonly noneBlank: number } => {
+    const { id = "" } = node
     const oneItem = nodeRepeats(node.type, node.data)
     /** So many runs, with as many as may be without some pictures where those cost more. */
-    const dearest = (made: number): number => {
-      const given = oneRun(node, made)
-      return given * made + Math.max(0, ...withoutPictures.map(({ rowsOf, least, oneRun: without }) => {
-        const rows = rowsOf.get(node.id ?? "")?.(itemsIn) ?? 0
-        return rows >= least && made >= least * oneItem ? ((unlessRefused(() => without(node, made)) ?? 0) - given) * Math.min(made, rows * oneItem) : 0
-      }))
+    const atMost = (made: number) => {
+      const given = pricedAsDrawn(node, made)
+      const all = dearestRuns(given, made)
+      const asMostOf = [{ credits: all, dearest: dearestOf(given) }]
+      for (const { targets, priced } of withoutASet) {
+        const without = targets.has(id) ? unlessRefused(() => priced(node, made)) : undefined
+        if (without) asMostOf.push({ credits: dearestRuns(without, made), dearest: dearestOf(without) })
+      }
+      const noneBlank = Math.max(...asMostOf.map(({ credits }) => credits))
+      for (const { rowsOf, priced } of onBlankRows) {
+        const rows = rowsOf.get(id)?.(itemsIn) ?? 0
+        if (rows < ROWS_WITH_A_BLANK || made < ROWS_WITH_A_BLANK * oneItem) continue
+        const blank = unlessRefused(() => priced(node, made))
+        if (!blank) continue
+        // The groups of a node are the same whatever they start from: what each run costs more on such a row.
+        const more = given.map(({ runs: ofGroup, credits }, i) => ({ runs: ofGroup, credits: Math.max(0, (blank[i]?.credits ?? 0) - credits) }))
+        asMostOf.push({ credits: all + dearestRuns(more, Math.min(made, rows * oneItem)), dearest: dearestOf(blank) })
+      }
+      return { credits: Math.max(...asMostOf.map(({ credits }) => credits)), dearest: Math.max(...asMostOf.map(({ dearest }) => dearest)), noneBlank }
     }
-    return readsShortened?.has(node.id ?? "") && nodeProviders(node.type, node.data) ? Math.max(dearest(runs), dearest(oneItem)) : dearest(runs)
+    const listed = atMost(runs)
+    return readsShortened?.has(id) && nodeProviders(node.type, node.data) ? { ...listed, credits: Math.max(listed.credits, atMost(oneItem).credits) } : listed
   }
   return nodes.reduce<ListingParts>((sum, node, i) => {
     if (!include(node)) return sum
     const runs = runsOf(node)
     if (runs === 0) return sum
-    const byLength = lengthDependentParts(lengthNodes[i]!, lengthNodes, edges, prices, rerunIds, replacedMediaIds, speechTextCaps, utilityWireSec)
-    const parts = byLength ? { fixed: byLength.fixed * runs, perMinute: byLength.perMinute * runs } : { fixed: allRuns(node, runs), perMinute: 0 }
-    onNode?.(node.id ?? node.type, parts.fixed, parts.perMinute)
+    const byLength = lengthDependentParts(lengthNodes[i]!, lengthNodes, edges, prices, rerunIds, itemsOnWire, replacedMediaIds, speechTextCaps, utilityWireSec)
+    const listed = byLength ? undefined : allRuns(node, runs)
+    const parts = byLength ? { fixed: byLength.fixed * runs, perMinute: byLength.perMinute * runs } : { fixed: listed!.credits, perMinute: 0 }
+    onNode?.(node.id ?? node.type, parts.fixed, parts.perMinute, listed && { count: runs, dearest: listed.dearest, noneBlank: listed.noneBlank })
     return { fixed: sum.fixed + parts.fixed, perMinute: sum.perMinute + parts.perMinute }
   }, NO_PARTS)
 }
@@ -9305,7 +9567,7 @@ function sumListingParts(
  *
  * These are the render's minutes at the 180-minute cap; the listing itself
  * lists a length that follows the episode per minute (`lengthDependentParts`).
- * Both estimates multiply by the runs a node makes (`nodeFanOut`).
+ * Both estimates multiply by the runs a node makes (`runsOfNode`).
  */
 export function graphPricingUnits(
   node: EstimateNode,
@@ -9317,8 +9579,6 @@ export function graphPricingUnits(
   measuredSec: MeasuredWireSecOf = measuredWireLengthOf(nodes, edges, rerunIds),
   /** Sources whose recording the app user replaces (a listing's): a Topaz upscale reads no size or rate from their sample. */
   replacedMediaIds: ReadonlySet<string> = new Set(),
-  /** Base rows of the caller's price table (Wan 2.7 VideoEdit's flat row against its rate); the seeded rows when absent. */
-  rowCreditsOf?: (id: string) => number | undefined,
 ): number {
   // Speaker Frames: the blocks of the edit wired in when it is known now; a
   // length not known before the run, 180 min on each camera the run will
@@ -9364,7 +9624,7 @@ export function graphPricingUnits(
     const wired = withWiredSettings(node, nodes, edges ?? [])
     const rate = lipSyncAudioRateOf(wired.data?.provider, wired.data?.resolution)
     if (rate) {
-      const source = lipSyncAudioSourceId(node, nodes, edges, "server")
+      const source = lipSyncAudioSourceId(node, nodes, edges)
       const sec = source === undefined ? undefined : measuredSec(source, "lip-sync", rate.centiseconds ? { ...LIP_SYNC_AUDIO_WIRE_READ_OPTIONS, decodedAudioLength: "aac-frames" } : LIP_SYNC_AUDIO_WIRE_READ_OPTIONS)
       return lipSyncRateQuoteSeconds(rate, sec, source !== undefined, node.data)
     }
@@ -9382,16 +9642,17 @@ export function graphPricingUnits(
     const sec = motionTransferVideoSecOf(node, edges, (sourceId) => measuredSec(sourceId, "motion-transfer"))
     return motionTransferEstimateSeconds(provider, data.characterOrientation, sec) / rate.rateSeconds
   }
-  // Video to Video on HappyHorse Edit / Wan 2.7 VideoEdit: its rate row × the
-  // billed seconds ÷ 4, at the length its `video` wire gives as the wire-length
-  // walk reads it, else the model's longest clip — the rule getNodeModelIdentifier
-  // read for the id (1 when Wan 2.7 VideoEdit is charged its flat row).
+  // Video to Video on HappyHorse Edit / Wan 2.7 VideoEdit, at the length its
+  // `video` wire gives as the wire-length walk reads it, else the model's
+  // longest clip — the rule getNodeModelIdentifier read for the id. HappyHorse
+  // Edit: its rate row × the billed seconds ÷ 4. Wan 2.7 VideoEdit: the row of
+  // its seconds, once.
   if (node.type === "video-to-video") {
     const data = withWiredSettings(node, nodes, edges ?? []).data ?? {}
     const provider = data.provider
     if (isClipPricedV2vProvider(provider)) {
       const sec = videoToVideoClipSecOf(node, edges, (sourceId) => measuredSec(sourceId, measuredInputStepId("video-to-video", provider)))
-      return videoToVideoEstimatePrice(provider, videoToVideoSentResolution(provider, data.v2vResolution), data.videoEditDuration, sec, rowCreditsOf ?? v2vSeededRowCredits).units ?? 1
+      return videoToVideoEstimatePrice(provider, videoToVideoSentResolution(provider, data.v2vResolution), data.videoEditDuration, sec).units ?? 1
     }
   }
   // Audio Isolation: one per-10-second unit per started ten seconds of the
@@ -9472,9 +9733,11 @@ async function ugcPartOf(
   memo?: UgcAnswerMemo,
   /** A listing's reading: a failed estimate throws `UgcPartUnpricedError` instead of counting 0. */
   strict?: boolean,
+  /** Asked where there is a video to price: how often the priced run runs a node, where the caller knows more of it than the graph says. */
+  runsOf?: () => (node: EstimateNode) => number,
 ): Promise<{ credits: number; hold: number; skip: (node: EstimateNode) => boolean; perNode: ReadonlyMap<string, NodeEstimate> } | null> {
   if (!hasCredits() || !nodes.some((n) => n.type === "ugc-clip")) return null
-  const ugc = await estimateUgcPart(nodes, edges, runNodeIds, memo, strict)
+  const ugc = await estimateUgcPart(nodes, edges, runNodeIds, memo, strict, runsOf)
   return {
     credits: ugc.credits,
     hold: ugc.hold,
@@ -9514,6 +9777,7 @@ async function estimateUgcPart(
   runNodeIds?: ReadonlySet<string>,
   memo?: UgcAnswerMemo,
   strict?: boolean,
+  runsOf?: () => (node: EstimateNode) => number,
 ): Promise<{ credits: number; hold: number; covered: ReadonlySet<string>; perNode: ReadonlyMap<string, NodeEstimate> }> {
   // The same reading the editor's run price uses.
   const covered = new Set(ugcChains(nodes, edges).flatMap((c) => c.members.map((m) => m.id)))
@@ -9524,7 +9788,7 @@ async function estimateUgcPart(
     const { estimateUgcRun } = await import("../lib/ugc-estimate.js")
     const { ESTIMATE_CALLER } = await import("../lib/ugc-quote.js")
     // Each video to price: its estimate's input and the parts it prices.
-    const videos = runNodeIds ? ugcRunSetVideos(nodes, edges, runNodeIds) : ugcGraphVideos(nodes, edges)
+    const videos = runNodeIds ? ugcRunSetVideos(nodes, edges, runNodeIds, { runsOf: runsOf?.() }) : ugcGraphVideos(nodes, edges, { runsOf: runsOf?.() })
     const figures: Array<{ id: string; credits: number }> = []
     const holdFigures: Array<{ id: string; credits: number }> = []
     // The nodes whose part the answer marks an estimate (`estimateParts`, the quote's own rule — R58:
@@ -9558,11 +9822,18 @@ async function estimateUgcPart(
 }
 
 const listingGateNodes = oncePerGraph((nodes: ReadonlyArray<EstimateNode>) =>
-  nodes.flatMap((n) => (n.id ? [{ id: n.id, type: n.type, data: n.data, parentId: n.parentId }] : [])))
-const listingGateEdges = oncePerGraph((edges: ReadonlyArray<EstimateEdge>) =>
-  edges.flatMap((e) =>
-    e.source ? [{ source: e.source, target: e.target, sourceHandle: e.sourceHandle, targetHandle: e.targetHandle, data: e.data }] : [],
-  ))
+  nodes.flatMap((n) => (n.id ? [{ id: n.id, type: n.type, data: n.data, parentId: n.parentId, partOf: n.partOf }] : [])))
+type GateEdge = EstimateEdge & { readonly source: string }
+const isGateGraph = (edges: ReadonlyArray<EstimateEdge>): edges is GateEdge[] => gateGraphs.has(edges)
+const gateGraphs = new WeakSet<ReadonlyArray<EstimateEdge>>()
+/** One graph reads as one array, and one that it is read as reads as itself: a wire stays the same object in all of them. */
+const listingGateEdges = oncePerGraph((edges: ReadonlyArray<EstimateEdge>): GateEdge[] => {
+  if (isGateGraph(edges)) return edges
+  const read = edges.flatMap((e): GateEdge[] =>
+    e.source ? [{ source: e.source, target: e.target, sourceHandle: e.sourceHandle, targetHandle: e.targetHandle, data: e.data }] : [])
+  gateGraphs.add(read)
+  return read
+})
 
 /**
  * The listing's two parts (`AppListingEstimate`), an upper bound whatever the
@@ -9593,23 +9864,23 @@ function* listingEstimate(
   replaceableMediaNodeIds?: ReadonlySet<string>,
   /** The nodes whose value the app's user types with no enumerable domain (`listingOpenValues`): a length mapped from one is open. */
   openValueNodeIds?: ReadonlySet<string>,
-  /** An app's or component's List inputs its user fills (`exposedListNodeIds`). */
-  exposedListNodeIds?: ReadonlySet<string>,
+  /** The inputs one more item of which is priced: an app's or component's Lists its user fills, an app's texts that fill one (`itemInputsOf`). */
+  itemInputIds?: ReadonlySet<string>,
   /** A general user's answers (`usecaseViewerForEveryone`): Speaker Map, Speaker Frames. */
   viewer?: UseCaseViewerFlags,
   /**
-   * What one further item of each exposed List adds to the UGC part (priced through its seam, so
-   * outside the per-node sum `skip` leaves it out of): added to that List's per-item figure.
+   * What one further item of each of those adds to the UGC part (priced through its seam, so
+   * outside the per-node sum `skip` leaves it out of): added to that input's per-item figure.
    */
   ugcPerItem?: ReadonlyMap<string, number>,
   /** Told each priced node's parts (a use-case node's chain by its steps' ids, its fee under its own id). */
   onNode?: ListingTally,
-  /** Told each List's price per further item, at each count it is read at: the listing names the largest. */
+  /** Told each input's price per further item, at each count it is read at: the listing names the largest. */
   onItem?: (item: FurtherItemPrice) => void,
   /** Nodes the caller has a price for, left out of the sums; a further item is priced with them all the same. */
   isKnown?: (node: EstimateNode) => boolean,
 ): InSteps<AppListingEstimate> {
-  const written = table.writtenListIds || publishType === "template" ? table : withWrittenLists(table, exposedListNodeIds, publishType)
+  const written = table.writtenListIds || publishType === "template" ? table : withWrittenLists(table, itemInputsOfType("list", nodes, itemInputIds), publishType)
   // The pictures an app's user or a template's cloner replaces are given. A component is given only the inputs it names (its
   // table's own): whoever uses it cannot reach an upload it does not name, so one its creator left empty stays empty.
   const prices = publishType === "component" ? written : withGivenPictures(written, replacedIn(nodes, publishType, replaceableMediaNodeIds))
@@ -9622,41 +9893,43 @@ function* listingEstimate(
   const uc = expandUseCaseNodes(nodes, edges, usecaseExpandFlags(viewer))
   if (uc.expanded) {
     // The tally hears the run's preview part and the whole chain's final part, as they are summed.
-    const run = yield* listingEstimate(uc.nodes, uc.edges, prices, publishType, skip, speechTextCaps, replaceableMediaNodeIds, openValueNodeIds, exposedListNodeIds, undefined, ugcPerItem, onNode && ((id, part, fixed, perMinute) => part === "preview" && onNode(id, part, fixed, perMinute)), undefined, isKnown)
+    const run = yield* listingEstimate(uc.nodes, uc.edges, prices, publishType, skip, speechTextCaps, replaceableMediaNodeIds, openValueNodeIds, itemInputIds, undefined, ugcPerItem, onNode && ((id, part, fixed, perMinute) => part === "preview" && onNode(id, part, fixed, perMinute)), undefined, isKnown)
     const whole = expandUseCaseNodes(nodes, edges, { chain: "whole", ...usecaseExpandFlags(viewer) })
     const wholeItems: FurtherItemPrice[] = []
-    const finals = yield* listingEstimate(whole.nodes, whole.edges, prices, publishType, skip, speechTextCaps, replaceableMediaNodeIds, openValueNodeIds, exposedListNodeIds, undefined, undefined, onNode && ((id, part, fixed, perMinute) => part === "final" && onNode(id, part, fixed, perMinute)), onItem && ((item) => wholeItems.push(item)), isKnown)
+    const finals = yield* listingEstimate(whole.nodes, whole.edges, prices, publishType, skip, speechTextCaps, replaceableMediaNodeIds, openValueNodeIds, itemInputIds, undefined, undefined, onNode && ((id, part, fixed, perMinute) => part === "final" && onNode(id, part, fixed, perMinute)), onItem && ((item) => wholeItems.push(item)), isKnown)
     // Each fee counts once per run its node makes (a List's items, Each wires, repeats).
     const reruns = new Set(nodes.flatMap((n) => (n.id && !isFrozenNode(n) ? [n.id] : [])))
-    const fees = (graph: ReadonlyArray<EstimateNode>, wires = edges) => usecaseFeesTotal(uc.fees, (id) => usecaseFeeCredits(prices, id), graph, wires, reruns)
+    const runsAsSaved = listedRunsOf(nodes, edges, reruns, prices)
+    const feesOf = (which: typeof uc.fees, runsOf: (node: EstimateNode) => number) => usecaseFeesTotal(which, (id) => usecaseFeeCredits(prices, id), nodes, runsOf)
     // A further item of an app's List adds its chain's steps and, when it feeds a use-case node, its fee.
     // A List that fans out a use-case node the engines refuse to fan out (one
     // with review on, or one whose own result is a list) lists no such figure:
     // a run of more than one item is refused before it starts (`usecaseFanOutRefused`).
-    const refusedLists = new Set(
-      [...(publishType !== "template" ? exposedListNodeIds ?? [] : [])].filter((listId) => listFansOutRefusedUseCase(listId, nodes, edges, reruns)),
+    // So it is with a text that fills such a List.
+    const refusedInputs = new Set(
+      [...(publishType !== "template" ? itemInputIds ?? [] : [])].filter((inputId) => fansOutRefusedUseCase(inputId, nodes, edges, reruns)),
     )
-    const listedLists = refusedLists.size > 0 ? new Set([...exposedListNodeIds!].filter((id) => !refusedLists.has(id))) : exposedListNodeIds
-    let previewPerItem = refusedLists.size > 0 ? 0 : (run.previewPerItem ?? 0)
+    const listedInputs = refusedInputs.size > 0 ? new Set([...itemInputIds!].filter((id) => !refusedInputs.has(id))) : itemInputIds
+    let previewPerItem = refusedInputs.size > 0 ? 0 : (run.previewPerItem ?? 0)
     const finalPerItem =
-      refusedLists.size > 0
-        ? (yield* listingEstimate(whole.nodes, whole.edges, prices, publishType, skip, speechTextCaps, replaceableMediaNodeIds, openValueNodeIds, listedLists)).finalPerItem
+      refusedInputs.size > 0
+        ? (yield* listingEstimate(whole.nodes, whole.edges, prices, publishType, skip, speechTextCaps, replaceableMediaNodeIds, openValueNodeIds, listedInputs)).finalPerItem
         : finals.finalPerItem
-    if (publishType !== "template" && listedLists?.size) {
+    if (publishType !== "template" && listedInputs?.size) {
       const { itemsOf } = furtherItemsIn(nodes, edges, publishType, prices)
       const feeOf = new Map<string, number>()
-      for (const listId of listedLists) {
+      for (const inputId of listedInputs) {
         yield
-        const list = itemsOf(listId)
-        if (list) feeOf.set(listId, Math.max(...list.steps.map(({ from, wires }) => fees(list.withItems(from + 1), wires) - fees(list.withItems(from), wires))))
+        const items = yield* itemsOf(inputId)
+        if (items) feeOf.set(inputId, Math.max(...items.steps.map(({ from }) => feesOf(uc.fees, items.runsWith(from + 1)) - feesOf(uc.fees, items.runsWith(from)))))
       }
       const steps = yield* furtherItemCredits(feeOf.keys(), uc.nodes, uc.edges, prices, publishType, skip, speechTextCaps, replaceableMediaNodeIds, openValueNodeIds, ugcPerItem, onItem && ((item) => item.part === "preview" && onItem({ ...item, credits: item.credits + feeOf.get(item.listId)! })))
       for (const [listId, { preview }] of steps) previewPerItem = Math.max(previewPerItem, preview + feeOf.get(listId)!)
     }
-    if (onItem) for (const item of wholeItems) if (item.part === "final" && !refusedLists.has(item.listId)) onItem(item)
-    if (onNode) for (const f of uc.fees) onNode(f.nodeId, "preview", usecaseFeesTotal([f], (id) => usecaseFeeCredits(prices, id), nodes, edges, reruns), 0)
+    if (onItem) for (const item of wholeItems) if (item.part === "final" && !refusedInputs.has(item.listId)) onItem(item)
+    if (onNode) for (const f of uc.fees) onNode(f.nodeId, "preview", feesOf([f], runsAsSaved), 0)
     return {
-      preview: run.preview + fees(nodes),
+      preview: run.preview + feesOf(uc.fees, runsAsSaved),
       previewPerMinute: run.previewPerMinute,
       final: finals.final,
       finalPerMinute: finals.finalPerMinute,
@@ -9665,9 +9938,9 @@ function* listingEstimate(
     }
   }
   const parts = listingParts(nodes, edges, prices, publishType, (n) => skip?.(n) === true || isKnown?.(n) === true, speechTextCaps, replaceableMediaNodeIds, openValueNodeIds, onNode)
-  if (publishType === "template" || !exposedListNodeIds?.size) return parts
-  // Several such Lists list the largest — never below any one's item.
-  const perItem = [...(yield* furtherItemCredits(exposedListNodeIds, nodes, edges, prices, publishType, skip, speechTextCaps, replaceableMediaNodeIds, openValueNodeIds, ugcPerItem, onItem)).values()]
+  if (publishType === "template" || !itemInputIds?.size) return parts
+  // Several such inputs list the largest — never below any one's item.
+  const perItem = [...(yield* furtherItemCredits(itemInputIds, nodes, edges, prices, publishType, skip, speechTextCaps, replaceableMediaNodeIds, openValueNodeIds, ugcPerItem, onItem)).values()]
   const previewPerItem = Math.max(0, ...perItem.map(({ preview }) => preview))
   const finalPerItem = Math.max(0, ...perItem.map(({ final }) => final))
   return previewPerItem > 0 || finalPerItem > 0 ? { ...parts, previewPerItem, finalPerItem } : parts
@@ -9694,19 +9967,26 @@ async function takingTurns<T>(steps: InSteps<T>, takeTurn: () => Promise<void>):
 }
 
 /** What one pricing of a graph was told of each node (`ListingTally`), by part and node. */
-type ToldOfNodes = Map<string, { readonly fixed: number; readonly perMinute: number }>
-const tellInto = (told: ToldOfNodes): ListingTally => (nodeId, part, fixed, perMinute) => {
+type ToldOfNodes = Map<string, { readonly fixed: number; readonly perMinute: number; readonly runs?: ListedRuns }>
+const tellInto = (told: ToldOfNodes): ListingTally => (nodeId, part, fixed, perMinute, runs) => {
   const before = told.get(`${part}:${nodeId}`)
-  told.set(`${part}:${nodeId}`, { fixed: (before?.fixed ?? 0) + fixed, perMinute: (before?.perMinute ?? 0) + perMinute })
+  told.set(`${part}:${nodeId}`, {
+    fixed: (before?.fixed ?? 0) + fixed,
+    perMinute: (before?.perMinute ?? 0) + perMinute,
+    // A node in several Render finals runs in each.
+    ...(runs && { runs: { count: runs.count + (before?.runs?.count ?? 0), dearest: Math.max(runs.dearest, before?.runs?.dearest ?? 0), noneBlank: runs.noneBlank + (before?.runs?.noneBlank ?? 0) } }),
+  })
 }
 
 /**
  * What a further item of each List the app's user fills adds to the listing
- * (decided 2026-10-07): the saved items are in its parts; each further one is
- * priced as the difference it makes, at the counts `furtherItemsIn` reads it
- * at, of which the listing names the largest. Only the nodes that may read the
- * List are priced (it costs nothing itself): every other costs the same at any
- * count of it. All the Lists are priced from the one graph as saved.
+ * (decided 2026-10-07), or a further line of a text of theirs that fills one:
+ * the saved items are in its parts; each further one is priced at the runs it
+ * adds, each at the dearest that a further row can make, or at the difference it
+ * makes where that is more, at the counts `furtherItemsIn` reads it at, of which
+ * the listing names the largest. Only the nodes that may read the input are
+ * priced (it costs nothing itself): every other costs the same at any count of
+ * it. All the inputs are priced from the one graph as saved.
  */
 function* furtherItemCredits(
   listIds: Iterable<string>,
@@ -9724,9 +10004,9 @@ function* furtherItemCredits(
   const { itemsOf, fedBy } = furtherItemsIn(nodes, edges, publishType, prices)
   // With exactly so many items: what a shorter List may cost is in the parts it is added to.
   const table = { ...prices, shortenedListIds: undefined }
-  const pricedOn = (graph: ReadonlyArray<EstimateNode>, wires: ReadonlyArray<EstimateEdge>, fed: ReadonlySet<string>): ToldOfNodes => {
+  const pricedOn = (graph: ReadonlyArray<EstimateNode>, fed: ReadonlySet<string>): ToldOfNodes => {
     const told: ToldOfNodes = new Map()
-    listingParts(graph, wires, table, publishType, (n) => n.id === undefined || n.type === "list" || !fed.has(n.id) || skip?.(n) === true, speechTextCaps, replaceableMediaNodeIds, openValueNodeIds, tellInto(told))
+    listingParts(graph, edges, table, publishType, (n) => n.id === undefined || n.type === "list" || !fed.has(n.id) || skip?.(n) === true, speechTextCaps, replaceableMediaNodeIds, openValueNodeIds, tellInto(told))
     return told
   }
   const ids = [...listIds]
@@ -9734,29 +10014,34 @@ function* furtherItemCredits(
   const perItem = new Map<string, { readonly preview: number; readonly final: number }>()
   for (const listId of ids) {
     yield
-    const list = itemsOf(listId)
+    const list = yield* itemsOf(listId)
     if (!list) continue
     const [first] = list.steps
-    // One step may begin where another ended: a count is priced once on the same wires.
-    const priced = new Map<ReadonlyArray<EstimateEdge>, Map<number, ToldOfNodes>>()
-    const at = function* (count: number, wires: ReadonlyArray<EstimateEdge>): InSteps<ToldOfNodes> {
+    // One step may begin where another ended: a count is priced once.
+    const priced = new Map<number, ToldOfNodes>()
+    const at = function* (count: number): InSteps<ToldOfNodes> {
       const graph = list.withItems(count)
-      if (graph === nodes && wires === edges) return (asSaved ??= pricedOn(nodes, edges, fedBy(ids)))
-      const onWires = priced.get(wires) ?? new Map<number, ToldOfNodes>()
-      priced.set(wires, onWires)
-      const known = onWires.get(count)
+      if (graph === nodes) return (asSaved ??= pricedOn(nodes, fedBy(ids)))
+      const known = priced.get(count)
       if (known) return known
       yield
-      const told = pricedOn(graph, wires, list.fed)
-      onWires.set(count, told)
+      const told = pricedOn(graph, list.fed)
+      priced.set(count, told)
       return told
     }
     const creditsOf = (told: ToldOfNodes, key: string) => (told.get(key)?.fixed ?? 0) + (told.get(key)?.perMinute ?? 0) * EDIT_PLAN_MAX_MINUTES
     // What each item adds between two counts of them.
-    const added = function* (step: number, from: number, to: number, wires: ReadonlyArray<EstimateEdge>): InSteps<{ readonly preview: number; readonly final: number }> {
-      const [one, two] = [yield* at(from, wires), yield* at(to, wires)]
-      const more = (part: "preview" | "final") =>
-        Math.ceil([...list.fed].reduce((sum, id) => sum + creditsOf(two, `${part}:${id}`) - creditsOf(one, `${part}:${id}`), 0) / (to - from))
+    const added = function* (step: number, from: number, to: number): InSteps<{ readonly preview: number; readonly final: number }> {
+      const [one, two, over] = [yield* at(from), yield* at(to), list.everyRowAt === undefined ? undefined : yield* at(list.everyRowAt)]
+      /** One more run may be on any row of the lists beside this one: it counts as the dearest of them, or as what the items between the two counts add where that is more. */
+      const moreOf = (key: string) => {
+        const [ranBefore, runs] = [one.get(key)?.runs, two.get(key)?.runs]
+        const perRun = Math.max(runs?.dearest ?? 0, over?.get(key)?.runs?.dearest ?? 0)
+        // From the third row on one may be blank: a listing that counts it is held to the dearest of its runs, not to what all rows together may cost more from there.
+        const more = ranBefore && runs ? runs.noneBlank - ranBefore.noneBlank : creditsOf(two, key) - creditsOf(one, key)
+        return Math.max(more, runs ? Math.max(0, runs.count - (ranBefore?.count ?? 0)) * perRun : -Infinity)
+      }
+      const more = (part: "preview" | "final") => Math.ceil([...list.fed].reduce((sum, id) => sum + moreOf(`${part}:${id}`), 0) / (to - from))
       // The UGC part is the app run's (the preview part): what one more item adds to it.
       const [preview, final] = [more("preview") + (ugcPerItem?.get(listId) ?? 0), more("final")]
       onItem?.({ listId, step, part: "preview", credits: preview })
@@ -9764,11 +10049,11 @@ function* furtherItemCredits(
       return { preview, final }
     }
     const most = { preview: 0, final: 0 }
-    for (const [step, from, to, wires] of [
-      ...list.steps.map(({ from, wires }, step) => [step, from, from + 1, wires] as const),
-      ...list.reached.map((count) => [count, first!.from, count, first!.wires] as const),
+    for (const [step, from, to] of [
+      ...list.steps.map(({ step, from }) => [step, from, from + 1] as const),
+      ...list.reached.map((count) => [count, first!.from, count] as const),
     ]) {
-      const { preview, final } = yield* added(step, from, to, wires)
+      const { preview, final } = yield* added(step, from, to)
       most.preview = Math.max(most.preview, preview)
       most.final = Math.max(most.final, final)
     }
@@ -9805,13 +10090,16 @@ function reachesIn(nodes: ReadonlyArray<EstimateNode>, edges: ReadonlyArray<Esti
   }
 }
 
-/** The most items a list beside a List its user fills may have for that one to be priced as it outgrows it: lists made of lists reach millions. */
+/** The most items a list beside a List its user fills, or a text, may have for that one to be priced as it outgrows it: lists made of lists reach millions. */
 const LONGEST_LIST_OUTGROWN = 10_000
+/** Of the nodes that a List outgrows at counts of their own, at how many counts they are looked for. */
+const OUTGROWN_APART_AT_MOST = 3
 
-/** A count of a List's items that one more is priced from, and the graph's wires as they are read there. */
+/** A count of a List's items that one more is priced from. */
 interface FurtherItemStep {
+  /** The step its price is compared by over the runs of a listing (`FurtherItemPrice`). */
+  readonly step: number
   readonly from: number
-  readonly wires: ReadonlyArray<EstimateEdge>
 }
 
 /** How many rows a video has at least of which one is blank in a list that runs it: such a list holds two values or more. */
@@ -9821,8 +10109,12 @@ const ROWS_WITH_A_BLANK = 3
 interface FurtherItems {
   /** The graph with so many items in the List: the graph itself at as many as it was saved with. */
   readonly withItems: (count: number) => ReadonlyArray<EstimateNode>
+  /** How often a node of that graph is listed as run. */
+  readonly runsWith: (count: number) => (node: EstimateNode) => number
   readonly steps: ReadonlyArray<FurtherItemStep>
   readonly reached: ReadonlyArray<number>
+  /** With so many items its rows have stood beside each row of the lists it runs a node with; unset where the steps read them all. */
+  readonly everyRowAt?: number
   /** The List and every node that may read it. */
   readonly fed: ReadonlySet<string>
 }
@@ -9833,12 +10125,17 @@ interface FurtherItems {
  * longer list beside it hides that step, once it has outgrown that list. A node
  * two lists feed runs once per item of the longer one: until then an item of
  * the shorter one adds nothing, from then on each adds a run. One more is
- * priced after the last of them: the item that makes a List the one that runs a
- * video, with a picture of its own to start from, may lower the price of all.
+ * priced after the last of them: a run on a row of its own may cost less than
+ * the ones before it, or more. `everyRowAt` is where its rows have stood beside
+ * every row of the Lists it runs a node with, for the dearest run of them all.
  *
- * Each such node is asked on its own. A List that its app's page stops at or
- * below the length of the list beside it (`appListItemLimit`) never outgrows it
- * there, so that node keeps the other list's runs at both steps. A component's
+ * A wire may bring a node only some of the List's rows, so that no one count
+ * runs all of them again: the first five beside a list of three, or those from
+ * the third row on. Those it can run again are priced together, from the count
+ * where the last of them starts to; one that has stopped by then, or that only
+ * every so many rows run, from a count of its own. A List that its app's page
+ * stops at or below the length of the list beside it (`appListItemLimit`) never
+ * outgrows it there, so that node keeps the other list's runs. A component's
  * caller may wire in a list of any length, up to `LONGEST_LIST_OUTGROWN` here.
  *
  * A video may cost more a run before it is run more often: once its prompts are
@@ -9847,8 +10144,13 @@ interface FurtherItems {
  * counts; the items that lead up to one share what it adds. Not looked for: a
  * shorter list with a blank row that starts over beside a blank one of this.
  *
- * Every List of a graph is asked about on its own, the others as saved: what is
- * read of the graph with all of them so is read once.
+ * A text of the user's that fills a List is asked about as that List is, its
+ * lines for the items (`textLinesIn`): no page stops it.
+ *
+ * Every input of a graph is asked about on its own, the others as saved: what
+ * is read of the graph with all of them so is read once. A graph of thousands of
+ * nodes is read at a dozen counts for one input: another request may have a turn
+ * between two of them.
  */
 function furtherItemsIn(
   nodes: ReadonlyArray<EstimateNode>,
@@ -9857,7 +10159,7 @@ function furtherItemsIn(
   /** The pictures the graph is priced with: the inputs its user fills, and the Lists of theirs some of the runs it stands for go without. */
   pictures: FilledInputs & Pick<ChargedPriceTable, "leftOutPictures"> = {},
 ): {
-  readonly itemsOf: (listId: string) => FurtherItems | undefined
+  readonly itemsOf: (inputId: string) => InSteps<FurtherItems | undefined>
   /** These nodes and every one that may read them. */
   readonly fedBy: (ids: Iterable<string>) => ReadonlySet<string>
 } {
@@ -9865,92 +10167,138 @@ function furtherItemsIn(
   const reruns = runRerunIds(nodes, undefined)
   const nodeById = new Map(nodes.map((n) => [n.id, n] as const))
   const isVideo = (id: string) => nodeById.get(id)?.type === "generate-video"
-  /** Whether the longest of a node's lists runs it, whichever is wired first (`runsCounted`). */
-  const byLongest = (id: string) => isVideo(id) || nodeProviders(nodeById.get(id)?.type, nodeById.get(id)?.data) !== undefined
   /** The runs each node of a graph makes; how many rows that hold a value run a video, and what it starts from in them, given its user's pictures and without. */
-  const read = (graph: ReadonlyArray<EstimateNode>, drawn: ReadonlyArray<EstimateEdge>) => {
-    const wires = longestListFirst(graph, drawn, reruns, pictures)
-    const runsOf = listedRunsOf(graph, wires, reruns, pictures)
-    const [given, ...without] = [new Set<EstimateEdge>(), ...(pictures.leftOutPictures?.sets ?? [])].map((gone) =>
-      runsGiven(graph, wires.filter((e) => !gone.has(e)), reruns, pictures.givenPictureIds).videoRuns)
-    const nodeOf = new Map(graph.map((n) => [n.id, n] as const))
-    const counted = new Map<string, number>()
+  const read = (graph: ReadonlyArray<EstimateNode>) => {
+    const listed = listedRunsOf(graph, edges, reruns, pictures)
+    let ofVideos: ReadonlyArray<GraphRuns["videoRuns"]> | undefined
+    const videoRuns = () => (ofVideos ??= [new Set<EstimateEdge>(), ...(pictures.leftOutPictures?.sets ?? [])].map((gone) =>
+      runsGiven(graph, edges.filter((e) => !gone.has(e)), reruns, pictures.givenPictureIds).videoRuns))
+    const counted = new Map<string | undefined, number>()
+    const runsOf = (node: EstimateNode): number => {
+      const count = counted.get(node.id) ?? listed(node)
+      counted.set(node.id, count)
+      return count
+    }
     return {
-      runs: (id: string): number => {
-        const count = counted.get(id) ?? runsOf(nodeOf.get(id)!)
-        counted.set(id, count)
-        return count
-      },
-      filledRows: (id: string) => given!(id)?.count ?? 1,
-      starts: (id: string) => [given!, ...without].map((videoRuns) => videoRuns(id)?.start).join(),
+      runsOf,
+      runs: (id: string): number => runsOf(nodeById.get(id)!),
+      filledRows: (id: string) => videoRuns()[0]!(id)?.count ?? 1,
+      starts: (id: string) => videoRuns().map((runsOfVideo) => runsOfVideo(id)?.start).join(),
     }
   }
+  /** The Lists wired into these nodes start over at counts of their own: after how many rows they all do so together. One that a text fills has the text's own. */
+  const itemsToMeetEveryRow = (inputId: string, isText: boolean, fed: ReadonlySet<string>): number => {
+    const beside = new Set(edges.flatMap((e) => (e.source && e.source !== inputId && !(isText && fed.has(e.source)) && fed.has(e.target) && nodeById.get(e.source)?.type === "list" ? [e.source] : [])))
+    const counts = new Set([...beside].map((id) => Math.max(1, listItemCount(nodeById.get(id)!.data))))
+    const common = (a: number, b: number): number => (b === 0 ? a : common(b, a % b))
+    // One list alone is read to its end where this List outgrows it.
+    return counts.size < 2 ? 0 : [...counts].reduce((all, count) => Math.min(LONGEST_LIST_OUTGROWN, (all * count) / common(all, count)), 1)
+  }
   let asSaved: ReturnType<typeof read> | undefined
-  const itemsOf = (listId: string): FurtherItems | undefined => {
-    const list = nodeById.get(listId)
-    if (!list || list.type !== "list") return undefined
-    const saved = Math.max(1, listItemCount(list.data))
-    const graphs = new Map([[listItemCount(list.data), nodes]])
+  const linesOf = textLinesIn(nodes, edges)
+  const itemsOf = function* (inputId: string): InSteps<FurtherItems | undefined> {
+    const input = nodeById.get(inputId)
+    const lines = input?.type === "text-prompt" ? linesOf(inputId) : undefined
+    if (!input || (input.type !== "list" && !lines)) return undefined
+    // One more line costs the same however many there are, once they outgrow the lists beside them and the rows saved in its own.
+    const itemsHeld = lines ? Math.min(lines.held, Math.max(LONGEST_LIST_OUTGROWN, lines.rowsSaved)) : listItemCount(input.data)
+    const saved = Math.max(1, itemsHeld)
+    const graphs = new Map<number, ReadonlyArray<EstimateNode>>(lines ? [] : [[itemsHeld, nodes]])
     const withItems = (count: number) => {
-      const graph = graphs.get(count) ?? nodes.map((n) => (n.id === listId ? { ...n, data: withListItemCount(n.data, count) } : n))
+      const graph = graphs.get(count) ?? lines?.withLines(count) ?? nodes.map((n) => (n.id === inputId ? { ...n, data: withListItemCount(n.data, count) } : n))
       graphs.set(count, graph)
       return graph
     }
-    const readAt = (count: number, drawn: ReadonlyArray<EstimateEdge>) =>
-      drawn === edges && withItems(count) === nodes ? (asSaved ??= read(nodes, edges)) : read(withItems(count), drawn)
-    const most = publishType === "app" ? appListItemLimit(list.data) : Infinity
-    const fed = fedBy([listId])
+    const reads = new Map<number, ReturnType<typeof read>>()
+    const readAt = (count: number) => {
+      const graph = withItems(count)
+      const known = reads.get(count) ?? (graph === nodes ? (asSaved ??= read(nodes)) : read(graph))
+      reads.set(count, known)
+      return known
+    }
+    const most = publishType === "app" && !lines ? appListItemLimit(input.data) : Infinity
+    const fed = fedBy([inputId])
     const { byRow } = pictures.leftOutPictures ?? {}
     const mayBeBlankInARow = byRow !== undefined && [...byRow.images.keys(), ...byRow.text.keys()].some((id) => fed.has(id))
-    const stepsFrom = (steps: ReadonlyArray<FurtherItemStep>, reached: ReadonlyArray<number> = []) => {
-      const { from, wires } = steps.at(-1)!
+    /** A count, and the one after it while the List takes an item more than that. */
+    const andTheNext = (from: number) => (from + 2 <= most ? [from, from + 1] : [from])
+    const priced = (outgrown?: number, reached: ReadonlyArray<number> = [], apart: ReadonlyArray<number> = []): FurtherItems => {
+      const last = outgrown ?? saved
       // Rows without some of a video's pictures count from the third on (`sumListingParts`): the two items that lead up to it share that.
-      if (saved === 1 && from < ROWS_WITH_A_BLANK && mayBeBlankInARow && most >= ROWS_WITH_A_BLANK) {
-        return { withItems, steps: [steps[0]!, ...(most > ROWS_WITH_A_BLANK ? [{ from: ROWS_WITH_A_BLANK, wires }] : [])], reached: [...reached, ROWS_WITH_A_BLANK], fed }
+      const leadsUp = saved === 1 && last < ROWS_WITH_A_BLANK && mayBeBlankInARow && most >= ROWS_WITH_A_BLANK
+      const counts = leadsUp
+        ? [saved, ...(most > ROWS_WITH_A_BLANK ? [ROWS_WITH_A_BLANK] : [])]
+        : [...(outgrown === undefined ? [] : [saved]), ...andTheNext(last)]
+      const together = itemsToMeetEveryRow(inputId, lines !== undefined, fed)
+      return {
+        withItems,
+        runsWith: (count) => readAt(count).runsOf,
+        ...(together > last + 1 && { everyRowAt: Math.min(most, together, LONGEST_LIST_OUTGROWN) }),
+        steps: [...counts.map((from, step) => ({ step, from })), ...[...new Set(apart.flatMap(andTheNext))].filter((from) => !counts.includes(from)).map((from) => ({ step: -from, from }))],
+        reached: leadsUp ? [...reached, ROWS_WITH_A_BLANK] : reached,
+        fed,
       }
-      return { withItems, steps: from + 2 <= most ? [...steps, { from: from + 1, wires }] : steps, reached, fed }
     }
-    // The nodes it feeds that a further item does not run again: another list sets how often they run.
-    const now = readAt(saved, edges)
-    const then = readAt(saved + 1, edges)
-    const held = [...fed].filter((id) => id !== listId && nodeById.has(id) && now.runs(id) > 1 && then.runs(id) <= now.runs(id))
-    if (held.length === 0) return stepsFrom([{ from: saved, wires: edges }])
+    // The nodes it feeds that a further item does not run again.
+    const [now, next] = [readAt(saved), readAt(saved + 1)]
+    const held = [...fed].filter((id) => id !== inputId && nodeById.has(id) && next.runs(id) <= now.runs(id))
+    if (held.length === 0) return priced()
 
-    // A node's runs are read off the first of its Each wires (`nodeFanOut`): into the held nodes `outgrown`
-    // names, the List's own wire comes first, then those of the nodes it feeds; into the other held ones, last.
-    const wiresWhen = (outgrown: ReadonlyArray<string>) => {
-      const [isHeld, isOutgrown] = [new Set(held), new Set(outgrown)]
-      const rank = (e: EstimateEdge) => {
-        if (!isHeld.has(e.target)) return 0
-        const near = e.source === listId ? 0 : fed.has(e.source ?? "") ? 1 : 2
-        return isOutgrown.has(e.target) ? near : 2 - near
-      }
-      return [...edges].sort((a, b) => rank(a) - rank(b))
+    /** How many items run a node, each as often as its Repeat says: a step of a use-case node, with that node. */
+    const itemsBehind = (id: string): number => {
+      const { partOf } = nodeById.get(id)!
+      const runner = (partOf?.node ?? nodeById.get(id)) as EstimateNode
+      return Math.ceil(now.runsOf(runner) / nodeRepeats(runner.type, runner.data))
     }
-    // Of a node's lists the longest runs it, or the first wired: this one sets how often once it is as long as the others.
-    const outgrowing = (ids: ReadonlyArray<string>) => Math.max(saved, 2, ...ids.filter(byLongest).map(now.runs))
-    const alone = wiresWhen(held)
-    const mayOutgrow = held.filter((id) => !byLongest(id) || now.runs(id) <= LONGEST_LIST_OUTGROWN)
-    const level = outgrowing(mayOutgrow)
-    const [before, after] = [readAt(level, alone), readAt(level + 1, alone)]
-    // Where its page takes one more than that, a node the item runs again is run more often than now.
-    const takesIt = most === Infinity || (most > level && mayOutgrow.every((id) => before.runs(id) >= now.runs(id)))
-    const full = takesIt ? undefined : readAt(most, alone)
+    // Those that enough of its items do: another list sets how often they run until then. One that gathers them all never does.
+    const readUpTo = Math.min(most, LONGEST_LIST_OUTGROWN + 1)
+    const full = readAt(readUpTo)
     // A node another of the user's Lists runs too: in a run without that one, this List may set how often it runs.
-    const freed = new Set([...(pictures.leftOutPictures?.lists ?? [])].flatMap((e) => (e.source === listId ? [] : [e.target])))
-    const outgrown = mayOutgrow.filter((id) => after.runs(id) > before.runs(id) && (!full || full.runs(id) > now.runs(id) || freed.has(id)))
+    const freed = new Set([...(pictures.leftOutPictures?.lists ?? [])].flatMap((e) => (e.source === inputId ? [] : [e.target])))
+    const mayOutgrow = held.filter((id) => full.runs(id) > now.runs(id) || (freed.has(id) && itemsBehind(id) <= LONGEST_LIST_OUTGROWN))
+    const isRunAgain = (id: string, from: number) => readAt(from + 1).runs(id) > readAt(from).runs(id)
+    // Of a node's lists the longest runs it: this one sets how often once it is as long as the others.
+    const level = Math.max(saved, Math.min(LONGEST_LIST_OUTGROWN, Math.max(2, ...mayOutgrow.map(itemsBehind))))
+    const outgrown = mayOutgrow.filter((id) => isRunAgain(id, level))
+    /** The fewest of its items from which one more has run every one of these more often than now: with as many as are read, all do. */
+    const fewestThatRun = function* (ids: ReadonlyArray<string>): InSteps<number> {
+      const runsAll = (count: number) => {
+        const then = readAt(count)
+        return ids.every((id) => then.runs(id) > now.runs(id))
+      }
+      let [fewer, more] = [saved, readUpTo]
+      // The lists beside it are short, most often: longer and longer Lists are read, not half of the longest.
+      for (let count = Math.max(saved, level) + 1; count < more; count *= 2) {
+        yield
+        if (runsAll(count)) more = count
+        else fewer = count
+      }
+      while (more - fewer > 1) {
+        yield
+        const between = Math.floor((fewer + more) / 2)
+        if (runsAll(between)) more = between
+        else fewer = between
+      }
+      return fewer
+    }
+    const apart: number[] = []
+    let left = mayOutgrow.filter((id) => !outgrown.includes(id) && full.runs(id) > now.runs(id))
+    while (left.length > 0 && apart.length < OUTGROWN_APART_AT_MOST) {
+      const from = yield* fewestThatRun(left)
+      apart.push(from)
+      left = left.filter((id) => !isRunAgain(id, from))
+    }
     // The list with the most values sets what a run is, so one with blank rows gives way before this List is as long.
     const videos = held.filter(isVideo)
-    const reached = [...new Set(videos.flatMap((id) => [now.filledRows(id), now.filledRows(id) + 1, now.runs(id)]))].filter((count) => {
+    const reached = [...new Set(videos.flatMap((id) => [now.filledRows(id), now.filledRows(id) + 1, itemsBehind(id)]))].filter((count) => {
       if (count <= saved + 1 || count > Math.min(most, LONGEST_LIST_OUTGROWN)) return false
-      const then = readAt(count, edges)
+      const then = readAt(count)
       return videos.some((id) => then.starts(id) !== now.starts(id))
     })
-    if (outgrown.length === 0) return stepsFrom([{ from: saved, wires: edges }], reached)
+    if (outgrown.length === 0) return priced(undefined, reached, apart)
     // The item it outgrows them with may start the runs over too: those that lead up to it share that, and one more is priced after it.
-    const from = outgrowing(outgrown)
-    const startsOver = from === level && reached.includes(level + 1) && outgrown.some((id) => isVideo(id) && before.starts(id) !== after.starts(id))
-    return stepsFrom([{ from: saved, wires: edges }, { from: startsOver ? from + 1 : from, wires: wiresWhen(outgrown) }], reached)
+    const startsOver = reached.includes(level + 1) && outgrown.some((id) => isVideo(id) && readAt(level).starts(id) !== readAt(level + 1).starts(id))
+    return priced(startsOver ? level + 1 : level, reached, apart)
   }
   return { itemsOf, fedBy }
 }
@@ -9978,27 +10326,25 @@ function cellsHeld(data: Record<string, unknown> | undefined): (handleId?: strin
 }
 
 /**
- * Does List `listId` fan out a use-case node both engines refuse to run once
- * per item (`usecaseFanOutRefused`: review on, or its own result is a list)? Asked of the engines'
- * own fan-out count (`nodeFanOut`), never of reachability: a node the List
+ * Does List `inputId`, or a text of the user's that fills one, fan out a use-case node both engines refuse to run once
+ * per item (`usecaseFanOutRefused`: review on, or its own result is a list)? Asked of how often
+ * it runs with one item and with more, never of reachability: a node the List
  * reaches through a step that gathers its items (a Combine) runs once, and is
  * never refused. A frozen node never runs.
  */
-function listFansOutRefusedUseCase(
-  listId: string,
+function fansOutRefusedUseCase(
+  inputId: string,
   nodes: ReadonlyArray<EstimateNode>,
   edges: ReadonlyArray<EstimateEdge>,
   rerunIds: ReadonlySet<string>,
 ): boolean {
-  const at = (count: number) => listingGateNodes(nodes.map((n) => (n.id === listId ? { ...n, data: withListItemCount(n.data, count) } : n)))
-  const gateEdges = listingGateEdges(edges)
-  const one = at(1)
-  const two = at(2)
-  return nodes.some((n) => {
-    if (!n.id || isFrozenNode(n) || !usecaseFanOutRefused(n)) return false
-    const self = { id: n.id, type: n.type, data: n.data }
-    return nodeFanOut(self, two, gateEdges, rerunIds) > nodeFanOut(self, one, gateEdges, rerunIds)
-  })
+  const lines = textLinesIn(nodes, edges)(inputId)
+  // The rows saved in a List are there at any number of lines: only a line past them is one more.
+  const several = lines ? 1 + Math.min(LONGEST_LIST_OUTGROWN, nodes.reduce((most, n) => (n.type === "list" ? Math.max(most, listItemCount(n.data)) : most), 1)) : 2
+  const runsWith = (count: number) =>
+    runsGiven(lines?.withLines(count) ?? nodes.map((n) => (n.id === inputId ? { ...n, data: withListItemCount(n.data, count) } : n)), edges, rerunIds, new Set([inputId])).nodeRuns
+  const [one, more] = [runsWith(1), runsWith(several)]
+  return nodes.some((n) => n.id !== undefined && !isFrozenNode(n) && usecaseFanOutRefused(n) && runsOfNode(n, more) > runsOfNode(n, one))
 }
 
 /** What stands for words not written yet. */
@@ -10100,11 +10446,13 @@ interface ShortLists {
  * without the wires that bring the user's pictures (`leftOut`) too: a List whose pictures are left out runs nothing
  * with them, as one of one item does.
  *
+ * A further line of a text that fills a List (`texts`) is asked about as a further item of a List is.
+ *
  * Each graph asked about is read a few times for every List and every input, unless its lists run its nodes as those of
  * one before did. Past `SHORT_LISTS_NODES_READ_AT_ONCE` the mixes tried by then stand for the rest of them, and past
  * `SHORT_LISTS_NODES_READ_AT_MOST` in all those of the first graph for every other.
  */
-function shortListsIn(drawn: ReadonlyArray<EstimateEdge>, lists: ReadonlySet<string>, emptied: readonly LeftShort[], filled: FilledInputs, takeTurn: () => Promise<void>): (nodes: ReadonlyArray<EstimateNode>, leftOut?: ReadonlySet<EstimateEdge>) => Promise<ShortLists> {
+function shortListsIn(drawn: ReadonlyArray<EstimateEdge>, lists: ReadonlySet<string>, texts: ReadonlySet<string>, emptied: readonly LeftShort[], filled: FilledInputs, takeTurn: () => Promise<void>): (nodes: ReadonlyArray<EstimateNode>, leftOut?: ReadonlySet<EstimateEdge>) => Promise<ShortLists> {
   const known = new Map<string, ShortLists>()
   const firstFound = new Map<string, ShortLists>()
   let nodesRead = 0
@@ -10116,24 +10464,23 @@ function shortListsIn(drawn: ReadonlyArray<EstimateEdge>, lists: ReadonlySet<str
     if (all.length === 0) return { every: [], most: [], runsAtMost: new Map(), further: new Map() }
     const reruns = runRerunIds(nodes, undefined)
     const reaches = reachesIn(nodes, edges)
-    const fed = reaches([...items.keys(), ...emptied.map(({ of }) => of)])
+    const fed = reaches([...items.keys(), ...texts, ...emptied.map(({ of }) => of)])
     /** By node; and by the wire of a list that another hides on a video, which runs it where that one's pictures are left out. */
     type Runs = ReadonlyMap<string | EstimateEdge, { readonly count: number; readonly fromFrame?: boolean }>
     const runsIn = async (graph: ReadonlyArray<EstimateNode>, short: readonly LeftShort[] = []): Promise<Runs> => {
       await takeTurn()
       nodesRead += graph.length
       const run = leftShort(graph, edges, short)
-      const byList = runsByList(run.nodes, run.wires, reruns, filled)
-      const wires = longestListFirst(run.nodes, run.wires, reruns, filled, byList)
-      const runsOf = listedRunsOf(run.nodes, wires, reruns, filled)
-      // As many runs of a video, or fewer, may start from less: from the cells saved in a List, or from one picture as a reference.
-      const startOf = runsGiven(run.nodes, wires, reruns, filledIds(filled)).videoRuns
+      const read = runsGiven(run.nodes, run.wires, reruns, filledIds(filled))
+      const runsOf = listedRuns(read, filled)
       const ofNode = (n: EstimateNode) => {
-        const start = n.type === "generate-video" ? startOf(n.id)?.start ?? "text" : undefined
+        // As many runs of a video, or fewer, may start from less: from the cells saved in a List, or from one picture as a reference.
+        const start = n.type === "generate-video" ? read.videoRuns(n.id)?.start ?? "text" : undefined
         return start ? { count: runsOf(n) + STARTS_DEARER[start], fromFrame: start === "frame" } : { count: runsOf(n) }
       }
       const ofNodes = run.nodes.flatMap((n) => (n.id && fed.has(n.id) ? [[n.id, ofNode(n)] as const] : []))
-      return new Map<string | EstimateEdge, ReturnType<typeof ofNode>>([...ofNodes, ...[...(emptied.length > 0 ? byList : [])].map(([wire, count]) => [wire, { count }] as const)])
+      const beside = emptied.length > 0 ? listsBeside(run.nodes, run.wires) : []
+      return new Map<string | EstimateEdge, ReturnType<typeof ofNode>>([...ofNodes, ...beside.map((wire) => [wire, { count: read.runsOnWire(asCounted(wire)) }] as const)])
     }
     const moreIn = (runs: Runs, than: Runs) => [...runs].filter(([id, { count, fromFrame }]) => {
       const before = than.get(id)
@@ -10204,23 +10551,37 @@ function shortListsIn(drawn: ReadonlyArray<EstimateEdge>, lists: ReadonlySet<str
     /** All short but the columns of their Lists; and no more than the Lists. */
     const [handedOn, atOneItem] = [all.filter(({ of, pip }) => pip === undefined || !items.has(of)), emptied.length > 0 ? all.filter(({ pip }) => pip === undefined) : all]
     const further = new Map<readonly LeftShort[], Set<string>>()
+    /** Adds an input to each of these runs in which the most it takes (`full`) runs a node more often than beside the others' items. */
+    const addFurther = async (inputId: string, full: ReadonlyArray<EstimateNode>, ways: Iterable<readonly LeftShort[]>) => {
+      const [fedByIt, asDrawn] = [reaches([inputId]), await runsIn(full)]
+      const ran = new Set<string>()
+      for (const short of ways) {
+        const more = moreIn(await runsIn(full, short.filter(({ of, pip }) => of !== inputId || pip !== undefined)), asDrawn).flatMap(([id]) => (typeof id === "string" && fedByIt.has(id) && !ran.has(id) ? [id] : []))
+        if (more.length === 0) continue
+        for (const id of more) ran.add(id)
+        further.set(short, (further.get(short) ?? new Set()).add(inputId))
+      }
+    }
     for (const [listId, count] of items) {
       if (!hasRoom()) break
       const others = allBut(listId)
       if (others.length === 0) continue
       const full = nodes.map((n) => (n.id === listId ? { ...n, data: withListItemCount(n.data, Math.max(count, appListItemLimit(n.data))) } : n))
-      const [fedByIt, asDrawn] = [reaches([listId]), await runsIn(full)]
       // An input left empty may bring back cells that hide this List's items, or those of its own column.
       const fillsIt = few ? emptied.filter(({ blank }) => [...blank].some((e) => e.target === listId)) : []
       // Its count is set where a further item is priced, whatever it is left at: one run does for every List whose items reach a node in it.
-      const ways = new Set([fillsIt.length > 0 ? [...atOneItem, ...fillsIt] : atOneItem, others.filter(({ pip }) => pip !== undefined).length === emptied.length ? all : few ? others : handedOn])
-      const ran = new Set<string>()
-      for (const short of ways) {
-        const more = moreIn(await runsIn(full, short.filter(({ of, pip }) => of !== listId || pip !== undefined)), asDrawn).flatMap(([id]) => (typeof id === "string" && fedByIt.has(id) && !ran.has(id) ? [id] : []))
-        if (more.length === 0) continue
-        for (const id of more) ran.add(id)
-        further.set(short, (further.get(short) ?? new Set()).add(listId))
-      }
+      await addFurther(listId, full, new Set([fillsIt.length > 0 ? [...atOneItem, ...fillsIt] : atOneItem, others.filter(({ pip }) => pip !== undefined).length === emptied.length ? all : few ? others : handedOn]))
+    }
+    const linesOf = textLinesIn(nodes, edges)
+    /** A text left empty has no further line: one run does for them all where each has one. */
+    const withEveryText = handedOn.filter(({ of }) => !texts.has(of))
+    for (const textId of texts) {
+      if (!hasRoom()) break
+      const [lines, others] = [linesOf(textId), allBut(textId)]
+      if (!lines || others.length === 0) continue
+      // No page stops it: as many lines as outgrow what runs a node most often.
+      const longest = [...saved.values()].reduce((most, { count }) => Math.max(most, Math.floor(count)), lines.held)
+      await addFurther(textId, lines.withLines(1 + Math.min(longest, LONGEST_LIST_OUTGROWN)), [atOneItem, few ? others : withEveryText].filter((short) => short.length > 0))
     }
     const found: ShortLists = { ...((few || every.length === 0) && { every }), most, runsAtMost: new Map([...runsAtMost].map(([id, runs]) => [id, Math.floor(runs)])), further }
     known.set(key, found)
@@ -10260,7 +10621,7 @@ function listingParts(
   // The preview part is the whole graph at its saved settings — never only
   // the run up to each Preview: a flag-off app run executes all of it, with
   // the fee (see AppListingEstimate). Revisit when production turns the flag on.
-  const preview = sumListingParts(nodes, edges, prices, (n) => !skip?.(n), reruns, speechTextCaps, replaced, openValueNodeIds, onNode && ((id, fixed, perMinute) => onNode(id, "preview", fixed, perMinute)))
+  const preview = sumListingParts(nodes, edges, prices, (n) => !skip?.(n), reruns, speechTextCaps, replaced, openValueNodeIds, onNode && ((id, fixed, perMinute, runs) => onNode(id, "preview", fixed, perMinute, runs)))
   // A component runs inside its caller's run and never stops at a Preview.
   if (publishType === "component") return { preview: preview.fixed, final: 0, previewPerMinute: preview.perMinute, finalPerMinute: 0 }
   const gateNodes = listingGateNodes(nodes)
@@ -10271,7 +10632,7 @@ function listingParts(
   for (const renderId of previewStopsForListing(gateNodes, gateEdges).previewRenderIds) {
     const runSet = renderFinalRunSet(renderId, gateNodes, gateEdges)
     const atFinal = nodes.map((n) => (n.id === renderId ? { ...n, data: { ...(n.data ?? {}), quality: "final" } } : n))
-    const parts = sumListingParts(atFinal, edges, prices, (n) => !!n.id && runSet.has(n.id) && !frozen(n) && !skip?.(n), reruns, speechTextCaps, replaced, openValueNodeIds, onNode && ((id, fixed, perMinute) => onNode(id, "final", fixed, perMinute)))
+    const parts = sumListingParts(atFinal, edges, prices, (n) => !!n.id && runSet.has(n.id) && !frozen(n) && !skip?.(n), reruns, speechTextCaps, replaced, openValueNodeIds, onNode && ((id, fixed, perMinute, runs) => onNode(id, "final", fixed, perMinute, runs)))
     final = { fixed: final.fixed + parts.fixed, perMinute: final.perMinute + parts.perMinute }
   }
   return { preview: preview.fixed, final: final.fixed, previewPerMinute: preview.perMinute, finalPerMinute: final.perMinute }
@@ -10350,7 +10711,7 @@ function estimatePricingUnits(node: EstimateNode): number {
  *  passes the estimator's OWN type instead of re-declaring a structural copy at
  *  the call site — a copy cannot be widened (an `id`, an `edges` parameter)
  *  without someone noticing every place that still omits it. */
-export type EstimateNode = { id?: string; type: string; data?: Record<string, unknown>; parentId?: string | null }
+export type EstimateNode = { id?: string; type: string; data?: Record<string, unknown>; parentId?: string | null; readonly partOf?: UseCaseChain }
 /** Ditto for an edge: the fields a price can depend on, and those the preview
  *  stop rule follows (`sourceHandle`, `data.outputMode`). */
 export type EstimateEdge = { source?: string; target: string; sourceHandle?: string | null; targetHandle?: string | null; data?: unknown }
@@ -10461,8 +10822,6 @@ export function getNodeModelIdentifier(
     motionTransferSec?: number
     /** Video to Video on a clip-priced model: its clip's length a run estimate knows (undefined = not known: the model's longest clip). */
     videoToVideoSec?: number
-    /** A row's price in the caller's table (Wan 2.7 VideoEdit's flat row against its rate); the seeded rows when absent. */
-    rowCredits?: (id: string) => number | undefined
     /** Pitch & Tempo: the input's length a run estimate knows (undefined = the one-minute id). */
     pitchTempoSec?: number
     /** Transcribe on Nemotron 3.5 Transcribe: the file's length a run estimate knows (undefined = the 60-minute id). */
@@ -10481,6 +10840,8 @@ export function getNodeModelIdentifier(
     videoRefWired?: boolean
     /** Generate Video: what its run starts from (`videoRunStarts`, a GRAPH fact; undefined = the wiring is not known). */
     videoStart?: VideoRunStart
+    /** A video generation node whose run sends its frames together with reference images, on a model that prices such a run apart (`quotesFramesWithReferences`, a GRAPH fact). */
+    framesWithReferences?: boolean
     /** Audio-to-video (LTX 2.5 Fast): an audio clip is wired (a GRAPH fact; undefined = unknown → the node's own length). */
     drivingAudioWired?: boolean
     /** …and the length a run estimate knows for it (undefined = not known: the longest clip the run can hold). */
@@ -10854,21 +11215,21 @@ export function getNodeModelIdentifier(
   // Lip Sync on a model charged per second of its audio (OmniHuman 2.0): its
   // one-second row, which the estimate multiplies by the seconds
   // (graphPricingUnits). It has no bare row and no buckets.
-  // A model priced by a length bucket (Kling AI Avatar, OmniHuman 1.5, the
-  // dubbing models; decided 2026-11-13): the bucket of the audio its wire gives
-  // (`lipSyncAudioSec`, the length the run measures and holds), else the
-  // model's largest bucket — the most a run can hold, so an estimate never
-  // quotes below the run. A node naming no model runs the default one.
+  // A model priced by a length bucket (Kling AI Avatar, InfiniTalk at its size,
+  // OmniHuman 1.5, the dubbing models; decided 2026-11-13): the bucket of the
+  // audio its wire gives (`lipSyncAudioSec`, the length the run measures and
+  // holds), else the model's largest bucket — the most a run can hold, so an
+  // estimate never quotes below the run. A node naming no model runs the
+  // default one.
   if (nodeType === "lip-sync") {
     const rate = lipSyncAudioRateOf(data.provider, data.resolution)
     if (rate) return rate.rateId
     const lipSyncModel = typeof data.provider === "string" && data.provider !== "" ? data.provider : LIP_SYNC_DEFAULT_PROVIDER
-    if (isPerSecondLipSyncProvider(lipSyncModel)) return buildLipSyncCreditId(lipSyncModel, graph.lipSyncAudioSec)
+    if (isPerSecondLipSyncProvider(lipSyncModel)) return buildLipSyncCreditId(lipSyncModel, graph.lipSyncAudioSec, data.resolution)
     // The Seedance 2 family (the plain 8-second row) and MiniMax Hailuo 3
     // (`minimax-h3:8s`): the row the run holds (decided 2026-11-16).
     const referenceAudioId = referenceAudioLipSyncCreditId(lipSyncModel, data.resolution)
     if (referenceAudioId) return referenceAudioId
-    if (lipSyncModel === "infinitalk") return infinitalkCreditId(data.resolution)
     // An audio-to-video model (LTX 2.5 Fast, decided 2026-11-23): the row of its voice's length by the
     // run's own rule, else the longest clip it can hold at its resolution (one row: the whole price).
     if (isDrivingAudioLipSyncProvider(lipSyncModel)) {
@@ -10899,6 +11260,9 @@ export function getNodeModelIdentifier(
 
   // Speech to Video runs one model and names none: the row of the clip its
   // resolution, frames and frame rate make, as the run is held.
+  // Face Swap runs one model and names none: the row its run is held at (`FACE_SWAP_CREDIT_ID`, lib/face-swap-input.ts).
+  if (nodeType === "face-swap") return "roop-face-swap"
+
   if (nodeType === "speech-to-video") return speechToVideoRun({ resolution: data.resolution, numFrames: data.numFrames, fps: data.fps }).creditId
 
   // A node naming no model whose default is priced per input image: the node-type
@@ -10976,7 +11340,7 @@ export function getNodeModelIdentifier(
   // length the run reads), else the model's longest clip; a rate row is
   // multiplied by its units (graphPricingUnits).
   if (nodeType === "video-to-video" && isClipPricedV2vProvider(provider)) {
-    return videoToVideoEstimatePrice(provider, videoToVideoSentResolution(provider, data.v2vResolution), data.videoEditDuration, graph.videoToVideoSec, graph.rowCredits ?? v2vSeededRowCredits).creditId
+    return videoToVideoEstimatePrice(provider, videoToVideoSentResolution(provider, data.v2vResolution), data.videoEditDuration, graph.videoToVideoSec).creditId
   }
 
   // Video to Video on Wan 2.6 / Wan 2.6 Flash: the row of the run the node's settings send.
@@ -11012,6 +11376,7 @@ export function getNodeModelIdentifier(
       resolution: data.resolution as string | undefined,
       draft: data.draft === true,
       hasVideoRef: graph.videoRefWired === true,
+      framesWithReferences: graph.framesWithReferences === true,
       fps: data.fps,
       multiShot: data.multiShot,
       shots: data.shots,
@@ -11033,6 +11398,7 @@ export function getNodeModelIdentifier(
       resolution: data.resolution as string | undefined,
       draft: data.draft === true,
       hasVideoRef: graph.videoRefWired === true,
+      framesWithReferences: graph.framesWithReferences === true,
       fps: data.fps,
       multiShot: data.multiShot,
       shots: data.shots,
@@ -11160,6 +11526,8 @@ export function estimateRunSetFigures(
   onNode?: NodeTally,
   /** Seedance drafts the run finalizes without making them (`WorkflowEstimateOptions.existingDrafts`). */
   existingDrafts?: ExistingSeedanceDrafts,
+  /** What the run it goes on from left the nodes this one does not make (`WorkflowEstimateOptions.handedOn`). */
+  handedOn?: HandedOn,
 ): Promise<RunFigures> {
   // The run's graph, its overrides (a Render final's continuation) merged: never re-read as a saved graph.
   return estimateRunGraphFigures(nodes, edges, {
@@ -11167,6 +11535,7 @@ export function estimateRunSetFigures(
     ...(pricedElsewhereNodeIds && pricedElsewhereNodeIds.size > 0 ? { pricedElsewhereNodeIds } : {}),
     ...usecaseExpandFlags(viewer),
     ...(existingDrafts ? { existingDrafts } : {}),
+    ...(handedOn ? { handedOn } : {}),
   }, onNode)
 }
 
@@ -11185,13 +11554,15 @@ export async function estimateRunSetCreditsWithoutUgc(
   viewer?: UseCaseViewerFlags,
   /** Seedance drafts the run finalizes without making them (`WorkflowEstimateOptions.existingDrafts`). */
   existingDrafts?: ExistingSeedanceDrafts,
+  /** What the run it goes on from left the nodes this one does not make (`WorkflowEstimateOptions.handedOn`). */
+  handedOn?: HandedOn,
 ): Promise<number> {
   const edges = bypassTeleports(nodes, withNamedHandles(rawEdges))
   const prices = hasCredits()
     ? await withExistingSeedanceDrafts(await withLengthPricedUploads(await getChargedPriceTable(), nodes, edges, undefined, runNodeIds), nodes, edges, runNodeIds, existingDrafts)
     : STATIC_BASE_PRICES
   const covered = new Set(ugcChains(nodes, edges).flatMap((c) => c.members.map((m) => m.id)))
-  return sumWorkflowEstimate(nodes, edges, prices, { runNodeIds, ...usecaseExpandFlags(viewer) }, (n) => UGC_NODE_TYPES.has(n.type) || (n.id !== undefined && covered.has(n.id)))
+  return sumWorkflowEstimate(nodes, edges, prices, { runNodeIds, ...usecaseExpandFlags(viewer), ...(handedOn ? { handedOn } : {}) }, (n) => UGC_NODE_TYPES.has(n.type) || (n.id !== undefined && covered.has(n.id)))
 }
 
 /**
@@ -11373,6 +11744,8 @@ function leftOutPlanOf(
   pricings: number,
   /** The Lists whose rows its user writes. */
   writtenListIds: ReadonlySet<string> = new Set(),
+  /** The texts whose lines they are (`textsThatFillLists`). */
+  writtenTextIds: ReadonlySet<string> = new Set(),
 ): LeftOutPlan | undefined {
   if (!nodes.some((n) => n.id && inputs.has(n.id))) return undefined
   const reachedFrom = reachesIn(nodes, edges)
@@ -11408,13 +11781,15 @@ function leftOutPlanOf(
   const videos = new Set(graph.flatMap((n) => (n.type === "generate-video" ? [n.id] : [])))
   const isInput = (id: string) => inputs.has(nodeOfOne(id))
   const notAList = (id: string) => isInput(id) && !columnsOf.has(nodeOfOne(id))
-  // Behind a Text Prompt a List is read with the rows it was saved with, though its user may write more.
+  // Behind a Text Prompt a List is read with the rows it was saved with, though its user may write more. So is one on any
+  // wire that a text of theirs fills.
   const written = new Set(graph.flatMap((n) => (writtenListIds.has(n.id) ? [n.id] : [])))
   let longer: PictureGraph["startOf"] | undefined
   const withLongerLists = () => {
     const runsOf = serverVideoRunsOf(graph, listingGateEdges(edges), reruns, isInput)
     const longest = Math.max(1, ...[...videos].map((id) => runsOf(id)?.count ?? 1))
-    return startsIn(graph, (listId) => (written.has(listId) ? longest + 1 : undefined))
+    const ofLines = withLinesInEach(graph, edges, writtenTextIds, 1 + Math.min(longest, LONGEST_LIST_OUTGROWN))
+    return startsIn(listingGateNodes(ofLines), (listId) => (written.has(listId) ? longest + 1 : undefined))
   }
   const firstOlder = new Map(edges.filter((e) => e.targetHandle === "in" && columnsOf.has(e.target)).reverse().map((e) => [e.target, e] as const))
   /** The columns of a List that read a wire into it: the one its handle names; every one, for the first on the older `in`. */
@@ -11476,11 +11851,11 @@ function leftOutPlanOf(
     inputs: new Set([...inputs].flatMap(inColumns)),
     startOf: startsIn(graph),
     ...(columnsOf.size > 0 && { startOnRows: onRows(1), startOnSeveral: onRows(2) }),
-    ...(written.size > 0 && { startOnLongerLists: (videoId, wires) => (longer ??= withLongerLists())(videoId, wires, isInput) }),
+    ...(written.size + writtenTextIds.size > 0 && { startOnLongerLists: (videoId, wires) => (longer ??= withLongerLists())(videoId, wires, isInput) }),
     sourcesOf: (wire) => byColumn(wire).flatMap((e) => [...sourcesOf(e)]),
     runsPerItem: runsPerItemIn(nodes),
     blankIn,
-    writtenLists: writtenListIds,
+    writtenLists: new Set([...writtenListIds, ...writtenTextIds]),
     reachedFrom,
   }, nodes.length * pricings)
 }
@@ -11556,20 +11931,22 @@ async function listingPricer(
   /** Where an app's user writes words, or whoever uses a component. */
   const written = options.publishType === "app" ? openValues : options.textInputNodeIds
   const prompts = new Set(nodes.flatMap((n) => (n.id && written?.has(n.id) && (n.type === "text-prompt" || n.type === "sub-workflow-input") && !readsAWire.has(n.id) ? [n.id] : [])))
+  const itemInputs = itemInputsOf(options.publishType, options.exposedListNodeIds, openValues, nodes, edges ?? [])
+  const itemTexts = itemInputsOfType("text-prompt", nodes, itemInputs)
   const prices = options.publishType === "template" ? given : withWrittenLists(withGivenPictures(given, prompts), options.exposedListNodeIds, options.publishType)
   const takeTurn = listingTurns()
   const memo: UgcAnswerMemo = new Map()
-  /** A graph and its wires as a run finds them, the Lists whose further items are priced in it, and its runs without pictures of its user's. */
+  /** A graph and its wires as a run finds them, the inputs whose further items are priced in it (`itemInputsOf`), and its runs without pictures of its user's. */
   interface PlannedRun {
     readonly nodes: ReadonlyArray<EstimateNode>
     readonly wires: ReadonlyArray<EstimateEdge> | undefined
     readonly itemsOf: ReadonlySet<string> | undefined
     readonly leftOut?: LeftOutPlan
   }
-  const asDrawn = (graph: ReadonlyArray<EstimateNode>): PlannedRun => ({ nodes: graph, wires: edges, itemsOf: options.exposedListNodeIds })
+  const asDrawn = (graph: ReadonlyArray<EstimateNode>): PlannedRun => ({ nodes: graph, wires: edges, itemsOf: itemInputs })
   // The UGC part of a graph, priced through its seam, in the preview part (it is the app run's), and
-  // for each List the app's user fills, what one further item adds to it (a UGC node it fans out
-  // runs once more), for that List's per-item figure, as a run with more items charges it.
+  // for each List the app's user fills (or text that fills one), what one further item adds to it (a UGC node
+  // it fans out runs once more), for that input's per-item figure, as a run with more items charges it.
   const ugcOf = async (run: PlannedRun, where: "saved" | "choice") => {
     try {
       return await ugcOfGraph(run)
@@ -11581,18 +11958,18 @@ async function listingPricer(
     }
   }
   const ugcOfGraph = async ({ nodes: graph, wires: drawn }: PlannedRun) => {
-    const ugc = await ugcPartOf(graph, drawn, undefined, memo, true)
+    const ugc = await ugcPartOf(graph, drawn, undefined, memo, true, () => listedRunsOf(graph, drawn, runRerunIds(graph, undefined), prices))
     const perItem = new Map<string, number>()
     if (ugc && options.publishType !== "template") {
       const { itemsOf } = furtherItemsIn(graph, drawn ?? [], options.publishType, prices)
-      for (const listId of options.exposedListNodeIds ?? []) {
+      for (const inputId of itemInputs ?? []) {
         await takeTurn()
-        const list = itemsOf(listId)
-        for (const { from, wires } of list?.steps ?? []) {
-          const one = await ugcPartOf(list!.withItems(from), drawn && wires, undefined, memo, true)
-          const two = await ugcPartOf(list!.withItems(from + 1), drawn && wires, undefined, memo, true)
+        const items = await takingTurns(itemsOf(inputId), takeTurn)
+        for (const { from } of items?.steps ?? []) {
+          const one = await ugcPartOf(items!.withItems(from), drawn, undefined, memo, true, () => items!.runsWith(from))
+          const two = await ugcPartOf(items!.withItems(from + 1), drawn, undefined, memo, true, () => items!.runsWith(from + 1))
           const step = (two?.credits ?? 0) - (one?.credits ?? 0)
-          if (step > (perItem.get(listId) ?? 0)) perItem.set(listId, step)
+          if (step > (perItem.get(inputId) ?? 0)) perItem.set(inputId, step)
         }
       }
     }
@@ -11634,7 +12011,7 @@ async function listingPricer(
   const typeOf = new Map(nodes.map((n) => [n.id, n.type] as const))
   const itemsHeld = new Map(nodes.flatMap((n) => (n.id && n.type === "list" ? [[n.id, cellsHeld(n.data)] as const] : [])))
   const emptied = inputsLeftEmpty(edges ?? [], (id) => typeOf.get(id), mayBeEmpty, (listId, column) => itemsHeld.get(listId)?.(column) ?? 0, (id) => inputsIn.get(id) ?? [])
-  const shortLists = shortListsIn(edges ?? [], appLists, emptied, isComponent ? givenAll : withGivenPictures(givenAll, replaced), takeTurn)
+  const shortLists = shortListsIn(edges ?? [], appLists, itemTexts ?? new Set(), emptied, isComponent ? givenAll : withGivenPictures(givenAll, replaced), takeTurn)
   const runShortOf = (graph: ReadonlyArray<EstimateNode>, short: readonly LeftShort[], itemsOf: ReadonlySet<string> = new Set()): PlannedRun => ({ ...leftShort(graph, edges ?? [], short), itemsOf })
   /**
    * The runs of one graph that its most is read from: with all its creator saved, and with some of what its user is asked
@@ -11642,7 +12019,7 @@ async function listingPricer(
    * price, or are not asked for (`tellsApart`).
    */
   const planOf = async (graph: ReadonlyArray<EstimateNode>, tellsApart = true): Promise<{ readonly saved: PlannedRun; readonly oneByOne?: ReadonlyArray<PlannedRun> }> => {
-    const planned = (run: PlannedRun): PlannedRun => ({ ...run, leftOut: leftOutPlanOf(run.nodes, run.wires ?? [], pictureInputs, leftEmpty, 1 + choices, options.exposedListNodeIds) })
+    const planned = (run: PlannedRun): PlannedRun => ({ ...run, leftOut: leftOutPlanOf(run.nodes, run.wires ?? [], pictureInputs, leftEmpty, 1 + choices, options.exposedListNodeIds, itemTexts) })
     const saved = planned(asDrawn(graph))
     if (!tellsApart || (saved.leftOut && !saved.leftOut.together)) return { saved }
     // Beside the user's pictures and without them: a List of one picture may run a node as often as none does, for more.
@@ -11740,7 +12117,8 @@ async function listingPricer(
 
 /**
  * A listing as a RANGE (decided 2026-10-14): `floor` is the listing at the
- * saved settings (`estimateWorkflowListingCredits`, as it always was); `ceiling`
+ * saved settings (`estimateWorkflowListingCredits`, as it always was; an app's
+ * as its runs start from them, `appRunsOf`); `ceiling`
  * the most a run can cost over the choices the app's user has — every exposed
  * field of `snapshotSettings`' presentation, priced per combination through the
  * same listing rules (`listing-range.ts`, bounded and documented there), with
@@ -11757,16 +12135,22 @@ export async function estimateWorkflowListingRange(
     readonly leaveOutRefusedChoices?: boolean
   },
 ): Promise<{ floor: AppListingEstimate; ceiling: AppListingEstimate; leftOut: LeftOutChoices | null }> {
-  const { nodes, edges } = asListedGraph(savedNodes, savedEdges)
+  const { nodes: saved, edges } = asListedGraph(savedNodes, savedEdges)
+  const runs = options.publishType === "app" ? appRunsOf(saved, edges, options.snapshotSettings) : undefined
+  const nodes = runs ? runs.nodesOf({}) : saved
   // A list output whose count the app's user types (object names as free text) is counted at the most
   // a run makes, in the "up to" only (decided 2026-12-25): the floor below stays at the saved settings.
   // A model typed the same way is priced under each model its unit runs, exactly or not at all
   // (`ListingTooManyChoicesError`: more combinations than a listing prices).
-  const openListKeys = listingOpenListKeys(options.snapshotSettings, nodes, edges, listingOpenValues(options, nodes))
-  const domains = [...listingOpenModelDomains(nodes, openListKeys), ...listingFieldDomains(options.snapshotSettings, nodes)]
+  const openValues = listingOpenValues(options, nodes)
+  const openListKeys = listingOpenListKeys(options.snapshotSettings, nodes, edges, openValues)
+  const domains = [...listingOpenModelDomains(nodes, openListKeys), ...(runs ? await appFieldDomains(options.snapshotSettings, nodes, runs) : listingFieldDomains(options.snapshotSettings, nodes))]
   const reach: ListingReach = {
     reachedFrom: reachesIn(nodes, edges ?? []),
-    inputs: [...(options.replaceableMediaNodeIds ?? []), ...(options.exposedListNodeIds ?? []), ...(options.pictureInputNodeIds ?? []), ...(options.textInputNodeIds ?? [])],
+    inputs: [
+      ...(options.replaceableMediaNodeIds ?? []), ...(options.pictureInputNodeIds ?? []), ...(options.textInputNodeIds ?? []),
+      ...(itemInputsOf(options.publishType, options.exposedListNodeIds, openValues, nodes, bypassTeleports(nodes, withNamedHandles(edges ?? []))) ?? []),
+    ],
   }
   const price = await listingPricer(nodes, edges, options, listingChoiceCount(domains, openListKeys, reach))
   const floor = await price.saved(nodes)
@@ -11777,6 +12161,7 @@ export async function estimateWorkflowListingRange(
     leaveOutRefused: options.leaveOutRefusedChoices === true,
     openListKeys,
     reach,
+    runs,
     ...(choices ? { liveHidden: (graph: ReadonlyArray<EstimateNode>) => hiddenRouteChoiceGraphRefusal({ nodes: graph, edges }, choices) !== null } : {}),
   })
   return { floor, ceiling, leftOut }

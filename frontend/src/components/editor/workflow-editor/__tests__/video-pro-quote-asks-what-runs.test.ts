@@ -1,8 +1,8 @@
 /**
  * The price of a Generate Video Pro run is the server's answer to a question,
  * and the question must name the run that is then made. A node's own Run and a
- * workflow's run of the same node are priced apart in two cases, both of nodes
- * saved without a setting new ones carry: no model, no segment mode.
+ * workflow's run of the same node are priced apart in one case, a node saved
+ * without the segment mode new ones carry.
  *
  * Presses the real Run beside the real question; only the request is stubbed.
  */
@@ -66,7 +66,8 @@ describe("a node's own Run is asked for as it is sent", () => {
 describe("a workflow's run of it is asked for as that run is priced", () => {
   it("no model saved: on the default model, by the method that model runs", () => {
     expect(asked({ duration: 24 }, true)).toMatchObject({ provider: "seedance-2", renderMethod: "extend" })
-    expect(asked({ duration: 24 })).toMatchObject({ provider: "seedance-2", renderMethod: "keyframes" })
+    // The own Run now names the default model too, and so runs by the same method; it sent keyframes before.
+    expect(asked({ duration: 24 })).toMatchObject({ provider: "seedance-2", renderMethod: "extend" })
   })
 
   it("no segment mode saved: it says whose run it is, for the server to price it so", () => {

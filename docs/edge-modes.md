@@ -91,7 +91,21 @@ If you don't see anything special on the edge, it's in **Selected** mode — the
 - **Batch generation** — turn a list of 10 prompts into 10 images, or a list of articles into 10 videos
 - **Loop tables** — use a Loop node to define 5 variations (subject × style) and generate one result per row
 
+**Each run reads its own row, on the input the wire is connected to.** A list of pictures on End Frame gives every run its own end frame; on References, its own reference; on Mask, its own mask. The node's other inputs keep what is wired to them. A row that is empty gives that run nothing on that input. This is the same whether you press Run on the node, run the workflow, or run it as an app or through the API.
+
 > **Tip:** The credit estimate on the downstream node multiplies by the fan-out count. If Each produces 5 items and the node costs 4 credits<!-- credits: n/a -->, expect ~20 credits.
+
+**Each run at its own price.** Where the rows of a list make runs that cost differently, the price is their exact sum: a clip from a start frame for each row with a picture and one from text for the row without, a longer clip for the row with a longer duration, another model for the row that names it. The Run button, the settings panel, the confirm window and a workflow's estimate show the same figure, and it changes as soon as you add a row, fill or empty a cell, or change a wire's mode. Runs that nothing can tell apart before the workflow starts are counted at the dearest they can be.
+
+**How the runs are counted.** Every price you see (the Run button, the settings panel, the confirm window, a published app's price) counts the runs the workflow will really make:
+
+- **Several lists on one node:** the longest one says how often it runs. A list of 2 and a list of 4 make 4 runs.
+- **Empty rows** make no run. A list of 4 with one empty row makes 3. A row counts as empty when every column wired into the node is empty there; with a value in one of them it runs, without the others.
+- **Combine Text, Split Text and Extract Field** run once, on all the items of a list, so the node after them is counted from what they hand on. A wire into Combine Text or Extract Field that has no mode set is a Bundle, and its menu says so.
+- **Steps after steps:** a node that ran 4 times hands on 4 results, so an Each edge after it makes 4 runs of the next node too.
+- **Repeat** multiplies the runs of the list.
+- **Sort, Merge, Filter, Deduplicate and Selector** are counted from the lists wired into them, before they run: a Sort of 5 items hands on 5, a Selector set to items 1 to 3 hands on 3. Where the result depends on what the items say (a Filter with conditions, Deduplicate, a Selector that looks for a value), the price counts the most there can be, which is all of them. The run makes fewer when fewer are kept, and you pay for the runs it makes.
+- **A list that a step still has to write** (the parts of a text nobody has written yet, the pages a scrape will find) has no known length. The price then counts what the node holds now, or one run when it holds nothing, and the real price can be higher.
 
 **All or nothing, and one list output.** When some items fail, a node run with Each normally keeps the ones that succeeded. A node marked all-or-nothing (today only [UGC Clip](./nodes/ai-video/ugc-clip.md)) fails as a whole when any item fails instead, so a **Bundle** edge after it never receives a partial list: a joined video is never made with a clip missing. And a node can fan out from one of its outputs only: [UGC Clips](./nodes/ai-video/ugc-clips.md)' **Clips** output runs the next node once per clip, while its other two outputs pass one value.
 
@@ -121,6 +135,8 @@ If you don't see anything special on the edge, it's in **Selected** mode — the
 - **After Effects / Motion Graphics** — feed a set of clips into a composite scene
 - Any node whose input is "a list of things to process together"
 
+**Some nodes always take the whole list.** Reduce, Filter List, Sort List, Merge Lists, Deduplicate and Selector run once on every item, also when the wire is set to **Each**. [Combine Text](./nodes/processing-text/combine-text.md), [Split Text](./nodes/processing-text/split-text.md) and [Extract Field](./nodes/utility/extract-field.md) do too, unless the wire is set to **Item** or **Selected**: then they take that one item.
+
 > **Rule of thumb:** If the next node's icon suggests *merging* or *composing*, use **Bundle**. If it suggests *transforming one thing*, use **Each**.
 
 ---
@@ -141,7 +157,7 @@ If you don't see anything special on the edge, it's in **Selected** mode — the
        │  img3
 ```
 
-**What happens:** You type an index (like `1`, `3`, or `last`) and the edge pulls just that one item through.
+**What happens:** You type an index (like `1`, `3`, or `last`) and the edge pulls just that one item through, on the input the wire is connected to. Empty items are not counted. When another list runs the node several times, every run gets this same item.
 
 **Use it for:**
 
@@ -162,6 +178,8 @@ Three fields: **From**, **To**, **Step**.
 - `From: 2, To: last` → skip the first item
 - `From: 1, To: 5` → only the first 5 items
 - `From: 1, To: last, Step: 2` → every other item (1, 3, 5, …)
+
+On an **Each** wire the numbers count rows, so an empty row keeps its number and gives its run nothing. On a **Bundle** wire, and in **Item** mode, they count only the items that hold a value.
 
 ### List Tab
 
@@ -270,7 +288,7 @@ The pill label on the edge always tells you what's happening in shorthand. A qui
 
 ### Keep an eye on credit estimates
 
-**Each** mode multiplies the downstream cost by the number of items. If you fan out over 50 list items into a video generation node that costs 200 credits<!-- credits: n/a --> a clip, that's 10,000 credits<!-- credits: n/a -->. The downstream node's Generate button shows the total estimate — always check it before running.
+**Each** mode multiplies the downstream cost by the number of items. If you fan out over 50 list items into a video generation node that costs 200 credits<!-- credits: n/a --> a clip, that's 10,000 credits<!-- credits: n/a -->. The downstream node's Generate button shows the total estimate — the sum of what the runs cost, each at its own price. Always check it before running.
 
 ### Use Item mode for reproducibility
 

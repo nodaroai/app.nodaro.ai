@@ -42,7 +42,7 @@ function graph(rows: number, data: Record<string, unknown> = {}, extraNodes: Wor
 /** What the editor's run sends for this graph, counted as the route counts it. */
 function routeCount(node: WorkflowNode, nodes: WorkflowNode[], edges: WorkflowEdge[], defs: readonly CharacterDef[] = []): number {
   const inputs = resolveNodeInputs(node, nodes, edges)
-  const { orderedImageUrls, imageUrl } = modifyImageSourceImages(node, nodes, edges, inputs)
+  const { orderedImageUrls, imageUrl } = modifyImageSourceImages(node, inputs)
   const { provider, result } = assembleModifyImagePrompt({
     node, nodes, edges, refMap: buildNodeRefMap(node.id, nodes, edges), imageUrl, orderedImageUrls, characterDefinitions: defs,
   })
@@ -99,9 +99,10 @@ describe("modifyImageSentImages — the count is the request the run sends", () 
     const { node, nodes, edges } = graph(2, { maskUrl: undefined, connectedMediaOrder: ["clip", "up2", "up1"] }, [clip])
     const withVideo = [...edges, { id: "e-clip", source: "clip", target: "mi", sourceHandle: "video", targetHandle: "videoReference" } as WorkflowEdge]
     const inputs = resolveNodeInputs(node, nodes, withVideo)
-    const { imageUrl, orderedImageUrls } = modifyImageSourceImages(node, nodes, withVideo, inputs)
+    // The references alone: the picture that is edited is not one of them.
+    const { imageUrl, orderedImageUrls } = modifyImageSourceImages(node, inputs)
     expect(imageUrl).toBe("https://cdn.example/photo-2.png")
-    expect(orderedImageUrls).toStrictEqual(["https://cdn.example/photo-2.png", "https://cdn.example/photo-1.png"])
+    expect(orderedImageUrls).toStrictEqual(["https://cdn.example/photo-1.png"])
   })
 
   it("a Reference Sheet among media put in an order is one image, in the run and in the Kling Image 4.0 price", () => {

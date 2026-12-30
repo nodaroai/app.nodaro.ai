@@ -154,3 +154,65 @@ describe("Phase D legacy guard: bare-slug ROLE location tokens", () => {
     expect(out.referenceImageUrls).toContain("https://cdn/library.png")
   })
 })
+
+describe("a place the prompt names goes with its main picture, never with one of its reference photos", () => {
+  const photo = (kind: "wide" | "interior"): ConnectedReference => ({
+    id: `l_refphoto_${kind}`, defaultName: `Old Library (${kind})`, source: "wired-location",
+    url: `https://cdn/library-${kind}.png`, locationSlug: "old-library", locationReferencePhotoKind: kind,
+  })
+  const rain: ConnectedReference = {
+    ...library, id: "l_weather_rain", defaultName: "Old Library / rain", url: "https://cdn/library-rain.png",
+    locationVariantBucket: "weather", locationVariantSlug: "rain", locationVariantDisplayName: "rain",
+  }
+  const sent = (prompt: string, refs: readonly ConnectedReference[], referenceFormat?: "hybrid") =>
+    buildImagePrompt({ prompt, connectedReferences: [...refs], provider: "nano-banana-pro", ...(referenceFormat ? { referenceFormat } : {}) })
+
+  it.each([["hybrid", "hybrid"], ["legacy", undefined]] as const)("%s, wherever the photos stand in the list", (_, format) => {
+    for (const refs of [[library, rain, photo("wide"), photo("interior")], [photo("wide"), library, rain, photo("interior")], [photo("wide"), photo("interior"), rain, library]]) {
+      const out = sent("the shelves of @old-library:1", refs, format)
+      expect(out.referenceImageUrls).toEqual([library.url])
+      expect(out.prompt).not.toMatch(/wide|interior|@old-library/)
+      expect(sent("the shelves of @old-library:1:weather/rain", refs, format).referenceImageUrls).toEqual([rain.url])
+      expect(sent("a street", refs, format).referenceImageUrls).toHaveLength(3)
+    }
+  })
+
+  describe("and what the mention leaves out takes none of the places of a model's limit", () => {
+    // FLUX.2 [pro] takes four pictures.
+    const image = (name: string): ConnectedReference => ({ id: name, defaultName: name, source: "wired-image", url: `https://cdn/${name}.png` })
+    const [a, b, c, d] = ["a", "b", "c", "d"].map(image) as [ConnectedReference, ConnectedReference, ConnectedReference, ConnectedReference]
+    const looks = ["dawn", "dusk", "night", "fog"].map((name): ConnectedReference => ({ ...rain, id: name, url: `https://cdn/library-${name}.png`, locationVariantSlug: name, locationVariantDisplayName: name }))
+    const place = [library, ...looks, rain, photo("wide"), photo("interior")]
+    const run = (prompt: string, refs: readonly ConnectedReference[], format?: "hybrid") =>
+      buildImagePrompt({ prompt, connectedReferences: [...refs], provider: "flux-2-pro", ...(format ? { referenceFormat: format } : {}) })
+    const urls = (...refs: readonly ConnectedReference[]) => refs.map(({ url }) => url)
+
+    it.each([["hybrid", "hybrid", "the location from reference image A"], ["legacy", undefined, "Old Library"]] as const)("%s", (_, format, called) => {
+      for (const [mention, picture] of [["@old-library:1", library], ["@old-library:1:weather/rain", rain]] as const) {
+        const out = run(`the shelves of ${mention}`, [...place, a, b, c], format)
+        expect(out.referenceImageUrls).toEqual(urls(picture, a, b, c))
+        expect(out.prompt).toContain(`the shelves of ${called}`)
+        expect(run(`the shelves of ${mention}`, [...place, a, b, c, d], format).referenceImageUrls).toEqual(urls(picture, a, b, c))
+      }
+    })
+
+    it("a role is a mention in the hybrid format only", () => {
+      const refs = [library, photo("wide"), photo("interior"), a, b]
+      expect(run("behind them @old-library:1:background", refs, "hybrid").referenceImageUrls).toEqual(urls(library, a, b))
+      expect(run("behind them @old-library:1:background", refs).referenceImageUrls).toEqual(urls(library, photo("wide"), photo("interior"), a))
+    })
+
+    it.each([["hybrid", "hybrid"], ["legacy", undefined]] as const)("%s: a mention whose own picture has no place there leaves nothing else in", (_, format) => {
+      expect(run("the shelves of @old-library:1:weather/rain", [a, b, c, d, ...place], format).referenceImageUrls).toEqual(urls(a, b, c, d))
+      const librarian: ConnectedReference = { id: "k", defaultName: "Old Library", source: "wired-character", url: "https://cdn/librarian.png", characterSlug: "old-library" }
+      // The mention of a name that both have is the character's.
+      expect(run("@old-library:1 reads", [librarian, library, photo("wide"), photo("interior"), a], format).referenceImageUrls).toEqual(urls(librarian, library, photo("wide"), photo("interior")))
+    })
+  })
+
+  it("a place sent with photos alone is still named by one of them, and of two places with one name the last is meant", () => {
+    expect(sent("@old-library:1", [photo("wide"), photo("interior")]).referenceImageUrls).toEqual([photo("interior").url])
+    const other = { ...library, id: "l2", url: "https://cdn/other-library.png" }
+    expect(sent("@old-library:1", [library, photo("wide"), other, photo("interior")]).referenceImageUrls).toEqual([other.url])
+  })
+})

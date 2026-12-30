@@ -18,10 +18,9 @@ const VIDU_Q4_4K_COMPOSITES: readonly string[] = (VIDEO_DURATION_TIERS["vidu-q4"
   (t) => `vidu-q4:${t.suffix}:4k`,
 )
 
-/** Gemini Omni Video's 4K edits, one row per second of the source clip: closed to the free tier like every Omni 4K row. */
-const GEMINI_OMNI_VIDEO_4K_EDITS: readonly string[] = Array.from(
-  { length: videoSourceTrimMaxSec("gemini-omni-video") },
-  (_, i) => `gemini-omni-video:4k:vref:${i + 1}s`,
+/** The 4K edits of Gemini Omni Video and Flash 1.1, one row per second of the source clip: closed to the free tier like every Omni 4K row. */
+const GEMINI_OMNI_4K_EDITS: readonly string[] = ["gemini-omni-video", "gemini-omni-flash"].flatMap((model) =>
+  Array.from({ length: videoSourceTrimMaxSec(model) }, (_, i) => `${model}:4k:vref:${i + 1}s`),
 )
 
 /** Gemini Omni Flash 1.2's 4K rows, closed to the free tier like every Omni 4K row. */
@@ -194,7 +193,7 @@ export const FREE_TIER_RESTRICTIONS = {
     "gemini-omni-video:4k:4", "gemini-omni-video:4k:6", "gemini-omni-video:4k:8", "gemini-omni-video:4k:10", "gemini-omni-video:4k:vref",
     "gemini-omni-flash:4k:4", "gemini-omni-flash:4k:6", "gemini-omni-flash:4k:8", "gemini-omni-flash:4k:10", "gemini-omni-flash:4k:vref",
     ...VIDU_Q4_4K_COMPOSITES,
-    ...GEMINI_OMNI_VIDEO_4K_EDITS,
+    ...GEMINI_OMNI_4K_EDITS,
     ...GEMINI_OMNI_12_4K_COMPOSITES,
   ],
   watermark: true,

@@ -182,8 +182,8 @@ describe("a model priced by a length bucket in a workflow run (decided 2026-11-1
 
   it.each(BUCKETED)("%s: holds the bucket of the audio it measured — never the node's shorter length — and queues the job with it", async (provider, face) => {
     probes.audioSec = 42
-    // Kling AI Avatar has a price for every whole second; the others' next tier is 60 s.
-    const held = provider.startsWith("kling-avatar") ? 42 : 60
+    // Kling AI Avatar and Volcengine have a price for every whole second; the others' next tier is 60 s.
+    const held = provider.startsWith("kling-avatar") || provider === "volcengine-lipsync" ? 42 : 60
     await expect(executeNode(build(provider, face), {}, [], [], {}, makeCtx())).rejects.toThrow(/enqueue-sentinel/)
     const [, , identifier, , , opts] = mockReserveCredits.mock.calls[0] as [string, string, string, number, number, { creditOverride?: number }]
     expect(identifier).toBe(`${provider}:${held}s`)
@@ -194,7 +194,23 @@ describe("a model priced by a length bucket in a workflow run (decided 2026-11-1
     expect(payload).toMatchObject({ provider, audioDurationSec: 42, lipSyncBilledSeconds: held, usageLogId: "usage-1" })
   })
 
-  it.each(BUCKETED)("%s: damaged or cut-short audio is refused before anything is held or queued", async (provider, face) => {
+  it.each([
+    ["480p", 3, "infinitalk:480p:3s"], ["480p", 42, "infinitalk:480p:15s"],
+    ["720p", 9.2, "infinitalk:720p:10s"], ["1080p", 3, "infinitalk:720p:3s"], [undefined, 3, "infinitalk:720p:3s"],
+  ] as const)("infinitalk at %s with %s s of audio: holds %s, and queues the job with those seconds", async (resolution, audioSec, creditId) => {
+    probes.audioSec = audioSec
+    const n = build("infinitalk", "imageUrl")
+    if (resolution) (probes.built as { payload: Record<string, unknown> }).payload.resolution = resolution
+    await expect(executeNode(n, {}, [], [], {}, makeCtx())).rejects.toThrow(/enqueue-sentinel/)
+    const [, , identifier, , , opts] = mockReserveCredits.mock.calls[0] as [string, string, string, number, number, { creditOverride?: number }]
+    expect(identifier).toBe(creditId)
+    expect(opts.creditOverride).toBeUndefined()
+    expect(mockCheckCredits.mock.calls[0]![1]).toBe(creditId)
+    const [, payload] = mockQueueAdd.mock.calls[0] as [string, Record<string, unknown>]
+    expect(payload).toMatchObject({ provider: "infinitalk", audioDurationSec: Math.min(audioSec, 15), lipSyncBilledSeconds: Number(/:(\d+)s$/.exec(creditId)![1]), usageLogId: "usage-1" })
+  })
+
+  it.each([...BUCKETED, ["infinitalk", "imageUrl"] as const])("%s: damaged or cut-short audio is refused before anything is held or queued", async (provider, face) => {
     probes.damaged = true
     await expect(executeNode(build(provider, face), {}, [], [], {}, makeCtx())).rejects.toThrow(/could not read the audio to its end/)
     expect(mockCheckCredits).not.toHaveBeenCalled()

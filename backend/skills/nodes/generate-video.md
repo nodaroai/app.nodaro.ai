@@ -1,7 +1,7 @@
 ---
 node_type: generate-video
-generated_at: 2026-12-25T03:05:08.395Z
-generated_from: 8957567fae
+generated_at: 2026-12-27T21:12:17.332Z
+generated_from: 9e688645cc
 ---
 
 # Generate Video
@@ -252,7 +252,7 @@ Prompt structure: Scene (setting, light) → Character/Element (who, appearance)
 - State exclusions explicitly — "no background music, no other sounds" — or the model tends to add a bed under dialogue.
 
 **Toggle + cost**
-- The audio lever is the node's sound toggle (KIE `sound` param). On kling (2.6), kling-3.0 and kling-3-omni enabling audio raises the credit cost (the `:audio` composite); kling-3.0 and kling-3-omni (Replicate) generate audio by DEFAULT — pass sound: false for the cheaper silent tier.
+- The audio lever is the node's sound toggle (KIE `sound` param). On kling (2.6), kling-3.0 and kling-3-omni enabling audio raises the credit cost (the `:audio` composite); kling-3.0 and kling-3-omni generate audio by DEFAULT — pass sound: false for the cheaper silent tier.
 - Multi-shot kling-3.0 (`multi_shots`) forces sound ON — budget for the audio rate.
 
 **References & elements (kling-3.0 / omni)**
@@ -345,8 +345,8 @@ subject → action → scene/environment → lighting → camera movement → st
 - Audio is generated with the clip. Quote dialogue to have it spoken; describe SFX and ambience plainly ("rain on glass, low synth bed"). State exclusions ("no music") or a bed may be invented.
 
 **Duration & tiers**
-- 4 / 6 / 8 / 10 seconds. 720p, 1080p or the pricier 4K tier — pick 4K only when the deliverable needs it (over 2× the credits on gemini-omni-video).
-- gemini-omni-flash is the faster tier with the identical request surface — same 4/6/8/10s, same 720p/1080p and 4K tiers, same video-edit path. Everything above applies verbatim.
+- 4 / 6 / 8 / 10 seconds. 720p, 1080p or the pricier 4K tier — pick 4K only when the deliverable needs it (over 2× the credits).
+- gemini-omni-flash is the faster tier with the identical request surface at the same credits — same 4/6/8/10s, same 720p/1080p and 4K tiers, same video-edit path. Everything above applies verbatim.
 
 Source: KIE gemini-omni-video market contract (parameters + live behavior probed for the
 aspect-ratio hard-reject, see providers/kie/video.ts). Captured 2026-08-09.

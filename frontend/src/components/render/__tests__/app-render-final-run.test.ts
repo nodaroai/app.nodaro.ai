@@ -172,3 +172,35 @@ describe("an app's Render final of a use-case node", () => {
     expect((run.nodes.find((n) => n.id === "cut")!.data as Record<string, unknown>).quality).toBe("final")
   })
 })
+
+describe("an app's Render final, with a node after the render that runs once per row of a List", () => {
+  // The List as its app was saved: one row. The page sends what was entered as `items`.
+  const nodes = [
+    { id: "plan", type: "edit-plan", position: at, data: {} },
+    { id: "cut", type: "apply-edl", position: at, data: { quality: "proxy" } },
+    { id: "looks", type: "list", position: at, data: { label: "Looks", columns: [{ id: "c", name: "Looks", handleId: "col_c", type: "text" }], rows: [["film"]] } },
+    { id: "restyle", type: "video-to-video", position: at, data: { provider: "runway-aleph", prompt: "" } },
+  ] as unknown as WorkflowNode[]
+  const wires = [
+    { id: "e", source: "plan", target: "cut", targetHandle: "edl" },
+    { id: "v", source: "cut", target: "restyle", sourceHandle: "media", targetHandle: "video" },
+    { id: "l", source: "looks", target: "restyle", sourceHandle: "col_c", targetHandle: "prompt" },
+  ] as unknown as WorkflowEdge[]
+  /** The final's price for these rows: the render's part alone, and what the restyle adds to it. */
+  const quote = (items?: string[]) => {
+    const run = appRenderFinalRun("cut", runEstimateGraph(nodes, {}, items && { looks: { items } }), wires, {})
+    const priceOf = (executable: WorkflowNode[]) => estimateRunCredits(executable, run.nodes, wires, () => 3)
+    const cut = priceOf(run.executable.filter((n) => n.id === "cut"))
+    return { ids: run.executable.map((n) => n.id).sort(), cut, restyle: priceOf(run.executable) - cut }
+  }
+
+  it("is priced for the rows that run was given, not the saved one", () => {
+    const saved = quote()
+    expect(saved.ids).toEqual(["cut", "restyle"])
+    expect(saved.restyle).toBeGreaterThan(0)
+    expect(quote(["a"])).toEqual(saved)
+    expect(quote(["a", "b", "c", "d"])).toEqual({ ...saved, restyle: 4 * saved.restyle })
+    // A row left empty runs nothing.
+    expect(quote(["a", "", "c"])).toEqual({ ...saved, restyle: 2 * saved.restyle })
+  })
+})

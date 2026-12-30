@@ -216,6 +216,17 @@ export function voicedRequestAsRun<T extends VoicedRequestInput>(request: T, pro
   return run
 }
 
+/**
+ * What a voiced run on a model that speaks the line itself adds after its
+ * prompt, "" where it adds nothing (no voice, no line, or a model that lip-syncs
+ * to a track). The worker sends it; the route leaves room for it.
+ */
+export function spokenLineDirective(request: VoicedDialogueInput, provider: string): string {
+  if (getVideoAudioCapability(provider).mode !== "native_speech" || voicesTheVoicedVideoSends(request, provider).length === 0) return ""
+  const spoken = planVoicedDialogue(request).lines.map((l) => l.text).join(" ").trim()
+  return spoken ? `Spoken dialogue: "${spoken}"` : ""
+}
+
 /** The price row the voiced add-on reserves on: the model actually synthesised (decided 2026-10-06, Q-VOICED). */
 export function voicedAddonCreditId(body: VoicedDialogueInput): string {
   return planVoicedDialogue(body).synthModel

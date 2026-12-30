@@ -3193,8 +3193,7 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
   // sibling: same 4/6/8/10s ladder, same 720p/1080p + 4K bands, same
   // features (the KIE schema also exposes first/last frame, but the pro
   // sibling's frame path is unwired here too — no "end-frame" until it is).
-  // 360p is on the KIE enum but NOT exposed: it sits in the same credit band as
-  // 720p/1080p, so it could only hand the user a worse render at the same price.
+  // Every price is the sibling's as well. 360p is on the KIE enum but NOT exposed.
   "gemini-omni-flash": {
     id: "gemini-omni-flash",
     kind: "video",
@@ -3211,17 +3210,25 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     durations: [4, 6, 8, 10],
     defaultDuration: 8,
     pricing: [
-      { identifier: "gemini-omni-flash", credits: 270, note: "default — 8s 720p/1080p (the credit builder's duration fallback)" },
-      { identifier: "gemini-omni-flash:4", credits: 160, note: "720p/1080p 4s" },
-      { identifier: "gemini-omni-flash:6", credits: 210, note: "720p/1080p 6s" },
-      { identifier: "gemini-omni-flash:8", credits: 270, note: "720p/1080p 8s" },
-      { identifier: "gemini-omni-flash:10", credits: 320, note: "720p/1080p 10s" },
-      { identifier: "gemini-omni-flash:4k:4", credits: 370, note: "4K 4s" },
-      { identifier: "gemini-omni-flash:4k:6", credits: 420, note: "4K 6s" },
-      { identifier: "gemini-omni-flash:4k:8", credits: 480, note: "4K 8s" },
-      { identifier: "gemini-omni-flash:4k:10", credits: 530, note: "4K 10s" },
-      { identifier: "gemini-omni-flash:vref", credits: 420, note: "video-edit 720p/1080p" },
-      { identifier: "gemini-omni-flash:4k:vref", credits: 630, note: "video-edit 4K" },
+      { identifier: "gemini-omni-flash", credits: 180, note: "default: 720p 8s" },
+      { identifier: "gemini-omni-flash:4", credits: 90, note: "720p 4s" },
+      { identifier: "gemini-omni-flash:6", credits: 140, note: "720p 6s" },
+      { identifier: "gemini-omni-flash:8", credits: 180, note: "720p 8s" },
+      { identifier: "gemini-omni-flash:10", credits: 230, note: "720p 10s" },
+      { identifier: "gemini-omni-flash:1080p:4", credits: 100, note: "1080p 4s" },
+      { identifier: "gemini-omni-flash:1080p:6", credits: 150, note: "1080p 6s" },
+      { identifier: "gemini-omni-flash:1080p:8", credits: 200, note: "1080p 8s" },
+      { identifier: "gemini-omni-flash:1080p:10", credits: 250, note: "1080p 10s" },
+      { identifier: "gemini-omni-flash:4k:4", credits: 220, note: "4K 4s" },
+      { identifier: "gemini-omni-flash:4k:6", credits: 330, note: "4K 6s" },
+      { identifier: "gemini-omni-flash:4k:8", credits: 440, note: "4K 8s" },
+      { identifier: "gemini-omni-flash:4k:10", credits: 550, note: "4K 10s" },
+      { identifier: "gemini-omni-flash:vref", credits: 230, note: "video-edit 720p, a 10s clip or one of unknown length — see :vref:Ns variants" },
+      { identifier: "gemini-omni-flash:vref:1s", credits: 30, note: "video-edit 720p, a 1s clip (min)" },
+      { identifier: "gemini-omni-flash:1080p:vref", credits: 250, note: "video-edit 1080p, a 10s clip or one of unknown length — see :vref:Ns variants" },
+      { identifier: "gemini-omni-flash:1080p:vref:1s", credits: 30, note: "video-edit 1080p, a 1s clip (min)" },
+      { identifier: "gemini-omni-flash:4k:vref", credits: 550, note: "video-edit 4K, a 10s clip or one of unknown length — see :vref:Ns variants" },
+      { identifier: "gemini-omni-flash:4k:vref:1s", credits: 60, note: "video-edit 4K, a 1s clip (min)" },
     ],
   },
   "gemini-omni-flash-1-2": {
@@ -3346,13 +3353,14 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     maker: "kuaishou",
     label: "Kling 3 Omni",
     series: "Kling",
-    description: "Kling 3 Omni via Replicate — 3-15s, 720p/1080p, end frame + reference images, native audio.",
+    description: "Kling 3 Omni — 3-15s, 720p/1080p, start and end frame or up to 7 reference images, native audio.",
     useCases: ["motion", "cinematic", "reference"],
     features: ["end-frame", "reference-image"],
     durations: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
     defaultDuration: 5,
     resolutions: ["720p", "1080p"],
     aspectRatios: VIDEO_RATIOS_HVS,
+    noSeed: true,  // no Kling 3 Omni schema has a `seed` (additionalProperties: false)
     pricing: [
       { identifier: "kling-3-omni", credits: 560, note: "default 5s 720p with audio — see :Ns:res and :Ns:res:audio variants for exact" },
       { identifier: "kling-3-omni:5s:720p:audio", credits: 560, note: "5s 720p with audio (the default tier)" },
@@ -3361,6 +3369,9 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
       { identifier: "kling-3-omni:5s:1080p:audio", credits: 700, note: "5s 1080p with audio" },
       { identifier: "kling-3-omni:3s:720p", credits: 260, note: "3s 720p, no audio (min)" },
       { identifier: "kling-3-omni:15s:1080p:audio", credits: 2100, note: "15s 1080p with audio (max)" },
+      { identifier: "kling-3-omni:frame-refs:5s:720p:audio", credits: 560, note: "5s 720p with audio, a start or end frame together with reference images — see :frame-refs:Ns:res and :frame-refs:Ns:res:audio variants for exact" },
+      { identifier: "kling-3-omni:frame-refs:5s:720p", credits: 420, note: "5s 720p, no audio, a start or end frame together with reference images" },
+      { identifier: "kling-3-omni:frame-refs:15s:1080p:audio", credits: 2100, note: "15s 1080p with audio, a start or end frame together with reference images (max)" },
     ],
   },
   // Kling 4.0 — two KIE endpoints, two ids (one per entry in the model list).
@@ -4146,13 +4157,15 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     maker: "alibaba",
     label: "Wan 2.7 VideoEdit",
     series: "Wan",
-    description: "Guided video editing of a 2-10s clip with optional reference image, audio control, and prompt expansion; priced per second of the clip it delivers, never below the listed price.",
+    description: "Guided video editing of a 2-10s clip with optional reference image, audio control, and prompt expansion; priced per second of the clip it delivers.",
     useCases: ["v2v", "restyle", "reference"],
     resolutions: ["720p", "1080p"],
     pricing: [
-      { identifier: "wan-videoedit", credits: 320, note: "the least a run costs" },
-      { identifier: "wan-videoedit:720p:per-4s", credits: 160, note: "720p: per 4 seconds of the clip it delivers; charged per whole second, never below the flat row" },
-      { identifier: "wan-videoedit:1080p:per-4s", credits: 240, note: "1080p (default): per 4 seconds of the clip it delivers; charged per whole second, never below the flat row" },
+      { identifier: "wan-videoedit", credits: 300, note: "5s 1080p — see :Ns:res variants for exact" },
+      { identifier: "wan-videoedit:5s:1080p", credits: 300, note: "5s 1080p (1080p is the default size)" },
+      { identifier: "wan-videoedit:5s:720p", credits: 200, note: "5s 720p" },
+      { identifier: "wan-videoedit:2s:720p", credits: 80, note: "2s 720p (min)" },
+      { identifier: "wan-videoedit:10s:1080p", credits: 600, note: "10s 1080p (max)" },
     ],
   },
   // ── Wan 2.7 ──
@@ -5399,9 +5412,11 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     useCases: ["lip-sync", "talking-head"],
     resolutions: ["480p", "720p"],
     pricing: [
-      { identifier: "infinitalk", credits: 450, note: "720p default" },
-      { identifier: "infinitalk:480p", credits: 120 },
-      { identifier: "infinitalk:720p", credits: 450 },
+      { identifier: "infinitalk", credits: 450, note: "15s of audio at 720p (the default) — one :<resolution>:Ns row per whole second, 1-15s" },
+      { identifier: "infinitalk:480p:1s", credits: 10, note: "480p, 1s (min)" },
+      { identifier: "infinitalk:480p:15s", credits: 120, note: "480p, 15s (max)" },
+      { identifier: "infinitalk:720p:1s", credits: 30, note: "720p, 1s (min)" },
+      { identifier: "infinitalk:720p:15s", credits: 450, note: "720p, 15s (max)" },
     ],
   },
   "omnihuman-1-5": {
@@ -5504,12 +5519,10 @@ const VIDEO_MODELS: Record<string, ModelCatalogEntry> = {
     description: "Video-to-video AI dubbing — re-syncs lips to a new vocal track. Multi-speaker (scene detection + speaker ID) in basic mode. Video input, billed per second.",
     useCases: ["lip-sync", "dubbing", "video-to-video"],
     pricing: [
-      { identifier: "volcengine-lipsync", credits: 6000, note: "5-min ceiling (no duration given)" },
-      { identifier: "volcengine-lipsync:15s", credits: 300 },
-      { identifier: "volcengine-lipsync:30s", credits: 600 },
-      { identifier: "volcengine-lipsync:60s", credits: 1200 },
-      { identifier: "volcengine-lipsync:120s", credits: 2400 },
-      { identifier: "volcengine-lipsync:300s", credits: 6000, note: "5-min ceiling" },
+      { identifier: "volcengine-lipsync", credits: 6000, note: "5-min ceiling (no duration given) — one :Ns row per whole second, 1-300s" },
+      { identifier: "volcengine-lipsync:1s", credits: 20, note: "1s (min)" },
+      { identifier: "volcengine-lipsync:15s", credits: 300, note: "15s" },
+      { identifier: "volcengine-lipsync:300s", credits: 6000, note: "5 min (max)" },
     ],
   },
   // LatentSync, HeyGen Lipsync Precision and Lipsync 2 Pro run on Replicate

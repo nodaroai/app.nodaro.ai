@@ -3,10 +3,11 @@ import { afterEach, describe, it, expect } from "vitest"
 import { RUN_CONTINUATION_CODES, USE_CASE_NOTHING_KEPT, USE_CASE_NOTHING_KEPT_MESSAGE } from "@nodaro/shared/nodes"
 import { UGC_PICK_FIRST_MESSAGE } from "@nodaro/shared/ugc"
 import { translate } from "@/lib/i18n"
+import { PLATFORM_LANGUAGES } from "@/lib/i18n/platform-languages"
 import { useLocaleStore } from "@/lib/locale-store"
-import { USE_CASE_NODE_TYPES, USE_CASE_REVIEW_LIST_DRIVEN, clipPackNoneRenderedMessage, USE_CASE_REVIEW_LIST_DRIVEN_MESSAGE, usecaseCancelledMessage, usecaseDescriptor } from "@nodaro/render-rules"
+import { DEAD_RUN_CANCELLED_MESSAGE, DEAD_RUN_RETURNED_MESSAGE, USE_CASE_NODE_TYPES, USE_CASE_REVIEW_LIST_DRIVEN, clipPackNoneRenderedMessage, USE_CASE_REVIEW_LIST_DRIVEN_MESSAGE, usecaseCancelledMessage, usecaseDescriptor } from "@nodaro/render-rules"
 import { localizeNodeLabel } from "@/lib/i18n/labels"
-import { executionErrorText, nodeStateErrorText, runFailureText, walletReasonOfRunText } from "../execution-error-text"
+import { cancelledRunText, executionErrorText, nodeStateErrorText, runFailureText, walletReasonOfRunText } from "../execution-error-text"
 
 describe("executionErrorText", () => {
   afterEach(() => useLocaleStore.getState().setLocale("en"))
@@ -100,6 +101,31 @@ describe("executionErrorText", () => {
     expect(executionErrorText("Node execution failed: x")).toBe("Node execution failed: x")
     expect(executionErrorText(null)).toBeNull()
     expect(executionErrorText("")).toBeNull()
+  })
+})
+
+describe("a run that had already stopped responding when it was cancelled", () => {
+  afterEach(() => useLocaleStore.getState().setLocale("en"))
+
+  const SENTENCES = [
+    ["that it had stopped responding", DEAD_RUN_CANCELLED_MESSAGE, "exec.deadRunCancelled"],
+    ["that its credits came back too", DEAD_RUN_RETURNED_MESSAGE, "exec.deadRunReturned"],
+  ] as const
+
+  it.each(SENTENCES)("says %s: the server's words in English, and its own in every other language", (_name, sentence, key) => {
+    expect(translate("en", key)).toBe(sentence)
+    for (const locale of PLATFORM_LANGUAGES) {
+      useLocaleStore.getState().setLocale(locale)
+      expect(cancelledRunText(sentence), locale).toBe(translate(locale, key))
+      expect(executionErrorText(sentence), locale).toBe(translate(locale, key))
+      if (locale !== "en") expect(translate(locale, key), locale).not.toBe(sentence)
+    }
+  })
+
+  it("no other cancelled run's text is shown: it can be the server's own words", () => {
+    for (const text of ["Superseded by orchestrator resume (stale in-flight attempt)", "Character training was cancelled.", usecaseCancelledMessage("Trailer"), "", null, undefined]) {
+      expect(cancelledRunText(text), String(text)).toBeNull()
+    }
   })
 })
 

@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react"
 import type { GenerativePipelineNodeData } from "@/types/nodes"
-import { PIPELINE_FORMATS, PIPELINE_MODES, PIPELINE_OUTPUT_RESOLUTIONS, PIPELINE_LEGACY_PINNED_IMAGE_MODELS, PIPELINE_LEGACY_PINNED_SCRIPT_LLMS, PIPELINE_PINNABLE_IMAGE_MODELS, PIPELINE_PINNABLE_SCRIPT_LLMS, PIPELINE_PINNABLE_VIDEO_MODELS, VIDEO_CRITIC_FRAME_MODES, VIDEO_CRITIC_RESERVED_CREDITS_PER_SHOT, validateDurationForFormat, type PipelineFormat, type PipelineMode, type VideoCriticFrameMode } from "@nodaro/shared/pipeline"
+import { filmLipSyncEnabled, PIPELINE_FORMATS, PIPELINE_MODES, PIPELINE_OUTPUT_RESOLUTIONS, PIPELINE_LEGACY_PINNED_IMAGE_MODELS, PIPELINE_LEGACY_PINNED_SCRIPT_LLMS, PIPELINE_PINNABLE_IMAGE_MODELS, PIPELINE_PINNABLE_SCRIPT_LLMS, PIPELINE_PINNABLE_VIDEO_MODELS, VIDEO_CRITIC_FRAME_MODES, VIDEO_CRITIC_RESERVED_CREDITS_PER_SHOT, resolvePipelineModel, validateDurationForFormat, type PipelineFormat, type PipelineMode, type VideoCriticFrameMode } from "@nodaro/shared/pipeline"
 import { catalogModelLabel } from "@/lib/catalog-model-text"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
@@ -22,6 +22,7 @@ import { useT, tx } from "@/lib/i18n"
 import type { ExternalWalletRefusal } from "@nodaro/shared/credits"
 import { walletRefusalOf } from "@/lib/wallet-refusal-copy"
 import { WalletRefusalNote } from "@/components/wallet-refusal-note"
+import { FilmLipSyncSwitch } from "@/components/pipeline/film-lip-sync-switch"
 import type { ConfigProps } from "./types"
 
 function MODE_LABELS(): Record<PipelineMode, string> {
@@ -201,7 +202,7 @@ export function GenerativePipelineConfig({ data, onUpdate }: ConfigProps<Generat
     setRunning(true)
     setErr(null)
     try {
-      // Build the `config` payload only with model fields the user actually
+      // The models in the `config` payload are only those the user actually
       // set — empty-string sentinels (the "Auto" option) become absent keys so
       // the backend resolver falls through to its own defaults. Empty
       // `stage_models` is also omitted to keep the row clean.
@@ -225,7 +226,7 @@ export function GenerativePipelineConfig({ data, onUpdate }: ConfigProps<Generat
         language: "en",
         mode: data.mode ?? "manual",
         video_critic_frame_count: data.video_critic_frame_count ?? "first_last",
-        ...(Object.keys(modelConfig).length > 0 ? { config: modelConfig } : {}),
+        config: { ...modelConfig, lipsync_enabled: filmLipSyncEnabled(data) },
       })
       onUpdate({ pipeline_id: id, status: "queued" })
     } catch (e) {
@@ -399,6 +400,12 @@ export function GenerativePipelineConfig({ data, onUpdate }: ConfigProps<Generat
           </div>
         </div>
       </div>
+      <FilmLipSyncSwitch
+        className="border-t border-zinc-200 pt-3 dark:border-zinc-800"
+        videoModel={resolvePipelineModel({ video_model: data.video_model, stage_models: data.stage_models }, "shots_video")}
+        checked={filmLipSyncEnabled(data)}
+        onChange={(on) => onUpdate({ lipsync_enabled: on })}
+      />
       <Button onClick={handleRun} disabled={running || !validation.ok}>
         {running ? t("cfgext.genStarting") : data.pipeline_id ? t("cfgext.genRerun") : t("cfgext.genRunPipeline")}
       </Button>

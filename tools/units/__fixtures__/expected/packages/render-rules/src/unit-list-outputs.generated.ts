@@ -3,11 +3,18 @@
 // counts an Each wire from one (node-fan-out.ts): the list a run made (`from`), the unit's own run
 // rule that says how many items a run makes (`rule`, listRule: a key of UNIT_LIST_RULES), counted
 // before a first run and never above the most one run can make (`limit`, listLimit), the node's
-// settings that rule reads to decide the count (`reads`, listReads), and the unit's media take pip
-// (`take`), whose Each wire lists a run once per upstream item's batch. render-rules is private
-// (never published).
+// settings that rule reads to decide the count (`reads`, listReads), the unit's media take pip
+// (`take`), whose Each wire lists a run once per upstream item's batch, and the JSON outputs that
+// line up with the list (`aligned`, alignedWith): as many entries as it has items. render-rules is
+// private (never published).
 
 import type { UnitListRule } from "./unit-list-rules"
 
-export const UNIT_LIST_OUTPUTS: ReadonlyArray<{ readonly type: string; readonly pip: string; readonly from: string; readonly rule?: UnitListRule; readonly limit?: number; readonly reads?: readonly string[]; readonly take?: string }> = [
+export const UNIT_LIST_OUTPUTS: ReadonlyArray<{ readonly type: string; readonly pip: string; readonly from: string; readonly rule?: UnitListRule; readonly limit?: number; readonly reads?: readonly string[]; readonly take?: string; readonly aligned?: readonly string[] }> = [
+]
+
+// The units' JSON outputs that line up with no list, in position order: after a run once per upstream
+// item each holds the first run's value. `alone`: the unit hands on JSON and nothing else, so such a
+// run leaves an Each wire no value per item.
+export const UNIT_FIRST_RUN_JSON: ReadonlyArray<{ readonly type: string; readonly pip: string; readonly alone?: true }> = [
 ]

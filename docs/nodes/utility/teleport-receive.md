@@ -50,3 +50,4 @@ Free — no credits charged.
 - Wire the Send first: until it has something wired in, typed inputs (audio, image, video) don't accept the Receive.
 - Skipping a Send or Receive cuts the wire: the node it feeds is skipped when that was its only input.
 - Channel names are cosmetic only. Rename them to describe what is being transmitted (e.g., "Hero Prompt", "Reference Image") for readability.
+- A setting of a node that reads its value from another node (a mapped field) reads it through a Teleport pair too, in the node's own Run and in a workflow run alike.

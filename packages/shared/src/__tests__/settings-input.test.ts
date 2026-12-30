@@ -11,6 +11,7 @@ import {
   settingsSourceForField,
   snapToModelDuration,
   withWiredSettings,
+  wiredSettingsOf,
   isSettingsHintEdge,
 } from "../settings-input.js"
 import { NODE_MAPPABLE_FIELDS } from "../node-mappable-fields.js"
@@ -287,5 +288,15 @@ describe("resolveWiredSettings", () => {
   it("returns the node's own data when nothing is wired", () => {
     const resolved = resolveWiredSettings("gv", "generate-video", nodes[0]!.data, nodes, [])
     expect(resolved).toEqual({ data: nodes[0]!.data, wired: [] })
+  })
+})
+
+describe("wiredSettingsOf", () => {
+  it("reads every node of a graph as withWiredSettings does", () => {
+    const mapped = { id: "gv", type: "generate-video", data: { provider: "seedance-2", duration: 8, aspectRatio: "16:9", fieldMappings: { duration: { sourceNodeId: "len2" }, provider: null } } }
+    const graph = [...nodes.filter(({ id }) => id !== "gv"), mapped]
+    const edges = [wire("nb", "gi"), wire("ratio"), wire("turbo", "gv", "field-provider"), wire("gone")]
+    const asRun = wiredSettingsOf(graph, edges)
+    for (const each of graph) expect(asRun(each)).toEqual(withWiredSettings(each, graph, edges))
   })
 })

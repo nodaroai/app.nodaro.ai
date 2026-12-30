@@ -25,13 +25,13 @@ import { getModelIdentifier } from "@/components/editor/config-panels/helpers"
 import { componentStoredEstimate, llmNodePriceIds, meteredModeProbeId, scrapeAnalysisPriceIds, scrapeAnalysisRunCredits } from "@/lib/llm-price-ids"
 import { isModelEstimate, isModelRefused, refusedModelMessage } from "@/hooks/use-model-credit-cost"
 import { nodeTypeDefaultLabel } from "@/components/editor/config-panel-label"
-import { NODE_CREDIT_COSTS, countVideoPro, estimateNodeCredits, getCostFactors, isExecutableNode, videoToVideoClipRowOf, type RunCreditLine, type RunCreditQuantity } from "./types"
+import { NODE_CREDIT_COSTS, countVideoPro, estimateNodeCredits, getCostFactors, isExecutableNode, type RunCreditLine } from "./types"
 import { previewRunnable } from "./preview-gate"
-import { EXTEND_VIDEO_DEFAULT_PROVIDER, geminiOmniExtendEstimateSource, isNodaroVideoUpscaleModeCreditId, movedToCalendar, nodeProviders, SEEDANCE_EXTEND_4K_MIN_SHORT_SIDE, ownFourKSourceRule, seedanceExtend4kSourceProblem, TOPAZ_VIDEO_UNIT_CREDIT_ID } from "@nodaro/render-rules"
+import { EXTEND_VIDEO_DEFAULT_PROVIDER, geminiOmniExtendEstimateSource, isNodaroVideoUpscaleModeCreditId, movedToCalendar, nodeProviders, SEEDANCE_EXTEND_4K_MIN_SHORT_SIDE, ownFourKSourceRule, seedanceExtend4kSourceProblem, TOPAZ_VIDEO_UNIT_CREDIT_ID, withSettingsWired } from "@nodaro/render-rules"
 import { canonicalVideoProvider } from "@nodaro/shared/models"
 import { catalogModelLabel } from "@/lib/catalog-model-text"
 import { isExpandedClone } from "@nodaro/shared/workflow"
-import { USE_CASE_FEE_STATIC_CREDITS, expandUseCaseNodes, isUseCaseNodeType, usecaseFeeCreditId, withUseCaseMembers, type UseCaseExpansion } from "@nodaro/render-rules"
+import { USE_CASE_FEE_STATIC_CREDITS, creditsOfRuns, expandUseCaseNodes, shapesOf, isUseCaseNodeType, usecaseFeeCreditId, withUseCaseMembers, type RunGroup, type UseCaseExpansion } from "@nodaro/render-rules"
 import { speechPriceIdsFor } from "@/lib/speech-estimate"
 import { unitQuoteIdFor, upperUnits } from "@/lib/unit-quote"
 import { carriedEdges } from "./carried-edges"
@@ -39,6 +39,7 @@ import { providerVariants } from "./node-run-count"
 import { runIdsOf, runsInBrowser, type RunEngine } from "./priced-run"
 import { runLinesUnpriced, type RunUnpriced } from "./run-unpriced"
 import { seedanceRefQuoteKeyFor } from "@/lib/seedance-ref-quote"
+import { groupsOfRuns, runsAreAlike, viewOfRuns, type RunView } from "@/lib/priced-groups"
 import { videoProQuoteKey } from "@/lib/video-pro-quote"
 import { seedanceHdQuoteIdFor } from "@/lib/seedance-hd-quote"
 import { stillVideoCredits, STILL_VIDEO_RATE } from "@nodaro/render-rules"
@@ -48,14 +49,8 @@ import { tx } from "@/lib/i18n"
 import { nodeStartFrameOnlyProblem, startFrameOnlyText, wiredVideoFrames } from "@/lib/video-start-frame-only"
 import { hdrAddonCreditIdOf, hdrResolutionText } from "@/lib/video-hdr"
 import { applyDefaultVideoSelection, videoHdrResolutionProblem } from "@nodaro/shared/models"
-import { withWiredSettings } from "@nodaro/shared/nodes"
 import { uiResolutionFill } from "@nodaro/shared/video"
 // @registry-lookup prices each node of a run by its own type (NODE_CREDIT_COSTS / estimateNodeCredits)
-
-/** The units a run is priced at, exactly: the factors' whole units unless they carry fractional ones. */
-function exactUnitsOf(quantity: RunCreditQuantity): number {
-  return quantity.exactUnits ?? quantity.units
-}
 
 /**
  * A node's name as a confirm shows it: its label, or — when it has none — its
@@ -96,59 +91,103 @@ export function estimateRunCreditLines(
   // single-node / run-from-here render is priced on the plan that will render.
   const rerunIds = runIdsOf(executable, engine)
   return runs.map((node) => {
-    // A per-unit node (minutes of a render, seconds of a retake, …) is priced
-    // as the WHOLE run the server charges — its `<rate>:<units>u` price, never
-    // the one-unit price × the units, which rounds up per unit.
     const quantity = getCostFactors(node, allNodes, edges, rerunIds)
     // A publishing step whose post was moved to the Calendar step publishes nothing.
     if (movedToCalendar(node)) return { nodeId: node.id, label: runNodeLabel(node), quantity, credits: 0 }
-    // Several providers on one node: each runs, at its own price — the run's
-    // own expansion, read through `@nodaro/render-rules`' `providersOfRun`, the
-    // rule the stored listing and the server's run estimate read too (decided
-    // 2026-10-07). Still one line per node: its credits are their sum.
-    const variants = providerVariants(node, allNodes, edges, quantity.fanOut)
-    const cost = variants.reduce((sum, v) => sum + oneRunCost(v, allNodes, edges, rerunIds, cachedCost, exactUnitsOf(quantity)), 0)
-    // A metered LLM node priced at its server estimate (the key it resolves
-    // to is one the server marked `estimates`): the line, and every total it
-    // is part of, is an estimate — shown `≈` (spec §8.5).
-    const estimate = isMeteredEstimate(node, edges, allNodes, rerunIds, cachedCost)
-    // A Nodaro Video Upscale of a clip the graph knows is past its 60-second limit: the run is
-    // refused before anything is held, so it is priced nowhere — the rule the server's run
-    // estimate reads (`nodaroVideoUpscaleRefusesLength`) — and the line says why.
-    const refusedSec = nodaroVideoUpscaleRefusedSec(node, allNodes, edges, rerunIds)
-    if (refusedSec !== undefined) {
-      return {
-        nodeId: node.id,
-        label: runNodeLabel(node),
-        quantity,
-        credits: 0,
-        unpriced: true as const,
-        unpricedMessage: tx("vidcfg.nodaroUpscaleTooLong", { max: NODARO_VIDEO_UPSCALE_MAX_SEC, d: Math.ceil(refusedSec * 10) / 10 }),
-      }
+    const views = unlikeRunsOf(node, allNodes, edges, rerunIds)
+    const made: OneRun[] = []
+    const runIn = (view: RunView, isMade: boolean): number => {
+      const run = oneRunIn(view, quantity.fanOut, rerunIds, cachedCost)
+      if (isMade) made.push(run)
+      return run.credits
     }
-    // A metered call on a model the server refuses to price (R49): no figure — never the tier's —
-    // and the server's sentence for the refusal, which every total this line is in shows.
-    const unpricedId = variants.map((v) => getModelIdentifier(v, edges, allNodes, rerunIds)).find((id) => isModelRefused(id))
-    // A video run refused before it starts for its resolution and frames (Grok
-    // Imagine Video 1.5 takes a start frame only at 1080p): no price either —
-    // the line carries no credits, so no total counts a run nobody is charged
-    // for — and the refusal's own sentence.
-    // A run the editor's Run refuses before calling the server: a start-frame-only size, HDR at a size
-    // without it, or a Seedance 2.5 Extend at 4K of a source the graph knows is under 4K (decided
-    // 2026-11-25; the rule the server's run estimate reads, `seedanceExtend4kSourceProblem`).
-    const asRun = withWiredSettings(node, allNodes, edges)
-    const startFrameOnly = startFrameOnlyRefusal(asRun, edges) ?? hdrResolutionRefusal(asRun) ?? extend4kRefusal(node, allNodes, edges, rerunIds)
-    const unpricedMessage = unpricedId !== undefined ? refusedModelMessage(unpricedId) : startFrameOnly
-    // Both factors are shown by the confirm; the units are already in `cost`.
+    // Runs that get the same inputs cost the same: each group of them at its own price.
+    const credits = views
+      ? creditsOfRuns(views.groups, views.model, (group) => runIn(viewOfRuns(group, node, allNodes, edges), group.runs > 0))
+      : runIn({ node, nodes: allNodes, edges }, true) * quantity.fanOut
+    const unpriced = made.find((run) => run.unpriced)
+    // Both factors are shown by the confirm; the units are already in the price of a run.
     return {
       nodeId: node.id,
       label: runNodeLabel(node),
       quantity,
-      credits: startFrameOnly !== undefined ? 0 : cost * quantity.fanOut,
-      ...(estimate ? { estimate: true as const } : {}),
-      ...(unpricedId !== undefined || startFrameOnly !== undefined ? { unpriced: true as const, ...(unpricedMessage ? { unpricedMessage } : {}) } : {}),
+      credits,
+      ...(made.some((run) => run.estimate) ? { estimate: true as const } : {}),
+      ...(unpriced ? { unpriced: true as const, ...(unpriced.unpricedMessage ? { unpricedMessage: unpriced.unpricedMessage } : {}) } : {}),
     }
   })
+}
+
+/**
+ * The groups of a node's runs that do not all cost the same, and the model it
+ * runs, for the values a setting may have that only its run knows. Undefined where
+ * one price stands for all runs: that of the canvas as it is.
+ */
+function unlikeRunsOf(node: WorkflowNode, allNodes: WorkflowNode[], edges: WorkflowEdge[], rerunIds: ReadonlySet<string>): { readonly groups: readonly RunGroup[]; readonly model: unknown } | undefined {
+  const groups = groupsOfRuns(node, allNodes, edges, rerunIds)
+  if (runsAreAlike(groups)) return undefined
+  const { provider } = withSettingsWired(node, allNodes, edges).data as { readonly provider?: string }
+  return { groups, model: node.type === "generate-video" ? applyDefaultVideoSelection({ provider }).provider : provider }
+}
+
+/** Every view of the canvas that the runs of this node are priced on. */
+function viewsPriced(node: WorkflowNode, allNodes: WorkflowNode[], edges: WorkflowEdge[], rerunIds: ReadonlySet<string>): readonly RunView[] {
+  const unlike = unlikeRunsOf(node, allNodes, edges, rerunIds)
+  if (!unlike) return [{ node, nodes: allNodes, edges }]
+  return unlike.groups.flatMap((group) => shapesOf(group, unlike.model)).map((shape) => viewOfRuns(shape, node, allNodes, edges))
+}
+
+/** The units one run of the view's node is priced at, exactly: whole ones, unless it is counted in parts of one. */
+function exactUnitsIn({ node, nodes, edges }: RunView, rerunIds: ReadonlySet<string>): number {
+  const { exactUnits, units } = getCostFactors(node, nodes, edges, rerunIds)
+  return exactUnits ?? units
+}
+
+/** One run of a node, every model of it counted. */
+interface OneRun {
+  readonly credits: number
+  /** Its price is one the server only estimates: shown `≈` (spec §8.5). */
+  readonly estimate?: true
+  /** It is refused before anything is held, or its model has no price: it adds nothing, and the line says why. */
+  readonly unpriced?: true
+  readonly unpricedMessage?: string
+}
+
+/**
+ * The price of one run of the view's node, of the `runs` the node makes. A
+ * per-unit node (minutes of a render, seconds of a retake, …) is priced as the
+ * WHOLE run the server charges — its `<rate>:<units>u` price, never the one-unit
+ * price × the units, which rounds up per unit. Each of several providers is
+ * priced at its own price: the run's own expansion, read through
+ * `@nodaro/render-rules`' `providersOfRun`, the rule the stored listing and the
+ * server's run estimate read too (decided 2026-10-07).
+ */
+function oneRunIn({ node, nodes, edges }: RunView, runs: number, rerunIds: ReadonlySet<string>, cachedCost: (modelId: string) => number | undefined): OneRun {
+  // A Nodaro Video Upscale of a clip the graph knows is past its 60-second limit: the run is
+  // refused before anything is held, so it is priced nowhere — the rule the server's run
+  // estimate reads (`nodaroVideoUpscaleRefusesLength`) — and the line says why.
+  const refusedSec = nodaroVideoUpscaleRefusedSec(node, nodes, edges, rerunIds)
+  if (refusedSec !== undefined) {
+    return { credits: 0, unpriced: true, unpricedMessage: tx("vidcfg.nodaroUpscaleTooLong", { max: NODARO_VIDEO_UPSCALE_MAX_SEC, d: Math.ceil(refusedSec * 10) / 10 }) }
+  }
+  const variants = providerVariants(node, nodes, edges, runs)
+  const units = exactUnitsIn({ node, nodes, edges }, rerunIds)
+  // A metered call on a model the server refuses to price (R49): no figure — never the tier's —
+  // and the server's sentence for the refusal, which every total this line is in shows.
+  const unpricedId = variants.map((v) => getModelIdentifier(v, edges, nodes, rerunIds)).find((id) => isModelRefused(id))
+  // A run the editor's Run refuses before calling the server: a start-frame-only size (Grok Imagine
+  // Video 1.5 at 1080p), HDR at a size without it, or a Seedance 2.5 Extend at 4K of a source the
+  // graph knows is under 4K (decided 2026-11-25; the rule the server's run estimate reads,
+  // `seedanceExtend4kSourceProblem`). It carries no credits, so no total counts a run nobody is
+  // charged for, and the line shows the refusal's own sentence.
+  const asRun = withSettingsWired(node, nodes, edges)
+  const refusal = startFrameOnlyRefusal(asRun, edges) ?? hdrResolutionRefusal(asRun) ?? extend4kRefusal(node, nodes, edges, rerunIds)
+  const unpricedMessage = unpricedId !== undefined ? refusedModelMessage(unpricedId) : refusal
+  return {
+    credits: refusal !== undefined ? 0 : variants.reduce((sum, v) => sum + oneRunCost(v, nodes, edges, rerunIds, cachedCost, units), 0),
+    ...(isMeteredEstimate(node, edges, nodes, rerunIds, cachedCost) ? { estimate: true as const } : {}),
+    ...(unpricedId !== undefined || refusal !== undefined ? { unpriced: true as const, ...(unpricedMessage ? { unpricedMessage } : {}) } : {}),
+  }
 }
 
 /**
@@ -241,7 +280,7 @@ function isMeteredEstimate(
   // A Video to Video on HappyHorse Edit / Wan 2.7 VideoEdit whose clip's length the graph does not know is
   // quoted at the model's longest clip: an estimate — the run reads the clip before it holds anything.
   if (node.type === "video-to-video") {
-    const clip = videoToVideoQuote(node, allNodes, edges, videoToVideoClipRowOf, rerunIds)
+    const clip = videoToVideoQuote(node, allNodes, edges, rerunIds)
     if (clip) return !clip.lengthKnown
   }
   // An Audio Isolation whose audio's length the graph does not know is quoted at the 30-minute
@@ -273,47 +312,53 @@ export function runModelIds(
   executable: WorkflowNode[],
   allNodes: WorkflowNode[],
   rawEdges: WorkflowEdge[],
+  /** Who makes the run (`estimateRunCreditLines`): the prices it reads are asked for. */
+  engine: RunEngine = "server",
 ): string[] {
   // A use-case node: its chain's ids on the expanded graph, and its fee's.
   const expanded = expandedForEditor(allNodes, rawEdges)
   if (expanded) {
     return [...new Set([
-      ...runModelIds(expandedRun(executable, expanded), expanded.nodes, expanded.edges),
+      ...runModelIds(expandedRun(executable, expanded), expanded.nodes, expanded.edges, engine),
       ...executable.flatMap((n) => (isUseCaseNodeType(n.type) && paysFee(expanded, n.id) ? [usecaseFeeCreditId(n.type)] : [])),
     ])]
   }
   // The wires the lines are priced on, so each id they read is asked for.
   const edges = carriedEdges(allNodes, rawEdges)
   const runs = previewRunnable(executable, allNodes, edges)
-  const rerunIds = new Set(executable.map((n) => n.id))
+  const rerunIds = runIdsOf(executable, engine)
   return [...new Set([
-    ...runs.flatMap((n) => {
-      const quantity = getCostFactors(n, allNodes, edges, rerunIds)
-      const units = exactUnitsOf(quantity)
-      return providerVariants(n, allNodes, edges, quantity.fanOut).flatMap((v) => {
-        const id = getModelIdentifier(v, edges, allNodes, rerunIds)
-        // A metered LLM node: BOTH its price ids in the one batch — the server
-        // answers the metered key as an estimate, or (rollback) `missing`, and
-        // that answer decides which the node is priced at (`llm-price-ids.ts`).
-        const llm = llmNodePriceIds(v)
-        // A scrape with analysis: its fixed scrape and its whole analysis's quote — the server answers the
-        // quote as an estimate (metered) or `missing` (rollback), which decides how the run is priced.
-        const scrape = scrapeAnalysisPriceIds(v)
-        // A per-unit run: also the whole run's price — the figure it is charged.
-        // A Seedance reference-video run, a Pro video: its quote, the server's
-        // price of the whole run (`wholeRunQuoteKeyOf`). A Pro video also asks
-        // for the rows it is counted from while there is no quote of it.
-        // A Component holding a stored estimate flag: the mode probe, so the flag is read only while metered.
-        const probe = componentStoredEstimate(v) ? [meteredModeProbeId()] : []
-        // A Seedance 2.5 HD finalize of a draft this run makes: its row, or the server's quote of it, at the finalize's size.
-        // A Motion Transfer: its rate row, the whole-run quote of it and its floor row — both figures its floor rule compares.
-        const motion = v.type === "motion-transfer" ? motionTransferPriceIds(v, allNodes, edges, rerunIds) : []
-        const proRows = countedFromRows(v, allNodes, edges, () => undefined).unpricedRows
-        return [id, hdrAddonCreditIdOf(v, allNodes, edges), ...(llm ? [llm.key, llm.tierId] : []), ...(scrape ? [scrape.fixedId, scrape.quoteId] : []), ...probe, ...motion, ...proRows, unitQuoteIdFor(id, units), wholeRunQuoteKeyOf(v, allNodes, edges, rerunIds), seedanceHdQuoteIdFor(v, allNodes, edges, rerunIds)]
-      })
-    }),
-    ...speechPriceIdsFor(runs, allNodes, edges),
+    ...runs.flatMap((node) => viewsPriced(node, allNodes, edges, rerunIds).flatMap((view) => idsOfRun(view, getCostFactors(node, allNodes, edges, rerunIds).fanOut, rerunIds))),
   ].filter((id): id is string => Boolean(id)))]
+}
+
+/** The price ids of one run of the view's node, of the `runs` the node makes. */
+function idsOfRun({ node, nodes, edges }: RunView, runs: number, rerunIds: ReadonlySet<string>): Array<string | undefined> {
+  const units = exactUnitsIn({ node, nodes, edges }, rerunIds)
+  return [
+    ...providerVariants(node, nodes, edges, runs).flatMap((v) => {
+      const id = getModelIdentifier(v, edges, nodes, rerunIds)
+      // A metered LLM node: BOTH its price ids in the one batch — the server
+      // answers the metered key as an estimate, or (rollback) `missing`, and
+      // that answer decides which the node is priced at (`llm-price-ids.ts`).
+      const llm = llmNodePriceIds(v)
+      // A scrape with analysis: its fixed scrape and its whole analysis's quote — the server answers the
+      // quote as an estimate (metered) or `missing` (rollback), which decides how the run is priced.
+      const scrape = scrapeAnalysisPriceIds(v)
+      // A per-unit run: also the whole run's price — the figure it is charged.
+      // A Seedance reference-video run, a Pro video: its quote, the server's
+      // price of the whole run (`wholeRunQuoteKeyOf`). A Pro video also asks
+      // for the rows it is counted from while there is no quote of it.
+      // A Component holding a stored estimate flag: the mode probe, so the flag is read only while metered.
+      const probe = componentStoredEstimate(v) ? [meteredModeProbeId()] : []
+      // A Seedance 2.5 HD finalize of a draft this run makes: its row, or the server's quote of it, at the finalize's size.
+      // A Motion Transfer: its rate row, the whole-run quote of it and its floor row — both figures its floor rule compares.
+      const motion = v.type === "motion-transfer" ? motionTransferPriceIds(v, nodes, edges, rerunIds) : []
+      const proRows = countedFromRows(v, nodes, edges, () => undefined).unpricedRows
+      return [id, hdrAddonCreditIdOf(v, nodes, edges), ...(llm ? [llm.key, llm.tierId] : []), ...(scrape ? [scrape.fixedId, scrape.quoteId] : []), ...probe, ...motion, ...proRows, unitQuoteIdFor(id, units), wholeRunQuoteKeyOf(v, nodes, edges, rerunIds), seedanceHdQuoteIdFor(v, nodes, edges, rerunIds)]
+    }),
+    ...speechPriceIdsFor([node], nodes, edges),
+  ]
 }
 
 /**
@@ -367,7 +412,7 @@ export function estimateWholeRun(
 function wholeRunQuoteKeyOf(node: WorkflowNode, allNodes: WorkflowNode[], edges: WorkflowEdge[], rerunIds: ReadonlySet<string>): string | undefined {
   if (node.type !== "generate-video-pro") return seedanceRefQuoteKeyFor(node, allNodes, edges, rerunIds)
   const hasOpeningVideo = edges.some((e) => e.target === node.id && e.targetHandle === "videoReferences")
-  return videoProQuoteKey(withWiredSettings(node, allNodes, edges).data, hasOpeningVideo, !runsInBrowser(rerunIds))
+  return videoProQuoteKey(withSettingsWired(node, allNodes, edges).data, hasOpeningVideo, !runsInBrowser(rerunIds))
 }
 
 /** A Pro video's run counted from its price rows (`countVideoPro`), and the rows among them that have no price here. */
@@ -592,5 +637,5 @@ export function usecaseNodeCredits(
 ): number {
   const node = nodes.find((n) => n.id === nodeId)
   if (!node || !isUseCaseNodeType(node.type)) return 0
-  return estimateRunCreditLines([node], nodes, edges, cachedCost).find((l) => l.nodeId === nodeId)?.credits ?? 0
+  return estimateRunCreditLines([node], nodes, edges, cachedCost, "browser").find((l) => l.nodeId === nodeId)?.credits ?? 0
 }

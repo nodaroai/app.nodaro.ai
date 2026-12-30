@@ -49,7 +49,8 @@ export interface AppListingSplit {
   /** The final part's credits per minute of the episode (0 or absent: none). */
   readonly finalPerMinute?: number
   /** The preview part's credits per item beyond the creator's saved count, for
-   *  a List the app's user fills (decided 2026-10-07; 0 or absent: none). */
+   *  a List the app's user fills (decided 2026-10-07), or per line of a text of
+   *  theirs that fills one (0 or absent: none). */
   readonly previewPerItem?: number
   /** The final part's credits per further item (0 or absent: none). */
   readonly finalPerItem?: number

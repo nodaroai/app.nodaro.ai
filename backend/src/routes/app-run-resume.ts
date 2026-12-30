@@ -450,6 +450,7 @@ async function resumePrice(input: {
   // A use-case node is priced on the recordings and framing source the runner's run reads, as the Retry runs it (decided 2026-10-19/20).
   const viewer = await usecaseViewerEstimateFor(priced, input.userId)
   const flagged = viewer.multicam || viewer.framesWithheld
+  const handedOn = continuationSeeds(priced.map((n) => ({ ...n, data: n.data ?? {} })), input.source, runNodeIds)
   let base: { credits: number; hold: number; reusedClips: number }
   try {
     base = await appRunResumeCredits({
@@ -459,13 +460,14 @@ async function resumePrice(input: {
       runNodeIds,
       sourceStates: (input.source.nodeStates ?? {}) as Parameters<typeof appRunResumeCredits>[0]["sourceStates"],
       runKey: continuationRootOf(input.source),
+      handedOn,
       ...(flagged ? { viewer } : {}),
     })
   } catch (err) {
     // No UGC pricing on this deployment: the run set as every estimate prices it.
     if (!(err instanceof UgcEstimateUnavailable)) throw err
     const existingDrafts = appRunExistingDrafts(input.userId, (input.source.nodeStates ?? {}) as Parameters<typeof appRunExistingDrafts>[1])
-    const figures = await estimateRunSetFigures(priced, input.edges, runNodeIds, undefined, flagged ? viewer : undefined, undefined, existingDrafts)
+    const figures = await estimateRunSetFigures(priced, input.edges, runNodeIds, undefined, flagged ? viewer : undefined, undefined, existingDrafts, handedOn)
     base = { credits: figures.credits, hold: figures.hold, reusedClips: 0 }
   }
   // The creator's markup, settled by the run once on what it runs (never from the runner who made the app).

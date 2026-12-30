@@ -32,7 +32,7 @@ import { computeDeleteResultUpdates, copyToClipboard } from "@/lib/utils"
 import type { LipSyncData, GeneratedResult } from "@/types/nodes"
 import { VIDEO_INPUT_LIP_SYNC_PROVIDERS, FLEXIBLE_INPUT_LIP_SYNC_PROVIDERS, retiredLipSyncProviderName } from "@nodaro/shared/models"
 import { VIDEO_PRODUCER_TYPES } from "@nodaro/shared/nodes"
-import { buildLipSyncCreditId, drivingAudioLipSyncResolution, drivingAudioQuoteId, isDrivingAudioLipSyncProvider, isPerSecondLipSyncProvider, lipSyncAudioRateOf, infinitalkCreditId } from "@nodaro/shared/credits"
+import { buildLipSyncCreditId, drivingAudioLipSyncResolution, drivingAudioQuoteId, isDrivingAudioLipSyncProvider, isPerSecondLipSyncProvider, lipSyncAudioRateOf } from "@nodaro/shared/credits"
 import { useUnitQuoteCredits } from "@/hooks/use-unit-quote-credits"
 import { useLipSyncQuoteIsEstimate, useLipSyncQuotedAudioSec, useLipSyncQuotedSeconds } from "@/hooks/use-lip-sync-quote"
 import { probeAudioDuration } from "@/lib/audio-duration"
@@ -146,13 +146,12 @@ function LipSyncNodeComponent({ id, data, selected }: NodeProps) {
     // A per-second-rate model has no row of its own id: its one-second row (priced below as the whole run).
     const rate = lipSyncAudioRateOf(lipSyncProvider, nodeData.resolution)
     if (rate) return rate.rateId
-    if (lipSyncProvider === "infinitalk") return infinitalkCreditId(nodeData.resolution)
     if (isPerSecondLipSyncProvider(lipSyncProvider)) {
       // The bucket of the audio's length once the editor knows it, else the
       // model's largest bucket (decided 2026-11-13): never below what the run
       // can hold — the Run button's rule (`getModelIdentifier`). The run
       // itself measures the audio and holds its bucket.
-      return buildLipSyncCreditId(lipSyncProvider, quotedAudioSec)
+      return buildLipSyncCreditId(lipSyncProvider, quotedAudioSec, nodeData.resolution)
     }
     // An audio-to-video model (LTX 2.5 Fast): the row of its voice's length, the Run button's rule.
     if (isDrivingAudioLipSyncProvider(lipSyncProvider)) {

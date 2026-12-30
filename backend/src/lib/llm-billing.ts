@@ -194,6 +194,8 @@ export async function settleLlmUsageLog(usageLogId: string, jobId: string, charg
 
 /**
  * R38: stamp a SYNCHRONOUS LLM route's call start, immediately before the call.
+ * From here on the text calls this request makes serve this job: they are
+ * watched for it (`lib/live-stream-heartbeat.ts`), with nothing to pass on.
  *
  * Metered: a CAS on the live statuses (`markProviderCallStartIfLive`). A job
  * cancelled between the route's reserve and this stamp is never sent the call —
@@ -300,14 +302,16 @@ export async function settleSweptMeteredLlmJob(
  * says whether this pass returned every metered hold of the job and nothing of
  * it is still held — the only case in which the job may say its credits came
  * back. Called only by the sweep whose flip landed, so a job two sweeps
- * reached at once is returned and reported once. Never throws: an error is
- * `{ allReturned: false }` (the job keeps the sentence that makes no claim
- * about credits).
+ * reached at once is returned and reported once — and, `by: "cancel"`, by the
+ * cancel of a run whose text call was already dead, on the same terms
+ * (`lib/cancel-dead-text-call.ts`; only what the reports are named differs).
+ * Never throws: an error is `{ allReturned: false }` (the job keeps the
+ * sentence that makes no claim about credits).
  */
-export async function returnSweptMeteredHolds(jobId: string, attempts: number): Promise<{ allReturned: boolean }> {
+export async function returnSweptMeteredHolds(jobId: string, attempts: number, opts: { by?: "sweep" | "cancel" } = {}): Promise<{ allReturned: boolean }> {
   if (!hasCredits()) return { allReturned: false }
   try {
-    return await (await loadImpl()).returnSweptMeteredHoldsImpl(jobId, attempts)
+    return await (await loadImpl()).returnSweptMeteredHoldsImpl(jobId, attempts, opts)
   } catch (err) {
     console.error(`[llm-billing] ALERT: could not return the metered hold(s) of job ${jobId}:`, err)
     return { allReturned: false }

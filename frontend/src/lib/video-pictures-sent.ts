@@ -43,6 +43,10 @@ export function withPicturesToCome(
   return pictures.size > 0 ? { nodes: [...nodes, ...pictures.values()], edges: drawn } : { nodes, edges }
 }
 
+/** So many pictures of a wire that have no address yet: those of a Group, say, that another of its members already has. */
+export const picturesToCome = (wire: WorkflowEdge, count: number): string[] =>
+  Array.from({ length: count }, (_, i) => addressToCome(`${wire.id} ${i}`))
+
 /** The most prompts asked one by one, a node with a List having one for each row: past them, all they mention stands in one. */
 const PROMPTS_ASKED_AT_MOST = 50
 

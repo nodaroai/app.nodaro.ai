@@ -1,7 +1,7 @@
 // tools/__tests__/estimate-count-arrays-guard.test.mjs
 // @test-watches backend/src/** frontend/src/** packages/*/src/**
-// A run estimate counts how many times a node runs (`nodeFanOut`) and how many
-// clips a Bundle hands a join (`fanInClipCount`) from what the graph holds:
+// A run estimate counts how many times a node runs (`nodeRuns`) and how many
+// clips a Bundle hands a join (`itemsOnWire`) from what the graph holds:
 // a list's items, a setting read through a unit's run rule, nested fan-outs
 // multiplied together. Those counts are user-controlled and can be very large
 // (a list of 2 through four chained splits of up to 99 layers is ~192 million
@@ -29,11 +29,16 @@ const root = new URL("../../", import.meta.url)
 const tracked = execFileSync("git", ["ls-files"], { cwd: root, encoding: "utf8", maxBuffer: 64 << 20 }).split("\n").filter(Boolean)
 
 /** The names a module reads a fan-out count through: naming one makes it an estimate module. */
-const FAN_OUT_COUNTS = /\b(?:nodeFanOut|baseFanOut|fanInClipCount|wireFanInCount|selectedFanOutCount|selectedItemCount|unitListMost|getFanOutMultiplier|clipFanOut|editPlanClipFanOut|inheritedClipFanOut|heldBatchFanOut)\b/
+const FAN_OUT_COUNTS = /\b(?:graphRunsOf|serverRunsOf|runCounterOf|nodeRunsBy|nodeRuns|itemsOnWire|runsOnWire|runsOf|wireFanInCount|selectedFanOutCount|selectedItemCount|unitListMost|getFanOutMultiplier|editPlanClipFanOut)\b/
 
 /** The pricing rules a count is handed to (by clip runs and counts), scanned whether or not they name a count. */
 const PRICED_BY_COUNT = [
   "frontend/src/lib/upstream-duration.ts",
+  // The lists a run hands on, and the groups of its equal runs with their prices: all by their counts.
+  "frontend/src/lib/priced-groups.ts",
+  "packages/render-rules/src/counted-list.ts",
+  "packages/render-rules/src/group-prices.ts",
+  "packages/render-rules/src/run-groups.ts",
   "packages/render-rules/src/video-utility-units.ts",
   "packages/shared/src/credit-estimators/",
   "packages/shared/src/selector.ts",
@@ -103,7 +108,7 @@ test("countArrayLengths finds every array built by length, constant or not, in t
   const src = [
     "function listed(n) {",
     "  const a = Array.from({ length: n }, () => e)",
-    "  const b = Array.from({ length: fanInClipCount(e, nodes) }, () => e)",
+    "  const b = Array.from({ length: itemsOnWire(e) }, () => e)",
     "}",
     "const priced = (items, count) => {",
     "  const c = new Array(items.length).fill('')",
@@ -121,7 +126,7 @@ test("countArrayLengths finds every array built by length, constant or not, in t
   ].join("\n")
   assert.deepEqual(countArrayLengths(src), [
     "listed: n",
-    "listed: fanInClipCount(e, nodes)",
+    "listed: itemsOnWire(e)",
     "priced: MAX_ITEMS",
     "joined: LIMITS.MAX - LIMITS.MIN + 1",
     "joined: Math.max(1, wireFanInCount(e))",
@@ -137,13 +142,18 @@ test("countArrayLengths finds every array built by length, constant or not, in t
   assert.equal(CONSTANT.test("KLING_SET_MAX - KLING_SET_MIN + 1"), true)
   assert.equal(CONSTANT.test("n"), false)
   assert.equal(CONSTANT.test("clipCount"), false)
-  assert.equal(CONSTANT.test("fanInClipCount(e, nodes)"), false)
+  assert.equal(CONSTANT.test("itemsOnWire(e)"), false)
 })
 
 test("the scan reaches the estimate modules it guards", () => {
   const scanned = new Set(estimateModules())
   for (const f of [
     "packages/render-rules/src/node-fan-out.ts",
+    "packages/render-rules/src/run-counter.ts",
+    "packages/render-rules/src/run-groups.ts",
+    "packages/render-rules/src/counted-list.ts",
+    "packages/render-rules/src/node-run-lists.ts",
+    "frontend/src/lib/run-counts.ts",
     "packages/render-rules/src/video-utility-units.ts",
     "packages/shared/src/credit-estimators/video-utils.ts",
     "backend/src/ee/billing/credits.ts",

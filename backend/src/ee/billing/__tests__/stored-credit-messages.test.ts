@@ -128,7 +128,7 @@ async function storedMessages(): Promise<Record<string, string>> {
   invalidateModelPricingCache()
   h.tables.set("model_pricing", { data: [], error: null })
   const covers = vi.spyOn(CreditsService, "checkBalanceCovers").mockResolvedValue({ ok: false, balance: 509 } as never)
-  const cover = await fromFailedCover({ userId: USER, graph: { nodes: [], edges: [] } as never, nodeIds: [], overrides: undefined, feeCredits: 113, webFreeMode: false })
+  const cover = await fromFailedCover({ userId: USER, graph: { nodes: [], edges: [] } as never, nodeIds: [], overrides: undefined, source: { nodeStates: {} } as never, feeCredits: 113, webFreeMode: false })
   out.continue_estimate = cover && !cover.ok ? cover.message : "(covered)"
   covers.mockRestore()
 

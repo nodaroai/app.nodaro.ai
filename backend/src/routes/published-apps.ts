@@ -108,7 +108,7 @@ function toCamelCase(row: Record<string, unknown>) {
     perMinuteCredits: perMinuteOf(row, "per_minute_credits"),
     basePerMinuteCredits: perMinuteOf(row, "base_per_minute_credits"),
     finalPerMinuteCredits: storedListingFinalPerMinute(row as StoredAppListing),
-    // Per item beyond the saved count of a List the app user fills (decided 2026-10-07): 0 when none.
+    // Per item beyond the saved count of a List the app user fills (decided 2026-10-07), or per line of a text that fills one: 0 when none.
     perItemCredits: perMinuteOf(row, "per_item_credits"),
     basePerItemCredits: perMinuteOf(row, "base_per_item_credits"),
     finalPerItemCredits: storedListingFinalPerItem(row as StoredAppListing),

@@ -55,8 +55,12 @@ describe("primaryProviderOfJob", () => {
     expect(primaryProviderOfJob("render-video", {})).toBe("local")
   })
 
-  it("a Replicate-only video model counts against replicate", () => {
-    expect(primaryProviderOfJob("image-to-video", { provider: "kling-3-omni" })).toBe("replicate")
+  it("a video model two providers make counts against the one that makes the job's run", () => {
+    const omni = { provider: "kling-3-omni", imageUrl: "https://x/a.png" }
+    expect(primaryProviderOfJob("image-to-video", omni)).toBe("kie")
+    expect(primaryProviderOfJob("image-to-video", { ...omni, referenceImageUrls: ["https://x/b.png"] })).toBe("replicate")
+    expect(primaryProviderOfJob("voiced-video", omni)).toBe("kie")
+    expect(primaryProviderOfJob("voiced-video", { ...omni, referenceImageUrls: ["https://x/b.png"] })).toBe("replicate")
     expect(primaryProviderOfJob("image-to-video", { provider: "minimax" })).toBe("kie")
   })
 

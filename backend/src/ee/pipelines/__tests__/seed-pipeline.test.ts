@@ -17,6 +17,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
+import { filmLipSyncEnabled } from "@nodaro/shared/pipeline"
 import { OWNER_ID, VICTIM_JOB_ID, ownerUrl, useStorageHost, victimUrl, withStorageOwnerTables } from "../../../test/storage-owner-tables.js"
 import type { ReservePipelineResult } from "../credits.js"
 
@@ -267,6 +268,18 @@ beforeEach(() => {
 })
 
 describe("createSeededPipeline", () => {
+  it.each([
+    ["without settings", undefined, false],
+    ["without a choice", { music_enabled: true }, false],
+    ["with it off", { lipsync_enabled: false }, false],
+    ["with it on", { lipsync_enabled: true }, true],
+  ])("lip sync of a film started from ready scenes %s", async (_film, config, on) => {
+    const { client, fixture } = makeSupabaseMock()
+    await createSeededPipeline(client, makeInput({ config }))
+    expect(filmLipSyncEnabled(fixture.pipelinesInserted[0]!.config as Record<string, unknown>)).toBe(on)
+    expect(mocks.estimateUpfrontCredits).toHaveBeenCalledWith(expect.objectContaining({ lipsyncEnabled: on }))
+  })
+
   it("happy path (plan only): inserts an auto/queued pipeline + a single approved script stage, reserves the estimate, enqueues initial", async () => {
     const { client, fixture } = makeSupabaseMock()
 

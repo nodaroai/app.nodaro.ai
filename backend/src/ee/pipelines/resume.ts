@@ -2,6 +2,7 @@ import type { Queue, Job } from "bullmq"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { refundPipelineCredits } from "./credits.js"
 import { settledWithLimit } from "../../lib/settled-with-limit.js"
+import { readPipelineOwner, takenByAnotherInstall } from "./owner.js"
 
 /**
  * Phase 1B.4 — orchestrator resume after backend restart.
@@ -25,6 +26,12 @@ import { settledWithLimit } from "../../lib/settled-with-limit.js"
  *     engine reads stage state and resumes from wherever it left off
  *     (stages are idempotent at the entity-key level — UNIQUE constraint on
  *     `pipeline_entities (pipeline_id, entity_key)` prevents duplicate inserts)
+ *
+ * The jobs come from this install's own queue. A film that has since been
+ * continued on another install sharing the database is that install's now
+ * (owner.ts): what this one's dead driver left behind counts no resume against
+ * it and never fails or refunds it, and its job drives nothing when the queue
+ * hands it back (redrive-latch.ts).
  */
 export const MAX_RESUME = 3
 
@@ -70,6 +77,9 @@ async function resumeOneJob(
     .maybeSingle()
 
   if (!stage) return "skipped"
+
+  // Only a known other owner skips; an unreadable one is judged as before.
+  if (takenByAnotherInstall(await readPipelineOwner(supabase, pipelineId))) return "skipped"
 
   const nextCount = (stage.resume_count as number | null ?? 0) + 1
   if (nextCount > MAX_RESUME) {

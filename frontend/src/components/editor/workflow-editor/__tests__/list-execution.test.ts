@@ -152,19 +152,17 @@ describe("executeNodeForList", () => {
 
     await executeNodeForList(mockNodes[0], ["my prompt"], makeCtx())
 
-    // executeNode(freshNode, ctx, overridePrompt, overrideImageUrl, listIterationIndex)
-    // For text: overridePrompt="my prompt", overrideImageUrl=undefined
+    // executeNode(freshNode, ctx, overridePrompt, listIterationIndex, runId)
     expect(mockExecuteNode).toHaveBeenCalledWith(
       expect.anything(),
       expect.anything(),
       "my prompt",
-      undefined,
       0,
       expect.any(String),
     )
   })
 
-  it("passes URL as overrideImageUrl for URL items", async () => {
+  it("hands on no words for the address of a file: the resolver places it on the input of its list", async () => {
     mockExecuteNode.mockResolvedValue(undefined)
     mockExtractNodeOutput.mockReturnValue("out.png")
 
@@ -178,7 +176,6 @@ describe("executeNodeForList", () => {
       expect.anything(),
       expect.anything(),
       undefined,
-      "https://example.com/img.png",
       0,
       expect.any(String),
     )
@@ -199,7 +196,6 @@ describe("executeNodeForList", () => {
       expect.anything(),
       expect.anything(),
       undefined,
-      "video.mp4",
       0,
       expect.any(String),
     )
@@ -248,7 +244,7 @@ describe("executeNodeForList", () => {
   // All-or-nothing fan-out (spec §6.4.2, R17): one failed UGC Clip fails the node.
   it("an all-or-nothing node type fails on ONE failed item and still writes the list in index order", async () => {
     mockNodes = [makeNode("ugc-clip")]
-    mockExecuteNode.mockImplementation(async (_n: unknown, _c: unknown, _p: unknown, _m: unknown, i: number) => {
+    mockExecuteNode.mockImplementation(async (_n: unknown, _c: unknown, _p: unknown, i: number) => {
       if (i === 1) throw new Error("provider 503")
       return `https://cdn.example/${i}.mp4`
     })
@@ -265,7 +261,7 @@ describe("executeNodeForList", () => {
 
   it("a normal node type keeps today's partial result as completed", async () => {
     mockNodes = [makeNode("generate-image")]
-    mockExecuteNode.mockImplementation(async (_n: unknown, _c: unknown, _p: unknown, _m: unknown, i: number) => {
+    mockExecuteNode.mockImplementation(async (_n: unknown, _c: unknown, _p: unknown, i: number) => {
       if (i === 1) throw new Error("provider 503")
       return `https://cdn.example/${i}.png`
     })
@@ -281,7 +277,7 @@ describe("executeNodeForList", () => {
 
   it("an all-or-nothing node with every item succeeding completes", async () => {
     mockNodes = [makeNode("ugc-clip")]
-    mockExecuteNode.mockImplementation(async (_n: unknown, _c: unknown, _p: unknown, _m: unknown, i: number) => `v${i}`)
+    mockExecuteNode.mockImplementation(async (_n: unknown, _c: unknown, _p: unknown, i: number) => `v${i}`)
 
     await executeNodeForList(mockNodes[0], ["a", "b"], makeCtx(), undefined)
 
@@ -375,7 +371,6 @@ describe("executeNodeForList", () => {
       _node: unknown,
       _ctx: unknown,
       _prompt: unknown,
-      _url: unknown,
       iterIndex: number,
     ) => {
       await new Promise((r) => setTimeout(r, timings[iterIndex ?? 0]))
@@ -569,7 +564,6 @@ describe("executeNodeForList — fan-out plan (handle + rows)", () => {
     expect(mockExecuteNode).toHaveBeenCalledTimes(2)
     for (const call of mockExecuteNode.mock.calls) {
       expect(call[2]).toBeUndefined()
-      expect(call[3]).toBeUndefined()
     }
   })
 
@@ -582,9 +576,9 @@ describe("executeNodeForList — fan-out plan (handle + rows)", () => {
     })
     const calls = mockExecuteNode.mock.calls
     // Identity (idempotency key, result slot) stays the iteration number…
-    expect(calls.map((c) => c[4])).toEqual([0, 1, 2, 3])
+    expect(calls.map((c) => c[3])).toEqual([0, 1, 2, 3])
     // …the inputs are read from the row, passed as its own argument.
-    expect(calls.map((c) => c[7])).toEqual([0, 0, 2, 2])
+    expect(calls.map((c) => c[6])).toEqual([0, 0, 2, 2])
   })
 
   it("the row NEVER rides on the context — ctx reaches everything the node executes (a Sub-Workflow's children)", async () => {
@@ -599,14 +593,14 @@ describe("executeNodeForList — fan-out plan (handle + rows)", () => {
   it("an empty driving cell (a row another column keeps alive) overrides nothing", async () => {
     await run(["p1", "", "p3"], { rows: [0, 1, 2], targetHandle: "prompt" })
     expect(mockExecuteNode.mock.calls.map((c) => c[2])).toEqual(["p1", undefined, "p3"])
-    expect(mockExecuteNode.mock.calls.map((c) => c[7])).toEqual([0, 1, 2])
+    expect(mockExecuteNode.mock.calls.map((c) => c[6])).toEqual([0, 1, 2])
   })
 
   it("without a plan nothing changes (repeat-only / provider-only / direct callers)", async () => {
     await executeNodeForList(mockNodes[0], ["my prompt"], makeCtx())
     const call = mockExecuteNode.mock.calls[0]
     expect(call[2]).toBe("my prompt")
-    expect(call[7]).toBeUndefined()
+    expect(call[6]).toBeUndefined()
   })
 })
 
@@ -618,7 +612,7 @@ describe("executeNodeForList — each iteration keeps its own result (A1b)", () 
   it.each(["generate-video-pro", "edit-video-pro"] as const)("%s keeps clip downloads and the job for each row sharing a URL", async type => {
     mockNodes = [makeNode(type)]
     const url = "https://clips/first"
-    mockExecuteNode.mockReset().mockImplementation(async (node: WorkflowNode, ctx: ExecutionContext, _prompt, _url, i: number) => {
+    mockExecuteNode.mockReset().mockImplementation(async (node: WorkflowNode, ctx: ExecutionContext, _prompt, i: number) => {
       if (i === 1) return ""
       const clips = [{ segment: 1, url }, { segment: 2, url: `https://clips/second-${i}` }]
       ctx.onMediaTake?.(node.id, { jobId: `job-${i}`, url, timestamp: "t", unassembledClips: clips })
@@ -650,7 +644,7 @@ describe("executeNodeForList — each iteration keeps its own result (A1b)", () 
       { url: "c.mp4", jobId: "job-c", thumbnailUrl: "c.jpg", timestamp: "t", quality: "proxy", clipKey: "4-5" },
     ]
     mockExecuteNode.mockReset().mockImplementation(async (...args: unknown[]) => {
-      const take = takes[args[4] as number]
+      const take = takes[args[3] as number]
       if (!take) return ""
       const prev = (mockNodes[0].data.generatedResults as unknown[] | undefined) ?? []
       mockNodes = [patchNodeData(mockNodes[0], { generatedResults: [take, ...prev] })]

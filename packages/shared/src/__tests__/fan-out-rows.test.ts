@@ -26,6 +26,12 @@ describe("fanOutTextFeedsPrompt", () => {
     expect(fanOutTextFeedsPrompt("ai-avatar", "script")).toBe(false)
   })
 
+  it("a list on a field's own input, or on Audio Style, never does", () => {
+    expect(fanOutTextFeedsPrompt("generate-video", "field-negativePrompt")).toBe(false)
+    expect(fanOutTextFeedsPrompt("generate-image", "field-prompt")).toBe(false)
+    expect(fanOutTextFeedsPrompt("suno-generate", "audio-style")).toBe(false)
+  })
+
   it("is scoped by node type: the same handle can be the prompt elsewhere", () => {
     expect(fanOutTextFeedsPrompt("add-captions", "transcript")).toBe(false)
     expect(fanOutTextFeedsPrompt("forced-alignment", "transcript")).toBe(true)
@@ -240,5 +246,21 @@ describe("pickHeldRow — one value off a list with holes, outside its fan-out",
     expect(pickHeldRow(rows, { outputMode: "all", selectorMode: "list", listExpression: "2" }, false)).toEqual({ kind: "unaffected" })
     expect(pickHeldRow(rows, { selectorMode: "list", listExpression: "2,4" }, true)).toEqual({ kind: "unaffected" })
     expect(pickHeldRow([], { outputMode: "item", itemIndex: "2" }, false)).toEqual({ kind: "unaffected" })
+  })
+})
+
+describe("the wires that make the runs", () => {
+  const wire = (wireId: string, targetHandle: string, ...aligned: string[]): FanOutCandidate => ({ wireId, targetHandle, aligned })
+
+  it("are every list of the shared rows, the driver last", () => {
+    const fanOut = resolveListFanOut([wire("p", "prompt", "a", "b"), wire("i", "references", "https://x.test/1.png", "https://x.test/2.png"), wire("n", "negative", "x", "y", "")], "generate-image")
+    expect(fanOut?.wireIds).toEqual(["i", "p"])
+    expect(planFanOut(fanOut, "generate-image", { repeatCount: 2 })?.wireIds).toEqual(["i", "p"])
+  })
+
+  it("are not named for candidates without an id, nor where no list makes the runs", () => {
+    const fanOut = resolveListFanOut([{ targetHandle: "prompt", aligned: ["a", "b"] }], "generate-image")
+    expect(fanOut).not.toHaveProperty("wireIds")
+    expect(planFanOut(undefined, "generate-image", { repeatCount: 2 })).not.toHaveProperty("wireIds")
   })
 })

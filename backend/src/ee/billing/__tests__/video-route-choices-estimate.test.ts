@@ -110,6 +110,35 @@ describe("a workflow estimate of a model the saved policy puts on the route", ()
     warn.mockRestore()
   })
 
+  describe("whose route takes at most three reference pictures", () => {
+    const pictures = Array.from({ length: 5 }, (_, i) => ({ id: `p${i}`, type: "upload-image", data: { url: `https://m.example/${i}.png` } }))
+    const collect = { id: "all", type: "collect", data: {} }
+    const intoCollect = pictures.map(({ id }) => ({ source: id, sourceHandle: "image", target: "all", targetHandle: "in" }))
+    const toVideo = { source: "all", sourceHandle: "out-image", target: "gv", targetHandle: "imageReferences" }
+    const estimate = (wired: number, usd: number) => {
+      setPluginServices({ alternateRoutes: {
+        ...service(() => ({ exclusive: false, cannotServe: null })), prices: () => [], capable: () => true,
+        accepts: (request: { referenceImageUrls?: readonly string[] }) => ((request.referenceImageUrls?.length ?? 0) > 3 ? null : { routeId: "r1" }),
+        quote: () => ({ billedSeconds: 8, usd }),
+      } as never })
+      return CreditsService.estimateWorkflowCredits([...pictures, collect, node({ resolution: "720p" })], [...intoCollect.slice(0, wired), toVideo])
+    }
+
+    it("a wire that brings more of them is priced at no less than the default provider, which runs it", async () => {
+      setPluginServices({})
+      const byDefault = await CreditsService.estimateWorkflowCredits([node({ resolution: "720p" })], [])
+      h.settings = routed()
+      _resetRouteChoicesForTests()
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+      const cheap = await estimate(2, 0.01)
+      expect(cheap).toBeLessThan(byDefault)
+      expect(await estimate(5, 0.01)).toBe(byDefault)
+      // The run may send fewer than are wired: the route's own price where that is the dearer one.
+      expect(await estimate(5, 50)).toBe(await estimate(2, 50))
+      warn.mockRestore()
+    })
+  })
+
   it("a listed id the route prices nothing for lists the default price where the route falls back, and is refused where it does not", () => {
     const view = { v2: true, capable: () => true, accepts: () => null }
     const listing = { policy: routed().video_route_policy, view, pricesUsd: {}, factors: null }

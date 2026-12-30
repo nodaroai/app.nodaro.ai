@@ -12,6 +12,8 @@ vi.mock("@/lib/prompt-builder", () => ({
 }))
 
 import { getListFanOutForNode, resolveNodeInputs } from "../node-input-resolver"
+// It hands `getFanOutMultiplier` its counter when it loads.
+import "../video-run-start"
 import type { SceneNodeType, WorkflowEdge, WorkflowNode } from "@/types/nodes"
 import { workflowNode } from "@/test-utils/typed-mocks"
 
@@ -67,7 +69,12 @@ describe("resolveNodeInputs through a Teleport pair (frontend engine)", () => {
       ])
 
       expect(Object.keys(direct).length).toBeGreaterThan(0)
-      expect(teleported).toEqual(direct)
+      // Each file is kept with the wire and the node it is drawn from: here with the Receive's.
+      const drawnFrom = (inputs: typeof direct, source: string) => ({
+        ...inputs,
+        ...(inputs.wiredPictures && { wiredPictures: inputs.wiredPictures.map((picture) => ({ ...picture, sourceId: source, wireId: `${source}->c` })) }),
+      })
+      expect(teleported).toEqual(drawnFrom(direct, "r"))
     })
   }
 })

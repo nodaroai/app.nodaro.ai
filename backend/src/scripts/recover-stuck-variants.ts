@@ -15,10 +15,20 @@
  *   npx tsx src/scripts/recover-stuck-variants.ts             # all stuck pipelines (default 30min stale cutoff)
  *   npx tsx src/scripts/recover-stuck-variants.ts <pipelineId># specific pipeline
  *   npx tsx src/scripts/recover-stuck-variants.ts --dry       # preview only (works with both)
+ *
+ * Every pipeline it recovers is queued in the Redis this shell points at and
+ * recorded as this install's (`RUNTIME_ENV`), so set RUNTIME_ENV to the name of
+ * the install that Redis belongs to (`local` for one that has no name). Without
+ * an id it takes only that install's pipelines: another one on the same
+ * database may be driving the rest. A
+ * pipeline named by id is recovered whichever install it was on, but not from a
+ * shell with no RUNTIME_ENV, unless it is recorded as `local`.
  */
 import { config } from "../lib/config.js"
 import { createClient } from "@supabase/supabase-js"
 import { enqueuePipelineRun } from "../ee/pipelines/queue.js"
+import { readPipelineOwner, shellWouldMisnameFilm, withPipelineOwner } from "../ee/pipelines/owner.js"
+import { getRuntimeEnv, scopeToRuntimeEnv } from "../lib/runtime-env.js"
 
 const args = process.argv.slice(2)
 const dryRun = args.includes("--dry") || args.includes("--dry-run")
@@ -39,13 +49,15 @@ interface StuckEntity {
 
 async function findStuckEntities(): Promise<StuckEntity[]> {
   // Find running pipelines (filtered by id if user passed one).
-  let q = supabase
-    .from("pipelines")
-    .select("id, user_id, status, current_stage")
-    .eq("status", "running")
-    .eq("current_stage", "characters")
-  if (pipelineIdArg) q = q.eq("id", pipelineIdArg)
-  const { data: pipelines, error } = await q
+  const { data: pipelines, error } = await withPipelineOwner((named) => {
+    const q = supabase
+      .from("pipelines")
+      .select("id, user_id, status, current_stage")
+      .eq("status", "running")
+      .eq("current_stage", "characters")
+    if (pipelineIdArg) return q.eq("id", pipelineIdArg)
+    return named ? scopeToRuntimeEnv(q) : q
+  })
   if (error) throw new Error("pipelines query failed: " + error.message)
 
   const stuck: StuckEntity[] = []
@@ -124,8 +136,16 @@ async function recoverEntity(stuck: StuckEntity): Promise<void> {
 
 async function main() {
   console.log(
-    `[recover-stuck-variants] scope=${pipelineIdArg ?? "all-running-characters-pipelines"} dry=${dryRun}`,
+    `[recover-stuck-variants] scope=${pipelineIdArg ?? `all-running-characters-pipelines of "${getRuntimeEnv()}"`} dry=${dryRun}`,
   )
+
+  // Without an id the scan takes only films already recorded under this shell's name.
+  if (pipelineIdArg && shellWouldMisnameFilm(await readPipelineOwner(supabase, pipelineIdArg))) {
+    console.error(
+      `RUNTIME_ENV is not set — refusing: the pipeline would be recorded as "${getRuntimeEnv()}", and the install this Redis belongs to would stop restarting it. Set RUNTIME_ENV to that install's name ("local" if it has none).`,
+    )
+    process.exit(1)
+  }
 
   const stuck = await findStuckEntities()
   console.log(`\nFound ${stuck.length} stuck entit${stuck.length === 1 ? "y" : "ies"}\n`)

@@ -11,11 +11,12 @@
  *   so, else 720p. A clip shorter than 3 s or longer than 60 s is refused.
  * - Wan 2.7 VideoEdit is charged per second of the clip it delivers (the
  *   clip's length, or the shorter `videoEditDuration` it is asked for),
- *   rounded up to a whole second after the house grace — at its size's row (the
- *   price of four seconds; 1080p unless the request says 720p) × seconds ÷ 4,
- *   rounded up once — but never below its flat row (`wan-videoedit`): a run is
- *   charged the LARGER of the two. A clip shorter than 2 s or longer than 10 s (past `CLIP_PRICE_GRACE_SEC`) is
- *   refused; a clip within the grace is priced at 10 s.
+ *   rounded up to a whole second after the house grace: each second from 2 to
+ *   10 has a row of its own at the size it renders
+ *   ({@link wanVideoEditCreditId}; 1080p unless the request says 720p), and
+ *   there is no minimum above the shortest clip. A clip shorter than 2 s or
+ *   longer than 10 s (past `CLIP_PRICE_GRACE_SEC`) is refused; a clip within
+ *   the grace is priced at 10 s.
  *
  * The route, the workflow run, the MCP verb (which calls the route), `POST
  * /v1/quote` and both estimates read this one module.
@@ -43,7 +44,22 @@ export const HAPPYHORSE_EDIT_MAX_SEC = 60
 export const WAN_VIDEOEDIT_MIN_SEC = 2
 export const WAN_VIDEOEDIT_MAX_SEC = 10
 
-/** Wan 2.7 VideoEdit's flat row: what a run cost before it was priced by length, and the least it costs now. */
+/**
+ * The credit id of a Wan 2.7 VideoEdit run billed for `billedSeconds`: one row
+ * per second of the clip it delivers, 2 to 10, at the size it renders
+ * (`wan-videoedit:<N>s:<720p|1080p>`).
+ */
+export function wanVideoEditCreditId(billedSeconds: number, resolution: unknown): string {
+  const seconds = Math.min(WAN_VIDEOEDIT_MAX_SEC, Math.max(WAN_VIDEOEDIT_MIN_SEC, Math.ceil(billedSeconds)))
+  return `wan-videoedit:${seconds}s:${normalizeWan27VideoResolution(resolution)}`
+}
+
+/**
+ * Wan 2.7 VideoEdit's bare id: its price is that of 5 seconds at 1080p. No run
+ * is charged it, and it is no minimum any more: every run names its seconds
+ * and its size.
+ * @deprecated Use {@link wanVideoEditCreditId}.
+ */
 export const WAN_VIDEOEDIT_FLOOR_CREDIT_ID = "wan-videoedit"
 
 /** A rate: the row that prices `rateSeconds` seconds of clip. */
@@ -53,24 +69,23 @@ export interface V2vClipRate {
 }
 
 /**
- * The rates, keyed `<provider>:<size priced>`. A row prices four seconds so
- * its value stays a whole credit, and dividing by 4 (or 8 half-seconds) is
- * exact in floating point.
+ * The rates a run is charged a multiple of, keyed `<provider>:<size priced>`:
+ * HappyHorse Edit's (Wan 2.7 VideoEdit has a row for every second instead). A
+ * row prices four seconds so its value stays a whole credit, and dividing by 8
+ * half-seconds is exact in floating point.
  */
 export const V2V_CLIP_RATES: Readonly<Record<string, V2vClipRate>> = {
   "happyhorse-edit:720p": { rateId: "happyhorse-edit:720p:per-4s", rateSeconds: 4 },
   "happyhorse-edit:1080p": { rateId: "happyhorse-edit:1080p:per-4s", rateSeconds: 4 },
-  "wan-videoedit:720p": { rateId: "wan-videoedit:720p:per-4s", rateSeconds: 4 },
-  "wan-videoedit:1080p": { rateId: "wan-videoedit:1080p:per-4s", rateSeconds: 4 },
 }
 
 /** Every rate row, once. */
 export const V2V_CLIP_RATE_IDS: readonly string[] = [...new Set(Object.values(V2V_CLIP_RATES).map((r) => r.rateId))]
 
 /**
- * The seeded credits of one of these models' rows, from their catalog entries'
- * pricing (held to `STATIC_CREDIT_COSTS` by the catalog parity test): the rows
- * an estimate with no live price table of its own compares.
+ * The seeded credits of a row one of these models' catalog entries lists (held
+ * to `STATIC_CREDIT_COSTS` by the catalog parity test); undefined for a row it
+ * does not list.
  */
 export function v2vSeededRowCredits(id: string): number | undefined {
   for (const provider of CLIP_PRICED_V2V_PROVIDERS) {
@@ -101,22 +116,23 @@ export function videoToVideoSentResolution(provider: unknown, resolution: unknow
   return typeof resolution === "string" && resolution !== "" ? resolution : undefined
 }
 
-/** The size a clip-priced run is CHARGED at: HappyHorse Edit's sent size; Wan 2.7 VideoEdit 720p only when named (it renders 1080p otherwise). */
-function chargedSize(provider: ClipPricedV2vProvider, resolution: unknown): "720p" | "1080p" {
-  if (provider === "happyhorse-edit") return videoToVideoSentResolution(provider, resolution) as "720p" | "1080p"
-  return normalizeWan27VideoResolution(resolution)
-}
-
-/** The rate a run of `provider` at `resolution` is charged at, or undefined for a model not priced by its clip. */
+/** The rate a run of `provider` at `resolution` is charged a multiple of, or undefined for a model not charged by one. */
 export function videoToVideoClipRateOf(provider: unknown, resolution: unknown): V2vClipRate | undefined {
-  if (!isClipPricedV2vProvider(provider)) return undefined
-  return V2V_CLIP_RATES[`${provider}:${chargedSize(provider, resolution)}`]
+  if (provider !== "happyhorse-edit") return undefined
+  return V2V_CLIP_RATES[`${provider}:${videoToVideoSentResolution(provider, resolution)}`]
 }
 
-/** The output length Wan 2.7 VideoEdit is asked for: `videoEditDuration` "5" / "10", else 0 (as long as the clip). */
-function wanAskedSeconds(videoEditDuration: unknown): number {
-  const n = typeof videoEditDuration === "number" ? videoEditDuration : typeof videoEditDuration === "string" ? Number(videoEditDuration) : 0
-  return Number.isFinite(n) && n > 0 ? n : 0
+/**
+ * The output length Wan 2.7 VideoEdit is asked for, in seconds: a whole number
+ * from 2 to 10, given as a number or as text, is that many seconds; everything
+ * else is 0, the whole clip. THE one reading of `videoEditDuration`: the price,
+ * the run's payload and the length sent to the model all take it from here, so
+ * a value a saved or imported workflow carries never asks for one length and
+ * pays for another.
+ */
+export function wanVideoEditAskedSeconds(videoEditDuration: unknown): number {
+  const n = typeof videoEditDuration === "string" ? Number(videoEditDuration) : videoEditDuration
+  return typeof n === "number" && Number.isInteger(n) && n >= WAN_VIDEOEDIT_MIN_SEC && n <= WAN_VIDEOEDIT_MAX_SEC ? n : 0
 }
 
 /**
@@ -124,14 +140,14 @@ function wanAskedSeconds(videoEditDuration: unknown): number {
  * started half-second of the clip (float noise forgiven, nothing more): 3.00 s
  * is 3, 10.04 s is 10.5. Wan 2.7 VideoEdit: the clip it delivers — the clip's
  * length, or `videoEditDuration` when that is shorter — rounded up to a whole
- * second after `CLIP_PRICE_GRACE_SEC`, at least 1 and at most its limit. THE
- * one rounding every lane reads.
+ * second after `CLIP_PRICE_GRACE_SEC`, within the lengths it renders. THE one
+ * rounding every lane reads.
  */
 export function videoToVideoBilledSeconds(provider: ClipPricedV2vProvider, clipSec: number, videoEditDuration?: unknown): number {
   if (provider === "happyhorse-edit") return Math.max(1, Math.ceil(2 * clipSec - FLOAT_NOISE_SEC)) / 2
-  const asked = wanAskedSeconds(videoEditDuration)
+  const asked = wanVideoEditAskedSeconds(videoEditDuration)
   const output = asked > 0 ? Math.min(asked, clipSec) : clipSec
-  return Math.min(WAN_VIDEOEDIT_MAX_SEC, Math.max(1, Math.ceil(gracedMeasuredSec(output))))
+  return Math.min(WAN_VIDEOEDIT_MAX_SEC, Math.max(WAN_VIDEOEDIT_MIN_SEC, Math.ceil(gracedMeasuredSec(output))))
 }
 
 /** What the length check answers for a clip. */
@@ -174,46 +190,35 @@ export function checkVideoToVideoClipLength(provider: ClipPricedV2vProvider, cli
 
 /** A clip-priced run's price: the row it reserves and, for a rate, the units of that row. */
 export interface V2vClipPrice {
-  /** The row the run reserves: a rate row, or Wan 2.7 VideoEdit's flat row while it is the larger. */
+  /** The row the run reserves: HappyHorse Edit's rate row, or the row of Wan 2.7 VideoEdit's seconds. */
   readonly creditId: string
   /** Units of the row the run is charged (billed seconds ÷ the rate's seconds); undefined for a row charged once. */
   readonly units?: number
 }
 
 /**
- * The price of a run of `provider` at `resolution` billed for `billedSeconds`.
+ * The price of a run of `provider` at `resolution` billed for `billedSeconds`:
+ * HappyHorse Edit, the units of its size's rate; Wan 2.7 VideoEdit, the row of
+ * those seconds at the size it renders ({@link wanVideoEditCreditId}).
  *
- * Wan 2.7 VideoEdit is charged the LARGER of its flat row and its rate for the
- * billed seconds (its rate row × seconds ÷ 4, rounded up), so a run never
- * costs less than the flat row and costs more once its length passes what
- * that row covers; a tie keeps the flat row. `rowOf` gives a row's credits —
- * the caller's own table (the server's live rows, an estimate's price table),
- * the same kind for both rows; a row it does not know never wins.
+ * `rowOf` is not read any more (it gave the rows of two prices to compare).
  */
 export function videoToVideoClipPrice(
   provider: ClipPricedV2vProvider,
   resolution: unknown,
   billedSeconds: number,
-  rowOf: (id: string) => number | undefined,
+  _rowOf?: (id: string) => number | undefined,
 ): V2vClipPrice {
-  const rate = videoToVideoClipRateOf(provider, resolution)!
-  const units = billedSeconds / rate.rateSeconds
-  if (provider === "happyhorse-edit") return { creditId: rate.rateId, units }
-  const rateRow = rowOf(rate.rateId)
-  const floorRow = rowOf(WAN_VIDEOEDIT_FLOOR_CREDIT_ID)
-  const rateWins = rateRow !== undefined && (floorRow === undefined || Math.ceil(rateRow * units) > floorRow)
-  return rateWins ? { creditId: rate.rateId, units } : { creditId: WAN_VIDEOEDIT_FLOOR_CREDIT_ID }
+  const rate = videoToVideoClipRateOf(provider, resolution)
+  return rate ? { creditId: rate.rateId, units: billedSeconds / rate.rateSeconds } : { creditId: wanVideoEditCreditId(billedSeconds, resolution) }
 }
 
 /**
- * The fewest billed seconds at which Wan 2.7 VideoEdit at `resolution` is
- * charged by its rate rather than its flat row, given `rowOf`; undefined when
- * the rate never passes the flat row inside the model's limit.
+ * The seconds from which Wan 2.7 VideoEdit was charged by a rate rather than a
+ * minimum. It has neither any more, so this is always undefined.
+ * @deprecated Every billed second has a row: {@link wanVideoEditCreditId}.
  */
-export function wanVideoEditRateFromSeconds(resolution: unknown, rowOf: (id: string) => number | undefined): number | undefined {
-  for (let s = 1; s <= WAN_VIDEOEDIT_MAX_SEC; s++) {
-    if (videoToVideoClipPrice("wan-videoedit", resolution, s, rowOf).units !== undefined) return s
-  }
+export function wanVideoEditRateFromSeconds(_resolution: unknown, _rowOf: (id: string) => number | undefined): number | undefined {
   return undefined
 }
 
@@ -230,17 +235,21 @@ export function videoToVideoEstimateSeconds(provider: ClipPricedV2vProvider, vid
   return videoToVideoBilledSeconds(provider, sec, videoEditDuration)
 }
 
-/** The price an estimate quotes ({@link videoToVideoEstimateSeconds}), and whether it stood in for an unknown length. */
+/**
+ * The price an estimate quotes ({@link videoToVideoEstimateSeconds}), and
+ * whether it stood in for an unknown length. `rowOf` is not read, as in
+ * {@link videoToVideoClipPrice}.
+ */
 export function videoToVideoEstimatePrice(
   provider: ClipPricedV2vProvider,
   resolution: unknown,
   videoEditDuration: unknown,
   knownSec: number | null | undefined,
-  rowOf: (id: string) => number | undefined,
+  _rowOf?: (id: string) => number | undefined,
 ): V2vClipPrice & { readonly lengthKnown: boolean } {
   const lengthKnown = knownSec != null && Number.isFinite(knownSec) && knownSec > 0
   return {
-    ...videoToVideoClipPrice(provider, resolution, videoToVideoEstimateSeconds(provider, videoEditDuration, knownSec), rowOf),
+    ...videoToVideoClipPrice(provider, resolution, videoToVideoEstimateSeconds(provider, videoEditDuration, knownSec)),
     lengthKnown,
   }
 }

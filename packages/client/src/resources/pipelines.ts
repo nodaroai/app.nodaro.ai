@@ -144,6 +144,9 @@ export class PipelinesResource {
    * it with {@link pendingApprovals} + {@link approveStage} /
    * {@link approveSubGate} / {@link acceptMatchCutBreak}.
    *
+   * Lip sync is charged for each spoken line and is off unless the input's
+   * `config.lipsync_enabled` is `true`.
+   *
    * Requires `pipelines:execute` scope. Returns the new pipeline id.
    */
   create(input: PipelineInput): Promise<{ id: string }> {

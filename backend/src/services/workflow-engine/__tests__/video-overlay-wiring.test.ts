@@ -281,11 +281,11 @@ describe("video layers through the DAG — a wired video source becomes a video 
 
   it("a List column's type ranks below the file's extension: a .png in a video-url column stays an image; it fills the gap for a link with none", () => {
     const target = node("vo", "video-overlay", { layers: [] })
-    const videoColumn = { columns: [{ id: "c", handleId: "c", name: "Clips", type: "video-url" }], rows: [] }
-    const pngs = node("lp", "list", videoColumn)
-    const bare = node("lb", "list", videoColumn)
-    const states = { lp: done({ text: "https://x/still.png" }), lb: done({ text: "https://x/signed/clip?sig=1" }) }
-    const inputs = resolveNodeInputs(target, [edge("lp", "vo", "overlay"), edge("lb", "vo", "overlay2")], states, [pngs, bare, target])
+    // Each List holds its link in a row, as a saved one does: a column is read by its rows, never by a value kept beside them.
+    const videoColumn = (link: string) => ({ columns: [{ id: "c", handleId: "c", name: "Clips", type: "video-url" }], rows: [[link]] })
+    const pngs = node("lp", "list", videoColumn("https://x/still.png"))
+    const bare = node("lb", "list", videoColumn("https://x/signed/clip?sig=1"))
+    const inputs = resolveNodeInputs(target, [edge("lp", "vo", "overlay"), edge("lb", "vo", "overlay2")], {}, [pngs, bare, target])
     expect(inputs.overlayImageUrls).toEqual(["https://x/still.png", "https://x/signed/clip?sig=1"])
     expect(inputs.overlayVideoSlots).toEqual([2])
   })

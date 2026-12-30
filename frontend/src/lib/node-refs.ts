@@ -7,8 +7,10 @@
 import type { WorkflowNode, WorkflowEdge } from "@/types/nodes"
 import { savedNodeType } from "@/lib/workflow-node"
 import { extractNodeOutput } from "@/components/editor/workflow-editor/execution-graph"
-import { extractNodeOutputAsList } from "@/components/editor/workflow-editor/node-input-resolver"
-import { resolveIndex, resolveNodeRefs, parseNodeRef, canonicalVarName, extractReferencedLabels, nodeRefTokens, RESERVED_TEMPLATE_VARS, combineSameLabelRefs, refHandleCategory } from "@nodaro/shared/workflow"
+import { registerWordsInRowReader } from "@/lib/node-output-reader"
+import { outputListOf, type ListGraph } from "@/lib/output-list"
+import { listWireDefault, readWire, type WirePick } from "@nodaro/render-rules"
+import { resolveNodeRefs, parseNodeRef, canonicalVarName, extractReferencedLabels, nodeRefTokens, RESERVED_TEMPLATE_VARS, combineSameLabelRefs, refHandleCategory } from "@nodaro/shared/workflow"
 import { PARAMETER_NODE_TYPES } from "@nodaro/shared/catalogs"
 import type { PromptSegment } from "@nodaro/prompts/prompt-builder"
 export interface NodeRefItem {
@@ -100,59 +102,38 @@ export function getUpstreamNodes(
 
 const LIST_LIKE_TYPES = new Set(["list", "split-text"])
 
-/** Return the edge's outputMode + itemIndex, defaulting to "each" for list-like nodes. */
-function getEdgeOutputMode(
-  connectingEdges: ReadonlyArray<WorkflowEdge>,
-): { mode: string; itemIndex?: string } {
-  for (const edge of connectingEdges) {
-    const ed = edge.data as Record<string, unknown> | undefined
-    const mode = ed?.outputMode as string | undefined
-    if (mode) return { mode, itemIndex: ed?.itemIndex as string | undefined }
-  }
-  return { mode: "each" }
-}
-
-/** Parse the list of items from a list/loop/split-text node's data.
- *  Delegates to extractNodeOutputAsList so connected/legacy/format permutations
- *  behave the same way as the runtime executor and the list-node UI. */
-function extractListItems(node: WorkflowNode): string[] {
-  return extractNodeOutputAsList(node) ?? []
-}
-
-/** Resolve a list of items using the given output mode + 1-based itemIndex. */
-function resolveListOutput(
-  items: string[],
-  mode: string,
-  itemIndex?: string,
-): string | undefined {
-  if (items.length === 0) return undefined
-  if (mode === "last") return items[items.length - 1]
-  if (mode === "item") {
-    // New format: outputMode="item" + itemIndex="1"|"2"|"last" (1-based, supports last/last-N)
-    const idx = resolveIndex(itemIndex ?? "1", items.length)
-    return items[idx] ?? items[0]
-  }
-  if (mode.startsWith("item:")) {
-    // Legacy format: outputMode="item:0" (0-based index baked into the mode string)
-    const idx = parseInt(mode.split(":")[1], 10)
-    return items[idx] ?? items[0]
-  }
-  if (mode === "all") return items.join(", ")
-  // "each" — return first item; fan-out clones get their own item via execution engine
-  return items[0]
+/**
+ * What a named source says to a run: of a list, what its wire hands on in `row`, or,
+ * in a run that no list makes, what the wire names. Undefined where it says nothing;
+ * in a row, a blank cell says "".
+ */
+function namedOutputOf(node: WorkflowNode, wires: ReadonlyArray<WorkflowEdge>, graph: ListGraph, row: number | undefined): string | undefined {
+  // Of several wires from one source, the one that is set to something.
+  const wire = wires.find(({ data }) => (data as WirePick | undefined)?.outputMode) ?? wires[0]
+  const type = node.type ?? ""
+  const isList = LIST_LIKE_TYPES.has(type) || (type === "generate-script" && wire?.sourceHandle === "images")
+  if (row === undefined && !isList) return extractNodeOutput(node)
+  const pip = wire?.sourceHandle
+  const reading = readWire(outputListOf(node, pip, graph), (wire?.data ?? undefined) as WirePick | undefined, listWireDefault(type, pip), row)
+  if (reading.kind === "shown") return extractNodeOutput(node)
+  if (reading.kind === "values") return reading.values.join(reading.scenes ? "\n" : ", ")
+  return row === undefined ? undefined : ""
 }
 
 /**
  * Build a label→output map for resolving {Node Label} refs at execution time.
  * Uses BFS with edge tracking so list/loop/split-text nodes respect the
- * connecting edge's outputMode (e.g. "item:1", "last", "all").
+ * connecting edge's outputMode (e.g. "item:1", "last", "all"). `row` is the row of
+ * the list that makes the run, for a run that one makes: every name is read in it.
  */
 export function buildNodeRefMap(
   nodeId: string,
   nodes: ReadonlyArray<WorkflowNode>,
   edges: ReadonlyArray<WorkflowEdge>,
+  row?: number,
 ): Map<string, string> {
   const map = new Map<string, string>()
+  const graph: ListGraph = { nodes, edges, seen: new Map() }
   const visited = new Set<string>()
   const queue: Array<{
     id: string
@@ -197,20 +178,8 @@ export function buildNodeRefMap(
     const data = node.data as Record<string, unknown>
     const label = (data.label as string) || node.type || currentId
 
-    // List-like nodes always go through list extraction (even "each" is not
-    // regular behavior — it's fan-out, so the ref should resolve via items)
-    let output: string | undefined
-    if (LIST_LIKE_TYPES.has(node.type as string)) {
-      const { mode, itemIndex } = getEdgeOutputMode(connectingEdges)
-      const items = extractListItems(node)
-      output = resolveListOutput(items, mode, itemIndex)
-    }
-    // All other nodes use default extraction
-    if (output === undefined) {
-      output = extractNodeOutput(node)
-    }
-
-    if (output) results.push({ label, output, category })
+    const output = namedOutputOf(node, connectingEdges, graph, row)
+    if (output || (output === "" && row !== undefined)) results.push({ label, output, category })
 
     // BFS: traverse to parents of current node
     const nextEdges = new Map<string, WorkflowEdge[]>()
@@ -285,6 +254,7 @@ export function collectWiredPromptContribution(
     cdata.prompt as string | undefined,
     cdata.negativePrompt as string | undefined,
   )
+  const graph: ListGraph = { nodes, edges, seen: new Map() }
   let last = ""
   for (const edge of edges) {
     if (edge.target !== consumerId || edge.targetHandle !== handle) continue
@@ -295,13 +265,7 @@ export function collectWiredPromptContribution(
     if (handle === "prompt" && src.type && PARAMETER_NODE_TYPES.has(src.type)) continue
     const lbl = canonicalVarName(((src.data as Record<string, unknown>).label as string) || savedNodeType(src) || src.id)
     if (referenced.has(lbl)) continue
-    let output: string | undefined
-    if (LIST_LIKE_TYPES.has(src.type as string)) {
-      const { mode, itemIndex } = getEdgeOutputMode([edge])
-      output = resolveListOutput(extractListItems(src), mode, itemIndex)
-    } else {
-      output = extractNodeOutput(src)
-    }
+    const output = namedOutputOf(src, [edge], graph, undefined)
     if (output) last = output
   }
   return last
@@ -378,3 +342,11 @@ export function resolveTextRefsSegments(
   pushUser(text.slice(last))
   return out
 }
+
+// A Text wired to a list says each run its words with the names filled in for that
+// row (`readWordsInRow`); its reader may not import this module (import cycle).
+registerWordsInRowReader((text, row, { nodes, edges }) => {
+  const words = (text.data as { readonly text?: string }).text?.trim() ?? ""
+  if (!words.includes("{")) return words
+  return resolveTextRefs(words, buildNodeRefMap(text.id, nodes, edges, row)) ?? ""
+})

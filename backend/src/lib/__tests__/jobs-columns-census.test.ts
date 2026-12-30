@@ -22,6 +22,8 @@ import { describe, it, expect } from "vitest"
 import ts from "typescript"
 import { SCAN_TIMEOUT_MS, eachSourceFile, lineOf, walk } from "./source-scan.js"
 import { columnOf, isEmbeddedRef, jobsColumns, selectColumns } from "./jobs-schema.js"
+import { NOTHING_BILLED_COLUMNS } from "../job-failure.js"
+import { UNSENT_FILTER_COLUMNS } from "../stop-rule.js"
 
 const COLUMNS = jobsColumns()
 
@@ -236,6 +238,29 @@ describe("the jobs columns census", () => {
   it("every jobs column the backend names exists", () => {
     const { unknown } = scan()
     expect(unknown.map((f) => `${f.where} ${f.what}`)).toEqual([])
+  }, SCAN_TIMEOUT_MS)
+
+  // Held in a constant, a column list is no literal where a write names it: these two are read here.
+  it("the columns a write returns for its `or` filters are jobs columns", () => {
+    for (const list of [UNSENT_FILTER_COLUMNS, NOTHING_BILLED_COLUMNS]) {
+      expect(selectColumns(list).filter((c) => !COLUMNS.has(c)), list).toEqual([])
+    }
+  })
+
+  it("every write that carries the stop rule's filters returns the columns their `or` reads", () => {
+    const sites: Record<string, { carry: number; answered: number }> = {}
+    eachSourceFile(["withUnsentFilters("], (sf, rel) => {
+      if (rel === "lib/stop-rule.ts") return
+      const site = (sites[rel] = { carry: 0, answered: 0 })
+      walk(sf, (n) => {
+        if (!ts.isCallExpression(n)) return
+        if (ts.isIdentifier(n.expression) && n.expression.text === "withUnsentFilters") site.carry++
+        if (ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === "select" && n.arguments[0]?.getText(sf).includes("${UNSENT_FILTER_COLUMNS}")) site.answered++
+      })
+    })
+    // Without them PostgREST up to 14.3 refuses the whole write, and the cancel with it.
+    expect(Object.entries(sites).filter(([, { carry, answered }]) => carry !== answered)).toEqual([])
+    expect(Object.keys(sites).length).toBeGreaterThan(5)
   }, SCAN_TIMEOUT_MS)
 
   it("the BullMQ-entry fields the pickup claims spread are jobs columns", async () => {

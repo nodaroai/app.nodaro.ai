@@ -9,8 +9,7 @@ import { definition } from "./definition.generated"
 // longImageRun / longImageWiredPictures, the rules the route and the server
 // payload apply) → one job → one tall picture. Wired text wins over the node's
 // own prompt. Each picture comes from the input it is wired to (the image lane,
-// `unitInputs`): a list driving the node is resolved per item on that input,
-// so the iteration's media override, which names no input, is not read. A run
+// `unitInputs`): a list driving the node is resolved per item on that input. A run
 // that cannot be sent stops here with the sentence the server would answer.
 export const executor: UnitExecutor = {
   execute(node, kit: UnitExecKit) {

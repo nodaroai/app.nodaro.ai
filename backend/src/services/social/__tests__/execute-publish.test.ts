@@ -2,13 +2,19 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 
 // ---- controllable provider -------------------------------------------------
 const publishMock = vi.fn()
+const commentMock = vi.fn()
+const photoCopiesMock = vi.fn()
+vi.mock("../tiktok-photos.js", async (original) => ({
+  ...(await original<typeof import("../tiktok-photos.js")>()),
+  tiktokPhotoCopies: (...args: unknown[]) => photoCopiesMock(...args),
+}))
 const testProvider = {
   id: "prov",
   label: "Prov",
   connectKind: "oauth2",
   capabilities: { schedule: true, comment: false, media: ["image"], refresh: "real" as string },
   oauth: {} as Record<string, unknown>,
-  publisher: { publish: publishMock },
+  publisher: { publish: publishMock } as { publish: typeof publishMock; comment?: typeof commentMock },
   photoMaxBytes: undefined as number | undefined,
 }
 vi.mock("../providers/registry.js", () => ({
@@ -359,5 +365,88 @@ describe("executePublish: photos over the network's byte limit", () => {
 
     await executePublish({ userId: "u1", platform: "prov", jobId: "job-1", request: { action: "post-image" } })
     expect(publishMock).toHaveBeenCalledWith("tok-new", expect.anything(), expect.any(Object))
+  })
+})
+
+describe("a first comment", () => {
+  const send = (over: Record<string, unknown> = {}) =>
+    executePublish({
+      userId: "u1", platform: "prov", connectionId: "c1", jobId: "job-1",
+      request: { action: "first-comment", caption: "more" }, commentOn: "99", ...over,
+    })
+  beforeEach(() => {
+    connectionRows = [conn()]
+    commentMock.mockReset().mockResolvedValue({ success: true, platformPostId: "100" })
+    testProvider.publisher.comment = commentMock
+  })
+
+  it("is sent under its post, never as a post", async () => {
+    await expect(send()).resolves.toMatchObject({ platformPostId: "100" })
+    expect(commentMock).toHaveBeenCalledWith("tok-live", { postId: "99", text: "more" }, expect.any(Object))
+    expect(publishMock).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["names no post", { commentOn: undefined }],
+    ["has no words", { request: { action: "first-comment", caption: " " } }],
+  ])("is refused when it %s", async (_why, over) => {
+    await expect(send(over)).rejects.toBeInstanceOf(BadBodyError)
+    expect(commentMock).not.toHaveBeenCalled()
+    expect(publishMock).not.toHaveBeenCalled()
+  })
+
+  it("is refused on a network that sends none", async () => {
+    delete testProvider.publisher.comment
+    await expect(send()).rejects.toBeInstanceOf(BadBodyError)
+    expect(publishMock).not.toHaveBeenCalled()
+  })
+
+  it("is recorded before it is sent, and not sent when that fails", async () => {
+    const onSending = vi.fn().mockRejectedValue(new Error("db down"))
+    const err = await send({ extraMetadata: { onSending } }).catch((e: unknown) => e)
+    expect(err).not.toBeInstanceOf(UnknownOutcomeError)
+    expect(commentMock).not.toHaveBeenCalled()
+  })
+
+  it("that may have been added is an unknown outcome, in its own words", async () => {
+    commentMock.mockRejectedValue(new Error("socket hang up"))
+    const err = await send().catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(UnknownOutcomeError)
+    expect((err as Error).message).toMatch(/comment MAY have been added/)
+  })
+})
+
+describe("the pictures of a TikTok post", () => {
+  const copies = ["https://cdn.test/copy.jpg"]
+  const send = (extraMetadata?: Record<string, unknown>) =>
+    executePublish({ userId: "u1", platform: "tiktok", jobId: "job-1", extraMetadata, request: { action: "post-image", mediaItems: [{ type: "photo", url: "https://cdn.test/a.png" }] } })
+  beforeEach(() => {
+    connectionRows = [conn()]
+    photoCopiesMock.mockReset().mockImplementation(async (request: object) => ({ request: { ...request, mediaItems: [{ type: "photo", url: copies[0] }] }, copies }))
+  })
+
+  it("are judged by the plan rule, sent as copies, and the copies deleted once TikTok is done", async () => {
+    publishMock.mockResolvedValue({ success: true, platformPostId: "p1" })
+    await send()
+    expect(planProblemMock).toHaveBeenCalledWith(expect.objectContaining({ pictureUrls: ["https://cdn.test/a.png"] }))
+    expect(publishMock.mock.calls[0]![1]).toMatchObject({ mediaItems: [{ url: copies[0] }] })
+    expect(discardPhotoCopiesMock).toHaveBeenCalledWith(copies, "job-1")
+  })
+
+  it("are kept while TikTok may still be downloading them", async () => {
+    publishMock.mockResolvedValue({ success: true, platformPostId: "p1", processing: true })
+    await send()
+    publishMock.mockRejectedValue(new Error("socket hang up"))
+    await expect(send()).rejects.toBeInstanceOf(UnknownOutcomeError)
+    expect(discardPhotoCopiesMock).not.toHaveBeenCalled()
+    publishMock.mockRejectedValue(new BadBodyError("refused"))
+    await expect(send()).rejects.toBeInstanceOf(BadBodyError)
+    expect(discardPhotoCopiesMock).toHaveBeenCalledOnce()
+  })
+
+  it("are not copied again for a post that was already sent", async () => {
+    publishMock.mockResolvedValue({ success: true, platformPostId: "p1" })
+    await send({ submittedPostId: "sent-1" })
+    expect(photoCopiesMock).not.toHaveBeenCalled()
   })
 })

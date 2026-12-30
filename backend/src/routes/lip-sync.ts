@@ -14,7 +14,7 @@ import { buildJobInputData } from "../lib/job-input-data.js"
 import { withResolvedModel } from "../lib/job-resolved-model.js"
 import { LIP_SYNC_DEFAULT_PROVIDER } from "../workers/handlers/default-models.js"
 import { LIP_SYNC_PROVIDERS, lipSyncLeverClearPatch, lipSyncResolutionRefusal, retiredLipSyncProviderMessage } from "@nodaro/shared/models"
-import { drivingAudioCreditId, drivingAudioLipSyncResolution, drivingAudioOf, isDrivingAudioLipSyncProvider, isLipSyncChargedAtRunCost, lipSyncAudioRateOf, referenceAudioLipSyncCreditId, infinitalkCreditId } from "@nodaro/shared/credits"
+import { drivingAudioCreditId, drivingAudioLipSyncResolution, drivingAudioOf, isDrivingAudioLipSyncProvider, isLipSyncChargedAtRunCost, lipSyncAudioRateOf, referenceAudioLipSyncCreditId } from "@nodaro/shared/credits"
 import { drivingAudioFaceRefusal, drivingAudioFreeVideoRequest, drivingAudioRefusalStatus, measureDrivingAudio, type DrivingAudioMeasure } from "../lib/driving-audio-measure.js"
 import { checkLipSyncInputs, lipSyncAudioPricingOf, lipSyncHeldCreditId, lipSyncModelLabel, lipSyncRateBaseCredits } from "../lib/lip-sync-inputs.js"
 import { PROBE_UNAVAILABLE, probeRefusalStatus } from "../providers/video/probe-guard.js"
@@ -100,9 +100,6 @@ export function resolveLipSyncIdentifier(body: Record<string, unknown> | undefin
   // guard's measuring step measured. Before the bucket branch below, which would bucket it.
   const rate = lipSyncAudioRateOf(provider, body?.resolution)
   if (rate) return rate.rateId
-  if (provider === "infinitalk") {
-    return infinitalkCreditId(body?.resolution)
-  }
   // MiniMax Hailuo 3 — same audio-as-reference mechanism. The lip-sync
   // surface's resolution enum (480p-4k) never names H3's own 768P tier, so
   // every request reserves the 2K-rate 8s composite (the top tier — KIE
@@ -115,12 +112,13 @@ export function resolveLipSyncIdentifier(body: Record<string, unknown> | undefin
   // one rule the workflow run, the pipeline and both estimates share.
   const referenceAudioId = referenceAudioLipSyncCreditId(provider, body?.resolution)
   if (referenceAudioId) return referenceAudioId
-  // Models priced by a length BUCKET (Kling AI Avatar, OmniHuman 1.5, HeyGen
-  // Lipsync Precision, Sync Lipsync 2 Pro / v3, Volcengine): the bucket of the
-  // length the measuring step measured (decided 2026-11-13) — never a length the
-  // request sent. The charge is this hold, committed as it is, so a run whose
-  // audio was not measured is never priced on a guess: it is refused.
-  const pricing = lipSyncAudioPricingOf(provider)
+  // Models priced by a length BUCKET (Kling AI Avatar, InfiniTalk at the size it
+  // renders, OmniHuman 1.5, HeyGen Lipsync Precision, Sync Lipsync 2 Pro / v3,
+  // Volcengine): the bucket of the length the measuring step measured (decided
+  // 2026-11-13) — never a length the request sent. The charge is this hold,
+  // committed as it is, so a run whose audio was not measured is never priced on
+  // a guess: it is refused.
+  const pricing = lipSyncAudioPricingOf(provider, body?.resolution)
   if (pricing?.kind === "bucket") {
     const held = measured?.billedSeconds
     if (held === undefined) throw new Error("lip-sync: a run priced by its audio's length reached its pricing without its measured audio")
@@ -233,7 +231,7 @@ function measureRefusalStatus(code: string): number {
  * Idempotency-Key dedup, so a model the deployment withholds answers 403
  * without its audio ever being downloaded): for a model priced by the length
  * of its audio — at a per-second rate (OmniHuman 2.0) or by a length bucket
- * (Kling AI Avatar, OmniHuman 1.5, the dubbing models; `lipSyncAudioPricingOf`)
+ * (Kling AI Avatar, InfiniTalk, OmniHuman 1.5, the dubbing models; `lipSyncAudioPricingOf`)
  * — validate the body (the handler's own schema — a request that would 400
  * there never costs a download), measure the audio (and a rate model's image:
  * `checkLipSyncInputs`, the rule the workflow run shares), refuse what the
@@ -374,8 +372,8 @@ export const LIP_SYNC_RATE_MODEL_REQUESTS_PER_MINUTE = 30
  * Whether the route's rate limit lets a request through uncounted: every
  * request but one for a model that downloads and decodes its audio before
  * anything is held (`lipSyncAudioPricingOf`: OmniHuman 2.0, Kling Avatar,
- * OmniHuman 1.5, the dubbing models). A model priced by no length is never
- * limited here.
+ * InfiniTalk, OmniHuman 1.5, the dubbing models). A model priced by no length is
+ * never limited here.
  */
 export function lipSyncRateLimitSkips(req: Pick<FastifyRequest, "body">): boolean {
   const body = req.body as Record<string, unknown> | undefined

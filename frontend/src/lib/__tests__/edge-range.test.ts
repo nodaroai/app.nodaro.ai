@@ -173,6 +173,10 @@ describe("frontend re-export smoke test", () => {
       selectListItems(["a", "b", "c"], { selectorMode: "list", listExpression: "1, 3" }),
     ).toEqual(["a", "c"])
   })
+  it("says of an Each wire that names nothing that the next node runs without it", () => {
+    expect(describeEdgeBehavior({ outputMode: "each", rangeFrom: "5", rangeTo: "2" })).toBe("Nothing selected — the next node runs once, without this input.")
+  })
+
   it("describeEdgeBehavior is callable", () => {
     expect(describeEdgeBehavior({ outputMode: "last" })).toBe(
       "Passes the selected result.",

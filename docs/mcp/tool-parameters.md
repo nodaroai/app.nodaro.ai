@@ -2129,7 +2129,7 @@ Needs `workflows:execute`.
 | `audio_asset_id` | string |  |  |
 | `audio_duration_sec` | number |  | Ignored: accepted so older calls still work. A model priced by its audio's length is priced on the length measured from the audio itself. From 0.1 to 600. |
 | `prompt` | string |  | Optional motion and camera direction. Up to 2000 characters for longcat-avatar-1-6, 500 otherwise. |
-| `model` | string |  | Default kling-avatar. Options: kling-avatar (418<!-- credits: kling-avatar:15s --> cr/15s, by the second), kling-avatar-pro (836<!-- credits: kling-avatar-pro:15s --> cr/15s, by the second), infinitalk (495<!-- credits: infinitalk --> cr), omnihuman-1-5 (1122<!-- credits: omnihuman-1-5:15s --> cr/15s), longcat-avatar-1-6 (1 s at 480p/720p: 17<!-- credits: longcat-avatar-1-6:480p:per-second@1 -->/33<!-- credits: longcat-avatar-1-6:720p:per-second@1 --> cr, billed by 0.01 s), omnihuman-2-0 (578<!-- credits: omnihuman-2-0:per-second@15 --> cr/15s, per second of audio, at least 154<!-- credits: omnihuman-2-0:per-second@4 --> cr), latentsync (125<!-- credits: latentsync:15s --> cr/15s), heygen-lipsync-precision (561<!-- credits: heygen-lipsync-precision:15s --> cr/15s), lipsync-2-pro (693<!-- credits: lipsync-2-pro:15s --> cr/15s), sync-lipsync-v3 (1100<!-- credits: sync-lipsync-v3:15s --> cr/15s), volcengine-lipsync (330<!-- credits: volcengine-lipsync:15s --> cr/15s), seedance-2 (8s clip: 902<!-- credits: seedance-2:8s:720p --> cr at 720p, by resolution), seedance-2-fast (8s clip: 550<!-- credits: seedance-2-fast:8s:720p --> cr at 720p, by resolution), seedance-2-mini (8s clip: 187<!-- credits: seedance-2-mini:8s:720p --> cr at 720p, by resolution), seedance-2-5 (8s clip: 948<!-- credits: seedance-2-5:8s:720p --> cr at 720p, by resolution), seedance-2-5-flash (8s clip: 902<!-- credits: seedance-2-5-flash:8s:720p --> cr at 720p, by resolution), minimax-h3 (8s clip: 286<!-- credits: minimax-h3:8s --> cr), ltx-2.5-fast (by the voice's length, a whole second at a time: 121<!-- credits: ltx-2.5-fast:4s:720p --> cr for 4s at 720p). Input type (image vs video) and which model fits singing, dubbing, cinematic or the cheapest draft: get_node_skill("lip-sync"). An unknown model is refused. |
+| `model` | string |  | Default kling-avatar. Options: kling-avatar (418<!-- credits: kling-avatar:15s --> cr/15s, by the second), kling-avatar-pro (836<!-- credits: kling-avatar-pro:15s --> cr/15s, by the second), infinitalk (15s at 480p/720p: 132<!-- credits: infinitalk:480p:15s -->/495<!-- credits: infinitalk:720p:15s --> cr, by the second), omnihuman-1-5 (1122<!-- credits: omnihuman-1-5:15s --> cr/15s), longcat-avatar-1-6 (1 s at 480p/720p: 17<!-- credits: longcat-avatar-1-6:480p:per-second@1 -->/33<!-- credits: longcat-avatar-1-6:720p:per-second@1 --> cr, billed by 0.01 s), omnihuman-2-0 (578<!-- credits: omnihuman-2-0:per-second@15 --> cr/15s, per second of audio, at least 154<!-- credits: omnihuman-2-0:per-second@4 --> cr), latentsync (125<!-- credits: latentsync:15s --> cr/15s), heygen-lipsync-precision (561<!-- credits: heygen-lipsync-precision:15s --> cr/15s), lipsync-2-pro (693<!-- credits: lipsync-2-pro:15s --> cr/15s), sync-lipsync-v3 (1100<!-- credits: sync-lipsync-v3:15s --> cr/15s), volcengine-lipsync (330<!-- credits: volcengine-lipsync:15s --> cr/15s, by the second), seedance-2 (8s clip: 666<!-- credits: seedance-2:8s:720p --> cr at 720p, by resolution), seedance-2-fast (8s clip: 538<!-- credits: seedance-2-fast:8s:720p --> cr at 720p, by resolution), seedance-2-mini (8s clip: 218<!-- credits: seedance-2-mini:8s:720p --> cr at 720p, by resolution), seedance-2-5 (8s clip: 948<!-- credits: seedance-2-5:8s:720p --> cr at 720p, by resolution), seedance-2-5-flash (8s clip: 902<!-- credits: seedance-2-5-flash:8s:720p --> cr at 720p, by resolution), minimax-h3 (8s clip: 286<!-- credits: minimax-h3:8s --> cr), ltx-2.5-fast (by the voice's length, a whole second at a time: 121<!-- credits: ltx-2.5-fast:4s:720p --> cr for 4s at 720p). Input type (image vs video) and which model fits singing, dubbing, cinematic or the cheapest draft: get_node_skill("lip-sync"). An unknown model is refused. |
 | `resolution` | string |  | Resolution lever, per model: kling-avatar, kling-avatar-pro, infinitalk, longcat-avatar-1-6, seedance-2-fast, seedance-2-mini, seedance-2-5-flash, minimax-h3: 480p\|720p; omnihuman-1-5: 720p\|1080p (default 1080p); seedance-2, seedance-2-5: 480p\|720p\|1080p\|4k; ltx-2.5-fast: 720p\|1080p\|1440p. 1440p is ltx-2.5-fast's alone (another model is refused it). Other models ignore this. One of `480p`, `720p`, `1080p`, `1440p`, `4k`. |
 | `seed` | integer |  | Reproducibility seed (omnihuman-1-5, longcat-avatar-1-6). Same seed + inputs → near-identical result. From 0 to 2147483647. |
 | `fast_mode` | boolean |  | omnihuman-1-5 only — trade some quality for faster generation. |
@@ -2651,7 +2651,7 @@ Needs `workflows:execute`.
 | `prompt` | string | yes | From 1 to 8000 characters. |
 | `video_url` | string (URL) |  |  |
 | `video_asset_id` | string |  |  |
-| `model` | string |  | No model: a Video Remake quote on the configured MCP default, falling back to `nodaro-prism` (nothing runs); name `seedance-2-5` for an edit that runs at once. Options: nodaro-prism, nodaro-pulse, wan, wan-flash, wan-videoedit, luma-modify, happyhorse-edit, seedance-2-5, seedance-2-5-flash, seedance-2-6-flash, happywan, happywan-prime. An unknown model is refused. `seedance-2-5`/`seedance-2-5-flash` edit by instruction, keeping length and ratio (clip 4-30s; billed input + output seconds, settled to the delivered length). `happywan`/`happywan-prime`: one 2-45s clip, no reference_video_urls. `wan`/`wan-flash` make a new clip featuring the input video's subject; they do not edit or restyle the clip. `happyhorse-edit` (3-60s clip; 720p default) and `wan-videoedit` (2-10s) bill per clip second, else refused uncharged (per 10 s: happyhorse-edit 720p 1540<!-- credits: happyhorse-edit:720p:per-4s@2.5 --> cr, wan-videoedit 1080p 660<!-- credits: wan-videoedit:1080p:per-4s@2.5 -->, min 352<!-- credits: wan-videoedit -->). |
+| `model` | string |  | No model: a Video Remake quote on the configured MCP default, falling back to `nodaro-prism` (nothing runs); name `seedance-2-5` for an edit that runs at once. Options: nodaro-prism, nodaro-pulse, wan, wan-flash, wan-videoedit, luma-modify, happyhorse-edit, seedance-2-5, seedance-2-5-flash, seedance-2-6-flash, happywan, happywan-prime. An unknown model is refused. `seedance-2-5`/`seedance-2-5-flash` edit by instruction, keeping length and ratio (clip 4-30s; billed input + output seconds, settled to the delivered length). `happywan`/`happywan-prime`: one 2-45s clip, no reference_video_urls. `wan`/`wan-flash` make a new clip featuring the input video's subject; they do not edit or restyle the clip. `happyhorse-edit` (3-60s clip; 720p default) and `wan-videoedit` (2-10s) bill per clip second, else refused uncharged (per 10 s: happyhorse-edit 720p 1540<!-- credits: happyhorse-edit:720p:per-4s@2.5 --> cr, wan-videoedit 1080p 660<!-- credits: wan-videoedit:10s:1080p -->). |
 | `duration` | string |  | Wan / Wan Flash only: 5s or 10s. One of `5`, `10`. |
 | `resolution` | string |  | seedance-2-5 (480p-4k, 2160p/uhd = 4k; 480p when no model is named), seedance-2-5-flash (480p/720p), happywan(-prime) (480p-1080p), Wan / Wan Flash / wan-videoedit / happyhorse-edit (720p/1080p); delivered: nodaro-prism and nodaro-pulse 720p/1080p/4k (deployment default if omitted). One of `480p`, `720p`, `1080p`, `4k`, `2160p`, `uhd`. |
 | `aspect_ratio` | string |  | wan-videoedit only. One of `16:9`, `9:16`, `4:3`, `3:4`, `1:1`, `21:9`. |
@@ -2936,6 +2936,17 @@ Needs `assets:write`.
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `object_id` | string | yes | The object id (uuid). |
+
+## `recommend_social_times`
+
+Needs `assets:read`.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `accounts` | string[] | yes | From 1 to 30 items. |
+| `audience` | string |  | Where the audience is: a country code (FR), or a state in the US, Canada, Australia or Brazil (US-TX). Default: the account's own, else US-NY. At most 6 characters. |
+| `vertical` | boolean |  | The video is vertical: on YouTube a Short has other hours. |
+| `post_id` | string |  | A saved post being moved, with its one account. |
 
 ## `reduce`
 
@@ -3234,9 +3245,18 @@ Needs `workflows:execute` and `assets:read`.
 | `image_url` | string (URL) |  | A picture in the user's Nodaro library, instead of a video. |
 | `vertical` | boolean |  | The video is vertical: on YouTube it becomes a Short. |
 | `title` | string |  | YouTube title; default: the first line of the text. At most 100 characters. |
+| `youtube_description` | string |  | Default: the text. At most 5000 characters. |
+| `thumbnail_url` | string (URL) |  | YouTube thumbnail: a picture in the user's Nodaro library. Not for a Short. |
 | `youtube_privacy` | string |  | Default public. One of `public`, `unlisted`, `private`. |
 | `ai_generated` | boolean |  | Label it as made with AI on YouTube, X, Instagram and Facebook reels. Default true. |
+| `paid_promotion` | boolean |  | Disclose a paid promotion on YouTube and X: only when the user said they were paid for it. |
+| `instagram_collaborators` | string[] |  | Instagram usernames to invite to share the post: only ones the user named. At most 3 items. |
+| `link_url` | string (URL) |  | LinkedIn, without a file: show a card of this page. |
+| `first_comment` | string |  | X and LinkedIn: a comment added under the post once it is out. X charges it as another post. At most 1250 characters. |
+| `first_comment_delay_minutes` | integer |  | Counted from when the post goes out. Default 0. From 0 to 43200. |
 | `scheduled_at` | string |  | ISO 8601 with the user's own UTC offset. A draft may leave it out. |
+| `recommended_time` | boolean |  | Instead of scheduled_at: each account gets its own recommended time (see recommend_social_times). |
+| `audience` | string |  | Where the audience is: a country code (FR), or a state in the US, Canada, Australia or Brazil (US-TX). Default: the account's own, else US-NY. At most 6 characters. |
 | `schedule` | boolean |  | Default false (a draft). Set true ONLY when the user asked for this exact post to go out at this time: it publishes publicly by itself and is charged credits then. |
 
 ## `scan_competitor`

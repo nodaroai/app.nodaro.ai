@@ -14,6 +14,7 @@ import {
   parseSeedanceRefQuoteKey,
   isSeedanceRefQuoteKey,
 } from "../seedance-ref-quote"
+import "@/components/editor/workflow-editor/video-run-start"
 import type { WorkflowNode, WorkflowEdge } from "@/types/nodes"
 
 /**
@@ -320,14 +321,13 @@ describe("seedanceRefQuoteRequest — Muse Video 2.0 (its clips never move its p
   })
 })
 
-// Gemini Omni Video and Flash 1.2 charge an edit for the seconds of its clip
-// the run sends, so the quote carries the clip and the node's trim. Flash 1.1
-// has one price per edit: its own row, whatever the clip.
+// The Gemini Omni models charge an edit for the seconds of its clip the run
+// sends, so the quote carries the clip and the node's trim.
 describe("seedanceRefQuoteRequest — a Gemini Omni edit", () => {
   const gv = (provider: string, data: Record<string, unknown> = {}) => node("gv", "generate-video", { provider, duration: 8, resolution: "1080p", ...data })
   const wires = [edge("clip", "gv", "videoReferences")]
 
-  it.each(["gemini-omni-video", "gemini-omni-flash-1-2"])("%s: names the clip and the trim, and a new trim asks a new quote", (provider) => {
+  it.each(["gemini-omni-video", "gemini-omni-flash", "gemini-omni-flash-1-2"])("%s: names the clip and the trim, and a new trim asks a new quote", (provider) => {
     const whole = gv(provider)
     const cut = gv(provider, { videoTrimStart: 2, videoTrimEnd: 5 })
     const request = { provider, resolution: "1080p", duration: 8, referenceVideoUrls: [CLIP] }
@@ -338,15 +338,10 @@ describe("seedanceRefQuoteRequest — a Gemini Omni edit", () => {
     expect(seedanceRefQuoteKeyFor(whole, [upload, whole], wires)).not.toBe(key)
   })
 
-  it("a Gemini Omni Video clip not made yet is counted as unknown; with no clip there is nothing to quote", () => {
-    const g = gv("gemini-omni-video")
+  it.each(["gemini-omni-video", "gemini-omni-flash"])("a %s clip not made yet is counted as unknown; with no clip there is nothing to quote", (provider) => {
+    const g = gv(provider)
     expect(seedanceRefQuoteRequest(g, [empty, g], [edge("empty", "gv", "videoReferences")])).toMatchObject({ referenceVideoUrls: [], unknownReferenceVideos: 1 })
     expect(seedanceRefQuoteRequest(g, [upload, g], [])).toBeUndefined()
-  })
-
-  it("Flash 1.1 is not quoted on its clip", () => {
-    const g = gv("gemini-omni-flash", { videoTrimStart: 2, videoTrimEnd: 5 })
-    expect(seedanceRefQuoteRequest(g, [upload, g], wires)).toBeUndefined()
   })
 })
 
