@@ -11056,6 +11056,9 @@ matched as itself (`%`, `_` and `*` are not wildcards). `search` is its
 earlier name and still works, but is deprecated; when both are given, `q` is
 sent.
 
+`uploadSource: "generated"` lists only the files a model made, `"uploaded"` only the rest (uploads and imports),
+so every file is on one side. A server older than this filter ignores it.
+
 `madeIn: "flow"` or `madeIn: "studio"` lists only the files made in a
 project of that app (an upload, or a file made outside a project, is in neither).
 
