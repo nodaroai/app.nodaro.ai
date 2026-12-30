@@ -728,11 +728,15 @@ export function getListFanOutForNode(
   if (own) return own
 
   let length = 0
-  const textOf = (text: SimpleNode) => (_value: string, row: number): string => {
-    const words = textAt(text, row, graph)
-    // A text whose names are all blank was read as well.
-    length += Math.max(words.length, String(text.data.text ?? "").length)
+  /** Counts what is read, and the nodes that the names of a text lead to: many may share a name. */
+  const spend = (steps: number) => {
+    length += steps
     if (length > 10 * RESOLVED_AT_MOST) throw new Error("The texts this list makes are too long together. Use fewer rows, or a shorter text.")
+  }
+  const textOf = (text: SimpleNode) => (_value: string, row: number): string => {
+    const words = textAt(text, row, graph, (steps) => spend(10 * steps))
+    // A text whose names are all blank was read as well.
+    spend(Math.max(words.length, String(text.data.text ?? "").length))
     return words
   }
   const behindTexts = wires

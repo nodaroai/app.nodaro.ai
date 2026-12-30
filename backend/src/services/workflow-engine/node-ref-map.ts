@@ -193,15 +193,26 @@ export function buildNodeRefMap(
 
 /** What the names stand for in a row, each read when a text asks for it: a list may have very many rows, and a Text very many nodes behind it. */
 class NamedInRow extends Map<string, string> {
-  constructor(private readonly behind: ReadonlyMap<string, readonly Named[]>, private readonly graph: WireGraph, private readonly row: number) {
+  /** The names that stand for nothing in this row: a text may hold one very many times. */
+  private readonly saysNothing = new Set<string>()
+
+  constructor(
+    private readonly behind: ReadonlyMap<string, readonly Named[]>,
+    private readonly graph: WireGraph,
+    private readonly row: number,
+    private readonly onRead: ((steps: number) => void) | undefined,
+  ) {
     super()
   }
 
   override get(name: string): string | undefined {
     const read = super.get(name)
-    if (read !== undefined) return read
-    const said = saidByName(this.behind.get(name) ?? [], this.graph, this.row)
-    if (said !== undefined) this.set(name, said)
+    if (read !== undefined || this.saysNothing.has(name)) return read
+    const named = this.behind.get(name) ?? []
+    this.onRead?.(named.reduce((steps, { connectingEdges }) => steps + 1 + connectingEdges.length, 0))
+    const said = saidByName(named, this.graph, this.row)
+    if (said === undefined) this.saysNothing.add(name)
+    else this.set(name, said)
     return said
   }
 }
@@ -209,9 +220,10 @@ class NamedInRow extends Map<string, string> {
 /**
  * The words of a Text in one row: each name in it filled from that row, a blank cell
  * as nothing. `graph` is one for all the rows of a run's node, so a list is read once,
- * and so are the nodes behind the Text.
+ * and so are the nodes behind the Text. `onRead` is told how many nodes and wires a name
+ * leads to before they are read, each name once.
  */
-export function textAt(text: SimpleNode, row: number, graph: WireGraph): string {
+export function textAt(text: SimpleNode, row: number, graph: WireGraph, onRead?: (steps: number) => void): string {
   const words = typeof text.data.text === "string" ? text.data.text : ""
-  return words.includes("{") ? resolveNodeRefs(words, new NamedInRow(namedBehind(text.id, graph), graph, row)) : words
+  return words.includes("{") ? resolveNodeRefs(words, new NamedInRow(namedBehind(text.id, graph), graph, row, onRead)) : words
 }
