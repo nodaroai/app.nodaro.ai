@@ -5,6 +5,7 @@ import { useNumbersLanguage } from "@/ee/components/admin/numbers/language"
 
 interface Counts {
   visitors: number
+  viewers?: { guests: number; newAccounts: number; existingAccounts: number; subscribers: number }
   newSubscribers: number
   topUps: number
   revenue: number
@@ -62,13 +63,17 @@ export function PricingExperiment() {
         <strong>{say({ en: "Live split", he: "חלוקה פעילה" })} <bdi>A {100-current.bPercent}% · B {current.bPercent}%</bdi></strong>
         <button type="button" className={button} onClick={() => void read.refetch()}>{say({ en: "Refresh results", he: "רענון נתונים" })}</button>
       </div>
-      <p>{say({ en: "Unique visitors and accounts within seven days of first exposure in this split. Revenue includes renewals and refunds.", he: "מבקרים וחשבונות ייחודיים בשבעת הימים מהחשיפה הראשונה בחלוקה זו. ההכנסה כוללת חידושים והחזרים." })} {current.since && <time dateTime={current.since}>{new Date(current.since).toLocaleString()}</time>}</p>
+      <p>{say({ en: "Each viewer counts once per version, based on their first Plans or Credits view in this split. Guests stay in that group after signing in. Active subscribers take priority over account age. Purchases and revenue include the next seven days within this split, including renewals and refunds.", he: "כל צופה נספר פעם אחת בכל גרסה לפי הצפייה הראשונה במסלולים או בקרדיטים בחלוקה זו. אורחים נשארים בקבוצה גם לאחר כניסה לחשבון. מנויים פעילים נספרים כמנויים ללא קשר לגיל החשבון. הרכישות וההכנסות נספרות במשך שבעה ימים מהצפייה במסגרת החלוקה, כולל חידושים והחזרים." })} {current.since && <time dateTime={current.since}>{new Date(current.since).toLocaleString()}</time>}</p>
       {current.report ? <div className="grid gap-4 md:grid-cols-2">
         {(["A","B"] as const).map(group => {
           const row = current.report?.[group]
           const steps = row?.steps
           const entries = [
-            [say({ en: "Visitors", he: "מבקרים" }), row?.visitors],
+            [say({ en: "Unique pricing viewers", he: "צופים ייחודיים בתמחור" }), row?.visitors],
+            [say({ en: "Guests", he: "אורחים" }), row ? row.viewers?.guests ?? "—" : 0],
+            [say({ en: "New accounts (last 24 hours)", he: "חשבונות חדשים (ב־24 השעות שקדמו לצפייה)" }), row ? row.viewers?.newAccounts ?? "—" : 0],
+            [say({ en: "Older accounts without a subscription", he: "חשבונות ותיקים ללא מנוי" }), row ? row.viewers?.existingAccounts ?? "—" : 0],
+            [say({ en: "Active subscribers at first view", he: "מנויים פעילים בצפייה הראשונה" }), row ? row.viewers?.subscribers ?? "—" : 0],
             [say({ en: "Plan checkouts", he: "התחלת רכישת מנוי" }), steps?.checkout],
             [say({ en: "Forms mounted", he: "טפסים שהוצגו" }), steps?.mounted],
             [say({ en: "Forms lost", he: "טפסים שנעלמו" }), steps?.failed],
