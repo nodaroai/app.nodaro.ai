@@ -1,6 +1,6 @@
 /**
  * The audio a server run of a Lip Sync plays is the audio its estimate prices
- * (decided 2026-11-13): `lipSyncAudioSourceId(…, "server")`, the rule the
+ * (decided 2026-11-13): `lipSyncAudioSourceId`, the rule the
  * server's estimate reads, names the node whose output the orchestrator's
  * input resolver hands the run as `audioUrl` — of the wired nodes the one
  * picked in its settings, else the last wired `audio`, else the picked node.
@@ -33,33 +33,26 @@ describe("a server run's Lip Sync plays the audio its estimate prices", () => {
   ]
   it.each(cases)("%s", (_name, data, edges) => {
     const target = lipSync(data)
-    const source = lipSyncAudioSourceId(target, [...nodes, target], edges, "server")
+    const source = lipSyncAudioSourceId(target, [...nodes, target], edges)
     expect(source).toBeDefined()
     expect(played(target, edges)).toBe(source)
   })
 
-  it("of two wired nodes both ways to run play the picked one", () => {
-    const target = lipSync({ selectedAudioNodeId: "a" })
-    expect(["server", "editor"].map((engine) => lipSyncAudioSourceId(target, [...nodes, target], [wire("a"), wire("b")], engine as "server" | "editor"))).toEqual(["a", "a"])
-  })
-
   it.each(cases)("AI Avatar: %s", (_name, data, edges) => {
     const target: SimpleNode = { ...lipSync(data), type: "ai-avatar" }
-    const source = aiAvatarAudioSourceId(target, [...nodes, target], edges, "server")
+    const source = aiAvatarAudioSourceId(target, [...nodes, target], edges)
     expect(source).toBeDefined()
     expect(played(target, edges)).toBe(source)
   })
 
   // The editor's own Run used to play the picked node over the wired one; now every run plays the wire.
-  it("a picked audio that is not wired takes no wire's place, whoever runs the node", () => {
+  it("a picked audio that is not wired takes no wire's place", () => {
     const target = lipSync({ selectedAudioNodeId: "b" })
-    expect(lipSyncAudioSourceId(target, [...nodes, target], [wire("a")], "editor")).toBe("a")
-    expect(lipSyncAudioSourceId(target, [...nodes, target], [wire("a")], "server")).toBe("a")
+    expect(lipSyncAudioSourceId(target, [...nodes, target], [wire("a")])).toBe("a")
   })
 
   it("no audio node at all: nothing to read (the estimate quotes the top tier)", () => {
     const target = lipSync({ audioUrl: "https://m.test/claimed.mp3", audioDurationSec: 1 })
-    expect(lipSyncAudioSourceId(target, [target], [], "server")).toBeUndefined()
-    expect(lipSyncAudioSourceId(target, [target], [], "editor")).toBeUndefined()
+    expect(lipSyncAudioSourceId(target, [target], [])).toBeUndefined()
   })
 })

@@ -8,18 +8,17 @@ const frames = (given: Partial<Parameters<typeof framesOfVideoRun>[0]>) => {
 }
 
 describe("the frames of a video run", () => {
-  it("start from the wire, then the one picked, then a picture with no place, then the stored one", () => {
-    const all = { start: "wired", pickedStart: "picked", main: "main", stored: "stored" }
+  it("start from the wire, then a picture with no place, then the stored one", () => {
+    const all = { start: "wired", main: "main", stored: "stored" }
     expect(frames(all)).toEqual(["wired", undefined])
-    expect(frames({ ...all, start: undefined })).toEqual(["picked", undefined])
     expect(frames({ main: "main", stored: "stored" })).toEqual(["main", undefined])
     expect(frames({ stored: "stored", end: "end" })).toEqual(["stored", "end"])
-    expect(frames({ start: "", main: "main", end: "wired end", pickedEnd: "picked end" })).toEqual(["main", "wired end"])
+    expect(frames({ start: "", main: "main", end: "end" })).toEqual(["main", "end"])
   })
 
   it("an end alone stays the end where the model takes one, and is the start elsewhere", () => {
     expect(frames({ end: "end", provider: "seedance-2" })).toEqual([undefined, "end"])
-    expect(frames({ pickedEnd: "end", provider: "kling-4-keyframes" })).toEqual([undefined, "end"])
+    expect(frames({ end: "end", provider: "kling-4-keyframes" })).toEqual([undefined, "end"])
     expect(frames({ end: "end" })).toEqual(["end", undefined])
     expect(frames({ end: "end", provider: undefined })).toEqual(["end", undefined])
     expect(frames({})).toEqual([undefined, undefined])

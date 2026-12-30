@@ -6,18 +6,15 @@ import { LIP_SYNC_UNMEASURED_ESTIMATE_SECONDS, lipSyncEstimateSeconds, type LipS
  * the audio its run plays. Every run, the editor's own and a workflow's, plays
  * the same: the dropdown-selected node (`selectedAudioNodeId`) when it is wired
  * to `audio`; else the LAST wired `audio` edge; with none wired, the selected
- * node when it is on the canvas. The engine a caller names changes nothing.
+ * node when it is on the canvas.
  *
  * `undefined` when the node plays no other node's audio: its estimate then
  * knows no length.
  */
-export type LipSyncRunEngine = "server" | "editor"
-
 export function lipSyncAudioSourceId(
   node: { readonly id?: string; readonly data?: unknown },
   nodes: ReadonlyArray<{ readonly id?: string }>,
   edges: ReadonlyArray<{ readonly source?: string; readonly target?: string; readonly targetHandle?: string | null }> | undefined,
-  _engine?: LipSyncRunEngine,
 ): string | undefined {
   const sources = node.id === undefined
     ? []
