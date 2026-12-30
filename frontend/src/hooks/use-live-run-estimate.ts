@@ -16,7 +16,8 @@
  * What it prices: run-time input values are merged over the snapshot nodes
  * through `mergeNodeInputOverrides` (a swapped media input also drops the
  * saved media-bound `metadata`, so a publisher's recorded length can't price a
- * caller's file); every executable node re-runs, so `rerunIds` is the whole
+ * caller's file, and the items entered into a List stand in for the rows it was
+ * saved with, as in the run itself); every executable node re-runs, so `rerunIds` is the whole
  * set and any upstream planner re-plans; the graph is then priced by the
  * editor's own whole-run estimate (`estimateWholeRun`): each node — each of
  * several providers at its own price — at its live model price (or the
@@ -47,6 +48,8 @@ import { isQuoteKey } from "@/hooks/use-model-credit-cost"
 import { useEditPlanModes } from "@/lib/edit-plan-modes"
 import { useSurfaceAvailability } from "@/lib/surface-availability"
 import type { ComponentNodeData, WorkflowNode, WorkflowEdge } from "@/types/nodes"
+import { withEnteredRows } from "@/lib/entered-rows"
+import { isMultiColumnList } from "@/lib/list-loop-migration"
 import { isNodeOf, withNodeData } from "@/lib/workflow-node"
 
 export interface LiveRunEstimateDeps {
@@ -97,7 +100,7 @@ export function applyRunInputValues(
   return nodes.map((n) => {
     const vals = inputValues[n.id]
     if (!vals) return n
-    const merged = mergeNodeInputOverrides(n.type, n.data as Record<string, unknown>, vals)
+    const merged = withEnteredRows(mergeNodeInputOverrides(n.type, n.data as Record<string, unknown>, vals))
     // A recording the user chose replaces the creator's sample: no length the
     // sample carried describes it (`withoutMediaLength`), only the one read for
     // this very file, stamped with its url so the reader trusts it for that url alone.
@@ -131,12 +134,17 @@ export function applyRunInputValues(
  * (`RUN_WAITS_FOR_INPUT`), by the rule that keeps the page's Run disabled
  * (`areAllInputsFilled`): the run starts once it is filled, so a start frame
  * the user has still to add is priced as given, not as a run from text. Its
- * Lists are read as they are saved (`withSavedCells`). Only with the user's
- * input values: without them it is a run the editor starts, and nothing waits.
+ * Lists are read with the cells they hold (`withSavedCells`). A List of one
+ * column waits while all its rows are blank, and a run passes over blank rows:
+ * none of them is counted before one is filled. A table waits for every cell,
+ * so each of its rows is a run to come. Only with the user's input values:
+ * without them it is a run the editor starts, and nothing waits.
  */
 function withAwaitedInputs(nodes: WorkflowNode[], { nodes: appNodes, edges, inputValues }: Pick<LiveRunEstimateArgs, "nodes" | "edges" | "inputValues">): WorkflowNode[] {
   if (!inputValues) return nodes
-  return markedAsFilled(withSavedCells(nodes), new Set(getInputNodes(appNodes, true).filter((n) => !areAllInputsFilled([n], inputValues, { nodes: appNodes, edges })).map((n) => n.id)))
+  const waiting = new Set(getInputNodes(appNodes, true).filter((n) => !areAllInputsFilled([n], inputValues, { nodes: appNodes, edges })).map((n) => n.id))
+  const cleared = nodes.map((n) => (waiting.has(n.id) && n.type === "list" && !isMultiColumnList(n.data as Record<string, unknown>) ? withNodeData(n, { ...n.data, rows: [] } as typeof n.data) : n))
+  return markedAsFilled(withSavedCells(cleared), waiting)
 }
 
 /** `nodes` with these ones marked (`RUN_WAITS_FOR_INPUT`): what they hand on comes with the run, not from the graph. */

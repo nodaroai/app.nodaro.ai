@@ -88,6 +88,22 @@ describe("an app run that stopped at a Preview", () => {
     expect(document.querySelector('[src="https://r2/creator-snapshot.mp4"]')).toBeNull()
   })
 
+  it("the final is priced on the rows the run was given in a List, not a draft edited beside it", () => {
+    const looks = { id: "looks", type: "list", data: { columns: [{ id: "c", handleId: "col_c", type: "text" }], rows: [["saved"]] }, position: { x: 0, y: 0 } } as unknown as WorkflowNode
+    const before = usePresentationStore.getState().inputValues
+    usePresentationStore.setState({ nodes: [...nodes, looks], edges, nodeStates: { cut: preview } as never, inputValues: { looks: { items: ["draft"] } } })
+    try {
+      render(
+        <AppRenderReviewProvider runId="run-1" executionId="exec-run" inputValues={{ looks: { items: ["a", "b"] } }}>
+          <OutputCard nodeId="cut" nodeType="apply-edl" label="Cut" outputType="video" status="completed" url="https://r2/preview.mp4" preview />
+        </AppRenderReviewProvider>,
+      )
+      expect(price.asked.at(-1)!.nodes.find((n) => n.id === "looks")!.data!.rows).toEqual([["a"], ["b"]])
+    } finally {
+      usePresentationStore.setState({ inputValues: before })
+    }
+  })
+
   it("a final whose UGC part's price is not the server's checked figure is marked as an estimate, the reason on the button", () => {
     price.unchecked = "editor"
     show({ cut: preview, cap: { status: "skipped" } })

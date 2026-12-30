@@ -283,6 +283,7 @@ export default function EmbedPage() {
       <AppRenderReviewProvider
         runId={runSlots.activeSlotId && runSlots.activeSlotId !== ORIGINAL_SLOT_ID ? runSlots.activeSlotId : null}
         executionId={runSlots.activeSlot?.executionId ?? null}
+        inputValues={runSlots.activeSlot?.inputValues ?? null}
         finalExecution={runSlots.activeSlot?.finalExecution ?? null}
       >
       <PresentationView

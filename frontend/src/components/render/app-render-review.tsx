@@ -37,6 +37,7 @@ import { runPreviewGate } from "@/components/editor/workflow-editor/preview-gate
 import { getAppExecutionStatus, type AppRunFinalExecution } from "@/lib/api"
 import { hasCredits } from "@/lib/edition"
 import { creditUnits } from "@/lib/credit-units"
+import { withListsAsEntered } from "@/lib/entered-rows"
 import { useT } from "@/lib/i18n"
 import { renderRunRefusalKey } from "@/lib/render-review-adapter"
 import { RenderReviewBarView } from "./render-review-bar"
@@ -53,6 +54,9 @@ export const RENDER_REVIEW_TYPES: ReadonlySet<string> = PREVIEW_RENDER_NODE_TYPE
 
 type RunState = { readonly status?: string; readonly output?: Readonly<Record<string, unknown>> }
 
+/** What a run was given, by input node. */
+type RunInputs = Readonly<Record<string, Record<string, unknown>>>
+
 /** One card's review, as the provider answers it. */
 export type AppRenderReview =
   | { readonly kind: "gated" }
@@ -67,7 +71,7 @@ interface AppRenderReviewValue {
   /** Nodes that waited for Render final in the run on show. */
   readonly gatedNodeIds: ReadonlySet<string>
   readonly reviewOf: (nodeId: string, nodeType: string | undefined) => AppRenderReview | null
-  /** What the run on show executes, for a final's price: its outputs over the snapshot. */
+  /** What the run on show executes, for a final's price: its outputs and the rows of its Lists over the snapshot. */
   readonly graph: readonly WorkflowNode[]
   readonly edges: readonly WorkflowEdge[]
   /** The run on show's states: a use-case node's final continues the take they hold. */
@@ -102,10 +106,16 @@ const urlOf = (output: Readonly<Record<string, unknown>> | undefined): string | 
 /**
  * The graph a final's price is taken on: the snapshot with each node's output
  * IN THE RUN ON SHOW over its saved results — the plan the run made, not the
- * creator's — so the render is priced for the cut it will render.
+ * creator's — so the render is priced for the cut it will render. A List holds
+ * the rows that run was given (`inputValues`), as the final's own run reads
+ * them: a node after the render runs once for each of those.
  */
-export function runEstimateGraph(nodes: readonly WorkflowNode[], states: Readonly<Record<string, RunState | undefined>>): WorkflowNode[] {
-  return nodes.map((node) => {
+export function runEstimateGraph(
+  nodes: readonly WorkflowNode[],
+  states: Readonly<Record<string, RunState | undefined>>,
+  inputValues?: RunInputs | null,
+): WorkflowNode[] {
+  return withListsAsEntered(nodes, inputValues).map((node) => {
     const output = states[node.id]?.status === "completed" ? states[node.id]?.output : undefined
     if (!output) return node
     const data = { ...(node.data as Record<string, unknown>) }
@@ -120,12 +130,14 @@ interface AppRenderReviewProviderProps {
   readonly runId: string | null
   /** The run's own execution (the preview), for "Show preview". */
   readonly executionId: string | null
+  /** What the run was given: its own inputs, never a draft being edited beside it. */
+  readonly inputValues?: RunInputs | null
   /** The run's final, as the run list holds it (after a reload). */
   readonly finalExecution?: AppRunFinalExecution | null
   readonly children: ReactNode
 }
 
-export function AppRenderReviewProvider({ runId, executionId, finalExecution, children }: AppRenderReviewProviderProps) {
+export function AppRenderReviewProvider({ runId, executionId, inputValues, finalExecution, children }: AppRenderReviewProviderProps) {
   const nodes = usePresentationStore((s) => s.nodes)
   const edges = usePresentationStore((s) => s.edges)
   const nodeStates = usePresentationStore((s) => s.nodeStates) as Readonly<Record<string, RunState | undefined>>
@@ -133,7 +145,7 @@ export function AppRenderReviewProvider({ runId, executionId, finalExecution, ch
   const [shownPreview, setShownPreview] = useState<Record<string, string | null>>({})
 
   const gate = useMemo(() => runPreviewGate(nodes, edges, runId ? nodeStates : {}), [nodes, edges, nodeStates, runId])
-  const graph = useMemo(() => runEstimateGraph(nodes, nodeStates), [nodes, nodeStates])
+  const graph = useMemo(() => runEstimateGraph(nodes, nodeStates, inputValues), [nodes, nodeStates, inputValues])
   const final: Pick<RunFinal, "status" | "completedNodes" | "totalNodes" | "errorMessage" | "renderNodeId" | "walletRefusal"> | null = useMemo(() => {
     if (liveFinal) return liveFinal
     if (!finalExecution) return null

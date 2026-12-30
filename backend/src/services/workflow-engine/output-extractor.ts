@@ -35,7 +35,7 @@ import { drawnSourceId, isUseCaseNodeType, RECORDED_OUTPUT_LENGTH_NODE_TYPES, sp
  * 2. Node `data` fields (for source nodes like text-prompt, upload-*)
  */
 
-import { collectionReadOutputText, deliveredVideoClips, drivingLinkMedium, firstListCell, savedDesignedVoiceId, savedListRows, savedStringList, sceneOutput } from "@nodaro/render-rules"
+import { collectionReadOutputText, deliveredVideoClips, drivingLinkMedium, enteredListRows, firstListCell, savedDesignedVoiceId, savedListRows, savedStringList, sceneOutput } from "@nodaro/render-rules"
 import type { SimpleNode, SimpleEdge, NodeOutput, NodeExecutionState } from "./types.js"
 import { savedDataAllowed } from "./saved-data.js"
 import {
@@ -734,6 +734,8 @@ export function extractSourceNodeOutputAsList(
  * `rows` to one single-cell row per item (`items.map(v => [v])`) — the exact
  * shape the modern single-column list reader/fan-out expects — and drops the
  * now-stale `items` key so no downstream reader is confused by two sources.
+ * The rule itself is `enteredListRows` (`@nodaro/render-rules`), which the price
+ * on an app's page reads too.
  *
  * Mutates `data` in place. No-op when there are no `columns`, when `items` is
  * not an array (legacy newline-string lists keep their `items` semantics), or
@@ -741,11 +743,9 @@ export function extractSourceNodeOutputAsList(
  * single-column-list-as-app-input case, not just migrated former-`loop` nodes.
  */
 export function coerceListItemsOverrideToRows(data: Record<string, unknown>): void {
-  const cols = data.columns
-  if (!Array.isArray(cols)) return
-  const items = data.items
-  if (!Array.isArray(items)) return
-  data.rows = items.map((v) => [typeof v === "string" ? v : String(v ?? "")])
+  const entered = enteredListRows(data)
+  if (!entered) return
+  data.rows = entered
   delete data.items
 }
 

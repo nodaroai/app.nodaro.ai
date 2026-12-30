@@ -1074,7 +1074,7 @@ export {
 export { promptWiresLeftOut } from "./prompt-wires"
 export { drivingLinkMedium } from "./driving-item"
 // A saved list read back, by both engines and by a price; and which of a node's lists a price asks an engine for.
-export { firstListCell, savedListRows, savedStringList } from "./saved-string-list"
+export { enteredListRows, firstListCell, savedListRows, savedStringList } from "./saved-string-list"
 export { savedScenes, scenePicture, scenePicturesOnWire, scenesOnWire, scriptSceneList } from "./script-scenes"
 // The runs of a node, as both engines make them of the graph: how often its lists run it, what each gets, and what a Generate Video starts from.
 export { pickedFrames, type RestOfRuns, type RunGroup } from "./run-groups"
