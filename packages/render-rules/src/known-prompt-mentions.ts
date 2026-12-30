@@ -37,6 +37,13 @@ const MADE_AT_MOST = 200_000
 const MENTION = /(?:@|\{[^{}]{1,200}\}(?=:[a-z0-9{]))(?:[a-z0-9:/~-]|\{[^{}]{1,200}\})+/g
 const isMention = (token: string): boolean => /^@[a-z][a-z0-9-]*:\d/.test(token) || token.includes("{")
 
+/** What a component's run is given on a port of its Sub-workflow Input; an empty port reads another of them. */
+function givenOnPort({ __injectedPortValues: values }: NodeData, port: string | null | undefined): readonly unknown[] {
+  if (typeof values !== "object" || values === null) return []
+  const own = (values as NodeData)[port ?? ""]
+  return hasText(own) ? [own] : Object.values(values)
+}
+
 /** What a text says, for a price: its mentions, one a line, and the nodes it names. */
 interface Said {
   readonly mentions: string
@@ -276,6 +283,7 @@ export function promptMentionsWithin(
     let isKnown = false
     const met = new Set<string>()
     const metRows = new Set<string>()
+    const metPorts = new Set<string>()
     for (const wire of toRead) {
       if (walks.left < 0) break
       const { source: id, sourceHandle, data } = wire
@@ -288,6 +296,12 @@ export function promptMentionsWithin(
       if (column && !metRows.has(pip)) (isWhole ? say(column.all) : sayRows(column))
       metRows.add(pip)
       isKnown ||= column !== undefined
+      if (source.type === "sub-workflow-input" && !metPorts.has(pip)) {
+        const words = said(...givenOnPort(dataOf(source), sourceHandle))
+        words.forEach(say)
+        isKnown ||= words.length > 0
+      }
+      metPorts.add(pip)
       if (met.has(id)) continue
       met.add(id)
       const handsOn = HANDS_ON.has(source.type ?? "")

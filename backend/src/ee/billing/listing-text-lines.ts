@@ -136,7 +136,7 @@ const withData = (nodes: ReadonlyArray<EstimateNode>, written: ReadonlyMap<strin
 /**
  * Asked of one of the texts of a graph, its lines; undefined for one that fills
  * no List, or only Lists that keep it whole. The Lists it fills are given as
- * many rows: what counts a List's rows (`nodeFanOut`) then counts the lines, and
+ * many rows: what counts the runs of a node (`runCounterOf`) then counts the lines, and
  * what reads the wire finds the values there and passes over an empty row.
  */
 export function textLinesIn(nodes: ReadonlyArray<EstimateNode>, edges: ReadonlyArray<EstimateEdge>): (textId: string) => TextLines | undefined {

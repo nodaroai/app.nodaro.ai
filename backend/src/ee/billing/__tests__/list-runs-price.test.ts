@@ -237,6 +237,14 @@ describe("a node that lists run is shown at the sum of what its runs hold", () =
     expect(await shownFor(nodes, wires)).toBe(sumOf(held))
   })
 
+  it("a length in a Text that a list fills in is shown at no less than its runs hold", async () => {
+    const said = node("said", "text-prompt", { text: "{L}" })
+    const [nodes, wires] = [[lengths, WORDS, said, seedance], [words, wire("L.D", "said.in"), wire("said.prompt", onDuration)]] as const
+    const held = await heldBy(nodes, wires)
+    expect(held.filter((one) => typeof one !== "number")).toEqual([])
+    expect(await shownFor(nodes, wires), `${held.join(" + ")} (${ids.join(", ")})`).toBeGreaterThanOrEqual(sumOf(held))
+  })
+
   it("a length that a Generate Text of the same run is still to write counts as the longest there is", async () => {
     const nodes = [node("writer", "llm-chat", { userInput: "how long?" }), seedance]
     const wires = [wire("writer.text", onDuration)]

@@ -46,7 +46,14 @@ describe("the runs a price is added up from are the runs that are sent", () => {
       expect(priced, engine).toHaveLength(sent.length)
       // A run that its node turns away before it starts sends no request to compare with.
       if (canvas.refused) continue
-      if (node.type === "generate-video") expect(sorted(priced.map(({ start }) => start!)), engine).toEqual(sorted(bodies.map(startOf)))
+      if (node.type === "generate-video") {
+        const [asPriced, asSent] = [priced.map(({ start }) => start!), bodies.map(startOf)]
+        // A picture on Look starts the clip, and is not counted as its start: such a run is priced as if it had none, which never costs less.
+        if (canvas.edges.some(({ target, targetHandle }) => target === canvas.node && targetHandle === "look")) {
+          const dearness = (starts: readonly string[]) => starts.map((start) => ["frame", "images", "text"].indexOf(start)).sort()
+          expect(dearness(asPriced).every((one, i) => one >= dearness(asSent)[i]!), engine).toBe(true)
+        } else expect(sorted(asPriced), engine).toEqual(sorted(asSent))
+      }
       if (priced.every(({ settings }) => settings.duration)) expect(sorted(priced.map(({ settings }) => settings.duration!)), engine).toEqual(sorted(bodies.map(({ duration }) => String(duration))))
     }
   })

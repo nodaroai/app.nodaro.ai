@@ -185,9 +185,9 @@ function settingsBy(graph: StartGraph, node: VideoStartGraphNode, byRow: boolean
     const wire = from && listWireOf(graph, from)
     if (!wire) return []
     const { type } = wire.source
-    if (PARAMETER_NODE_TYPES.has(type ?? "")) return []
     // The words of a Text that something is wired to are put together in the run.
     if (type === "text-prompt" && graph.wiresInto(wire.source.id).length > 0) return [{ field, rows: [undefined] }]
+    if (PARAMETER_NODE_TYPES.has(type ?? "")) return []
     graph.readBehind([{ source: wire.source.id, sourceHandle: wire.pip }])
     const rows = byRow && wire.each ? byRowOn(wire, read)?.rows : undefined
     if (!rows || rowCount(rows) === 0) return [{ field, rows: [valueSet(wire)] }]
