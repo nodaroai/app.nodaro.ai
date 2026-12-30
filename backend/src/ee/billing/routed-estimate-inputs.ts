@@ -94,6 +94,9 @@ export function routedEstimateRun(
   return { run, ...counts, clipsSec: clips?.durationsSec ?? [], unknownClips: clips?.unknownClips ?? 0 }
 }
 
+/** The most further pictures, or sounds, that a route is asked about: no model takes as many, and a list may count millions. */
+const FURTHER_ASKED_AT_MOST = 100
+
 /**
  * A routed run's price where one wire brings several pictures or sounds (a Bundle, a Group): a route may take the few
  * wires and decline all that they bring, and how many of those the run sends is its model's to say. So the route is
@@ -110,7 +113,7 @@ export function routedPriceOfAllItems(
   const wires = (edges ?? []).filter((wire): wire is EstimateEdge & { source: string } => wire.source !== undefined && wire.target === node.id)
   const further = (modality: "image" | "audio") => wires
     .filter(({ targetHandle }) => referenceModalityForHandle(targetHandle) === modality)
-    .reduce((sum, wire) => sum + Math.max(0, itemsOnWire(wire) - 1), 0)
+    .reduce((sum, wire) => Math.min(FURTHER_ASKED_AT_MOST, sum + Math.max(0, itemsOnWire(wire) - 1)), 0)
   const [images, sounds] = [further("image"), further("audio")]
   if (images + sounds === 0) return byWires
   let byItems: RoutedNodeEstimate
