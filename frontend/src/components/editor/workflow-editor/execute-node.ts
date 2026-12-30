@@ -1660,6 +1660,8 @@ function executeNodeCore(
         url: img.url as string,
       });
     }
+    // The references a node on a wire gives, under the name an order the user set knows the node by.
+    const keysOfNode = new Map<string, readonly string[]>();
     // Wired upstream images — include char/face/object/location for rich metadata
     const chainRefs =
       inputs.referenceImageUrls ??
@@ -1786,7 +1788,13 @@ function executeNodeCore(
           // handle (keyed by node id above) and its `image` handle (here,
           // demoted to wired-image) yields two refs instead of one clobbering
           // the other (the "@abi:3 instead of reference image A" bug).
-          refMetaMap.set(sourceRefKey(upstream.id, entry.sourceHandle, upstream.type), {
+          // A wire may bring several pictures of one node: each is a reference of its own.
+          const ofNode = sourceRefKey(upstream.id, entry.sourceHandle, upstream.type);
+          const held = keysOfNode.get(ofNode) ?? [];
+          if (held.some((key) => refMetaMap.get(key)?.url === chainRefs[i])) continue;
+          const key = held.length === 0 ? ofNode : `${ofNode} ${held.length + 1}`;
+          keysOfNode.set(ofNode, [...held, key]);
+          refMetaMap.set(key, {
             defaultName: (upstreamData.label as string) || (upstreamData.name as string) || upstream.type!,
             source: wiredSourceTypeMap[effectiveType] ?? "wired-image",
             description: upstreamData.description as string | undefined,
@@ -1921,7 +1929,7 @@ function executeNodeCore(
     }
 
     // Apply ordering: use referenceImageOrder if set, otherwise default map order
-    const orderIds = imgData.referenceImageOrder ?? [];
+    const orderIds = (imgData.referenceImageOrder ?? []).flatMap((id) => keysOfNode.get(id) ?? [id]);
     let connectedReferences: ConnectedReference[] = [];
     const seen = new Set<string>();
     for (const id of orderIds) {
@@ -1950,7 +1958,7 @@ function executeNodeCore(
     const orderedUrls = connectedReferences.map((r) => r.url);
 
     const ancestorRefs = orderedUrls.length === 0
-      ? collectAncestorRefs(node.id, nodes, edges)
+      ? collectAncestorRefs(node.id, nodes, edges, listRowIndex)
       : [];
 
     // Manual field wins when set — the MappableField dropdown's "Manual"
@@ -9167,7 +9175,9 @@ function executeNodeCore(
     // agent-written / MCP node (the canvas panel has no text field, but the field
     // is real and the backend honours it), so the run silently burned an
     // auto-transcription instead of the caption the author wrote.
-    const text = inputs.prompt || resolveTextRefs(typeof d.text === "string" ? d.text : undefined, refMap) || "";
+    // The words of a List's row come with the run itself: this input takes a clip,
+    // so the wire that brings it keeps no word of the same List for the caption.
+    const text = overridePrompt || inputs.prompt || resolveTextRefs(typeof d.text === "string" ? d.text : undefined, refMap) || "";
     // Numeric levers coerced with the SAME helper the DAG engine applies
     // (payload-builder → normalizeCaptionNumericLevers): a node written by an
     // agent / import / template never passed the panel's clamp, so without this

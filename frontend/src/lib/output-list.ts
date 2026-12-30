@@ -10,7 +10,7 @@ import { jsonListItems, unitOutputPip } from "@/lib/unit-compose"
 import { unitDefinitionOf } from "@/lib/unit-definitions"
 import { editPlanOutputOf, unitSourceJsonOf, unitSourceListOf, usecaseJsonOf } from "@/lib/edit-plan-saved-output"
 import { loopColInputHandle, type LoopNodeData, type WorkflowEdge, type WorkflowNode } from "@/types/nodes"
-import { columnRows, isUseCaseNodeType, namesOneValue, savedListRows, savedStringList, scriptSceneList, splitMediaParts, type OutputList, type WirePick } from "@nodaro/render-rules"
+import { columnRows, isOneText, isUseCaseNodeType, namesOneValue, savedListRows, savedStringList, scriptSceneList, splitMediaParts, type OutputList, type WirePick } from "@nodaro/render-rules"
 import { FAN_OUT_EACH_HANDLES, isRenderDataHandle, listResultsServeHandle, ownsItsList, rendersLatestBatch, savedRenderBatchUrls } from "@nodaro/shared/nodes"
 import { featuredInstagramOutputs, featuredMetaAdOutputs } from "@nodaro/shared/social"
 import { ugcClipSavedList } from "@nodaro/shared/ugc"
@@ -138,23 +138,25 @@ export function resolveEdgeValuesForTableColumn(
 /** The row-aligned twin a source publishes beside its list (Extract Field, List
  *  output): one entry per array element, "" where the element has no value. Read
  *  ONLY by fan-out paths; addressing by position keeps using the public list. */
-function alignedListOf(node: { data: Record<string, unknown> }): string[] | undefined {
-  const aligned = savedStringList(node.data.__alignedListResults);
-  return aligned && aligned.length > 0 ? aligned : undefined;
+function alignedListOf({ type = "", data }: Pick<NodeLike, "type" | "data">): string[] | undefined {
+  const aligned = savedStringList(data.__alignedListResults);
+  if (!aligned || aligned.length === 0) return undefined;
+  return holdsItsList(type) || isAllItShows(aligned, data) ? aligned : undefined;
 }
+/** Whether a step's list is one it made: whatever results its card still has, they are not of this list. */
+const holdsItsList = (type: string): boolean => type === "split-text" || MAKES_ITEMS.has(type) || ownsItsList(type);
 
 /** The rows of a List's column that a wire fills it with; undefined when the wire brings nothing. */
 function columnFilledBy(source: WorkflowNode, edge: EdgeLike, graph: ListGraph, columns: SplitColumns): string[] | undefined {
   const pick = (edge.data ?? undefined) as WirePick | undefined
   const list = outputListOf(source, edge.sourceHandle, graph)
-  // One value that is no item of a list is a text, which the column splits.
-  const isOneText = list?.rows.length === 1 && !list.sceneOf && !isStructuredListSource(source, edge.sourceHandle)
-  const reading = columnRows(isOneText ? undefined : list, pick)
+  const isText = isOneText(list, source, edge.sourceHandle)
+  const reading = columnRows(isText ? undefined : list, pick)
   if (reading.kind === "none") return undefined
   if (reading.kind === "values") return reading.values.map((value) => value.trim())
-  const shown = readNodeOutput(source, edge.sourceHandle ?? undefined)
+  const shown = isText ? list?.rows[0] : readNodeOutput(source, edge.sourceHandle ?? undefined)
   if (!shown) return undefined
-  // Its parts are the rows, and a range on the wire counts those.
+  // One text: its parts are the rows, and a range on the wire counts those.
   const parts = namesOneValue(pick) ? [shown] : selectListItems(splitByLoopDelimiter(shown, columns), pick)
   return parts.length > 0 ? parts.map((value) => value.trim()) : undefined
 }
@@ -397,11 +399,20 @@ const FEATURED_PARTS_OF: Readonly<Record<string, typeof featuredMetaAdOutputs>> 
 const isOneSet = (type: string, pip: string | null | undefined): boolean =>
   (type === "reference-sheet" && pip === "panels") || (type === "pro-3d-render" && pip === "stills")
 
+/** Whether a batch is what a card still steps through: none of its results deleted, none added. The server's `byRow` asks the same. */
+function isAllItShows(batch: readonly string[], data: Record<string, unknown>): boolean {
+  const { generatedResults } = data
+  const takes = extractAllGeneratedResults(data) ?? []
+  // A step whose results are no files or texts, or that keeps none, has only its batch to show.
+  if (takes.length === 0) return !Array.isArray(generatedResults) || generatedResults.length > 0
+  const made = batch.filter(holds)
+  return made.length === takes.length && made.every((value) => takes.includes(value))
+}
+
 /** The last batch by its rows while it is all the node shows; else every take its card steps through. */
 function takesOf(data: Record<string, unknown>): readonly string[] | undefined {
   const batch = savedStringList(data.__alignedListResults) ?? savedStringList(data.__listResults)
-  const takes = extractAllGeneratedResults(data)
-  return batch && batch.filter(holds).length >= (takes?.length ?? 0) ? batch : takes
+  return batch && isAllItShows(batch, data) ? batch : extractAllGeneratedResults(data)
 }
 
 /**

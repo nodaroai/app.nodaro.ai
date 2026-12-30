@@ -4,7 +4,6 @@ import { IMAGE_SOURCE_TYPES, VIDEO_SOURCE_TYPES_FOR_RENDER, AUDIO_SOURCE_TYPES, 
 import { useWorkflowStore } from "@/hooks/use-workflow-store";
 import { runGraph } from "./run-graph";
 import { proShotStills } from "@/lib/scene3d/pro-media-result";
-import { collectAncestorRefs as sharedCollectAncestorRefs } from "@nodaro/shared/entities";
 import { isExpandedClone, aggregateByType, isAggregateableType, isCollectInEdge, parseGroupHandle, type AggregationBuckets, type Member } from "@nodaro/shared/workflow";
 import { PARAMETER_NODE_TYPES } from "@nodaro/shared/catalogs";
 import { getOutputType } from "@nodaro/shared/apps";
@@ -15,7 +14,7 @@ import { listColumnMediaType, resolveVideoLinkOutput } from "@nodaro/shared/vide
 import type { Transcript } from "@nodaro/shared/edl";
 import { loneMediaUrlKind, savedRenderOutput, isRenderNodeType, isRenderDataHandle, renderTranscriptOutputOf, RENDER_JSON_HANDLE, siteCaptureNodeOutputs } from "@nodaro/shared/nodes";
 import { UGC_NODE_TYPES, ugcPipValue } from "@nodaro/shared/ugc";
-import { drawnSourceId, drivingLinkMedium, firstListCell, outputMedium, sceneOutput, savedDesignedVoiceId, savedStringList, splitMediaPickedPart } from "@nodaro/render-rules";
+import { drawnSourceId, drivingLinkMedium, firstListCell, outputMedium, picturesFurtherUp, sceneOutput, savedDesignedVoiceId, savedStringList, splitMediaPickedPart } from "@nodaro/render-rules";
 import { getParameterPromptHint } from "@nodaro/prompts/picker-catalogs"
 import { isUseCaseNodeType } from "@nodaro/render-rules"
 import type {
@@ -30,6 +29,7 @@ import { nodeOf } from "@/lib/workflow-node";
 import { usecaseSavedOutput } from "./use-case-io";
 import { entityActiveImageUrl } from "@/lib/entity-output-url";
 import { registerNodeOutputReader } from "@/lib/node-output-reader";
+import { outputListOf } from "@/lib/output-list";
 
 export function buildExecutionLevels(
   nodes: WorkflowNode[],
@@ -1413,19 +1413,18 @@ export function buildAutoComposition(
   };
 }
 
+/** The pictures further upstream of a node without a reference of its own, for the run of a list's `row` where a list makes the runs. */
 export function collectAncestorRefs(
   nodeId: string,
   nodes: WorkflowNode[],
   edges: WorkflowEdge[],
-  visited = new Set<string>(),
+  row?: number,
 ): string[] {
-  return sharedCollectAncestorRefs(
-    nodeId,
-    nodes,
-    edges,
-    (src) => extractNodeOutput(src),
-    visited,
-  );
+  const graph = { nodes, edges, seen: new Map() };
+  return picturesFurtherUp(nodeId, graph, row, {
+    pictureOf: (source: WorkflowNode) => extractNodeOutput(source),
+    listOf: (source: WorkflowNode, pip) => outputListOf(source, pip, graph),
+  });
 }
 
 // The `src/lib` readers that may not import this module (it sits in the

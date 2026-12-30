@@ -15,7 +15,7 @@ import { PERSON_FIELD_BY_DIMENSION } from "@nodaro/prompts/person"
 import { SUBJECT_CUSTOM_AGE_KEY } from "@nodaro/prompts/prompt-builder"
 import { UGC_CREATOR_PICKER_TYPES, UGC_NODE_TYPES } from "@nodaro/shared/ugc"
 import { outputPipSourceType, wiredCharacterNamesOf, wiredCharacterKey, type EntityKind } from "@nodaro/shared/entities"
-import { bypassTeleports, countsAsWords, drawnSourceId, editPlanProducerKind, fileAddress, framesOfVideoRun, gatherWire, handedOnTaskOf, isOnlyForAFile, linkLandsAs, listFanOutOf, listWireDefault, pickOnWire, picturesInHandOrder, pictureWithNoPlace, placedAs, placeWire, promptWiresLeftOut, readWire, scenePicture, splitMediaParts, takesTheDigest, writePlaced, type PlacedSlot, type PlacedValue, type WiredPicture, type WirePick } from "@nodaro/render-rules"
+import { bypassTeleports, countsAsWords, drawnSourceId, editPlanProducerKind, fileAddress, framesOfVideoRun, gatherWire, handedOnTaskOf, isOnlyForAFile, linkLandsAs, listFanOutOf, listWireDefault, lookedAtOn, pickOnWire, picturesInHandOrder, pictureWithNoPlace, placedAs, placeWire, promptWiresLeftOut, readWire, scenePicture, splitMediaParts, takesTheDigest, writePlaced, type PlacedSlot, type PlacedValue, type WiredPicture, type WirePick } from "@nodaro/render-rules"
 import {
   AUDIO_PRODUCER_TYPES,
   DYNAMIC_PRODUCER_TYPES,
@@ -916,13 +916,15 @@ export function resolveNodeInputs(
   };
   /**
    * The source as the node that made this run's file: in a list's run its ids are
-   * those kept with that result, and none where none are kept. Without a list, the shown result's.
+   * those kept with that result, and none where none are kept. Without a list, or with
+   * one result, the node's own: a workflow run keeps the ids of its only result there.
    */
   const asMaker = (src: WorkflowNode, url: string): WorkflowNode => {
     if (!hasRow) return src;
     const data = src.data as Record<string, unknown>;
     if (data.generatedVideoUrl === url) return src;
     const results = (data.generatedResults ?? []) as ReadonlyArray<Record<string, unknown> | null>;
+    if (results.length <= 1) return src;
     const made = results.findIndex((result) => result?.url === url);
     const { kieTaskId, outputKieTaskId, sunoTrackId, sunoTaskId } = results[made] ?? {};
     return { ...src, data: { ...data, kieTaskId, outputKieTaskId, sunoTrackId, sunoTaskId, activeResultIndex: made } } as WorkflowNode;
@@ -2702,6 +2704,11 @@ export function resolveNodeInputs(
     if (reading.kind === "none") return;
     const isBundle = pickOnWire({ type: source.type ?? "" }, target, pick)?.outputMode === "all";
     const wireAs = (type: string): PlacedWire => ({ edge, pip, source: type === source.type ? source : ({ ...source, type } as WorkflowNode) });
+    // Generate Text looks at a file that its Prompt or its References brings on the input of the file's own kind.
+    const lookedAt = (from: PlacedWire, value: string): PlacedWire => {
+      const at = lookedAtOn(target, placedAs({ type: from.source.type ?? "", data: from.source.data }, pip), value);
+      return at && at.handle !== handle ? { ...from, edge: { ...edge, targetHandle: at.handle }, source: { ...source, type: UPLOAD_TYPE[at.medium] } as WorkflowNode } : from;
+    };
     // A layer of Video Overlay asks the List itself: the file's own kind comes before its column's.
     const asksTheList = consumerType === "video-overlay" && source.type === "list";
     const as = asksTheList ? "list" : hasRow || (isBundle && reading.kind === "values") || landsOnItsInput(source.type ?? "", consumerType, handle) ? placedAs({ type: source.type ?? "", data: source.data }, pip) : source.type ?? "";
@@ -2710,7 +2717,7 @@ export function resolveNodeInputs(
       const value = shown();
       // An empty value means what the node it comes from says it means (a clip without speech has an empty transcript).
       if (!value) place(inputs, value, { edge, pip, source }, 0);
-      else if (!isRefused(value, handle)) placedByWire.set(edge.id, placeWire(inputs, [value], (into, one, index) => place(into, one, wireAs(as), index)));
+      else if (!isRefused(value, handle)) placedByWire.set(edge.id, placeWire(inputs, [value], (into, one, index) => place(into, one, lookedAt(wireAs(as), one), index)));
       return;
     }
     const values = source.type === "list" ? reading.values.map((value) => value.trim()) : reading.values;
@@ -2736,10 +2743,10 @@ export function resolveNodeInputs(
     const isJoined = isBundle && holdsWords && told.length > 1;
     // Video Analysis reads the address of a page as a Text's; a List counts as a source of clips there.
     const wordsAs = wireAs(consumerType === "video-analysis" && as === "list" ? "text-prompt" : as);
-    const own = placeWire(inputs, isJoined ? [told.join(", ")] : told, (into, value, index) => place(into, value, wordsAs, index));
+    const own = placeWire(inputs, isJoined ? [told.join(", ")] : told, (into, value, index) => place(into, value, lookedAt(wordsAs, value), index));
     const files = lands.filter(({ file }) => file !== undefined);
     const fileAs = (index: number): PlacedWire => wireAs(asksTheList ? "list" : UPLOAD_TYPE[files[index]!.file!]!);
-    const ownFiles = placeWire(inputs, files.map(({ value }) => value), (into, value, index) => place(into, value, fileAs(index), index));
+    const ownFiles = placeWire(inputs, files.map(({ value }) => value), (into, value, index) => place(into, value, lookedAt(fileAs(index), value), index));
     // The words of a link are an address: they never take the place of a prompt.
     placedByWire.set(edge.id, [...(files.length > 0 || (holdsWords && told.some(isFanOutUrlItem)) ? [] : own), ...ownFiles]);
   };

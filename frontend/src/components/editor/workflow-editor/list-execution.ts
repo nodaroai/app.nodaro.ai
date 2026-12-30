@@ -6,7 +6,7 @@ import type {
 import { patchNodeData, withNodeData, withNodeFields } from "@/lib/workflow-node";
 import { executeNode } from "./execute-node";
 import type { ExecutionContext } from "./types";
-import { REPEAT_PLACEHOLDER, decodeProviderItem, settledWithLimit, fanOutTextFeedsPrompt, isFanOutUrlItem, type FanOutPlan } from "@nodaro/shared/workflow"
+import { REPEAT_PLACEHOLDER, decodeProviderItem, settledWithLimit, type FanOutPlan } from "@nodaro/shared/workflow"
 import { FAN_OUT_ALL_OR_NOTHING_TYPES, isRenderNodeType, type FanOutItemMeta } from "@nodaro/shared/nodes"
 import { setSuppressToasts, RUN_START_RESET } from "./poll-job";
 import { UGC_NEWER_TAKE_WINS_TYPE, ugcCanvasRunMark } from "@/lib/ugc-run-patch";
@@ -14,7 +14,7 @@ import { unitSideBatchFields } from "@/lib/json-run-result";
 import { caughtErrorWords } from "@/lib/failed-job-error";
 import { browserRenderRowSentStamps } from "./apply-edl-stamps";
 import { fanOutRowStamps } from "./fan-out-row-stamps";
-import { USE_CASE_LIST_DRIVEN, isUseCaseNodeType, linkLandsAs, usecaseFanOutRefusalOf } from "@nodaro/render-rules";
+import { USE_CASE_LIST_DRIVEN, isPromptOfRun, isUseCaseNodeType, usecaseFanOutRefusalOf } from "@nodaro/render-rules";
 import { usecaseLabelVars, usecaseListDrivenKey } from "@/lib/use-case-request-body";
 import { toast } from "sonner";
 import { walletOfferLink, walletReasonText, walletRefusalOf } from "@/lib/wallet-refusal-copy";
@@ -169,8 +169,7 @@ export async function executeNodeForList(
     // The run's words. An item that is a file where its list is wired is no words:
     // the resolver places it, on that input. The same rule as the server's override.
     const lane = { type: String(node.type), handle: fanOut ? fanOut.targetHandle : "prompt" };
-    const isFile = !isRepeat && isFanOutUrlItem(item) && linkLandsAs(item, lane, true).file !== undefined;
-    const isPrompt = !isRepeat && !isFile && (!fanOut || fanOutTextFeedsPrompt(node.type, fanOut.targetHandle));
+    const isPrompt = !isRepeat && isPromptOfRun(item, lane);
     const listRowIndex = fanOut?.rows[i];
 
     // For provider-fanout iterations, swap data.provider for this run only.
