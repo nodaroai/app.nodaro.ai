@@ -4,6 +4,7 @@ import {
   listAssignedInstagramAccounts,
   subscribeInstagramWebhooks,
 } from "../platforms/instagram-unified.js"
+import { facebookPagesLogin } from "./instagram-standalone-pages.js"
 import { META_PHOTO_MAX_BYTES } from "../photo-limits.js"
 import type { AccountChoice, PlatformUserInfo, SocialProvider } from "./types.js"
 
@@ -23,6 +24,12 @@ import type { AccountChoice, PlatformUserInfo, SocialProvider } from "./types.js
  * The id stays `instagram-standalone`: it is the redirect path registered in
  * the app (`/v1/social/callback/instagram-standalone`) and the value of
  * `social_connections.platform` for these accounts.
+ *
+ * Its `pages` login variant ("Connect Facebook Page", the Nodaro Chat Pages
+ * login configuration) uses the same app and the same redirect URI: it links
+ * the Facebook Page of an account connected here, so an account whose
+ * messages Meta routes through its Page can be answered too
+ * (services/instagram-autoreply/pages-connect.ts).
  */
 
 const NO_ACCOUNT_MSG =
@@ -80,6 +87,7 @@ export const instagramStandaloneProvider: SocialProvider = {
     clientSecret: () => process.env.NODARO_CHAT_APP_SECRET || "",
     configId: () => process.env.NODARO_CHAT_CONFIG_ID,
   },
+  loginVariants: { pages: facebookPagesLogin },
   listAccounts: listChoices,
   finalizeAccount: finalizeChoice,
   noAccountsMessage: NO_ACCOUNT_MSG,

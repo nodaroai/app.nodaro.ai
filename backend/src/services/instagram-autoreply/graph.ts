@@ -9,6 +9,10 @@ import { BUTTON_TEXT_MAX } from "./rules.js"
  *   message        POST /{ig-id}/messages  recipient { id: IGSID }   (within 24 hours of their last message)
  *   public reply   POST /{comment-id}/replies  message
  *
+ * An account linked to a Facebook Page sends its messages from the Page
+ * instead (page-graph.ts): the same calls with the Page id in the path and
+ * the Page token.
+ *
  * No message tag is ever sent (never HUMAN_AGENT): the engine only answers
  * inside the standard windows.
  */
@@ -25,7 +29,7 @@ export interface ReplyButton {
   readonly url: string
 }
 
-type Recipient = { readonly comment_id: string } | { readonly id: string }
+export type Recipient = { readonly comment_id: string } | { readonly id: string }
 
 /** Cut to at most `maxBytes` of UTF-8 without splitting a character. */
 export function clipUtf8(text: string, maxBytes: number): string {
@@ -61,7 +65,7 @@ export function buttonMessage(text: string, button: ReplyButton): Record<string,
   }
 }
 
-async function post(url: string, token: string, body: Record<string, unknown>): Promise<SendOutcome> {
+export async function postGraph(url: string, token: string, body: Record<string, unknown>): Promise<SendOutcome> {
   let res: Response
   try {
     res = await fetch(url, {
@@ -92,25 +96,27 @@ async function post(url: string, token: string, body: Record<string, unknown>): 
 }
 
 /**
- * Send one message. With a button, the button template is tried first; if
+ * Send one message from `senderId` (the Instagram account, or the Facebook
+ * Page that carries its messages). With a button, the button template is tried first; if
  * Instagram refuses it (4xx — templates are not documented for every
  * recipient kind), the same words go as text with the link after them. A
  * refused template sent nothing, so the second try cannot double the reply.
  */
 export async function sendInstagramMessage(
-  igAccountId: string,
+  senderId: string,
   token: string,
   recipient: Recipient,
   text: string,
   button: ReplyButton | null,
+  extra: Readonly<Record<string, unknown>> = {},
 ): Promise<SendOutcome> {
-  const url = `${UNIFIED_GRAPH}/${encodeURIComponent(igAccountId)}/messages`
+  const url = `${UNIFIED_GRAPH}/${encodeURIComponent(senderId)}/messages`
   const templated = button ? buttonMessage(text, button) : null
   if (templated) {
-    const first = await post(url, token, { recipient, message: templated })
+    const first = await postGraph(url, token, { ...extra, recipient, message: templated })
     if (first.ok || first.status === 0 || first.status >= 500) return first
   }
-  return post(url, token, { recipient, message: textMessage(text, button) })
+  return postGraph(url, token, { ...extra, recipient, message: textMessage(text, button) })
 }
 
 export function sendPrivateReply(igAccountId: string, token: string, commentId: string, text: string, button: ReplyButton | null): Promise<SendOutcome> {
@@ -122,5 +128,5 @@ export function sendDirectMessage(igAccountId: string, token: string, igsid: str
 }
 
 export function replyToComment(commentId: string, token: string, text: string): Promise<SendOutcome> {
-  return post(`${UNIFIED_GRAPH}/${encodeURIComponent(commentId)}/replies`, token, { message: text })
+  return postGraph(`${UNIFIED_GRAPH}/${encodeURIComponent(commentId)}/replies`, token, { message: text })
 }

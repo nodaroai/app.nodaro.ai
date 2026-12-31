@@ -1,5 +1,6 @@
 import type { MessageKey } from "@/lib/i18n"
 import type {
+  AutoReplyChannel,
   AutoReplyMatchMode,
   AutoReplyRule,
   AutoReplyRuleInput,
@@ -19,6 +20,7 @@ export const RULE_LIMITS = {
 
 export interface RuleFormState {
   readonly name: string
+  readonly channel: AutoReplyChannel
   readonly trigger: AutoReplyTrigger
   readonly keywordsText: string
   readonly matchMode: AutoReplyMatchMode
@@ -34,6 +36,7 @@ export interface RuleFormState {
 export function formFromRule(rule: AutoReplyRule | null): RuleFormState {
   return {
     name: rule?.name ?? "",
+    channel: rule?.channel ?? "instagram",
     trigger: rule?.trigger ?? "comment",
     keywordsText: rule ? rule.keywords.join(", ") : "",
     matchMode: rule?.matchMode ?? "contains",
@@ -62,7 +65,8 @@ function isHttpsUrl(value: string): boolean {
 }
 
 /** The first problem with the form, as a dictionary key, or null when it can be saved. */
-export function validateRuleForm(state: RuleFormState): MessageKey | null {
+export function validateRuleForm(state: RuleFormState, facebookConnected = true): MessageKey | null {
+  if (state.channel === "facebook" && !facebookConnected) return "igAuto.fbNeedPage"
   const name = state.name.trim()
   if (name.length === 0 || name.length > RULE_LIMITS.name) return "igAuto.errName"
   const keywords = splitList(state.keywordsText)
@@ -93,6 +97,7 @@ export function ruleInputFromForm(state: RuleFormState, connectionId: string): A
   return {
     connectionId,
     name: state.name.trim(),
+    channel: state.channel,
     trigger: state.trigger,
     keywords: splitList(state.keywordsText),
     matchMode: state.matchMode,

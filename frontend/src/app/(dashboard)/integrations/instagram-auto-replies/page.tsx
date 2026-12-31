@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { DeleteConfirmationDialog } from "@/components/ui/delete-confirmation-dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { ActivityList } from "@/components/instagram-autoreply/activity-list"
+import { FacebookPageRow } from "@/components/instagram-autoreply/facebook-page-row"
 import { RuleFormDialog } from "@/components/instagram-autoreply/rule-form-dialog"
 import { RuleList } from "@/components/instagram-autoreply/rule-list"
 import { TryBox } from "@/components/instagram-autoreply/try-box"
@@ -23,12 +24,20 @@ import {
 } from "@/hooks/queries/use-instagram-autoreply-queries"
 import { useAppDir } from "@/lib/locale-store"
 import { useT, type TFunction } from "@/lib/i18n"
-import { apiErrorCode, type AutoReplyRule, type AutoReplyRuleInput } from "@/lib/instagram-autoreply-api"
+import {
+  apiErrorCode,
+  instagramHandle,
+  type AutoReplyRule,
+  type AutoReplyRuleInput,
+} from "@/lib/instagram-autoreply-api"
 import { cn } from "@/lib/utils"
 
 /** A refusal in words: the plan's limit gets its own sentence, anything else the server's message. */
 function errorText(err: unknown, t: TFunction): string {
-  if (apiErrorCode(err) === "plan_limit") return t("igAuto.planLimit")
+  const code = apiErrorCode(err)
+  if (code === "plan_limit") return t("igAuto.planLimit")
+  if (code === "page_not_connected") return t("igAuto.fbNeedPage")
+  if (code === "page_reconnect_needed") return t("igAuto.fbReconnectNeeded")
   return err instanceof Error ? err.message : t("common.somethingWentWrong")
 }
 
@@ -48,6 +57,11 @@ export default function InstagramAutoRepliesPage() {
   const accountList = useMemo(() => accounts.data?.accounts ?? [], [accounts.data])
   const account = accountList.find((a) => a.connectionId === pickedAccount) ?? accountList[0] ?? null
   const connectionId = account?.connectionId ?? null
+  const facebookPage = account?.facebookPage ?? null
+  // Meta gives no way to tell from the Instagram login alone whether the
+  // account is linked to a Page, so the row is offered wherever the Page
+  // connect is, and stays once a Page is connected.
+  const showFacebookRow = facebookPage !== null || status.data?.pagesAvailable === true
 
   const rules = useAutoReplyRules(connectionId)
   const sends = useAutoReplySends(connectionId)
@@ -136,14 +150,14 @@ export default function InstagramAutoRepliesPage() {
                   <SelectContent>
                     {accountList.map((a) => (
                       <SelectItem key={a.connectionId} value={a.connectionId}>
-                        {t("igAuto.recipient", { username: a.username })}
+                        {t("igAuto.recipient", { username: instagramHandle(a.username) })}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               ) : (
                 <span className="font-mono text-sm" dir="ltr">
-                  {t("igAuto.recipient", { username: account.username })}
+                  {t("igAuto.recipient", { username: instagramHandle(account.username) })}
                 </span>
               )}
               <Button
@@ -168,6 +182,7 @@ export default function InstagramAutoRepliesPage() {
                 {t("igAuto.reconnectNeeded")}
               </p>
             )}
+            {showFacebookRow && <FacebookPageRow page={facebookPage} />}
             <div className="flex flex-col gap-1 text-xs text-muted-foreground">
               <p className="font-semibold text-foreground">{t("igAuto.howItWorksTitle")}</p>
               <p>{t("igAuto.howComment")}</p>
@@ -220,6 +235,7 @@ export default function InstagramAutoRepliesPage() {
               open={formOpen}
               rule={editing}
               connectionId={account.connectionId}
+              facebookConnected={facebookPage !== null}
               saving={save.isPending}
               serverError={save.isError ? errorText(save.error, t) : null}
               onOpenChange={setFormOpen}

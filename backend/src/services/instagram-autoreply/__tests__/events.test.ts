@@ -38,7 +38,7 @@ describe("parseWebhookDelivery", () => {
       }],
     })
     expect(events.map((e) => e.kind)).toEqual(["message", "message", "postback"])
-    expect(events[0]).toMatchObject({ senderId: "u3", text: "price?", echo: false, timestampMs: 1000, key: `message:${ACCOUNT}:m-1` })
+    expect(events[0]).toMatchObject({ senderId: "u3", text: "price?", echo: false, timestampMs: 1000, key: "message:m-1" })
     expect(events[1]).toMatchObject({ echo: true })
     expect(events[2]).toMatchObject({ title: "Yes", payload: "YES", key: `postback:${ACCOUNT}:m-3` })
   })

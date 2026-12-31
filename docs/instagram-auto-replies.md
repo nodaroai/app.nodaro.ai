@@ -34,6 +34,32 @@ Disconnecting the account (or deleting your Nodaro account) removes its rules,
 its reply history, the people it talked to and every comment and message
 event Instagram sent for it, right away.
 
+## Instagram accounts linked to a Facebook Page
+
+If your Instagram account is linked to a Facebook Page, Meta delivers its
+messages through the Page. Connect the Page too: on the auto-replies page,
+under your Instagram account, choose **Connect Facebook Page** and pick the
+Page in Facebook's window. From then on:
+
+- messages to your Instagram account reach Nodaro Chat, and the private
+  replies go out through the Page (you still see them in Instagram);
+- a rule can also answer **on the Facebook Page itself**: choose
+  **Facebook Page** under **Where** in the rule (`channel: "facebook"`).
+  A comment rule then answers comments on the Page's posts with one private
+  message in Messenger (and, if set, a public reply under the comment), and
+  a message rule answers Messenger messages to the Page. The same limits
+  apply: one private reply per comment within 7 days, messages within 24
+  hours, never the Page's own comments, and the Page's replies count
+  toward the same monthly allowance and hourly cap as the Instagram
+  account.
+
+Facebook groups are not included: Meta gives no app access to them.
+
+Accounts with no Facebook Page need none of this. The button is offered
+where the deployment sets `NODARO_CHAT_PAGES_CONFIG_ID`; how the login works:
+[OAuth Flow](./oauth-flow.md#instagram-standalone-pages). Disconnecting the
+Instagram account also removes its linked Page and the Page's stored events.
+
 ## Rules
 
 A rule says what to listen for and what to answer.
@@ -41,10 +67,11 @@ A rule says what to listen for and what to answer.
 | Field | What it does |
 |---|---|
 | `name` | Your name for the rule (1–80 characters). |
+| `channel` | Where the rule answers: `instagram` (default), or `facebook` for the linked Facebook Page (its post comments and Messenger messages; the Page must be connected first, else `409 page_not_connected`). |
 | `trigger` | `comment`: a comment under one of your posts. `dm`: a direct message to your account. |
 | `keywords` | Up to 20 words or phrases (each 1–50 characters). Case does not matter. Empty means every comment (or every message). |
 | `matchMode` | `contains` (default): the keyword appears anywhere in the text. `exact`: the whole text is the keyword. |
-| `mediaIds` | Comment rules: up to 50 posts the rule watches. Empty means any post. |
+| `mediaIds` | Comment rules: up to 50 posts the rule watches (Instagram posts, or the Page's posts for a `facebook` rule). Empty means any post. |
 | `publicReply` | Comment rules: a public reply under the comment (up to 2,200 characters), or none. |
 | `dmText` | The private message (1–1,000 characters). |
 | `dmButton` | An optional link button under the message: `{ title, url }`, a title of up to 20 characters and an `https://` link. |
@@ -114,4 +141,6 @@ app credentials, redirect URI and webhook are set up as described in
 [Deployment](./deployment.md#2b-2-social-network-apps-optional-per-network)
 and [OAuth Flow](./oauth-flow.md#instagram-standalone). The webhook lives at
 `https://YOUR-DOMAIN/v1/instagram/webhook` and receives the fields
-`comments`, `messages` and `messaging_postbacks`.
+`comments`, `messages` and `messaging_postbacks` (the Instagram object),
+and `feed`, `messages` and `messaging_postbacks` (the Page object, for
+linked Facebook Pages).

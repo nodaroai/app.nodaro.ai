@@ -54,6 +54,7 @@ import { watchFavoritesTables } from "./lib/favorites-tables.js"
 import { watchViewLinksTable } from "./lib/workflow-view/table.js"
 import { watchSocialCalendar } from "./lib/social-calendar-column.js"
 import { watchSocialAutoAccept } from "./lib/social-auto-accept-column.js"
+import { watchAutoreplyFacebook } from "./lib/autoreply-facebook-column.js"
 import { watchSocialPostTimes } from "./lib/social-post-times-column.js"
 import { startInstagramAutoAcceptCron, stopInstagramAutoAcceptCron } from "./lib/instagram-auto-accept-cron.js"
 import { ensureStorageBucket } from "./lib/storage.js"
@@ -252,6 +253,8 @@ async function main() {
   // And the social calendar's columns (migration 999018, lib/social-calendar-column.ts).
   watchSocialCalendar()
   watchSocialAutoAccept()
+  // And Nodaro Chat on a Facebook Page (migration 999131, lib/autoreply-facebook-column.ts).
+  watchAutoreplyFacebook()
   watchSocialPostTimes()
 
   // The shared Voice Library (≈21,700 voices over ≈220 pages, what the facet

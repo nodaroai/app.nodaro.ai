@@ -83,12 +83,19 @@ function tokenRequestInit(oauth: OAuth2Config, body: Record<string, string>): Re
   return { method: "POST", headers, body: new URLSearchParams(body).toString() }
 }
 
-export async function generateAuthUrl(provider: SocialProvider, userId: string): Promise<string> {
+/**
+ * The authorize URL. With `variantId`, one of the provider's login variants:
+ * the same app and redirect URI, the variant's login configuration, and the
+ * variant named in the state so the callback completes it.
+ */
+export async function generateAuthUrl(provider: SocialProvider, userId: string, variantId?: string): Promise<string> {
   const oauth = requireOAuth(provider)
+  const variant = variantId ? provider.loginVariants?.[variantId] : undefined
+  if (variantId && !variant) throw new Error(`Provider ${provider.id} has no login variant ${variantId}`)
   const state = crypto.randomUUID()
   const codeVerifier = oauth.pkce ? randomBytes(32).toString("base64url") : undefined
 
-  await saveOAuthState(state, { providerId: provider.id, userId, codeVerifier })
+  await saveOAuthState(state, { providerId: provider.id, userId, codeVerifier, ...(variantId ? { variant: variantId } : {}) })
 
   const clientId = oauth.clientId()
   const params = new URLSearchParams({
@@ -99,7 +106,7 @@ export async function generateAuthUrl(provider: SocialProvider, userId: string):
   })
 
   // Facebook Login for Business uses config_id instead of scope
-  const configId = oauth.configId?.()
+  const configId = variant ? variant.configId() : oauth.configId?.()
   if (configId) {
     params.set("config_id", configId)
   } else {

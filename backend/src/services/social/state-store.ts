@@ -23,6 +23,8 @@ export interface OAuthStateData {
   providerId: string
   userId: string
   codeVerifier?: string
+  /** A login variant of the provider (`SocialProvider.loginVariants`), when one was asked for. */
+  variant?: string
 }
 
 export interface PendingSelectionData {

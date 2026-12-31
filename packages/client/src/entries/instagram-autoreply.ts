@@ -13,6 +13,7 @@ export type {
   InstagramAutoreplyTrigger,
   InstagramAutoreplyMatchMode,
   InstagramAutoreplyMode,
+  InstagramAutoreplyChannel,
   InstagramAutoreplyButton,
   InstagramAutoreplyRule,
   InstagramAutoreplyRuleInput,

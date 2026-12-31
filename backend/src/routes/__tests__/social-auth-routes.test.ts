@@ -56,6 +56,13 @@ vi.mock("../../lib/queue.js", () => ({
   },
 }))
 
+/** The Pages login's completion, in place of the auto-reply Page connect. */
+const pagesComplete = vi.hoisted(() => vi.fn())
+vi.mock("../../services/social/login-variant-completions.js", () => ({
+  loginVariantCompletion: (providerId: string, variantId: string) =>
+    providerId === "instagram-standalone" && variantId === "pages" ? pagesComplete : undefined,
+}))
+
 import { socialAuthRoutes } from "../social-auth.js"
 import { saveOAuthState, savePendingSelection } from "../../services/social/state-store.js"
 import { getRedirectUri } from "../../services/social/oauth.js"
@@ -517,6 +524,76 @@ describe("the account picker shows the chosen account's name as text", () => {
     } finally {
       token.mockRestore()
       accounts.mockRestore()
+    }
+  })
+})
+
+describe("a provider's login variant (Connect Facebook Page on instagram-standalone)", () => {
+  const VARIANT_ENV = ["NODARO_CHAT_APP_ID", "NODARO_CHAT_APP_SECRET", "NODARO_CHAT_CONFIG_ID", "NODARO_CHAT_PAGES_CONFIG_ID"] as const
+  const saved: Record<string, string | undefined> = {}
+  beforeEach(() => {
+    for (const k of VARIANT_ENV) saved[k] = process.env[k]
+    process.env.NODARO_CHAT_APP_ID = "chat-app"
+    process.env.NODARO_CHAT_APP_SECRET = "chat-secret"
+    process.env.NODARO_CHAT_CONFIG_ID = "ig-config"
+    process.env.NODARO_CHAT_PAGES_CONFIG_ID = "pages-config"
+  })
+  afterEach(() => {
+    for (const k of VARIANT_ENV) {
+      if (saved[k] === undefined) delete process.env[k]
+      else process.env[k] = saved[k]
+    }
+  })
+
+  it("asks Meta with the variant's login configuration, on the provider's own redirect URI", async () => {
+    const r = await app.inject({ method: "GET", url: "/v1/social/auth-url?platform=instagram-standalone&variant=pages" })
+    expect(r.statusCode).toBe(200)
+    const url = new URL((r.json() as { url: string }).url)
+    expect(url.searchParams.get("config_id")).toBe("pages-config")
+    expect(url.searchParams.get("redirect_uri")).toBe(getRedirectUri("instagram-standalone"))
+    const state = url.searchParams.get("state")!
+    expect(JSON.parse(redisStore.get(`social:state:${state}`)!)).toMatchObject({ providerId: "instagram-standalone", variant: "pages" })
+
+    const plain = await app.inject({ method: "GET", url: "/v1/social/auth-url?platform=instagram-standalone" })
+    expect(new URL((plain.json() as { url: string }).url).searchParams.get("config_id")).toBe("ig-config")
+  })
+
+  it("names the variant's missing env var, and refuses a variant the provider does not have", async () => {
+    delete process.env.NODARO_CHAT_PAGES_CONFIG_ID
+    const missing = await app.inject({ method: "GET", url: "/v1/social/auth-url?platform=instagram-standalone&variant=pages" })
+    expect(missing.statusCode).toBe(400)
+    expect((missing.json() as { error: { missingEnv: string[] } }).error.missingEnv).toEqual(["NODARO_CHAT_PAGES_CONFIG_ID"])
+
+    const unknown = await app.inject({ method: "GET", url: "/v1/social/auth-url?platform=instagram-standalone&variant=groups" })
+    expect(unknown.statusCode).toBe(400)
+    expect((unknown.json() as { error: { code: string } }).error.code).toBe("invalid_variant")
+  })
+
+  it("the callback completes the variant instead of saving a social connection", async () => {
+    const complete = pagesComplete.mockResolvedValue({ label: "My Page" })
+    const token = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ access_token: "sys", expires_in: 5_184_000 }), { status: 200 }))
+    await saveOAuthState("state-pages", { providerId: "instagram-standalone", userId: "user-1", variant: "pages" })
+    try {
+      const r = await app.inject({ method: "GET", url: "/v1/social/callback/instagram-standalone?code=c&state=state-pages" })
+      expect(r.body).toContain("My Page")
+      expect(complete).toHaveBeenCalledWith("user-1", { accessToken: "sys", expiresIn: 5_184_000 })
+      expect(upsertMock).not.toHaveBeenCalled()
+    } finally {
+      complete.mockReset()
+      token.mockRestore()
+    }
+  })
+
+  it("the callback shows the variant's own sentence when it fails", async () => {
+    const complete = pagesComplete.mockRejectedValue(new Error("No Facebook Page was shared with Nodaro."))
+    const token = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ access_token: "sys" }), { status: 200 }))
+    await saveOAuthState("state-pages-2", { providerId: "instagram-standalone", userId: "user-1", variant: "pages" })
+    try {
+      const r = await app.inject({ method: "GET", url: "/v1/social/callback/instagram-standalone?code=c&state=state-pages-2" })
+      expect(r.body).toContain("No Facebook Page was shared with Nodaro.")
+    } finally {
+      complete.mockReset()
+      token.mockRestore()
     }
   })
 })

@@ -11709,6 +11709,7 @@ with a `404` (`feature_disabled`); past the plan's accounts or rules, a
 status(): Promise<InstagramAutoreplyStatus>
 accounts(): Promise<InstagramAutoreplyAccount[]>
 resubscribe(connectionId: string): Promise<void>
+facebookPageConnectUrl(): Promise<string>
 listRules(options?: { connectionId?: string }): Promise<InstagramAutoreplyRule[]>
 createRule(input: InstagramAutoreplyRuleInput): Promise<InstagramAutoreplyRule>
 updateRule(id: string, patch: InstagramAutoreplyRulePatch): Promise<InstagramAutoreplyRule>
@@ -11721,8 +11722,9 @@ stats(options?: { connectionId?: string }): Promise<InstagramAutoreplyStats>
 | Method | Route |
 |---|---|
 | `status()` | `GET /v1/instagram/autoreply/status` — `{ enabled, mode, allowance: { monthlyDms, accounts, rules }, usage: { dmsThisMonth, periodStart }, paused }` (`null` = unlimited) |
-| `accounts()` | `GET /v1/instagram/autoreply/accounts` — `{ connectionId, igUserId, username, avatarUrl, reconnectNeeded }` each |
-| `resubscribe()` | `POST /v1/instagram/autoreply/accounts/:connectionId/subscribe` |
+| `accounts()` | `GET /v1/instagram/autoreply/accounts` — `{ connectionId, igUserId, username, avatarUrl, reconnectNeeded, facebookPage }` each (`facebookPage`: `{ pageId, name, reconnectNeeded }` or `null`) |
+| `resubscribe()` | `POST /v1/instagram/autoreply/accounts/:connectionId/subscribe` (the linked Facebook Page too) |
+| `facebookPageConnectUrl()` | `GET /v1/social/auth-url?platform=instagram-standalone&variant=pages` — the address that connects the account's Facebook Page (open it signed in) |
 | `listRules()` | `GET /v1/instagram/autoreply/rules?connectionId=` |
 | `createRule()` | `POST /v1/instagram/autoreply/rules` |
 | `updateRule()` | `PATCH /v1/instagram/autoreply/rules/:id` (only the fields given; not `connectionId`) |
@@ -11732,6 +11734,9 @@ stats(options?: { connectionId?: string }): Promise<InstagramAutoreplyStats>
 | `stats()` | `GET /v1/instagram/autoreply/stats?connectionId=` — this month's `dmsSent`, `publicReplies`, `failed`, `skipped`, `allowance`, `remaining`, `paused`, `byRule` |
 
 A rule (`InstagramAutoreplyRuleInput`): `connectionId`, `name` (1–80),
+`channel` (`"instagram"`, the default, or `"facebook"`: the Facebook Page
+linked to the account, its post comments and Messenger messages; needs the
+Page connected, else a `409` `page_not_connected`),
 `trigger` (`"comment"` or `"dm"`), `keywords` (up to 20, each 1–50, any
 case; empty = every comment or message), `matchMode` (`"contains"`, the
 default, or `"exact"`), `mediaIds` (comment rules, up to 50; empty = any

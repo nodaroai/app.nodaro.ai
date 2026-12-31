@@ -13642,20 +13642,27 @@ or rules a route answers `403 plan_limit`. Errors are
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/v1/instagram/autoreply/status` | `{ enabled, mode, allowance: { monthlyDms, accounts, rules }, usage: { dmsThisMonth, periodStart }, paused }`. An allowance field is `null` when unlimited; `periodStart` is the start of the UTC calendar month; `paused` is `true` once the month's messages are used up. |
-| `GET` | `/v1/instagram/autoreply/accounts` | `{ accounts: [{ connectionId, igUserId, username, avatarUrl, reconnectNeeded }] }` — your connected Instagram accounts (`avatarUrl` may be `null`). |
-| `POST` | `/v1/instagram/autoreply/accounts/:connectionId/subscribe` | Subscribe the account to the app's webhook again → `{ success: true }`. |
+| `GET` | `/v1/instagram/autoreply/status` | `{ enabled, mode, allowance: { monthlyDms, accounts, rules }, usage: { dmsThisMonth, periodStart }, paused }`. An allowance field is `null` when unlimited; `periodStart` is the start of the UTC calendar month; `paused` is `true` once the month's messages are used up. Also `pagesAvailable`: whether this deployment offers **Connect Facebook Page** (see below). |
+| `GET` | `/v1/instagram/autoreply/accounts` | `{ accounts: [{ connectionId, igUserId, username, avatarUrl, reconnectNeeded, facebookPage }] }` — your connected Instagram accounts (`avatarUrl` may be `null`). `facebookPage` is `{ pageId, name, reconnectNeeded }` once the account's Facebook Page is connected, else `null`. |
+| `POST` | `/v1/instagram/autoreply/accounts/:connectionId/subscribe` | Subscribe the account to the app's webhook again, and its linked Facebook Page too → `{ success: true }`. `409 page_reconnect_needed` when the Page must be connected again. |
 | `GET` | `/v1/instagram/autoreply/rules?connectionId=` | `{ rules: Rule[] }`, for one account when `connectionId` is given. |
-| `POST` | `/v1/instagram/autoreply/rules` | Create a rule → `{ rule }`. Body: `{ connectionId (uuid), name (1–80), trigger: "comment" \| "dm", keywords? (up to 20, each 1–50), matchMode?: "contains" (default) \| "exact", mediaIds? (up to 50), publicReply? (up to 2,200), dmText (1–1,000), dmButton?: { title (up to 20), url (https) }, active? (default true) }`. |
-| `PATCH` | `/v1/instagram/autoreply/rules/:id` | Change any field but `connectionId` → `{ rule }`. |
+| `POST` | `/v1/instagram/autoreply/rules` | Create a rule → `{ rule }`. Body: `{ connectionId (uuid), name (1–80), channel?: "instagram" (default) \| "facebook", trigger: "comment" \| "dm", keywords? (up to 20, each 1–50), matchMode?: "contains" (default) \| "exact", mediaIds? (up to 50), publicReply? (up to 2,200), dmText (1–1,000), dmButton?: { title (up to 20), url (https) }, active? (default true) }`. |
+| `PATCH` | `/v1/instagram/autoreply/rules/:id` | Change any field but `connectionId` → `{ rule }`. A `facebook` rule (created or changed) needs the account's Facebook Page connected first, else `409 page_not_connected`. |
 | `DELETE` | `/v1/instagram/autoreply/rules/:id` | Delete a rule → `{ success: true }`. |
 | `POST` | `/v1/instagram/autoreply/rules/:id/test` | Dry run (`{ text, mediaId? }`) → `{ matched, reason, would: { publicReply, dm: { text, button } \| null } }`. Sends nothing. |
-| `GET` | `/v1/instagram/autoreply/sends?connectionId=&ruleId=&status=&limit=&before=` | The activity log, newest first → `{ sends: [{ id, ruleId, connectionId, kind: "private_reply" \| "dm" \| "public_reply", status: "sent" \| "failed" \| "skipped", reason, recipientUsername, commentId, createdAt }] }`. `limit` 1–100 (default 50); `before` (an ISO time) pages back. |
+| `GET` | `/v1/instagram/autoreply/sends?connectionId=&ruleId=&status=&limit=&before=` | The activity log, newest first → `{ sends: [{ id, ruleId, connectionId, channel: "instagram" \| "facebook", kind: "private_reply" \| "dm" \| "public_reply", status: "sent" \| "failed" \| "skipped", reason, recipientUsername, commentId, createdAt }] }`. `limit` 1–100 (default 50); `before` (an ISO time) pages back. |
 | `GET` | `/v1/instagram/autoreply/stats?connectionId=` | This month: `{ periodStart, dmsSent, publicReplies, failed, skipped, allowance, remaining, paused, byRule: [{ ruleId, name, sent }] }`; `allowance` and `remaining` are `null` when unlimited. |
 | `GET` | `/v1/instagram/webhook` | Meta's webhook check (public): answers `hub.challenge` when `hub.verify_token` equals `INSTAGRAM_WEBHOOK_VERIFY_TOKEN`. |
-| `POST` | `/v1/instagram/webhook` | Meta's event deliveries (public), checked against `X-Hub-Signature-256` (HMAC-SHA256 of the raw body with the app secret). Fields: `comments`, `messages`, `messaging_postbacks`. A repeated delivery is ignored. |
+| `POST` | `/v1/instagram/webhook` | Meta's event deliveries (public), checked against `X-Hub-Signature-256` (HMAC-SHA256 of the raw body with the app secret). Object `instagram`: fields `comments`, `messages`, `messaging_postbacks`. Object `page` (a linked Facebook Page): fields `feed` (new comments) and `messages`. A repeated delivery is ignored, also one message delivered both ways. |
 
-A `Rule` is `{ id, connectionId, name, trigger, keywords, matchMode, mediaIds, publicReply, dmText, dmButton, active, createdAt, updatedAt }`.
+**Connect Facebook Page.** An Instagram account linked to a Facebook Page gets
+its messages through the Page, so the Page must be connected too.
+`GET /v1/social/auth-url?platform=instagram-standalone&variant=pages` returns
+the Meta address to open (the Pages login configuration,
+`NODARO_CHAT_PAGES_CONFIG_ID`; `400 provider_not_configured` without it); see
+[OAuth Flow](./oauth-flow.md#instagram-standalone-pages).
+
+A `Rule` is `{ id, connectionId, name, channel, trigger, keywords, matchMode, mediaIds, publicReply, dmText, dmButton, active, createdAt, updatedAt }`.
 Keywords match without regard to case; an empty list matches every comment
 (or message), and an empty `mediaIds` any post.
 

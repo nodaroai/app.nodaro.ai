@@ -2474,7 +2474,7 @@ Cancel a draft or a scheduled post. It does not remove a published one. Wraps `D
 
 **Input:** optionally `account` (a connection id).
 
-The Instagram accounts connected with "Instagram (no Facebook needed)" and the auto-reply rules of each: what starts a rule (a comment, on any post or on listed posts, or a direct message, with keywords) and the private message and public reply it sends. Answers that the feature is not available while it is off for the account (rolled out under `INSTAGRAM_AUTOREPLY`). Wraps `GET /v1/instagram/autoreply/accounts` and `GET /v1/instagram/autoreply/rules`.
+The Instagram accounts connected with "Instagram (no Facebook needed)", the Facebook Page linked to each (when it is connected), and the auto-reply rules of each: where a rule answers (Instagram, or the linked Facebook Page), what starts it (a comment, on any post or on listed posts, or a direct message, with keywords) and the private message and public reply it sends. Answers that the feature is not available while it is off for the account (rolled out under `INSTAGRAM_AUTOREPLY`). Wraps `GET /v1/instagram/autoreply/accounts` and `GET /v1/instagram/autoreply/rules`.
 
 ### `instagram_autoreply_activity`
 
@@ -2482,7 +2482,7 @@ The Instagram accounts connected with "Instagram (no Facebook needed)" and the a
 
 **Input:** optionally `account`, `rule` and `limit` (1-100, default 20).
 
-This month's numbers (private messages, public replies, failures, skipped replies, the plan's monthly allowance and what is left, and whether replies are paused) and the latest replies with their status and reason. Wraps `GET /v1/instagram/autoreply/stats` and `GET /v1/instagram/autoreply/sends`.
+This month's numbers (private messages, public replies, failures, skipped replies, the plan's monthly allowance and what is left, and whether replies are paused) and the latest replies with where they went (Instagram or Facebook), their status and reason. Wraps `GET /v1/instagram/autoreply/stats` and `GET /v1/instagram/autoreply/sends`.
 
 ### `test_instagram_autoreply_rule`
 
@@ -2496,9 +2496,9 @@ A dry run: whether the rule would answer this text, and what it would send. Send
 
 **Scope:** `assets:read` + `workflows:execute`
 
-**Input:** to create: `account`, `name`, `trigger` (`comment` or `dm`), `dm_text`, and optionally `keywords`, `match_mode` (`contains` or `exact`), `media_ids`, `public_reply`, `button_title` with `button_url`, `active`. To change: `rule` and only the fields that change (`clear_button` removes the button).
+**Input:** to create: `account`, `name`, `trigger` (`comment` or `dm`), `dm_text`, and optionally `channel` (`instagram`, the default, or `facebook`), `keywords`, `match_mode` (`contains` or `exact`), `media_ids`, `public_reply`, `button_title` with `button_url`, `active`. To change: `rule` and only the fields that change (`clear_button` removes the button).
 
-Create or change an auto-reply rule. An active rule answers real people by itself: a matching comment gets one private message (Instagram allows one per comment, within 7 days of it) and, if set, a public reply; a direct-message rule answers within 24 hours of the person's message, once a day per person. An assistant saves it with `active: false` unless the user asked for it to start now. Plans limit rules, accounts and messages per month. Wraps `POST /v1/instagram/autoreply/rules` and `PATCH /v1/instagram/autoreply/rules/:id`.
+Create or change an auto-reply rule. An active rule answers real people by itself: a matching comment gets one private message (Instagram allows one per comment, within 7 days of it) and, if set, a public reply; a direct-message rule answers within 24 hours of the person's message, once a day per person. With `channel: facebook` the rule answers on the Facebook Page linked to the account instead: comments on the Page's posts (`media_ids` are then the Page's post ids) and Messenger messages, under the same limits; the Page must be connected first (`409 page_not_connected` otherwise). An assistant saves it with `active: false` unless the user asked for it to start now. Plans limit rules, accounts and messages per month. Wraps `POST /v1/instagram/autoreply/rules` and `PATCH /v1/instagram/autoreply/rules/:id`.
 
 ### `delete_instagram_autoreply_rule`
 

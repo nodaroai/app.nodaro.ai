@@ -1,13 +1,18 @@
 import type { FastifyInstance, FastifyRequest } from "fastify"
 import { enqueueIgEvent } from "../lib/ig-autoreply-queue.js"
 import { autoreplyMode, webhookAppSecret, webhookVerifyToken } from "../services/instagram-autoreply/config.js"
-import { fieldOf, parseWebhookDelivery } from "../services/instagram-autoreply/events.js"
+import { eventField, parseDelivery } from "../services/instagram-autoreply/delivery.js"
 import { validWebhookSignature } from "../services/instagram-autoreply/signature.js"
 import { storeEvent } from "../services/instagram-autoreply/store.js"
 
 /**
- * Meta's Instagram webhook for the Nodaro Chat app (comments, messages,
- * messaging_postbacks). Public: Meta calls it with no session of ours.
+ * Meta's webhook for the Nodaro Chat app. Public: Meta calls it with no
+ * session of ours. One address for both products of the app:
+ *   - `object: "instagram"`: an Instagram account's comments, messages and
+ *     messaging_postbacks (also the messages Meta routes through the account's
+ *     linked Facebook Page);
+ *   - `object: "page"`: a linked Facebook Page's feed (comments) and
+ *     Messenger messages.
  *
  *   GET  answers the verification handshake: `hub.mode=subscribe` with the
  *        right `hub.verify_token` (INSTAGRAM_WEBHOOK_VERIFY_TOKEN) gets
@@ -54,10 +59,10 @@ export async function instagramWebhookRoutes(app: FastifyInstance) {
     }
     if (autoreplyMode() === "off") return reply.send("EVENT_RECEIVED")
 
-    const events = parseWebhookDelivery(req.body)
+    const events = parseDelivery(req.body)
     for (const event of events) {
       try {
-        const id = await storeEvent(event, fieldOf(event))
+        const id = await storeEvent(event, eventField(event))
         if (id) await enqueueIgEvent(id)
       } catch (err) {
         // A failed store answers 500 so Meta delivers again; events already

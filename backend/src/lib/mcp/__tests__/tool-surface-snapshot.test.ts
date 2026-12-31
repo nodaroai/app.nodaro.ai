@@ -2287,10 +2287,18 @@ const IDEOGRAM_4_6_DEV_TOTAL_BYTES = 109
 // reaches the per-tool budget.
 const MODEL_3D_RESULT_BYTES = 189
 
+// RAISED 2026-12-31 by Nodaro Chat on a Facebook Page, and nothing else: the Instagram auto-reply
+// tools say where a rule answers (the new `channel` argument of save_instagram_autoreply_rule:
+// instagram, or the Facebook Page linked to the account) and what Facebook posts a facebook rule
+// watches. No tool was added, so the membership fixtures do NOT move. Measured by this suite on this
+// change's tree without the change and with it: 551 B. No tool reaches the per-tool budget.
+const AUTOREPLY_FACEBOOK_CHANNEL_BYTES = 551
+
 export const TOOL_WIRE_BUDGET = {
   perToolBytes: 8_192 + CHARACTER_REFERENCES_BYTES + SEEDANCE_DRAFT_PER_TOOL_BYTES + GENERATE_IMAGE_SUBJECT_PER_TOOL_BYTES + USER_REQUEST_ARG_PER_TOOL_BYTES + GPT_IMAGE_2_6_PER_TOOL_BYTES + GPT_IMAGE_2_6_FORMAT_PER_TOOL_BYTES + MINIMAX_H3_IMAGE_PER_TOOL_BYTES + SEEDREAM_5_5_PER_TOOL_BYTES + FLUX_3_KLEIN_PER_TOOL_BYTES + SEEDANCE_2_5_FLASH_PER_TOOL_BYTES + SEEDANCE_2_5_FLASH_REFERENCE_LIMIT_PER_TOOL_BYTES + OMNI_FLASH_1_2_CHARACTERS_BYTES + VIDEO_REMAKE_PREVIZ_PER_TOOL_BYTES + ROLE_FACE_PER_TOOL_BYTES + FLASH_CHOICES_PER_TOOL_BYTES + REMAKE_INTENT_CHECK_PER_TOOL_BYTES + REMAKE_UPSCALE_CHOICE_PER_TOOL_BYTES + REMAKE_UPSCALE_4K_PER_TOOL_BYTES + REMAKE_PORTION_PER_TOOL_BYTES + REMAKE_SIZES_HERE_PER_TOOL_BYTES + REMAKE_QUALITY_PER_TOOL_BYTES + REMAKE_LONG_CLIPS_PER_TOOL_BYTES,
   totalBytes:
     337_638 +
+    AUTOREPLY_FACEBOOK_CHANNEL_BYTES +
     SUNO_ADD_TRACK_DIRECTION_BYTES +
     UPDATE_JOB_TOOL_BYTES +
     IMAGE_OVERLAY_TOOL_BYTES +

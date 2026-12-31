@@ -12,6 +12,7 @@ import { sendInternalError } from "../lib/http-errors.js"
 import { safeUrlSchema } from "../lib/url-validator.js"
 import { encryptToken, decryptToken } from "../services/social/encryption.js"
 import { generateAuthUrl, exchangeCodeForTokens, getCallbackOrigins, type TokenSet } from "../services/social/oauth.js"
+import { loginVariantCompletion } from "../services/social/login-variant-completions.js"
 import { getProvider, missingEnv, PROVIDERS, providerPublicInfo } from "../services/social/providers/registry.js"
 import type { AccountChoice, PlatformUserInfo, SocialProvider } from "../services/social/providers/types.js"
 import {
@@ -52,14 +53,18 @@ export async function socialAuthRoutes(app: FastifyInstance) {
     const userId = req.userId
     if (!userId) return reply.status(401).send({ error: { code: "unauthorized" } })
 
-    const { platform } = req.query as { platform?: string }
+    const { platform, variant: variantId } = req.query as { platform?: string; variant?: string }
     const provider = platform ? getProvider(platform) : null
     if (!provider) {
       return reply.status(400).send({ error: { code: "invalid_platform", message: "Invalid platform" } })
     }
+    const variant = variantId ? provider.loginVariants?.[variantId] : undefined
+    if (variantId && !variant) {
+      return reply.status(400).send({ error: { code: "invalid_variant", message: `${provider.label} has no login "${variantId.slice(0, 40)}".` } })
+    }
 
     // Connect-time availability gate (§2.5) — never rely on frontend filtering.
-    const missing = missingEnv(provider)
+    const missing = [...missingEnv(provider), ...(variant?.requiredEnv ?? []).filter((name) => !process.env[name])]
     if (missing.length > 0) {
       return reply.status(400).send({
         error: {
@@ -87,7 +92,7 @@ export async function socialAuthRoutes(app: FastifyInstance) {
       })
     }
 
-    const url = await generateAuthUrl(provider, userId)
+    const url = await generateAuthUrl(provider, userId, variant ? variantId : undefined)
     return { url }
   })
 
@@ -114,6 +119,14 @@ export async function socialAuthRoutes(app: FastifyInstance) {
 
     try {
       const tokens = await exchangeCodeForTokens(provider, code, stateData.codeVerifier)
+
+      if (stateData.variant) {
+        const variant = provider.loginVariants?.[stateData.variant]
+        const complete = variant ? loginVariantCompletion(provider.id, stateData.variant) : undefined
+        if (!variant || !complete) return reply.type("text/html").send(errorHtml("Unknown login."))
+        const done = await complete(stateData.userId, { accessToken: tokens.accessToken, expiresIn: tokens.expiresIn })
+        return reply.type("text/html").send(successHtml(provider.id, done.label || variant.label))
+      }
 
       if (provider.connectKind === "oauth2_between_steps") {
         return await handleBetweenSteps(app, reply, provider, stateData.userId, tokens)

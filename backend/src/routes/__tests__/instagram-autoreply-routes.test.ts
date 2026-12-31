@@ -13,7 +13,12 @@ const store = vi.hoisted(() => ({
 const gates = vi.hoisted(() => ({ enabled: vi.fn(), allowance: vi.fn() }))
 const inserted = vi.hoisted(() => ({ rows: [] as Array<Record<string, unknown>> }))
 
+const pages = vi.hoisted(() => ({ linkedPage: vi.fn(), ownedPages: vi.fn(), usablePageToken: vi.fn() }))
+const pageGraph = vi.hoisted(() => ({ subscribePageWebhooks: vi.fn() }))
+
 vi.mock("../../services/instagram-autoreply/store.js", () => store)
+vi.mock("../../services/instagram-autoreply/page-store.js", () => pages)
+vi.mock("../../services/instagram-autoreply/page-graph.js", () => pageGraph)
 vi.mock("../../services/instagram-autoreply/config.js", () => ({
   AUTOREPLY_PLATFORM: "instagram-standalone",
   autoreplyEnabledFor: gates.enabled,
@@ -46,6 +51,7 @@ vi.mock("../../lib/supabase.js", () => ({
   },
 }))
 
+import { setAutoreplyFacebookReadyForTests } from "../../lib/autoreply-facebook-column.js"
 import { dryRun, instagramAutoreplyRoutes } from "../instagram-autoreply.js"
 
 const CONN = "11111111-1111-4111-8111-111111111111"
@@ -60,6 +66,9 @@ beforeEach(async () => {
   store.ownedConnection.mockResolvedValue({ id: CONN, user_id: "user-1", platform_user_id: "ig-1" })
   store.countOwnedRules.mockResolvedValue(0)
   store.connectionsWithRules.mockResolvedValue(new Set())
+  pages.linkedPage.mockResolvedValue(null)
+  pages.ownedPages.mockResolvedValue([])
+  setAutoreplyFacebookReadyForTests(true)
   app = Fastify({ logger: false })
   app.decorateRequest("userId", undefined)
   app.addHook("onRequest", async (req) => {
@@ -77,7 +86,7 @@ describe("instagram auto-reply routes", () => {
     const res = await app.inject({ method: "GET", url: "/v1/instagram/autoreply/status", headers: asUser })
     expect(res.json()).toEqual({
       enabled: true, mode: "testers", allowance: { monthlyDms: 500, accounts: 1, rules: 3 },
-      usage: { dmsThisMonth: 120, periodStart: "2026-12-01T00:00:00.000Z" }, paused: false,
+      usage: { dmsThisMonth: 120, periodStart: "2026-12-01T00:00:00.000Z" }, paused: false, pagesAvailable: false,
     })
   })
 
@@ -122,9 +131,81 @@ describe("instagram auto-reply routes", () => {
   })
 })
 
+describe("instagram auto-reply routes: the linked Facebook Page", () => {
+  const PAGE = {
+    id: "p-row", user_id: "user-1", connection_id: CONN, page_id: "4242", page_name: "My Page", instagram_account_id: "ig-1",
+    access_token_encrypted: "enc", token_expires_at: null, reconnect_needed: false,
+  }
+  const fbRule = { connectionId: CONN, name: "FB", channel: "facebook", trigger: "comment", dmText: "Hi" }
+
+  afterEach(() => {
+    delete process.env.NODARO_CHAT_PAGES_CONFIG_ID
+  })
+
+  it("lists each account with its linked Page, or none", async () => {
+    store.ownedConnections.mockResolvedValue([
+      { id: CONN, platform_user_id: "ig-1", platform_username: "@a", platform_avatar_url: null, reconnect_needed: false },
+      { id: "other", platform_user_id: "ig-2", platform_username: "@b", platform_avatar_url: null, reconnect_needed: false },
+    ])
+    pages.ownedPages.mockResolvedValue([PAGE])
+    const res = await app.inject({ method: "GET", url: "/v1/instagram/autoreply/accounts", headers: asUser })
+    const [first, second] = res.json().accounts
+    expect(first.facebookPage).toEqual({ pageId: "4242", name: "My Page", reconnectNeeded: false })
+    expect(second.facebookPage).toBeNull()
+    expect(JSON.stringify(res.json())).not.toContain("enc")
+  })
+
+  it("offers the Page connect only with its login configuration and the migration in place", async () => {
+    const off = await app.inject({ method: "GET", url: "/v1/instagram/autoreply/status", headers: asUser })
+    expect(off.json().pagesAvailable).toBe(false)
+    process.env.NODARO_CHAT_PAGES_CONFIG_ID = "cfg"
+    const env = { NODARO_CHAT_APP_ID: process.env.NODARO_CHAT_APP_ID, NODARO_CHAT_APP_SECRET: process.env.NODARO_CHAT_APP_SECRET, NODARO_CHAT_CONFIG_ID: process.env.NODARO_CHAT_CONFIG_ID }
+    process.env.NODARO_CHAT_APP_ID = "a"
+    process.env.NODARO_CHAT_APP_SECRET = "b"
+    process.env.NODARO_CHAT_CONFIG_ID = "c"
+    try {
+      const on = await app.inject({ method: "GET", url: "/v1/instagram/autoreply/status", headers: asUser })
+      expect(on.json().pagesAvailable).toBe(true)
+      setAutoreplyFacebookReadyForTests(false)
+      const early = await app.inject({ method: "GET", url: "/v1/instagram/autoreply/status", headers: asUser })
+      expect(early.json().pagesAvailable).toBe(false)
+    } finally {
+      for (const [key, value] of Object.entries(env)) {
+        if (value === undefined) delete process.env[key]
+        else process.env[key] = value
+      }
+    }
+  })
+
+  it("refuses a Facebook rule until the account's Page is connected", async () => {
+    const res = await app.inject({ method: "POST", url: "/v1/instagram/autoreply/rules", headers: asUser, payload: fbRule })
+    expect(res.statusCode).toBe(409)
+    expect(res.json().error.code).toBe("page_not_connected")
+    expect(inserted.rows).toHaveLength(0)
+  })
+
+  it("saves a Facebook rule on the account once its Page is connected", async () => {
+    pages.linkedPage.mockResolvedValue(PAGE)
+    const res = await app.inject({ method: "POST", url: "/v1/instagram/autoreply/rules", headers: asUser, payload: fbRule })
+    expect(res.statusCode).toBe(201)
+    expect(inserted.rows[0]).toMatchObject({ connection_id: CONN, channel: "facebook" })
+  })
+
+  it("refuses an unknown channel", async () => {
+    const res = await app.inject({ method: "POST", url: "/v1/instagram/autoreply/rules", headers: asUser, payload: { ...fbRule, channel: "groups" } })
+    expect(res.statusCode).toBe(400)
+  })
+
+  it("moving a rule to Facebook needs the Page too", async () => {
+    store.ownedRule.mockResolvedValue({ id: "r1", connectionId: CONN, trigger: "comment", channel: "instagram" })
+    const res = await app.inject({ method: "PATCH", url: "/v1/instagram/autoreply/rules/11111111-1111-4111-8111-222222222222", headers: asUser, payload: { channel: "facebook" } })
+    expect(res.statusCode).toBe(409)
+  })
+})
+
 describe("dryRun", () => {
   const rule = {
-    id: "r", connectionId: CONN, name: "n", trigger: "comment" as const, keywords: ["guide"], matchMode: "contains" as const, mediaIds: ["m1"],
+    id: "r", connectionId: CONN, name: "n", channel: "instagram" as const, trigger: "comment" as const, keywords: ["guide"], matchMode: "contains" as const, mediaIds: ["m1"],
     publicReply: "pub", dmText: "dm", dmButton: null, active: false, createdAt: "", updatedAt: "",
   }
   it("says what would be sent, and why not", () => {

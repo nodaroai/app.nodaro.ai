@@ -15,6 +15,7 @@ import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { useT, type MessageKey } from "@/lib/i18n"
 import type { AutoReplyRule, AutoReplyRuleInput } from "@/lib/instagram-autoreply-api"
+import { ChannelChips } from "./channel-chips"
 import {
   RULE_LIMITS,
   formFromRule,
@@ -32,6 +33,8 @@ interface RuleFormDialogProps {
   /** The rule being edited, or null for a new one. */
   readonly rule: AutoReplyRule | null
   readonly connectionId: string
+  /** Whether the account's Facebook Page is connected: only then can a rule answer on Facebook. */
+  readonly facebookConnected: boolean
   readonly saving: boolean
   /** A refusal from the server (plan limit, validation), shown inside the dialog. */
   readonly serverError: string | null
@@ -43,6 +46,7 @@ export function RuleFormDialog({
   open,
   rule,
   connectionId,
+  facebookConnected,
   saving,
   serverError,
   onOpenChange,
@@ -57,9 +61,10 @@ export function RuleFormDialog({
     setForm((prev) => ({ ...prev, [key]: value }))
 
   const isComment = form.trigger === "comment"
+  const onFacebook = form.channel === "facebook"
 
   const submit = () => {
-    const problem = validateRuleForm(form)
+    const problem = validateRuleForm(form, facebookConnected)
     setError(problem)
     if (problem === null) onSubmit(ruleInputFromForm(form, connectionId))
   }
@@ -82,6 +87,13 @@ export function RuleFormDialog({
             submit()
           }}
         >
+          <ChannelChips
+            name={`${ids}-channel`}
+            value={form.channel}
+            facebookConnected={facebookConnected}
+            onChange={(v) => set("channel", v)}
+          />
+
           <Field id={`${ids}-name`} label={t("igAuto.fieldName")}>
             <Input
               id={`${ids}-name`}
@@ -103,7 +115,9 @@ export function RuleFormDialog({
             onChange={(v) => set("trigger", v === "dm" ? "dm" : "comment")}
           />
           <p className="-mt-2 text-xs text-muted-foreground">
-            {isComment ? t("igAuto.howComment") : t("igAuto.howDm")}
+            {isComment
+              ? t(onFacebook ? "igAuto.howCommentFacebook" : "igAuto.howComment")
+              : t(onFacebook ? "igAuto.howDmFacebook" : "igAuto.howDm")}
           </p>
 
           <Field id={`${ids}-keywords`} label={t("igAuto.fieldKeywords")} hint={t("igAuto.fieldKeywordsHint")}>
@@ -128,7 +142,7 @@ export function RuleFormDialog({
 
           {isComment && (
             <>
-              <Field id={`${ids}-media`} label={t("igAuto.fieldMediaIds")} hint={t("igAuto.fieldMediaIdsHint")}>
+              <Field id={`${ids}-media`} label={t("igAuto.fieldMediaIds")} hint={t(onFacebook ? "igAuto.fieldMediaIdsHintFacebook" : "igAuto.fieldMediaIdsHint")}>
                 <Input
                   id={`${ids}-media`}
                   dir="ltr"
