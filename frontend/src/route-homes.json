@@ -45,6 +45,7 @@
     "/competitors",
     "/topics",
     "/integrations",
+    "/integrations/instagram-auto-replies",
     "/apps",
     "/apps/*",
     "/templates",

@@ -641,6 +641,30 @@ console.log(best?.url, best?.metrics.views)
 Every post has the same shape on every platform (`SocialPost`). See
 [SDK Reference → client.nodes](./sdk-reference.md#clientnodes).
 
+### Answer Instagram comments with a private message
+
+With an Instagram account connected as **Instagram (no Facebook needed)**, a
+rule answers every comment that says a keyword with a private message (one
+per comment), and a public reply under it if you want one. Try it before it
+goes live; the dry run sends nothing:
+
+```ts
+const [account] = await client.instagramAutoreply.accounts()
+const rule = await client.instagramAutoreply.createRule({
+  connectionId: account.connectionId,
+  name: "Guide",
+  trigger: "comment",
+  keywords: ["guide"],
+  dmText: "Here is the guide you asked for",
+  dmButton: { title: "Open guide", url: "https://example.com/guide" },
+})
+const dry = await client.instagramAutoreply.testRule(rule.id, { text: "guide please" })
+console.log(dry.matched, dry.would.dm)
+```
+
+See [Instagram auto-replies](./instagram-auto-replies.md) for the limits, and
+[SDK Reference → client.instagramAutoreply](./sdk-reference.md#clientinstagramautoreply).
+
 ### Apply a mix to a completed Recast
 
 Revisioned Recast audio is capability-gated. Read the server-authored revision,

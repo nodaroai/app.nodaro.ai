@@ -6,6 +6,9 @@ import { RefreshTokenError } from "./providers/types.js"
 import { withRefreshLock } from "./refresh-lock.js"
 
 /** The columns a usable access token is resolved from. */
+/** The social_connections columns a TokenBearingConnection is read from, for a select list. */
+export const TOKEN_COLUMNS = "access_token_encrypted, refresh_token_encrypted, token_expires_at"
+
 export interface TokenBearingConnection {
   id: string
   platform: string

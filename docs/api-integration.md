@@ -13625,6 +13625,36 @@ Connect flows are popup-based and meant for the web app; publishing is available
 | `PATCH` | `/v1/social/scheduled-posts/:id` | Edit while still `queued`/`draft` (`409 not_editable` once publishing). `status: "queued"` schedules a draft and checks it in full; `status: "draft"` holds a scheduled post back; `scheduledAt: null` clears a draft's date. |
 | `DELETE` | `/v1/social/scheduled-posts/:id` | Cancel a queued post (soft — history retained). |
 
+### Instagram auto-replies
+
+Rules that answer comments and direct messages on an Instagram account
+connected with **Instagram (no Facebook needed)** — what they do and the
+limits per plan are in [Instagram auto-replies](./instagram-auto-replies.md).
+Rolled out behind `INSTAGRAM_AUTOREPLY`: while it is off for the caller
+every route below answers `404 feature_disabled`. Past the plan's accounts
+or rules a route answers `403 plan_limit`. Errors are
+`{ error: { code, message } }`. The SDK has these as
+[`client.instagramAutoreply`](./sdk-reference.md#clientinstagramautoreply).
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/v1/instagram/autoreply/status` | `{ enabled, mode, allowance: { monthlyDms, accounts, rules }, usage: { dmsThisMonth, periodStart }, paused }`. An allowance field is `null` when unlimited; `periodStart` is the start of the UTC calendar month; `paused` is `true` once the month's messages are used up. |
+| `GET` | `/v1/instagram/autoreply/accounts` | `{ accounts: [{ connectionId, igUserId, username, avatarUrl, reconnectNeeded }] }` — your connected Instagram accounts (`avatarUrl` may be `null`). |
+| `POST` | `/v1/instagram/autoreply/accounts/:connectionId/subscribe` | Subscribe the account to the app's webhook again → `{ success: true }`. |
+| `GET` | `/v1/instagram/autoreply/rules?connectionId=` | `{ rules: Rule[] }`, for one account when `connectionId` is given. |
+| `POST` | `/v1/instagram/autoreply/rules` | Create a rule → `{ rule }`. Body: `{ connectionId (uuid), name (1–80), trigger: "comment" \| "dm", keywords? (up to 20, each 1–50), matchMode?: "contains" (default) \| "exact", mediaIds? (up to 50), publicReply? (up to 2,200), dmText (1–1,000), dmButton?: { title (up to 20), url (https) }, active? (default true) }`. |
+| `PATCH` | `/v1/instagram/autoreply/rules/:id` | Change any field but `connectionId` → `{ rule }`. |
+| `DELETE` | `/v1/instagram/autoreply/rules/:id` | Delete a rule → `{ success: true }`. |
+| `POST` | `/v1/instagram/autoreply/rules/:id/test` | Dry run (`{ text, mediaId? }`) → `{ matched, reason, would: { publicReply, dm: { text, button } \| null } }`. Sends nothing. |
+| `GET` | `/v1/instagram/autoreply/sends?connectionId=&ruleId=&status=&limit=&before=` | The activity log, newest first → `{ sends: [{ id, ruleId, connectionId, kind: "private_reply" \| "dm" \| "public_reply", status: "sent" \| "failed" \| "skipped", reason, recipientUsername, commentId, createdAt }] }`. `limit` 1–100 (default 50); `before` (an ISO time) pages back. |
+| `GET` | `/v1/instagram/autoreply/stats?connectionId=` | This month: `{ periodStart, dmsSent, publicReplies, failed, skipped, allowance, remaining, paused, byRule: [{ ruleId, name, sent }] }`; `allowance` and `remaining` are `null` when unlimited. |
+| `GET` | `/v1/instagram/webhook` | Meta's webhook check (public): answers `hub.challenge` when `hub.verify_token` equals `INSTAGRAM_WEBHOOK_VERIFY_TOKEN`. |
+| `POST` | `/v1/instagram/webhook` | Meta's event deliveries (public), checked against `X-Hub-Signature-256` (HMAC-SHA256 of the raw body with the app secret). Fields: `comments`, `messages`, `messaging_postbacks`. A repeated delivery is ignored. |
+
+A `Rule` is `{ id, connectionId, name, trigger, keywords, matchMode, mediaIds, publicReply, dmText, dmButton, active, createdAt, updatedAt }`.
+Keywords match without regard to case; an empty list matches every comment
+(or message), and an empty `mediaIds` any post.
+
 ### Audio primitives
 
 | Method | Path | Purpose |

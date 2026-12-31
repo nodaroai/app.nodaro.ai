@@ -36,6 +36,7 @@ import { FavoritesResource } from "./resources/favorites.js"
 import { PresetsResource } from "./resources/node-presets.js"
 import { SavedPostsResource } from "./resources/saved-posts.js"
 import { SocialResource } from "./resources/social.js"
+import { InstagramAutoreplyResource } from "./resources/instagram-autoreply.js"
 import { CollectionsResource } from "./resources/collections.js"
 import { PalettesResource } from "./resources/palettes.js"
 import { MoodboardsResource } from "./resources/moodboards.js"
@@ -117,6 +118,8 @@ export class NodaroClient extends NodaroClientCore {
   readonly savedPosts: SavedPostsResource
   /** Your connected social accounts, and the calendar of posts waiting for them. */
   readonly social: SocialResource
+  /** Instagram auto-replies: rules that answer comments and messages on a connected Instagram account (rolled out behind a server setting). */
+  readonly instagramAutoreply: InstagramAutoreplyResource
   readonly collections: CollectionsResource
   /** Your colour palettes — a generate-image direction (`direction.colorLook: paletteDirectionId(id)`). */
   readonly palettes: PalettesResource
@@ -188,6 +191,7 @@ export class NodaroClient extends NodaroClientCore {
     this.presets = new PresetsResource(this)
     this.savedPosts = new SavedPostsResource(this)
     this.social = new SocialResource(this)
+    this.instagramAutoreply = new InstagramAutoreplyResource(this)
     this.collections = new CollectionsResource(this)
     this.palettes = new PalettesResource(this)
     this.moodboards = new MoodboardsResource(this)

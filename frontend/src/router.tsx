@@ -64,6 +64,7 @@ const ConnectedAppsPage = lazy(() => import("@/app/(dashboard)/settings/connecte
 const ContentRestrictionsPage = lazy(() => import("@/app/(dashboard)/settings/content-restrictions/page"))
 const DeveloperAppDetailPage = lazy(() => import("@/app/(dashboard)/settings/developer-apps/detail/page"))
 const IntegrationsPage = lazy(() => import("@/app/(dashboard)/integrations/page"))
+const InstagramAutoRepliesPage = lazy(() => import("@/app/(dashboard)/integrations/instagram-auto-replies/page"))
 const AppsPage = lazy(() => import("@/app/(dashboard)/apps/page"))
 const AppAnalyticsPage = lazy(() => import("@/app/(dashboard)/apps/analytics-page"))
 const DeletedAppsPage = lazy(() => import("@/app/(dashboard)/apps/deleted/page"))
@@ -574,6 +575,10 @@ export const router = createBrowserRouter([
       {
         path: "/integrations",
         element: <SuspenseWrapper><IntegrationsPage /></SuspenseWrapper>,
+      },
+      {
+        path: "/integrations/instagram-auto-replies",
+        element: <SuspenseWrapper><InstagramAutoRepliesPage /></SuspenseWrapper>,
       },
       {
         path: "/apps",

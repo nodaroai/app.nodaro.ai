@@ -286,6 +286,10 @@ here for each one anyway.
 | `CHARACTER_LORA_ROUTING_ENABLED` | on | Route generations that mention a trained character through its LoRA; off = plain reference-image injection |
 | `JOB_HOLD_TTL_HOURS` | `""` (holds never expire) | Only matters on a deployment that registers a **job policy** (see "Job policy" under Surface profile). Hours a job may wait in `pending_review` before the platform **auto-rejects** it: the reservation is refunded, the withheld output is deleted, and the decision is recorded with `policy_id = "platform"`, `reason = "hold-expired"`. The message the owner is left with is checked against what the refund actually moved — if nothing was still reserved it says so rather than promising credits back, and an operator report is filed. Unset = a held job waits for a human indefinitely, with its credits reserved the whole time. This is the one sweep allowed to touch a `pending_review` row. Auto-approve is deliberately not an option — it would publish exactly the output a human declined to look at |
 | `META_APP_ID` … `DISCORD_CLIENT_SECRET` | `""` | Social network OAuth apps — see 2b-2 |
+| `NODARO_CHAT_APP_ID`, `NODARO_CHAT_APP_SECRET`, `NODARO_CHAT_CONFIG_ID` | `""` | The Meta app behind **Instagram (no Facebook needed)**: its app id, app secret and the id of its Instagram login configuration. The network stays unavailable until all three are set. The app secret also checks the signature of every Instagram webhook delivery — see 2b-2 |
+| `INSTAGRAM_WEBHOOK_VERIFY_TOKEN` | `""` | A string of your choosing that Meta sends back when you register the Instagram webhook (`/v1/instagram/webhook`); the webhook answers Meta's check only when it matches — see 2b-2 |
+| `INSTAGRAM_AUTOREPLY` | `off` | [Instagram auto-replies](./instagram-auto-replies.md): `off` (nobody), `testers` (admin accounts and the users in `INSTAGRAM_AUTOREPLY_TESTER_IDS`) or `on` (everyone). While it is off for a user, the feature is hidden and its routes answer `404 feature_disabled` |
+| `INSTAGRAM_AUTOREPLY_TESTER_IDS` | `""` | Comma-separated user ids that get auto-replies while `INSTAGRAM_AUTOREPLY=testers` |
 
 ### 2b. Generate internal secrets
 
@@ -388,7 +392,7 @@ OAuth app credentials are set. Unconfigured networks still appear in
 | Network | Required env vars |
 |---|---|
 | Instagram | `META_APP_ID`, `META_APP_SECRET` (optional `META_INSTAGRAM_CONFIG_ID` for Facebook Login for Business) |
-| Instagram (no Facebook Page) | `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET` — Meta issues these separately from the Facebook app. Connects an Instagram account directly, with no linked Page, and its tokens refresh on their own (~60 days) |
+| Instagram (no Facebook needed) | `NODARO_CHAT_APP_ID`, `NODARO_CHAT_APP_SECRET`, `NODARO_CHAT_CONFIG_ID` — a Meta app with Facebook Login for Business and an Instagram login configuration (see below). The person signs in with their Instagram account (or Facebook); no Facebook Page is needed, and the connection does not expire |
 | Facebook | `META_APP_ID`, `META_APP_SECRET` (optional `META_FACEBOOK_CONFIG_ID`) |
 | TikTok | `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET` |
 | YouTube | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |
@@ -428,6 +432,36 @@ ends after 7 days.
 When a Facebook/Instagram login manages more than one Page or Instagram
 account, the connect popup shows an **account picker** — the user chooses
 which account to connect (single-account logins connect directly, as before).
+
+#### Instagram (no Facebook needed) and auto-replies
+
+This network uses Meta's Instagram login with a login configuration
+(Facebook Login for Business). Set it up once in the Meta app dashboard:
+
+1. Create a Meta app of type **Business** and add **Facebook Login for
+   Business** and **Instagram** (API setup with Instagram login).
+2. Under Facebook Login for Business → **Configurations**, create a
+   configuration with the **System user access token** type (a token that
+   does not expire), the Instagram assets, and the permissions
+   `instagram_basic`, `instagram_content_publish`,
+   `instagram_manage_comments` and `instagram_manage_messages`. Its id is
+   `NODARO_CHAT_CONFIG_ID`; the app's id and secret are
+   `NODARO_CHAT_APP_ID` and `NODARO_CHAT_APP_SECRET`.
+3. Add the redirect URI
+   `https://YOUR-DOMAIN/v1/social/callback/instagram-standalone` under
+   **Valid OAuth Redirect URIs**.
+4. For [Instagram auto-replies](./instagram-auto-replies.md), under
+   **Webhooks** choose the **Instagram** object and set the callback URL to
+   `https://YOUR-DOMAIN/v1/instagram/webhook` and the verify token to the
+   value of `INSTAGRAM_WEBHOOK_VERIFY_TOKEN`. Subscribe the fields
+   `comments`, `messages` and `messaging_postbacks`. Every delivery is
+   checked against its `X-Hub-Signature-256` header (signed with the app
+   secret); one that does not match is refused.
+5. Turn auto-replies on with `INSTAGRAM_AUTOREPLY=testers` (admin accounts
+   and `INSTAGRAM_AUTOREPLY_TESTER_IDS`) or `on`. Each account is subscribed
+   to the app's webhook when it connects.
+
+How the login works, step by step: [OAuth Flow](./oauth-flow.md#instagram-standalone).
 
 ### 2c. Apply database migrations
 

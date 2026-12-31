@@ -53,6 +53,7 @@ walkthrough-style introduction, see the [SDK Quickstart](./sdk-quickstart.md).
   - [`client.presets`](#clientpresets)
   - [`client.savedPosts`](#clientsavedposts)
   - [`client.social`](#clientsocial)
+  - [`client.instagramAutoreply`](#clientinstagramautoreply)
   - [`client.collections`](#clientcollections)
   - [`client.palettes`](#clientpalettes)
   - [`client.moodboards`](#clientmoodboards)
@@ -11592,6 +11593,70 @@ await client.social.updatePost(draft.id, { status: "queued" }) // now it will pu
 
 ---
 
+### `client.instagramAutoreply`
+
+[Instagram auto-replies](./instagram-auto-replies.md): rules that answer
+comments and direct messages on an Instagram account connected with
+**Instagram (no Facebook needed)**. A comment rule sends one private message
+(and, if you want, a public reply under the comment); a message rule answers
+within 24 hours of the person's last message. Messages are not charged
+credits; on Nodaro Cloud each plan has a monthly message allowance, past
+which replies pause until the next month. Rolled out behind the server's
+`INSTAGRAM_AUTOREPLY` setting: while it is off for you every method rejects
+with a `404` (`feature_disabled`); past the plan's accounts or rules, a
+`403` (`plan_limit`).
+
+```ts
+status(): Promise<InstagramAutoreplyStatus>
+accounts(): Promise<InstagramAutoreplyAccount[]>
+resubscribe(connectionId: string): Promise<void>
+listRules(options?: { connectionId?: string }): Promise<InstagramAutoreplyRule[]>
+createRule(input: InstagramAutoreplyRuleInput): Promise<InstagramAutoreplyRule>
+updateRule(id: string, patch: InstagramAutoreplyRulePatch): Promise<InstagramAutoreplyRule>
+deleteRule(id: string): Promise<void>
+testRule(id: string, input: { text: string; mediaId?: string }): Promise<InstagramAutoreplyTestResult>
+listSends(query?: InstagramAutoreplySendsQuery): Promise<InstagramAutoreplySend[]>
+stats(options?: { connectionId?: string }): Promise<InstagramAutoreplyStats>
+```
+
+| Method | Route |
+|---|---|
+| `status()` | `GET /v1/instagram/autoreply/status` — `{ enabled, mode, allowance: { monthlyDms, accounts, rules }, usage: { dmsThisMonth, periodStart }, paused }` (`null` = unlimited) |
+| `accounts()` | `GET /v1/instagram/autoreply/accounts` — `{ connectionId, igUserId, username, avatarUrl, reconnectNeeded }` each |
+| `resubscribe()` | `POST /v1/instagram/autoreply/accounts/:connectionId/subscribe` |
+| `listRules()` | `GET /v1/instagram/autoreply/rules?connectionId=` |
+| `createRule()` | `POST /v1/instagram/autoreply/rules` |
+| `updateRule()` | `PATCH /v1/instagram/autoreply/rules/:id` (only the fields given; not `connectionId`) |
+| `deleteRule()` | `DELETE /v1/instagram/autoreply/rules/:id` |
+| `testRule()` | `POST /v1/instagram/autoreply/rules/:id/test` — a dry run, sends nothing |
+| `listSends()` | `GET /v1/instagram/autoreply/sends` — `connectionId`, `ruleId`, `status` (`sent` \| `failed` \| `skipped`), `limit` 1–100 (default 50), `before` (ISO time) |
+| `stats()` | `GET /v1/instagram/autoreply/stats?connectionId=` — this month's `dmsSent`, `publicReplies`, `failed`, `skipped`, `allowance`, `remaining`, `paused`, `byRule` |
+
+A rule (`InstagramAutoreplyRuleInput`): `connectionId`, `name` (1–80),
+`trigger` (`"comment"` or `"dm"`), `keywords` (up to 20, each 1–50, any
+case; empty = every comment or message), `matchMode` (`"contains"`, the
+default, or `"exact"`), `mediaIds` (comment rules, up to 50; empty = any
+post), `publicReply` (comment rules, up to 2,200 characters), `dmText`
+(1–1,000), `dmButton` (`{ title, url }`: up to 20 characters and an
+`https` link), `active` (default `true`).
+
+```ts
+const [account] = await client.instagramAutoreply.accounts()
+const rule = await client.instagramAutoreply.createRule({
+  connectionId: account.connectionId,
+  name: "Price list",
+  trigger: "comment",
+  keywords: ["price"],
+  publicReply: "Sent you a message!",
+  dmText: "Here is our price list",
+  dmButton: { title: "See prices", url: "https://example.com/prices" },
+})
+const dry = await client.instagramAutoreply.testRule(rule.id, { text: "What's the price?" })
+console.log(dry.matched, dry.would.dm?.text)
+```
+
+---
+
 ### `client.collections`
 
 Where a workflow's records live: named sets of records a workflow saves to and
@@ -13237,6 +13302,7 @@ Every type used in a public method signature is re-exported from
 - `ScheduledPost`, `ScheduledPostStatus`, `ScheduledPostContent`, `ScheduledMediaInput`, `SocialPostAction`, `TiktokPostSettings` — a post on the calendar
 - `SaveScheduledPostInput`, `UpdateScheduledPostInput`, `ListScheduledPostsParams` — `savePost()`, `updatePost()` and `posts()`
 - `SavedPostSource` — where a save came from: `picker`, `competitors`, `manual`, `api`
+- `InstagramAutoreplyRule`, `InstagramAutoreplyRuleInput`, `InstagramAutoreplyRulePatch`, `InstagramAutoreplyStatus`, `InstagramAutoreplyAccount`, `InstagramAutoreplyTestResult`, `InstagramAutoreplySend`, `InstagramAutoreplySendsQuery`, `InstagramAutoreplyStats` — `client.instagramAutoreply`
 
 ### Competitors
 

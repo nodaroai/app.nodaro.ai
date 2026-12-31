@@ -2225,6 +2225,12 @@ const SOCIAL_POSTS_TOOLS_BYTES = 6_421
 // lacked), and nothing else. Cloud only and with no scope, so every cloud fixture moves by exactly that name and no
 // community one does. 1_518 B, with 2 B of headroom before it, which this keeps. No tool reaches the per-tool budget.
 const SEND_SUGGESTION_TOOL_BYTES = 1_518
+// RAISED by five NEW tools for Instagram auto-replies (instagram-autoreply.ts, decided 2026-12-30):
+// list_instagram_autoreply_rules, instagram_autoreply_activity, test_instagram_autoreply_rule,
+// save_instagram_autoreply_rule and delete_instagram_autoreply_rule, and nothing else, so BOTH the cloud/all AND the
+// community/all fixtures move by exactly those names. 6_408 B, keeping the headroom before them. No tool reaches the
+// per-tool budget.
+const INSTAGRAM_AUTOREPLY_TOOLS_BYTES = 6_408
 // RAISED by one phrase in `save_social_post`: `ai_generated` names Instagram and Facebook reels too (decided
 // 2026-12-28). No tool was added, so the membership fixtures do NOT move. 27 B, keeping the 2 B of headroom before it.
 const SOCIAL_AI_LABEL_BYTES = 27
@@ -2566,6 +2572,7 @@ export const TOOL_WIRE_BUDGET = {
     SEGMENT_OBJECTS_TOOL_BYTES +
     SOCIAL_POSTS_TOOLS_BYTES +
     SEND_SUGGESTION_TOOL_BYTES +
+    INSTAGRAM_AUTOREPLY_TOOLS_BYTES +
     SOCIAL_AI_LABEL_BYTES +
     SOCIAL_COLLABORATORS_BYTES +
     SOCIAL_PAID_PROMOTION_BYTES +

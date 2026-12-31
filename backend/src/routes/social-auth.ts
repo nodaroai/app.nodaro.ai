@@ -128,6 +128,7 @@ export async function socialAuthRoutes(app: FastifyInstance) {
         app.log.error({ saveErr }, "Failed to save social connection")
         return reply.type("text/html").send(errorHtml("Failed to save connection."))
       }
+      await afterConnected(app, provider, tokens.accessToken, userInfo)
       return reply.type("text/html").send(successHtml(provider.id, userInfo.username || "Connected"))
     } catch (err) {
       app.log.error({ err }, "OAuth callback error")
@@ -177,6 +178,7 @@ export async function socialAuthRoutes(app: FastifyInstance) {
         req.log.error({ saveErr }, "Failed to save social connection (finalize)")
         return reply.status(500).send({ error: { code: "internal_error", message: "Failed to save connection." } })
       }
+      await afterConnected(app, provider, accessToken, userInfo)
       return { success: true, platform: provider.id, username: userInfo.username || "Connected" }
     } catch (err) {
       req.log.error({ err }, "Social finalize error")
@@ -446,6 +448,7 @@ async function handleBetweenSteps(
       app.log.error({ saveErr }, "Failed to save social connection")
       return reply.type("text/html").send(errorHtml("Failed to save connection."))
     }
+    await afterConnected(app, provider, tokens.accessToken, userInfo)
     return reply.type("text/html").send(successHtml(provider.id, userInfo.username || "Connected"))
   }
 
@@ -460,6 +463,16 @@ async function handleBetweenSteps(
     accounts,
   })
   return reply.type("text/html").send(pickerHtml(provider, token, accounts))
+}
+
+/** The provider's after-connect step, never failing the connect itself. */
+async function afterConnected(app: FastifyInstance, provider: SocialProvider, accessToken: string, userInfo: PlatformUserInfo): Promise<void> {
+  if (!provider.onConnected) return
+  try {
+    await provider.onConnected(accessToken, userInfo)
+  } catch (err) {
+    app.log.warn({ platform: provider.id, err: err instanceof Error ? err.message : String(err) }, "After-connect step failed")
+  }
 }
 
 async function saveConnection(

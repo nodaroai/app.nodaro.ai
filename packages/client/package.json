@@ -130,6 +130,11 @@
       "import": "./dist/entries/gallery.js",
       "require": "./dist/entries/gallery.cjs"
     },
+    "./instagram-autoreply": {
+      "types": "./dist/entries/instagram-autoreply.d.ts",
+      "import": "./dist/entries/instagram-autoreply.js",
+      "require": "./dist/entries/instagram-autoreply.cjs"
+    },
     "./jobs": {
       "types": "./dist/entries/jobs.d.ts",
       "import": "./dist/entries/jobs.js",

@@ -65,6 +65,12 @@ interface Exemption {
 }
 const EXEMPT: readonly Exemption[] = [
   {
+    file: "app/(dashboard)/integrations/instagram-auto-replies/page.tsx",
+    call: "toast.error(errorText(err, t))",
+    count: 3,
+    reason: "switching an Instagram auto-reply rule on or off, deleting one, or resubscribing an account: free calls that reserve no credits, so no wallet ever refuses them",
+  },
+  {
     file: "components/editor/workflow-editor/run-handlers.ts",
     call: 'toast.error(tx("run.connectNodaroToRun"), { description: err.message, action: { label: tx("run.connect"), onClick: () => { window.location.href = "/integrations"; } }, })',
     count: 1,

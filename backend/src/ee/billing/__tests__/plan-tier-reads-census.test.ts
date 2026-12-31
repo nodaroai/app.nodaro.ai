@@ -80,6 +80,7 @@ const TIER_READS: Readonly<Record<string, Entry>> = {
   "ee/billing/org-entitlements.ts#effectiveTierOf": exempt(1, "the derivation itself; each of its callers is classified on its own"),
   "lib/deployment-payer.ts#readPayerTier": exempt(2, "the payer account's own grade: the source of every covered user's plan"),
   "lib/collections-store.ts#ownTier": exempt(2, "asked only by limitsFor, and only when payerCoverage() has no answer"),
+  "ee/lib/ig-autoreply-limits.ts#ownTier": exempt(2, "asked only by autoreplyAllowanceFor, and only when payerCoverage() has no answer"),
   "routes/user-settings.ts#selectProfile": exempt(2, "the settings row read; both callers (GET and PATCH in userSettingsRoutes) answer a covered user's plan from payerCoverage()"),
   "ee/billing/credits.ts#CreditsService.checkStorageLimit": exempt(1, "no production caller; where a storage ceiling is enforced it is skipped under a payer (credit guard `dep`, checkStorageQuota)"),
   "ee/billing/credits.ts#CreditsService.checkStorageLimitWithProfile": exempt(1, "called only by the credit guard, which skips it under a payer (`dep`): no per-user ceiling there"),

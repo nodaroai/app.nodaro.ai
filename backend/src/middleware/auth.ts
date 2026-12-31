@@ -399,6 +399,11 @@ const PUBLIC_ROUTES: { method?: string; path: string; prefix?: boolean; pattern?
   { path: "/v1/webhooks", prefix: true },
   { method: "POST", path: "/v1/telegram/webhook/", prefix: true },
   { method: "GET", path: "/v1/social/callback", prefix: true },
+  // Instagram webhook (Nodaro Chat app): Meta calls it with no session of ours.
+  // GET is the verify-token handshake; POST is authenticated by its
+  // X-Hub-Signature-256 HMAC (routes/instagram-webhook.ts).
+  { method: "GET", path: "/v1/instagram/webhook" },
+  { method: "POST", path: "/v1/instagram/webhook" },
   // Meta privacy callbacks: server-to-server POSTs from Meta with no session of
   // ours. The HMAC over META_APP_SECRET is the auth (same shape as the Stripe
   // webhook); the status page is reached by a signed one-off code.

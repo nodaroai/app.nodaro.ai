@@ -9,10 +9,11 @@ import { graphRefusal } from "./graph-error.js"
  *
  *   • `instagram`            — Facebook Login for Business, via graph.facebook.com.
  *                              Requires a linked Facebook Page.
- *   • `instagram-standalone` — Instagram Login, via graph.instagram.com.
- *                              No Page, and its tokens actually refresh.
+ *   • `instagram-standalone` — Instagram API with Unified Login, also via
+ *                              graph.facebook.com, with a system user token
+ *                              and no Page (instagram-unified.ts).
  *
- * The publish semantics are identical on both hosts, so there is ONE
+ * The publish semantics are identical for both, so there is ONE
  * implementation parameterized by host rather than two copies that drift.
  */
 
@@ -36,9 +37,14 @@ export const FACEBOOK_GRAPH_HOST: InstagramHost = {
   invites: true,
 }
 
-export const INSTAGRAM_GRAPH_HOST: InstagramHost = {
-  graph: "https://graph.instagram.com/v25.0",
-  postUrlField: "permalink",
+/**
+ * Unified Login: the same Graph host, reached with a system user token. Meta
+ * documents collaborator invitations for Facebook Login only, so this host
+ * does not send them until that is confirmed.
+ */
+export const UNIFIED_GRAPH_HOST: InstagramHost = {
+  graph: "https://graph.facebook.com/v25.0",
+  postUrlField: "shortcode",
   invites: false,
 }
 
@@ -109,7 +115,7 @@ const aiLabel = (request: PublishRequest): Record<string, unknown> => (request.a
 function invitations(host: InstagramHost, request: PublishRequest): Record<string, unknown> {
   if (!request.collaborators?.length) return {}
   if (!host.invites) {
-    throw new BadBodyError("Only an Instagram account connected through Facebook can invite collaborators. Nothing was posted.")
+    throw new BadBodyError("Only an Instagram account connected through a Facebook Page can invite collaborators. Nothing was posted.")
   }
   if (request.action === "post-story") throw new BadBodyError("An Instagram story cannot invite collaborators. Nothing was posted.")
   return { collaborators: request.collaborators }
@@ -211,55 +217,8 @@ export function createInstagramPublisher(host: InstagramHost): PlatformPublisher
 /** Instagram reached through a Facebook Page (Facebook Login for Business). */
 export const instagramPublisher: PlatformPublisher = createInstagramPublisher(FACEBOOK_GRAPH_HOST)
 
-/** Instagram reached directly (Instagram Login) — no Page in the chain. */
-export const instagramStandalonePublisher: PlatformPublisher = createInstagramPublisher(INSTAGRAM_GRAPH_HOST)
-
-/**
- * Resolve the logged-in Instagram account (Instagram Login only — the Facebook
- * path resolves accounts through the Page picker in meta-accounts.ts).
- */
-export async function fetchInstagramStandaloneUser(
-  accessToken: string,
-): Promise<{ id: string; username: string; avatarUrl?: string }> {
-  const res = await fetch(
-    `${INSTAGRAM_GRAPH_HOST.graph}/me?fields=user_id,username,profile_picture_url&access_token=${accessToken}`,
-  )
-  const data = (await res.json()) as {
-    user_id?: string
-    id?: string
-    username?: string
-    profile_picture_url?: string
-    error?: { message?: string }
-  }
-  // Instagram Login returns the publishable id as `user_id`; `id` is the
-  // app-scoped id and is NOT accepted by the /media endpoints.
-  const id = data.user_id ?? data.id
-  if (!res.ok || !id) throw new Error(data.error?.message || "Instagram user lookup failed")
-  return { id, username: data.username ? `@${data.username}` : "", avatarUrl: data.profile_picture_url }
-}
-
-/**
- * Long-lived token refresh (~60 days). This is the whole point of the
- * standalone provider: unlike Facebook Page tokens, these self-heal, so the
- * account never lands in the Reconnect state.
- */
-export async function refreshInstagramStandaloneToken(
-  refreshToken: string,
-): Promise<{ accessToken: string; refreshToken: string; expiresIn: number }> {
-  const res = await fetch(
-    `https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=${refreshToken}`,
-  )
-  const data = (await res.json()) as { access_token?: string; expires_in?: number; error?: { message?: string } }
-  if (!res.ok || !data.access_token) {
-    throw new Error(data.error?.message || "Instagram token refresh failed")
-  }
-  // The token is its own refresh credential, same as Threads.
-  return {
-    accessToken: data.access_token,
-    refreshToken: data.access_token,
-    expiresIn: data.expires_in ?? 60 * 24 * 3600,
-  }
-}
+/** Instagram reached with Unified Login (no Facebook Page in the chain). */
+export const instagramUnifiedPublisher: PlatformPublisher = createInstagramPublisher(UNIFIED_GRAPH_HOST)
 
 /**
  * Container creation is provably pre-publish, so every failure here is typed:

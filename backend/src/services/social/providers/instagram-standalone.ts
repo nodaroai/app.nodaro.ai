@@ -1,67 +1,90 @@
+import { instagramUnifiedPublisher } from "../platforms/instagram.js"
 import {
-  fetchInstagramStandaloneUser,
-  instagramStandalonePublisher,
-  refreshInstagramStandaloneToken,
-} from "../platforms/instagram.js"
+  fetchSystemUserId,
+  listAssignedInstagramAccounts,
+  subscribeInstagramWebhooks,
+} from "../platforms/instagram-unified.js"
 import { META_PHOTO_MAX_BYTES } from "../photo-limits.js"
-import type { SocialProvider } from "./types.js"
+import type { AccountChoice, PlatformUserInfo, SocialProvider } from "./types.js"
 
 /**
- * Instagram via Instagram Login — a SECOND way to reach Instagram, alongside
- * the Facebook-chained `instagram` provider.
+ * Instagram with no Facebook needed — a SECOND way to reach Instagram,
+ * alongside the Facebook-chained `instagram` provider, on its own Meta app.
  *
- * Two reasons it exists:
- *  1. No Facebook Page required. The Page chain (create a Page, link the IG
- *     business account, grant Page permissions) is the single biggest drop-off
- *     in connecting Instagram.
- *  2. Its tokens REFRESH (~60 days, `ig_refresh_token`). Facebook Page and
- *     IG-business tokens can't self-heal, which is why the other provider is
- *     `refresh: "reconnect"` and eventually shows the Reconnect chip. This one
- *     never gets there.
+ * It uses Meta's "Instagram API with Unified Login": Facebook Login for
+ * Business with a login configuration (NODARO_CHAT_CONFIG_ID), where the person
+ * signs in with their Instagram account (or Facebook) and grants Instagram
+ * professional accounts directly. No Facebook Page is created, linked or
+ * chosen. The token returned is a Business Integration System User token that
+ * does not expire; the accounts are listed from `/me/assigned_instagram_accounts`
+ * (platforms/instagram-unified.ts) and the person picks one when there are
+ * several.
  *
- * Credentials are the Instagram app's own id/secret, NOT META_APP_ID — Meta
- * issues them separately per login product. See meta-apps.ts, which is what
- * keeps the privacy callbacks covering both apps.
+ * The id stays `instagram-standalone`: it is the redirect path registered in
+ * the app (`/v1/social/callback/instagram-standalone`) and the value of
+ * `social_connections.platform` for these accounts.
  */
+
+const NO_ACCOUNT_MSG =
+  "No Instagram professional account was shared with Nodaro. Connect again and choose your Instagram account when Instagram asks."
+
+async function listChoices(accessToken: string): Promise<AccountChoice[]> {
+  const [accounts, rootId] = await Promise.all([listAssignedInstagramAccounts(accessToken), fetchSystemUserId(accessToken)])
+  return accounts.map((account) => ({
+    id: account.id,
+    name: `@${account.username}`,
+    ...(account.avatarUrl ? { avatarUrl: account.avatarUrl } : {}),
+    ...(rootId ? { rootId } : {}),
+  }))
+}
+
+async function finalizeChoice(accessToken: string, accountId: string): Promise<PlatformUserInfo> {
+  const account = (await listAssignedInstagramAccounts(accessToken)).find((a) => a.id === accountId)
+  if (!account) throw new Error("The chosen Instagram account is no longer available.")
+  return {
+    id: account.id,
+    username: `@${account.username}`,
+    ...(account.avatarUrl ? { avatarUrl: account.avatarUrl } : {}),
+    // Same key the Facebook-chained provider writes, so the shared publisher
+    // reads one field however the account was connected.
+    metadata: { instagram_user_id: account.id, login: "unified" },
+  }
+}
+
 export const instagramStandaloneProvider: SocialProvider = {
   id: "instagram-standalone",
-  label: "Instagram (no Facebook Page)",
-  connectKind: "oauth2",
+  label: "Instagram (no Facebook needed)",
+  connectKind: "oauth2_between_steps",
   category: "social",
   editor: "normal",
   capabilities: {
     schedule: true,
     comment: false,
     media: ["image", "video", "carousel", "story"],
-    refresh: "real", // the whole point — unlike the Page-chained provider
+    // The system user token does not expire; if Meta ever refuses it (the
+    // person removed the app), the account is marked to connect again.
+    refresh: "reconnect",
   },
-  requiredEnv: ["INSTAGRAM_APP_ID", "INSTAGRAM_APP_SECRET"],
+  requiredEnv: ["NODARO_CHAT_APP_ID", "NODARO_CHAT_APP_SECRET", "NODARO_CHAT_CONFIG_ID"],
   maxConcurrentJob: 400,
   // Instagram refuses a JPEG over 8 MB; a bigger photo is re-encoded first.
   photoMaxBytes: META_PHOTO_MAX_BYTES,
   setupHint: "oauth-flow#instagram-standalone",
   oauth: {
-    // enable_fb_login=0 keeps the dialog on the Instagram-only flow; without it
-    // Meta silently routes the user back through the Facebook Page chain.
-    authUrl: "https://www.instagram.com/oauth/authorize?enable_fb_login=0&force_authentication=1",
-    tokenUrl: "https://api.instagram.com/oauth/access_token",
-    // Publishing only — matching what the product can actually demonstrate for
-    // App Review. Do not add a scope before the feature behind it ships.
-    scopes: ["instagram_business_basic", "instagram_business_content_publish"],
-    clientId: () => process.env.INSTAGRAM_APP_ID || "",
-    clientSecret: () => process.env.INSTAGRAM_APP_SECRET || "",
-    customRefresh: refreshInstagramStandaloneToken,
+    authUrl: "https://www.facebook.com/v25.0/dialog/oauth",
+    tokenUrl: "https://graph.facebook.com/v25.0/oauth/access_token",
+    // The login configuration carries the permissions; this list is what it
+    // grants, kept here for the record (config_id replaces `scope`).
+    scopes: ["instagram_basic", "instagram_content_publish", "instagram_manage_comments", "instagram_manage_messages"],
+    clientId: () => process.env.NODARO_CHAT_APP_ID || "",
+    clientSecret: () => process.env.NODARO_CHAT_APP_SECRET || "",
+    configId: () => process.env.NODARO_CHAT_CONFIG_ID,
   },
-  async fetchUserInfo(accessToken) {
-    const user = await fetchInstagramStandaloneUser(accessToken)
-    return {
-      id: user.id,
-      username: user.username,
-      avatarUrl: user.avatarUrl,
-      // Same metadata key the Facebook-chained provider writes, so the shared
-      // publisher reads one field regardless of how the account was connected.
-      metadata: { instagram_user_id: user.id },
-    }
+  listAccounts: listChoices,
+  finalizeAccount: finalizeChoice,
+  noAccountsMessage: NO_ACCOUNT_MSG,
+  async onConnected(accessToken, userInfo) {
+    await subscribeInstagramWebhooks(userInfo.id, accessToken)
   },
-  publisher: instagramStandalonePublisher,
+  publisher: instagramUnifiedPublisher,
 }

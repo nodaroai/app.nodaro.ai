@@ -640,6 +640,14 @@ Needs `workflows:execute`.
 | `slug` | string | yes | The published app's slug (last path segment of the app URL). At least 1 character. |
 | `runId` | string | yes | The run's UUID. |
 
+## `delete_instagram_autoreply_rule`
+
+Needs `workflows:execute` and `assets:read`.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `rule` | string | yes |  |
+
 ## `delete_node_preset`
 
 Needs `assets:write`.
@@ -2126,6 +2134,16 @@ Needs `workflows:write`.
 |---|---|---|---|
 | `workflow_json` | string | yes | The JSON string from export_workflow |
 
+## `instagram_autoreply_activity`
+
+Needs `assets:read`.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `account` | string |  | One account (connection id); default all. |
+| `rule` | string |  | Only this rule's replies. |
+| `limit` | integer |  | Latest replies to list; default 20. From 1 to 100. |
+
 ## `lip_sync`
 
 Needs `workflows:execute`.
@@ -2231,6 +2249,14 @@ Needs `assets:read`.
 | `limit` | integer |  | From 1 to 100. |
 | `cursor` | string |  |  |
 | `kinds` | string[] |  | Which kinds to list, in one list (e.g. ["job", "asset"] for every media favorite). Omit for the favorite generations' job_ids. From 1 to 5 items. |
+
+## `list_instagram_autoreply_rules`
+
+Needs `assets:read`.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `account` | string |  | Only this account's rules (connection id). |
 
 ## `list_jobs`
 
@@ -3196,6 +3222,26 @@ Needs `workflows:execute`.
 | `resolution` | string or null |  |  |
 | `quality` | string or null |  |  |
 
+## `save_instagram_autoreply_rule`
+
+Needs `workflows:execute` and `assets:read`.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `rule` | string |  | Change this rule instead of creating one: only the fields given change. |
+| `account` | string |  | The account (connection id) a new rule belongs to. |
+| `name` | string |  | A short name the user will recognise. Required for a new rule. From 1 to 80 characters. |
+| `trigger` | string |  | comment = answer comments on posts with a private message; dm = answer direct messages. Required for a new rule. One of `comment`, `dm`. |
+| `keywords` | string[] |  | Words that start the rule, case-insensitive. Empty = every comment or message. At most 20 items. |
+| `match_mode` | string |  | contains (default): the word anywhere; exact: the whole text. One of `contains`, `exact`. |
+| `media_ids` | string[] |  | comment rules only: Instagram post ids. Empty = any post. At most 50 items. |
+| `public_reply` | string or null |  | comment rules only: also reply publicly under the comment with this text. At most 2200 characters. |
+| `dm_text` | string |  | The private message sent, exactly as written. Required for a new rule. From 1 to 1000 characters. |
+| `button_title` | string |  | Optional link button text; give button_url with it. From 1 to 20 characters. |
+| `button_url` | string (URL) |  | Optional https link for the button. |
+| `active` | boolean |  | Default true: the rule answers by itself from now on. Set false to save it switched off. |
+| `clear_button` | boolean |  | When changing a rule: remove its button. |
+
 ## `save_moodboard`
 
 Needs `assets:write`.
@@ -3835,6 +3881,16 @@ Needs `workflows:execute` · Nodaro Cloud only.
 | `max_shot_ms` | integer |  | From 0 to 600000. |
 | `wide_every` | integer |  | From 0 to 20. |
 | `layout_hints` | boolean |  |  |
+
+## `test_instagram_autoreply_rule`
+
+Needs `assets:read`.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `rule` | string | yes |  |
+| `text` | string | yes | A comment or message as a person would write it. At most 2200 characters. |
+| `media_id` | string |  | For a comment rule limited to some posts: the post it is on. At most 64 characters. |
 
 ## `text_to_audio`
 

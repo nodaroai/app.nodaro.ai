@@ -18,9 +18,9 @@ import { withoutServerOnlyKeys } from "../lib/server-only-keys.js"
 
 /**
  * The bodies third parties post to us, read as they sent them: a workflow's
- * webhook trigger, Stripe's events and Telegram's updates.
+ * webhook trigger, Stripe's events, Telegram's updates and Instagram's events.
  */
-const PASS_THROUGH_PREFIXES = ["/v1/webhooks/", "/v1/billing/stripe-webhook", "/v1/telegram/webhook/"] as const
+const PASS_THROUGH_PREFIXES = ["/v1/webhooks/", "/v1/billing/stripe-webhook", "/v1/telegram/webhook/", "/v1/instagram/webhook"] as const
 
 /** True when the request carries the internal secret, so its body is the server's own. */
 export function isInternalRequest(req: FastifyRequest): boolean {

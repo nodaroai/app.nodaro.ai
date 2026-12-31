@@ -28,8 +28,8 @@ import { youtubeProvider } from "./youtube.js"
  */
 export const PROVIDERS: Readonly<Record<string, SocialProvider>> = Object.freeze({
   instagram: instagramProvider,
-  // Second route to Instagram: Instagram Login, no Facebook Page, real token
-  // refresh. Dormant until INSTAGRAM_APP_ID/SECRET land in env.
+  // Second route to Instagram: Unified Login on its own Meta app, no Facebook
+  // Page. Dormant until NODARO_CHAT_APP_ID/SECRET/CONFIG_ID land in env.
   "instagram-standalone": instagramStandaloneProvider,
   facebook: facebookProvider,
   tiktok: tiktokProvider,

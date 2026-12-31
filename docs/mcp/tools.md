@@ -15,7 +15,7 @@ authorizing the connector; missing scopes cause tools to be omitted entirely
 | `workflows:write` | `clone_studio_production`†, `create_studio_production`†, `create_workflow`, `delete_workflow`, `edit_studio_production`†, `import_recast_script`†, `import_studio_production`†, `import_workflow`, `share_studio_production`†, `update_workflow_json` |
 | `workflows:execute` | `add_captions`, `analyze_prompt`, `animate_image`, `apply_audio_fx`, `apply_edl`, `assemble_narrated_video`, `audio_isolation`, `audio_sync`, `capture_site`, `combine_videos`, `continue_use_case`, `continue_video_pro`, `create_explainer`†, `create_launch_video`†, `delete_app_run`, `download_youtube_audio`, `dubbing`, `edit_3d_scene`, `edit_image`, `enhance_prompt`, `estimate_full_quality`†, `estimate_trend`†, `estimate_use_case`, `extend_video`, `extract_frame`, `face_swap`, `forced_alignment`, `full_quality`†, `generate_3d_scene`, `generate_character`, `generate_character_motion`, `generate_creature`, `generate_creature_motion`, `generate_dialogue`, `generate_image`, `generate_location`, `generate_location_motion`, `generate_mask`, `generate_music`, `generate_object`, `generate_object_motion`, `generate_prompt`, `generate_script`, `generate_speech`, `generate_text`, `generate_video`, `gif_to_video`, `image_collage`, `image_overlay`, `image_to_image`, `image_to_text`, `lip_sync`, `list_voices`, `loop_video`, `make_chapters`, `make_clip_pack`, `make_podcast_pack`, `make_trailer`, `mask_composite`, `merge_video_audio`, `mix_audio`, `modify_image`, `modify_video`, `motion_transfer`, `overlay_images`, `pitch_tempo`, `plan_edit`†, `pro_3d_render`†, `reduce`, `relight_video`, `render_3d_scene`, `render_final`, `render_shot_sequence`, `replace_audio`†, `replace_video_span`†, `resolve_recast_gate`†, `resolve_shot_sequence`, `retry_app_run`, `run_app`, `run_component`, `run_trend`†, `run_workflow`, `save_image_defaults`, `scan_competitor`†, `segment_objects`, `separate_audio`, `shot_cuts`, `silence_detect`, `slideshow`, `social_search`†, `speaker_layout`, `speaker_map`, `speaker_view`†, `speech_to_video`, `split_into_layers`, `split_media`, `start_recast`†, `still_to_video`, `stop_video_pro`, `suggest_overlay_placement`, `suno_add_instrumental`, `suno_add_vocals`, `suno_convert_wav`, `suno_cover`, `suno_extend`, `suno_generate`, `suno_lyrics`, `suno_mashup`, `suno_music_video`, `suno_replace_section`, `suno_separate_stems`, `suno_speech`, `suno_style_boost`, `suno_upload_extend`, `switch_cameras`†, `text_to_audio`, `tighten_episode`, `transcribe`, `trim_audio`, `trim_video`, `video_analysis`, `video_analysis_prompts`, `video_audit`, `video_depth`, `video_mask`, `video_remake`†, `video_sfx`, `video_upscale`, `voice_changer`, `voice_changer_pro`†, `voice_changer_pro_analyze`†, `voice_changer_pro_export`†, `voice_design`, `voice_remix` |
 | `jobs:read` | `diagnose_run`, `get_job`, `get_trend`†, `list_jobs`, `list_sessions`, `list_trash`, `list_trends`†, `read_session`, `wait_for_job` |
-| `assets:read` | `browse_gallery`, `browse_uploads`, `competitor_cards`†, `competitor_lessons`†, `competitor_tried`†, `display_asset`, `get_app_run`, `get_asset`, `get_character`, `get_creature`, `get_dubbing`, `get_dubbing_captions`, `get_location`, `get_object`, `list_characters`, `list_collections`, `list_competitors`†, `list_creatures`, `list_favorites`, `list_locations`, `list_moodboards`, `list_objects`, `list_palettes`, `list_saved_posts`†, `list_saved_voices`, `list_social_accounts`, `list_social_posts`, `list_voice_favorites`, `read_collection`, `recommend_social_times` |
+| `assets:read` | `browse_gallery`, `browse_uploads`, `competitor_cards`†, `competitor_lessons`†, `competitor_tried`†, `display_asset`, `get_app_run`, `get_asset`, `get_character`, `get_creature`, `get_dubbing`, `get_dubbing_captions`, `get_location`, `get_object`, `instagram_autoreply_activity`, `list_characters`, `list_collections`, `list_competitors`†, `list_creatures`, `list_favorites`, `list_instagram_autoreply_rules`, `list_locations`, `list_moodboards`, `list_objects`, `list_palettes`, `list_saved_posts`†, `list_saved_voices`, `list_social_accounts`, `list_social_posts`, `list_voice_favorites`, `read_collection`, `recommend_social_times`, `test_instagram_autoreply_rule` |
 | `assets:write` | `add_collection_record`, `add_competitor`†, `add_dubbing_language`, `approve_creature_main_image`, `approve_main_image`, `approve_object_main_image`, `approve_portrait`, `create_character`, `create_location`, `create_session`, `delete_node_preset`, `favorite_asset`, `favorite_catalog_option`, `favorite_node_preset`, `favorite_voice`, `mark_card_done`†, `prepare_audio_upload`, `prepare_image_upload`, `prepare_video_upload`, `rate_job`, `recaption_character`, `recaption_creature`, `recaption_location`, `recaption_object`, `request_audio_upload`, `request_image_upload`, `request_video_upload`, `restore_job`, `save_designed_voice`, `save_moodboard`, `save_node_preset`, `save_palette`, `save_post`†, `update_character`, `update_job`, `update_location`, `update_session`, `upload_audio_widget`, `upload_image_widget`, `upload_video_widget` |
 | `credits:read` | `check_balance`†, `credit_transactions`† |
 | `apps:read` | `get_app_inputs`, `list_apps` |
@@ -26,7 +26,7 @@ authorizing the connector; missing scopes cause tools to be omitted entirely
 | `workspaces:read` | `list_workspaces`† |
 | `workspaces:write` | `select_workspace`† |
 | `editor:read` | `close_editor_session`†, `editor_get_export`†‖, `editor_get_frames`†, `editor_get_run`†§, `editor_get_timeline`†, `editor_playback`†, `editor_set_crew`†‡, `editor_show`†‡, `get_editor_project`†¶, `get_editor_session`†, `list_editor_projects`†¶, `open_editor_session`† |
-| `workflows:execute` + `assets:read` | `cancel_social_post`, `save_social_post`, `update_social_post` |
+| `workflows:execute` + `assets:read` | `cancel_social_post`, `delete_instagram_autoreply_rule`, `save_instagram_autoreply_rule`, `save_social_post`, `update_social_post` |
 | `workflows:write` + `workflows:execute` | `describe_studio_production`†, `generate_studio_clip`†, `generate_studio_keyframe`†, `generate_studio_still`†, `new_studio_shot_from_frame`†, `revoice_studio_clip`†, `score_studio_production`†, `voice_studio_shot`† |
 | `editor:read` + `editor:write` | `editor_add_media`†, `editor_answer_run`†§, `editor_apply_edits`†, `editor_cancel_export`†‖, `editor_export`†‖, `editor_run_ai_edit`†§, `editor_stop_run`†§, `editor_undo`† |
 | `workflows:execute` + `assets:write` | `train_character`† |
@@ -2464,6 +2464,46 @@ Change a draft or a scheduled post. A scheduled post stays scheduled unless `sch
 **Input:** `post_id`.
 
 Cancel a draft or a scheduled post. It does not remove a published one. Wraps `DELETE /v1/social/scheduled-posts/:id`.
+
+### `list_instagram_autoreply_rules`
+
+**Scope:** `assets:read`
+
+**Input:** optionally `account` (a connection id).
+
+The Instagram accounts connected with "Instagram (no Facebook needed)" and the auto-reply rules of each: what starts a rule (a comment, on any post or on listed posts, or a direct message, with keywords) and the private message and public reply it sends. Answers that the feature is not available while it is off for the account (rolled out under `INSTAGRAM_AUTOREPLY`). Wraps `GET /v1/instagram/autoreply/accounts` and `GET /v1/instagram/autoreply/rules`.
+
+### `instagram_autoreply_activity`
+
+**Scope:** `assets:read`
+
+**Input:** optionally `account`, `rule` and `limit` (1-100, default 20).
+
+This month's numbers (private messages, public replies, failures, skipped replies, the plan's monthly allowance and what is left, and whether replies are paused) and the latest replies with their status and reason. Wraps `GET /v1/instagram/autoreply/stats` and `GET /v1/instagram/autoreply/sends`.
+
+### `test_instagram_autoreply_rule`
+
+**Scope:** `assets:read`
+
+**Input:** `rule`, `text`, and optionally `media_id`.
+
+A dry run: whether the rule would answer this text, and what it would send. Sends nothing. Wraps `POST /v1/instagram/autoreply/rules/:id/test`.
+
+### `save_instagram_autoreply_rule`
+
+**Scope:** `assets:read` + `workflows:execute`
+
+**Input:** to create: `account`, `name`, `trigger` (`comment` or `dm`), `dm_text`, and optionally `keywords`, `match_mode` (`contains` or `exact`), `media_ids`, `public_reply`, `button_title` with `button_url`, `active`. To change: `rule` and only the fields that change (`clear_button` removes the button).
+
+Create or change an auto-reply rule. An active rule answers real people by itself: a matching comment gets one private message (Instagram allows one per comment, within 7 days of it) and, if set, a public reply; a direct-message rule answers within 24 hours of the person's message, once a day per person. An assistant saves it with `active: false` unless the user asked for it to start now. Plans limit rules, accounts and messages per month. Wraps `POST /v1/instagram/autoreply/rules` and `PATCH /v1/instagram/autoreply/rules/:id`.
+
+### `delete_instagram_autoreply_rule`
+
+**Scope:** `assets:read` + `workflows:execute`
+
+**Input:** `rule`.
+
+Delete a rule. Its past replies stay in the activity list. Wraps `DELETE /v1/instagram/autoreply/rules/:id`.
 
 ### `send_suggestion`
 

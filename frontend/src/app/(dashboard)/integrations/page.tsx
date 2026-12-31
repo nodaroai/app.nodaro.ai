@@ -18,6 +18,7 @@ import {
 import { useT } from "@/lib/i18n"
 import { getSocialConnections, getSocialProviders, type SocialProviderInfo } from "@/lib/api"
 import { isCloud } from "@/lib/edition"
+import { useAutoReplyStatus } from "@/hooks/queries/use-instagram-autoreply-queries"
 import type { SocialConnection } from "@/types/nodes"
 
 /**
@@ -38,6 +39,9 @@ const TAB_LABELS = {
   social: "integ.tabSocial",
   publishing: "integ.tabPublishing",
 } as const satisfies Record<IntegrationTab, string>
+
+const AUTO_REPLY_PLATFORM = "instagram-standalone"
+const AUTO_REPLIES_PATH = "/integrations/instagram-auto-replies"
 
 export default function IntegrationsPage() {
   const t = useT()
@@ -63,6 +67,12 @@ export default function IntegrationsPage() {
       loadConnections(),
     ]).finally(() => setLoading(false))
   }, [loadConnections])
+
+  // Auto-replies are offered only for accounts connected through Instagram
+  // Login, and only when the server says the feature is on for this person.
+  const hasInstagramStandalone = connections.some((c) => c.platform === AUTO_REPLY_PLATFORM)
+  const autoReplyStatus = useAutoReplyStatus(hasInstagramStandalone)
+  const autoRepliesEnabled = autoReplyStatus.data?.enabled === true
 
   const { available, comingSoon, connectedCount, availableCount, isEmpty } = useIntegrationFilter(
     providers,
@@ -203,6 +213,9 @@ export default function IntegrationsPage() {
                     provider={provider}
                     connections={own}
                     onConnectionChange={loadConnections}
+                    autoRepliesHref={
+                      autoRepliesEnabled && provider.id === AUTO_REPLY_PLATFORM ? AUTO_REPLIES_PATH : undefined
+                    }
                   />
                 ))}
               </div>
