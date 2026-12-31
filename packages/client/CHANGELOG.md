@@ -1,5 +1,41 @@
 # @nodaro/sdk
 
+## 2.104.0
+
+### Minor Changes
+
+- 4308d77: `client.deleteMyAccount({ confirm: "DELETE" })` deletes the signed-in user's account and everything in it, for good (`POST /v1/me/account/erase`). A signed-in browser session only: an API key or app token gets `UnauthorizedError`. Resolves with `{ status }`; a second call answers `already_erased`.
+- 0e2e7fa: A scheduled post can add its own first comment on X and LinkedIn (`firstComment`, `firstCommentDelayMinutes`), say who can reply on X (`replySettings`) and show a link card on LinkedIn (`linkUrl`). TikTok settings take a video's cover (`coverMs`) and a picture post's `title` and `description`.
+- dca951d: `client.instagramAutoreply` (also `@nodaro/sdk/instagram-autoreply`): manage Instagram auto-replies on an Instagram account connected with Instagram login (no Facebook Page needed). Keyword rules answer a comment with one private message and an optional public reply, or answer a direct message within 24 hours of the person's last message. Methods: `status()`, `accounts()`, `resubscribe(connectionId)`, `listRules()`, `createRule()`, `updateRule()`, `deleteRule()`, `testRule()` (a dry run that sends nothing), `listSends()` (the activity log) and `stats()`. While the feature is not turned on for you, each method rejects with a 404 (`feature_disabled`).
+- 0e2e7fa: Instagram shared posts. `collaborators` on a scheduled post: up to 3 usernames invited to share it. `client.social.collabInvites()`, `answerCollabInvite()` and `setCollabAutoAccept()` read and answer the invitations an account received.
+- 93aa248: Saved edits of a Split into Layers job. `client.jobs.listLayerEdits`, `createLayerEdit`, `updateLayerEdit` and `deleteLayerEdit` keep named edits of a completed split in the account: which layers are drawn, bottom to top, each one's box and rotation, whether the background is shown and which split's background it is. An edit may draw layers from several of your splits of the same picture. New types: `LayerEdit`, `LayerEditLayer`, `LayerEditLayerInput`, `LayerEditBox`, `CreateLayerEditParams`, `UpdateLayerEditParams`.
+
+  `client.media.mergeLayers` runs Merge Layers (`POST /v1/merge-layers`): a base picture and its layers drawn into one. Its `edit` composes the picture by hand: the layers to draw, bottom to top, each with an optional `box` and `rotation`, and `backgroundHidden` for a PNG with no base. New types: `MergeLayersInput`, `MergeLayersEdit`, `MergeLayersOutput`.
+
+- 0e2e7fa: `paidPromotion` on a scheduled post: discloses a paid promotion on YouTube and X.
+- 0e2e7fa: Recommended posting times. `client.social.recommendedTime()` answers a time for an account's next post by its audience's clock, with the best time on each other day of the week, and `audienceCountries()` lists the countries and, in the US, Canada, Australia and Brazil, the states. A scheduled post keeps how its time was chosen (`timeChoice`, `audienceCountry`).
+- f861a18: `UploadResult` gains the optional `storedImage` (`{ url, width, height }`): for an image stored by a direct upload, the stored file's own pixel size, with EXIF orientation applied, and the address it describes. It is absent for a video or audio file, an image whose size could not be read and a large upload sent straight to storage. An answer that returns an earlier upload (a retry with the same key, `byKey`) carries what the first answer carried.
+- 0e2e7fa: `thumbnailUrl` on a scheduled post: the picture YouTube shows for the video. A scheduled YouTube post now takes a video of up to 5 GB.
+
+### Patch Changes
+
+- 8951cd4: A film has lip sync only when its settings ask for it, because each spoken line is charged. `PipelineConfigSchema` reads a `config` without `lipsync_enabled` as `false` (was `true`): to have a film's lines lip-synced, start it with `config: { lipsync_enabled: true }`. A line longer than its shot keeps all its words: the shot's clip is repeated to the end of the line, and the shot becomes as long as the line (not on a self-hosted install whose storage the providers cannot reach, where the line is heard up to the end of the clip). New exports from `@nodaro/shared/pipeline`: `PIPELINE_LIP_SYNC_DEFAULT` and `filmLipSyncEnabled`, which reads the choice from a film's settings. New from `@nodaro/shared/credits`: `filmLipSyncLineCost` (for a spoken line of a film on a video model: the price id its lip sync is held under, that id's listed price, which is the most the line is charged, the longest line in seconds that price is for, and which of the film's lines are lip-synced), `FILM_LIP_SYNC_PROVIDER` (`latentsync`, the Lip Sync model films use), the type `FilmLipSyncLineCost`, and a last argument of `estimateFilmCredits`, `{ lipSync: true }`, that counts one lip-synced line in every shot. In the SDK, the description of `pipelines.create` says that lip sync is off unless asked for.
+- b843f55: `PublishedApp.perItemCredits` and `maxPerItemCredits` also say what one more line of a text input costs when that text fills a list and every line is a run of its own. They were 0 for such an app before. An app published earlier shows them once its listing is recalculated or it is published again.
+- Updated dependencies [d6ddc8f]
+- Updated dependencies [8951cd4]
+- Updated dependencies [4ac6df9]
+- Updated dependencies [dfb6b5f]
+- Updated dependencies [dfb6b5f]
+- Updated dependencies [dfb6b5f]
+- Updated dependencies [57bf987]
+- Updated dependencies [ab934d5]
+- Updated dependencies [82e9206]
+- Updated dependencies [2bdc787]
+- Updated dependencies [f861a18]
+- Updated dependencies [9ee6c41]
+  - @nodaro/shared@3.99.0
+  - @nodaro/prompts@1.69.0
+
 ## 2.103.0
 
 ### Minor Changes
