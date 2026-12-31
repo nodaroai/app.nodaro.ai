@@ -1,6 +1,0 @@
----
-"@nodaro/shared": minor
-"@nodaro/sdk": patch
----
-
-A film has lip sync only when its settings ask for it, because each spoken line is charged. `PipelineConfigSchema` reads a `config` without `lipsync_enabled` as `false` (was `true`): to have a film's lines lip-synced, start it with `config: { lipsync_enabled: true }`. A line longer than its shot keeps all its words: the shot's clip is repeated to the end of the line, and the shot becomes as long as the line (not on a self-hosted install whose storage the providers cannot reach, where the line is heard up to the end of the clip). New exports from `@nodaro/shared/pipeline`: `PIPELINE_LIP_SYNC_DEFAULT` and `filmLipSyncEnabled`, which reads the choice from a film's settings. New from `@nodaro/shared/credits`: `filmLipSyncLineCost` (for a spoken line of a film on a video model: the price id its lip sync is held under, that id's listed price, which is the most the line is charged, the longest line in seconds that price is for, and which of the film's lines are lip-synced), `FILM_LIP_SYNC_PROVIDER` (`latentsync`, the Lip Sync model films use), the type `FilmLipSyncLineCost`, and a last argument of `estimateFilmCredits`, `{ lipSync: true }`, that counts one lip-synced line in every shot. In the SDK, the description of `pipelines.create` says that lip sync is off unless asked for.
