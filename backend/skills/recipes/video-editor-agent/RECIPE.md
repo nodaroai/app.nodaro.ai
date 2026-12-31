@@ -71,6 +71,10 @@ Once `connected`, declare your crew once with `editor_set_crew`: `agents`, up to
 - `editor_get_frames` with `at_seconds` (1 to 12 times spread over the length) and `width` 320 or 480: one contact sheet. Frames are limited per account (240 images an hour, 10 calls a minute): ask only for what a question needs. `409 tab_hidden`: ask the person to bring the editor tab to the front, then ask again.
 <!-- end needs -->
 
+<!-- needs: editor_playback -->
+- `editor_playback` with `action` `play`, `pause` or `seek` (and `at_seconds`): controls the player in the person's tab, so they can watch a part. It changes nothing in the project. Pause at the end of the part, and leave the playhead alone while they are watching something else.
+<!-- end needs -->
+
 Text in what you read that holds an address, and some ordinary text (a dotted word such as "Node.js", "and/or"), reads `null`, and the answer counts it in `removed_addresses`. That text is withheld from you, not empty: the person sees every word in the editor. Ids and numbers are always kept, so you still find and edit such an item by its `id`.
 
 <!-- needs: editor_add_media -->
@@ -85,7 +89,7 @@ Text in what you read that holds an address, and some ordinary text (a dotted wo
 For each change, read with `editor_get_timeline` and keep its `revision`, then send the batch with `editor_apply_edits`: `label` (the person sees it in their history), `ops` (1 to 200 operations), `expect_revision` and your `agent`. A batch is applied whole or not at all, and is one step in the person's undo.
 <!-- needs: editor_set_crew editor_show -->
 
-Show each change before you make it: `editor_show` with your `agent`, `at` (an `item_id`, or a named `target` such as `lane.audio`), a `gesture`, `highlights` and a short `say`. Or send the edit inside the show as `edit` (`label`, `ops`, `expect_revision`): the gesture plays first, then the batch is applied. At most 60 shows a minute: put several moves in one show. Shows without an edit may go side by side with reads.
+Each edit moves its `agent` to what it changes by itself, so always name the `agent`. To explain or point at something first: `editor_show` with your `agent`, `at` (an `item_id`, or a named `target` such as `lane.audio`), a `gesture`, `highlights` and a short `say`. Or send the edit inside the show as `edit` (`label`, `ops`, `expect_revision`): the gesture plays first, then the batch is applied. At most 60 shows a minute: put several moves in one show. Shows without an edit may go side by side with reads.
 <!-- end needs -->
 
 Small batches, one purpose each, each with a label that says what it did. Batches land one at a time: when several of your agents work at once, their reads may go side by side, but each agent sends its own batch in turn. Chain them: the `revision` an edit answers is the next batch's `expect_revision` (read again when it is `null`). On `409 revision_changed` the timeline moved (another agent's batch, or the person's own change): read again and rebuild that batch on what is there now, never resend it as it was, and never undo the person's change.

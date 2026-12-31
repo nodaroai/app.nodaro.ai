@@ -199,7 +199,7 @@ describe(`${EDITOR_AGENT_RECIPE}: served by what the session lists`, () => {
     expect(headingsOf(body.text)).toEqual(served.headings)
     expect(body.text.includes("`prepare_video_upload`"), "the uploads paragraph").toBe(served.uploads)
     expect(body.text.includes("`browse_uploads`"), "the browse sentence").toBe(served.browse)
-    expect(body.text.includes("Show each change before you make it"), "show before an edit").toBe(served.showBeforeEdit)
+    expect(body.text.includes("Each edit moves its `agent` to what it changes by itself"), "show before an edit").toBe(served.showBeforeEdit)
     const files: string[] = []
     const texts = [body.text]
     for (const file of REFERENCE_FILES) {
@@ -238,6 +238,7 @@ describe(`${EDITOR_AGENT_RECIPE}: what it names`, () => {
     "title_count", "title_look", "number", "author", "created_at", "updated_at", "open_in_tab", "size_bytes", "file",
     "on_one_device_only", "content", "src", "thumbnail", "ref", "true", "null", "hint", "type", "applied", "results", "estimate", "seq",
     // Values.
+    "action", "play", "pause", "seek",
     "above", "below", "connected", "waiting_for_tab", "ended", "added", "placed", "failed", "requested", "yes", "no",
     "working", "waiting", "done", "stopped", "declined", "interrupted", "awaiting_person", "awaiting_answer", "starting",
     "reading", "listening", "pending", "restored", "kept_latest", "not_restored", "unknown", "person", "pauses", "fillers",

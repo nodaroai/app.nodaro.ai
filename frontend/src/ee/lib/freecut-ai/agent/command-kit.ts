@@ -50,6 +50,8 @@ export interface AgentEditorLink {
   ): Promise<OpsResult>
   undoBatch(batchId: string, options?: { readonly timeoutMs?: number; readonly commitBy?: number }): Promise<EditorAnswer>
   importFiles(files: readonly ImportedFile[], options?: { readonly timeoutMs?: number; readonly signal?: AbortSignal }): Promise<EditorAnswer>
+  /** Plays, pauses or seeks the editor's player; it gives no answer. */
+  playback(action: "seek" | "play" | "pause", frame?: number): void
   renderFrames(seconds: readonly number[], width: number, options?: { readonly timeoutMs?: number }): Promise<EditorAnswer>
 }
 
@@ -71,6 +73,10 @@ export interface CommandContext {
   readonly newId: () => string
   /** The session's crew, drawn in the editor (`agent-crew.ts`); a runner without one draws nothing. */
   readonly crew?: SessionCrew
+  /** The server offers crews: every edit moves its agent's character, asked for or not (`agent-edit-show.ts`). */
+  readonly showEdits?: boolean
+  /** Whether other commands wait in line behind the one running (the runner's own; an edit is then shown briefly). */
+  readonly othersWait?: () => boolean
   /** The page's run port (`run-port.ts`): agent runs, and the gate an agent's edits wait at during one. None: no runs here. */
   readonly runs?: RunPort
   /** The page's agent exports (`export-flow.ts`). None: no exports here. */
@@ -138,6 +144,31 @@ export const EDIT_MIN_LEFT_MS = 17_000
 /** Whether an edit may still be posted to the editor now: while its `commitBy` is ahead when it keeps the deadline, else the floor. */
 export const mayPostEdit = (ctx: CommandContext, deadline: Deadline) =>
   keepsDeadline(ctx) ? deadline.left() > COMMIT_MARGIN_MS : deadline.left() >= EDIT_MIN_LEFT_MS
+
+/** The longest an edit's gestures play before it is applied. */
+export const SHOW_DRAW_MAX_MS = 3_000
+/** How long a character takes to walk to a new place (the editor's glide). */
+export const WALK_MS = 420
+/** What an editor that keeps the deadline is left to apply a shown edit in, at the least, after its gestures. */
+const SHOW_APPLY_FLOOR_MS = 5_000
+/** How long an edit's gestures may play now, never the time the edit itself needs. */
+export const drawBudget = (ctx: CommandContext, deadline: Deadline) =>
+  Math.min(SHOW_DRAW_MAX_MS, Math.max(0, deadline.left() - (keepsDeadline(ctx) ? SHOW_APPLY_FLOOR_MS : EDIT_MIN_LEFT_MS)))
+
+/** Waits `ms`, or until the session stops here: true once waited. */
+export const pauseFor = (ms: number, ctx: CommandContext) =>
+  new Promise<boolean>((resolve) => {
+    if (ctx.signal.aborted) return resolve(false)
+    const onAbort = () => {
+      ctx.clock.clearTimeout(timer)
+      resolve(false)
+    }
+    const timer = ctx.clock.setTimeout(() => {
+      ctx.signal.removeEventListener("abort", onAbort)
+      resolve(true)
+    }, ms)
+    ctx.signal.addEventListener("abort", onAbort, { once: true })
+  })
 
 /**
  * An edit's turn while an agent's Edit with AI run is going (`run/gate.ts`):

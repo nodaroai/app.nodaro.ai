@@ -879,6 +879,17 @@ Needs `editor:read` · Nodaro Cloud only.
 | `session_id` | string | yes | The session_id open_editor_session returned. |
 | `with_operations` | boolean |  | Also list the operations editor_apply_edits takes. Default false. |
 
+## `editor_playback`
+
+Needs `editor:read` · Nodaro Cloud only.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `session_id` | string | yes | The session_id open_editor_session returned. |
+| `action` | string | yes | One of `play`, `pause`, `seek`. |
+| `at_seconds` | number |  | Time on the timeline, in seconds; required for seek. At least 0. |
+| `agent` | string |  | The name your edits are kept under in the person's history: lowercase letters, digits and dashes; not an id or name of the editor's own agents (lead, cutter, captions, sound, broll, picture, color, framer, director), nor hold the platform's name. Default "agent". |
+
 ## `editor_run_ai_edit`
 
 Needs `editor:read` and `editor:write` · Nodaro Cloud only · only where `EDITOR_AGENT_FEATURES` lists `runs`.

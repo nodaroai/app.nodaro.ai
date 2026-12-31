@@ -28,6 +28,7 @@ const SIDE_HOLD_READERS: Record<string, string> = {
   "ee/billing/credits.ts": "the reserve funnel's side-hold lane (the RPC writes the table), and the refund fallback reads a side log's job id from it for its ledger line (service role, never the ledger)",
   "ee/billing/llm-billing-impl.ts": "the settle's sink parameter: names the table in its docs",
   "ee/routes/admin-credit-audit-llm.ts": "D6 cost monitoring: the admin-only (requireAdmin) credit audit reads side-hold ledgers (service role)",
+  "ee/lib/account-erasure/columns.ts": "the admin-only account erasure: deletes the erased account's own side-hold rows (service role, never read back)",
   "lib/job-step-charge.ts": "R53: sums each job's SETTLED side-hold charges (credits only, never the ledger) for a run step's charge (service role)",
 }
 

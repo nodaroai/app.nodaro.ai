@@ -22,9 +22,11 @@ export type AdminAccessAction =
   | "account_quiet_release"
   | "account_sign_in_sync"
   | "purchase_lock_release"
+  | "account_erase"
 
 const TARGET_TYPE: Record<AdminAccessAction, "user" | "blocked_network"> = {
   purchase_lock_release: "user",
+  account_erase: "user",
   account_block: "user",
   account_unblock: "user",
   account_sign_in_sync: "user",

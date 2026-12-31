@@ -12,6 +12,7 @@ export function harness(overrides: Partial<CommandRunnerDeps> = {}) {
     applyOps: vi.fn<AgentEditorLink["applyOps"]>(async () => ({ ok: true, results: [{ id: "item-1" }], revision: 8 })),
     undoBatch: vi.fn<AgentEditorLink["undoBatch"]>(async () => ({ undone: true, revision: 9 })),
     importFiles: vi.fn<AgentEditorLink["importFiles"]>(async () => ({ imported: [], failed: [] })),
+    playback: vi.fn<AgentEditorLink["playback"]>(),
     renderFrames: vi.fn<AgentEditorLink["renderFrames"]>(async () => ({ ok: true, revision: 7, sequenceId: "seq-1", frames: [] })),
   }
   const replies: ReplyBody[] = []

@@ -18,7 +18,7 @@ const CAPS = ["edit-ops", "timeline-read", "playback", "presence", "agent-sessio
 const USER = "user-1"
 const GRANT: PanelGrant = { sessionId: SID, panelSecret: "P".repeat(43), rejoinToken: "R".repeat(43), clientName: "Example Desktop", agentName: "cutter", grant: "edit", expiresAt: 1, crew: [] }
 /** What this panel says of itself: the kinds it runs (a show among them), and whether its view draws the crew (no stage here: no). */
-const SAYS = { commandKinds: ["timeline", "apply", "undo", "add_media", "frames", "show"], drawsCrew: false }
+const SAYS = { commandKinds: ["timeline", "apply", "undo", "add_media", "frames", "show", "playback"], drawsCrew: false }
 
 const base = (extra: Partial<FramedInit> = {}): FramedInit => ({ version: 1, capabilities: CAPS, videos: [], openedVideoUrl: null, ...extra }) as FramedInit
 const okv = <T,>(value: T): ApiResult<T> => ({ ok: true, value })
@@ -76,6 +76,7 @@ function setup() {
   const link = {
     readTimeline: vi.fn(async () => ({ revision: 1, timeline: {}, recentBatches: [] })),
     applyOps: vi.fn(async () => ({ ok: true, results: [], revision: 2 })),
+    playback: vi.fn(),
     undoBatch: vi.fn(async () => ({ undone: true })),
     importFiles: vi.fn(async () => ({})),
     renderFrames: vi.fn(async () => ({})),

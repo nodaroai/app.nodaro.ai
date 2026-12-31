@@ -299,6 +299,8 @@ import { adminCastSwapStepsRoutes } from "./ee/routes/admin-cast-swap-steps.js"
 import { adminMotionPriceCheckRoutes } from "./ee/routes/admin-motion-price-check.js"
 import { adminRemakeFaultsRoutes } from "./ee/routes/admin-remake-faults.js"
 import { adminSsoRoutes } from "./ee/routes/admin-sso.js"
+import { adminAccountErasureRoutes } from "./ee/routes/admin-account-erasure.js"
+import { accountErasureSelfRoutes } from "./ee/routes/account-erasure-self.js"
 import { adminLocationRoutes } from "./ee/routes/admin-locations.js"
 import { workflowCostRoutes } from "./routes/workflow-costs.js"
 import { billingSurfaceRoutes } from "./routes/billing-surface.js"
@@ -1019,6 +1021,10 @@ if (hasCredits()) await app.register(imageRouteInternalRoutes)
   // The Remake faults list: every Video Remake run that recorded a fault (Video Remake exists only where credits do).
   if (hasAdmin() && hasCredits()) await app.register(adminRemakeFaultsRoutes)
   if (hasAdmin()) await app.register(adminSsoRoutes)
+  // Deleting an account and all it holds, for good (a GDPR erasure request).
+  if (hasAdmin()) await app.register(adminAccountErasureRoutes)
+  // Deleting your own account and everything in it (Settings, Danger zone). The erase engine is ee: Business and Cloud.
+  if (hasAdmin()) await app.register(accountErasureSelfRoutes)
   if (hasAdmin()) await app.register(adminLocationRoutes)
   await app.register(libraryRoutes)
   // Favorites on library files, and the combined favorites list + picker-option

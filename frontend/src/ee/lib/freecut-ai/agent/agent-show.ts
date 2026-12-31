@@ -22,14 +22,17 @@ import { batchOf, batchRefusal, postBatch, type AgentBatch } from "./agent-apply
 import type { CrewDrawing, CrewHighlight, CrewMood, CrewPlace } from "./agent-crew"
 import type { PresenceGesture, PresenceRect } from "../editor-link"
 import { shownText } from "../crew/shown-text"
+import { landEdit, playEdit } from "./agent-edit-show"
 import {
   agentOf,
-  EDIT_MIN_LEFT_MS,
+  drawBudget,
   fail,
   isRecord,
-  keepsDeadline,
   mayPostEdit,
   ok,
+  pauseFor,
+  SHOW_DRAW_MAX_MS,
+  WALK_MS,
   type CommandContext,
   type Deadline,
   type Outcome,
@@ -37,14 +40,8 @@ import {
 
 /** The editor's capability that draws named places and gestures. */
 const PRESENCE_TARGETS = "presence-targets"
-/** The longest a show's gesture plays before the edit it carries is applied. */
-export const SHOW_DRAW_MAX_MS = 3_000
 /** Less than this left when a show without an edit gets its turn: nothing is drawn (`too_late`). */
 export const SHOW_MIN_START_MS = 2_000
-/** How long a character takes to walk to a new place (the editor's glide). */
-const WALK_MS = 420
-/** What an editor that keeps the deadline is left to apply a show's edit in, at the least, after the gesture. */
-const SHOW_APPLY_FLOOR_MS = 5_000
 
 const TARGET = /^(lane|tool|rail|panel|prop|workspace|tabs|timeline|transport|preview|media)(\.[a-z0-9-]+)+(:[A-Za-z0-9_-]{1,128})?$/
 const EDITOR_ID = /^[A-Za-z0-9_-]{1,128}$/
@@ -204,21 +201,6 @@ export function readShow(args: Readonly<Record<string, unknown>>, gestureId: str
   }
 }
 
-/** Waits `ms`, or until the session stops here: true once waited. */
-const pauseFor = (ms: number, ctx: CommandContext) =>
-  new Promise<boolean>((resolve) => {
-    if (ctx.signal.aborted) return resolve(false)
-    const onAbort = () => {
-      ctx.clock.clearTimeout(timer)
-      resolve(false)
-    }
-    const timer = ctx.clock.setTimeout(() => {
-      ctx.signal.removeEventListener("abort", onAbort)
-      resolve(true)
-    }, ms)
-    ctx.signal.addEventListener("abort", onAbort, { once: true })
-  })
-
 export async function show(args: Readonly<Record<string, unknown>>, ctx: CommandContext, deadline: Deadline): Promise<Outcome> {
   const crew = ctx.crew
   if (!crew) return fail("editor_too_old", "This tab cannot draw an agent's crew.")
@@ -244,12 +226,15 @@ export async function show(args: Readonly<Record<string, unknown>>, ctx: Command
   const shownResult = () => (drawing?.note && crew.holdsNote(agent) ? { shown: true, noteHeld: true } : { shown: true })
   if (!edit) return ok(shownResult())
   // The gesture plays before the edit lands, never past the time the edit itself needs.
-  const floor = keepsDeadline(ctx) ? SHOW_APPLY_FLOOR_MS : EDIT_MIN_LEFT_MS
-  const wait = Math.min(SHOW_DRAW_MAX_MS, (moved ? WALK_MS : 0) + (drawing?.gestureMs ?? 0), Math.max(0, deadline.left() - floor))
-  if (wait > 0 && !(await pauseFor(wait, ctx))) return fail("editor_unreachable", "The session stopped before the edit was applied. Nothing was applied.")
+  const wait = Math.min(SHOW_DRAW_MAX_MS, (moved ? WALK_MS : 0) + (drawing?.gestureMs ?? 0), drawBudget(ctx, deadline))
+  // A show that says neither where nor how is shown as a plain edit is.
+  const plain = !drawing?.at && !drawing?.gesture
+  const played = plain ? await playEdit(agent, edit.ops, ctx, deadline) : wait <= 0 || (await pauseFor(wait, ctx))
+  if (!played) return fail("editor_unreachable", "The session stopped before the edit was applied. Nothing was applied.")
   const outcome = await postBatch(edit, ctx, deadline)
   // The session ended here while the editor applied it: nothing more is said, in this session or the next.
   if (outcome.kind !== "ok" || ctx.signal.aborted) return outcome
+  if (plain) landEdit(agent, edit.ops, outcome.result.results, ctx)
   if (say) crew.say(agent, say)
   return ok({ ...shownResult(), ...outcome.result })
 }

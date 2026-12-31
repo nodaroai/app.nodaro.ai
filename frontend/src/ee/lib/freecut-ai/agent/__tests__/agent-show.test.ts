@@ -53,7 +53,7 @@ afterEach(() => vi.useRealTimers())
 
 describe("a show", () => {
   it("the panel says it runs shows", () => {
-    expect(COMMAND_KINDS_RUN).toEqual(["timeline", "apply", "undo", "add_media", "frames", "show"])
+    expect(COMMAND_KINDS_RUN).toEqual(["timeline", "apply", "undo", "add_media", "frames", "show", "playback"])
   })
 
   it("draws the agent's character at its target and answers shown, though the server hands it under 5 s", async () => {

@@ -67,6 +67,8 @@ export interface PanelGrant {
   readonly expiresAt: number
   /** The session's declared crew (none from an older server). */
   readonly crew: readonly CrewEntry[]
+  /** The server offers crews: every edit moves its agent's character (absent where they are off, or from an older server). */
+  readonly crewOn?: true
   /** The session's spending limit for agent runs, where the server offers them and the panel said it runs them. */
   readonly runLimit?: LimitState
 }
@@ -210,7 +212,7 @@ function grantOf(value: unknown): PanelGrant | null {
   if (typeof clientName !== "string" || (grant !== "read" && grant !== "edit") || typeof expiresAt !== "number") return null
   // The app's name and the agent's title are shown to the person: cleaned again here, as the server cleans them.
   const runLimit = limitStateOf(value.runLimit)
-  return { sessionId, panelSecret, rejoinToken, clientName: shownText(clientName, CLIENT_NAME_MAX) ?? "", agentName: shownText(agentName, AGENT_TITLE_MAX), grant, expiresAt, crew: readCrew(crew), ...(runLimit ? { runLimit } : {}) }
+  return { sessionId, panelSecret, rejoinToken, clientName: shownText(clientName, CLIENT_NAME_MAX) ?? "", agentName: shownText(agentName, AGENT_TITLE_MAX), grant, expiresAt, crew: readCrew(crew), ...(value.crewOn === true ? { crewOn: true as const } : {}), ...(runLimit ? { runLimit } : {}) }
 }
 
 export interface AgentApiDeps {

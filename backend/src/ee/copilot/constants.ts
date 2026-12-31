@@ -205,7 +205,7 @@ export const MCP_TOOL_ALLOWLIST: ReadonlySet<string> = new Set([
  *
  * `browse_gallery` takes `scope: "mine" | "public"`, and the public branch
  * returns OTHER users' rows — including 80 characters of each one's prompt.
- * Free and Basic outputs are public by definition, so anyone with a free
+ * Free outputs can be public, so anyone with a free
  * account can seed unlimited attacker-authored text into that corpus, and the
  * tool's own `query` argument is a steering wheel pointed straight at it. Every
  * other untrusted string the copilot reads was written by the user it is

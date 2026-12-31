@@ -144,6 +144,7 @@ describe("the rule every editor-project route declares for a connected app", () 
     "ee/lib/editor-projects/version-store.ts": "The data layer itself: versions over the rows and the stored files.",
     "ee/lib/editor-projects/storage-ceiling.ts": "The data layer itself: the stored-files ceiling, summed from the rows.",
     "ee/lib/editor-projects/named-files-backfill.ts": "A backfill of stored file names started at boot (server.ts); no request reaches it.",
+    "ee/lib/account-erasure/storage.ts": "The admin-only account erasure (requireAdmin, never an app): lists and deletes the erased account's own project files; answers no address, key or hash.",
   }
 
   it("only the listed files import the editor-project data modules", { timeout: SCAN_TIMEOUT_MS }, () => {

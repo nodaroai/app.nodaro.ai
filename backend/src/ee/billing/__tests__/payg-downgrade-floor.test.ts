@@ -99,12 +99,12 @@ describe("downgradeToEffectiveFloor", () => {
     expect(write?.payload.public_outputs).toBe(true)
   })
 
-  it("from a plan without private outputs (Basic), the outputs setting is left alone", async () => {
+  it("when Basic ends, new results return to public", async () => {
     tableResponses.set("profiles", { data: [{ id: "u1", lifetime_topup_credits: 0 }], error: null })
     await downgradeToEffectiveFloor("u1", "basic")
     const write = updates.find((u) => u.table === "profiles")
     expect(write?.payload.tier).toBe("free")
-    expect(write?.payload).not.toHaveProperty("public_outputs")
+    expect(write?.payload).toHaveProperty("public_outputs", true)
   })
 })
 

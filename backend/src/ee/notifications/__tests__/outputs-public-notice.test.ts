@@ -44,7 +44,7 @@ const SINCE = "2026-11-25T08:00:00.000Z"
 const NOW = new Date("2026-11-25T08:05:00.000Z")
 
 const notice = (over: Row = {}): Row => ({ user_id: USER, public_since: SINCE, status: "pending", attempts: 0, message_id: null, sent_at: null, created_at: SINCE, ...over })
-const profile = (over: Row = {}): Row => ({ id: USER, email: "person@example.test", tier: "basic", public_outputs: true, outputs_public_since: SINCE, outputs_public_reason: "plan", ...over })
+const profile = (over: Row = {}): Row => ({ id: USER, email: "person@example.test", tier: "free", public_outputs: true, outputs_public_since: SINCE, outputs_public_reason: "plan", ...over })
 const row = () => (state.db.tables.outputs_public_notices as Row[])[0]!
 
 beforeEach(() => {

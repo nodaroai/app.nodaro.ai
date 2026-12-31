@@ -300,6 +300,7 @@ describe("the MCP assertion exchange, on the dedicated lane", () => {
       "editor_get_frames",
       "editor_get_run",
       "editor_get_timeline",
+      "editor_playback",
       "editor_run_ai_edit",
       "editor_set_crew",
       "editor_show",

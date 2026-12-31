@@ -23,7 +23,7 @@ import { EDITOR_WRITE_SCOPE, FRAME_BUDGET_PER_HOUR, FRAME_WIDTHS, FRAMES_COMMAND
 import type { McpSession } from "../session.js"
 import type { RegisterOpts } from "./verbs-image.js"
 import { EDITOR_READ_GATE, EDITOR_SESSIONS_URL, agentShape, callEditor, commandResult, commandsUrl, jsonResult, refusalResult, toolRefusal, withheldBeside, type EditorToolResult } from "./editor-call.js"
-import { editorSessionArgs } from "./_editor-args.js"
+import { editorAgentArgs, editorSessionArgs } from "./_editor-args.js"
 
 /** When the tab is not there: what the person can do about it. */
 const TAB_HINT =
@@ -206,6 +206,39 @@ export function registerEditorSessionTools({ server, session, fastify }: Registe
         method: "POST",
         url: commandsUrl(args.session_id),
         payload: { kind: "timeline", args: { withOperations: args.with_operations ?? false } },
+      })
+      if (!out.ok) return refusalResult(out.refusal)
+      return jsonResult(commandResult(out.body))
+    },
+  )
+
+  server.registerTool(
+    "editor_playback",
+    {
+      title: "Editor: Play, Pause, Seek",
+      description:
+        "Control the player in the person's editor tab: play, pause (stop), or seek to at_seconds. play and pause take at_seconds too: move there first. " +
+        "Returns where the playhead is and the timeline's length. The person sees and hears it; a browser may hold playback until they have clicked in the tab. Changes nothing in the project. Free.",
+      inputSchema: {
+        ...editorSessionArgs,
+        action: z.enum(["play", "pause", "seek"]),
+        at_seconds: z.number().finite().min(0).optional().describe("Time on the timeline, in seconds; required for seek."),
+        ...editorAgentArgs,
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async (args): Promise<EditorToolResult> => {
+      if (args.action === "seek" && args.at_seconds === undefined) {
+        return toolRefusal(400, "validation_error", "The request is not valid: at_seconds: a seek needs a time. Nothing was done.", "Send it again with at_seconds.")
+      }
+      const out = await callEditor(fastify, session, {
+        kind: "read",
+        method: "POST",
+        url: commandsUrl(args.session_id),
+        payload: {
+          kind: "playback",
+          args: { action: args.action, ...(args.at_seconds !== undefined ? { atSeconds: args.at_seconds } : {}), ...(args.agent !== undefined ? { agent: args.agent } : {}) },
+        },
       })
       if (!out.ok) return refusalResult(out.refusal)
       return jsonResult(commandResult(out.body))

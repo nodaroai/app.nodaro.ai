@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils"
 import { useAuth } from "@/hooks/use-auth"
 import { ConsentSettingsSlot } from "@/components/layout/consent-settings-slot"
 import { GalleryVisibilityCard } from "@/components/settings/gallery-visibility-card"
+import { DangerZoneCard } from "@/components/settings/danger-zone-card"
 import { StandingAuthorizationCard } from "@/components/content-rights/standing-authorization-card"
 import { ContentRestrictionsCard } from "@/components/content-rights/content-restrictions-card"
 import { hasAdmin, hasCredits, isCloud } from "@/lib/edition"
@@ -663,6 +664,9 @@ export default function SettingsPage() {
           </Button>
         </div>
       </div>
+
+      {/* Danger zone: delete my account. The erase lives with the admin features (ee), so Business and Cloud only. */}
+      {hasAdmin() && <DangerZoneCard />}
     </div>
   )
 }

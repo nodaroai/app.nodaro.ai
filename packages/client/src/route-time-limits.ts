@@ -89,6 +89,7 @@ export const SLOW_ROUTES: readonly string[] = Object.freeze([
   "POST /v1/loop-video",
   "POST /v1/lottie-overlay/generate",
   "POST /v1/mask-composite",
+  "POST /v1/me/account/erase",
   "POST /v1/media/process",
   "POST /v1/meta-ads-scrape",
   "POST /v1/meta-ads-scrape/advertisers",

@@ -1,7 +1,7 @@
 <!-- needs: editor_set_crew editor_show -->
 # Crew and shows
 
-Your crew is drawn in the person's editor: each agent as a character of its own, in its color, with a card in the editor's panel that names your app. Showing what an agent does before it does it lets the person follow the work and stop it.
+Your crew is drawn in the person's editor: each agent as a character of its own, in its color, with a card in the editor's panel that names your app. Every edit you send under an agent moves that agent by itself: it walks to the change, plays the matching gesture, then the edit lands. Use a show to say or point at more than that.
 
 ## Declaring the crew: `editor_set_crew`
 

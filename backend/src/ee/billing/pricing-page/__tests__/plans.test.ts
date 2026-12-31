@@ -124,7 +124,7 @@ describe("plansPart", () => {
       features: { watermark: true, privateCreations: false, allModels: false, videoSecondsLimit: 4, parallelRuns: 2, storageBytes: GB },
     })
     expect(part.plans.map((p) => p.features)).toEqual([
-      { watermark: false, privateCreations: false, allModels: true, videoSecondsLimit: null, parallelRuns: 4, storageBytes: 10 * GB },
+      { watermark: false, privateCreations: true, allModels: true, videoSecondsLimit: null, parallelRuns: 4, storageBytes: 10 * GB },
       { watermark: false, privateCreations: true, allModels: true, videoSecondsLimit: null, parallelRuns: 6, storageBytes: 25 * GB },
       { watermark: false, privateCreations: true, allModels: true, videoSecondsLimit: null, parallelRuns: 10, storageBytes: 50 * GB },
     ])

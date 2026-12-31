@@ -305,7 +305,10 @@ export async function editorAgentRoutes(app: FastifyInstance, deps: EditorAgentR
   const relay = () => deps.relay ?? editorAgentRelay()
   const frames = () => deps.frames ?? editorAgentFrames()
   // Where crews are off the tab is handed none, even one declared while they were on (left stored as it is).
-  const crewHanded = (crew: CrewEntry[]): CrewEntry[] => ((deps.crew ?? editorAgentFeatureOn("crew")) ? crew : [])
+  const crewsOn = () => deps.crew ?? editorAgentFeatureOn("crew")
+  const crewHanded = (crew: CrewEntry[]): CrewEntry[] => (crewsOn() ? crew : [])
+  // Told to the tab with its pairing and rejoin: it then moves an agent's character with every edit.
+  const crewSaid = (): { crewOn?: true } => (crewsOn() ? { crewOn: true } : {})
   // A caller that gives its own session store gives its own run store, or none (then no run is ended here).
   const runs = (): RunStore | null => deps.runs ?? (deps.store ? null : editorAgentRuns())
   const runsAreOn = () => deps.runsOn ?? runsOn()
@@ -403,7 +406,7 @@ export async function editorAgentRoutes(app: FastifyInstance, deps: EditorAgentR
       })
       if (!paired.ok) return sendRefusal(reply, paired.code)
       const { ok: _ok, ...answer } = paired
-      return reply.header("cache-control", "no-store").send({ ...answer, crew: crewHanded(answer.crew), ...(await runLimitFor(req, answer.sessionId, body.commandKinds)) })
+      return reply.header("cache-control", "no-store").send({ ...answer, crew: crewHanded(answer.crew), ...crewSaid(), ...(await runLimitFor(req, answer.sessionId, body.commandKinds)) })
     }),
   )
 
@@ -426,7 +429,7 @@ export async function editorAgentRoutes(app: FastifyInstance, deps: EditorAgentR
       })
       if (!rejoined.ok) return rejoined.code === "session_ended" ? sendEnded(reply, rejoined.reason, rejoined.by) : sendRefusal(reply, rejoined.code)
       const { ok: _ok, ...answer } = rejoined
-      return reply.header("cache-control", "no-store").send({ ...answer, crew: crewHanded(answer.crew), ...(await runLimitFor(req, answer.sessionId, body.commandKinds)) })
+      return reply.header("cache-control", "no-store").send({ ...answer, crew: crewHanded(answer.crew), ...crewSaid(), ...(await runLimitFor(req, answer.sessionId, body.commandKinds)) })
     }),
   )
 

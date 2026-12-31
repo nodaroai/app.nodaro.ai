@@ -6859,7 +6859,7 @@ without `tier`) and answers them as saved. On a deployment-payer instance
 `textTemplates` replace the stored value whole; `mcpPreferences` merges one
 axis at a time (`image`, `video`, `audio`, `flows`): a field left out keeps its
 stored value, and a field sent as `null` is cleared, so the MCP tools fall
-back to their own default for it (`{ "mcpPreferences": { "image": { "model": null } } }`). `publicOutputs: false` needs a plan with private creations on
+back to their own default for it (`{ "mcpPreferences": { "image": { "model": null } } }`). `publicOutputs: false` needs a subscription on
 Nodaro Cloud (`403`); an invalid value is `400 validation_error`, a patch with
 nothing to change `400`, a missing profile `404`. SDK:
 `client.userSettings.get()` / `update(patch)`.
@@ -6881,14 +6881,11 @@ finishes the job. `publicOutputs: true` republishes nothing: every item the
 switch hid stays private, including one under a moderation hold that is
 lifted later.
 
-When the person's plan drops from one with private mode
-to one without it on Nodaro Cloud — a plan change down, a
-cancelled or expired subscription, an admin moving the account —
-`publicOutputs` returns to `true` in the same write as the plan, with the same
-effect: new results are public again, and nothing made while private is
-republished. Any other plan change (an upgrade, Pro to Standard, a renewal)
-leaves the setting as it was. A change arriving from Stripe out of order
-resets it only when the subscription is still on the lower plan.
+On Nodaro Cloud, starting a subscription sets new results to private by
+default. It leaves earlier public results public. A file upload alone does
+not list the file in the public Gallery. Renewals and switches between paid
+plans keep the current preference. When the account returns to Free,
+`publicOutputs` returns to `true` for new results.
 
 What the person made while private stays private for good, whichever way the
 setting went back to public (their own switch or a plan drop): an item
@@ -7148,6 +7145,7 @@ Before the counts table reaches the database the route answers `{ "unavailable":
 The admin's page for one account reads four more administrator-only routes, also outside the public API. Each answers empty lists, never an error, while a journey table has not reached the database yet. All four answer an administrator's signed-in browser session only (`403 in_app_only` to a key or a token).
 
 - `GET /v1/admin/users/:id/visits?days=2|3|7|30|all` (default `30`): the account's visits, newest first and at most 200. Each has its start, its end (the last time the person used the page), its length in seconds, the channel, source, site and landing page, the number of pages seen, how many images, videos, audio files and other results the person started during it, and the credits those runs used. A run counts in a visit when it started between the visit's start and five minutes after its end. If two visits overlap, the run counts in the one that started later. A summary gives the period's totals: visits, total and average length, results by kind (including runs started outside any visit, for example through the API), and credits used.
+- `GET /v1/admin/users/:id/erasure` and `POST /v1/admin/users/:id/erasure`: the preview and the permanent deletion of the account and everything it holds; the person themself deletes their own account with `POST /v1/me/account/erase` (a signed-in browser session only); see [Deleting an account permanently](./features/account-erasure.md).
 - `GET /v1/admin/users/:id/overview`: the top of the page in one answer.
   - The marketing-email consent: its status, the dates it was given, declined, withdrawn or stopped, how many times the prompt was shown, the consent version, the app that asked, and whether the answer still has to reach the mailing list.
   - The account's jobs: how many there are, how many failed, and when the last one ran, for all time and for the last 30 days. It also gives the path of the admin Jobs page filtered to this account.
@@ -11934,10 +11932,10 @@ and `image` into the agent's answer itself: the same keys in the tab's own
 its pairing, its rejoin and every heartbeat, and what it said last holds:
 
 - `commandKinds`: the command kinds the panel runs, for example
-  `["timeline", "apply", "undo", "add_media", "frames", "show"]`. Kinds the
+  `["timeline", "apply", "undo", "add_media", "frames", "show", "playback"]`. Kinds the
   server does not know are dropped (the run kinds are known only where the
   deployment turns runs on). A panel that names none is taken to run every
-  kind but `show` and the run kinds: one of those sent to it is refused
+  kind but `show`, `playback` and the run kinds: one of those sent to it is refused
   `409 tab_outdated` before it reaches the tab.
 - `drawsCrew`: whether the panel draws the crew in its view now. Leaving it
   out means `false`. A panel that runs shows but whose view cannot draw the
@@ -11950,6 +11948,9 @@ rejoin and store none of it, or take an older panel's rejoin and leave a newer
 page's kinds in place. A show that reaches a panel that does not know it is
 answered by the panel with `unknown_command` before it does anything, and the
 agent is told `409 tab_outdated` as well.
+
+Where the deployment offers crews, both also answer `crewOn: true` (left out
+otherwise): the panel then moves an agent's character with every edit it makes.
 
 Pairing and rejoining answer the session's **crew** (`[]` when none is
 declared), read in the same step: when it cannot be read, nothing is paired

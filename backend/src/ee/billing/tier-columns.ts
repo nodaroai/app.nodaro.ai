@@ -34,8 +34,8 @@ import { outputsColumnsForPlanChange } from "../../lib/private-outputs-plan.js"
  *   .update({ ...tierColumns(newTier, storedTierBefore), subscription_credits: credits })
  *
  * `fromTier` is the plan the profile holds before this write (null when it is
- * not known). A drop from a plan with private outputs (Standard, Pro,
- * Business) to one without (Free, Basic) also sets `public_outputs: true`, so
+ * not known). A drop from a plan with private outputs (Basic, Starter, Standard, Pro,
+ * Business) to one without (Free) also sets `public_outputs: true`, so
  * the person's NEW results are public again; nothing they made while private
  * is republished. Any other move leaves the setting as the person chose it.
  */

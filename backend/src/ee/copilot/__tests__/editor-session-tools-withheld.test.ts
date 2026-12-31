@@ -27,6 +27,7 @@ const EDITOR_SESSION_TOOLS = [
   "close_editor_session",
   "editor_get_timeline",
   "editor_get_frames",
+  "editor_playback",
   "editor_apply_edits",
   "editor_undo",
   "editor_add_media",

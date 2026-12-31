@@ -254,6 +254,7 @@ or for one call: `client.request("POST", "/v1/llm/structured", { body, timeoutMs
 | `POST /v1/loop-video` | 95 s |
 | `POST /v1/lottie-overlay/generate` | 95 s |
 | `POST /v1/mask-composite` | 95 s |
+| `POST /v1/me/account/erase` | 95 s |
 | `POST /v1/media/process` | 95 s |
 | `POST /v1/meta-ads-scrape` | 95 s |
 | `POST /v1/meta-ads-scrape/advertisers` | 95 s |
@@ -565,6 +566,34 @@ await client.revokeConnectedApp(app.authorizationId)
 ```
 
 **Signature:** `revokeConnectedApp(authorizationId: string): Promise<void>`
+
+### `client.deleteMyAccount({ confirm: "DELETE" })`
+
+Deletes the signed-in user's account and everything in it, for good
+(`POST /v1/me/account/erase`). It cannot be undone. The same action as
+Settings → Danger zone → **Delete my account**; see
+[Deleting an account permanently](./features/account-erasure.md). Business and
+Cloud; elsewhere the route does not exist (`NotFoundError`).
+
+**A signed-in browser session only,** like `connectedApps()`: an API key, an
+app token or an MCP session is refused with `UnauthorizedError`, so no
+integration or AI agent can delete the account it acts for. The MCP server
+has no tool for it either. `confirm` must be exactly `"DELETE"`.
+
+```ts
+const { status } = await client.deleteMyAccount({ confirm: "DELETE" })
+// "erased" | "erased_with_problems" | "already_erased"
+await supabase.auth.signOut()
+```
+
+Resolves with `{ status }` once the account is gone; a second call answers
+`already_erased`. A live subscription is cancelled first, without proration.
+Throws `NodaroError` with `status` 400 and `code` `confirmation_mismatch` for
+any other `confirm`; 409 for an administrator account or one that must stay
+for now (its `message` says to contact support); 503 `erase_stopped` when it
+could not finish (call it again).
+
+**Signature:** `deleteMyAccount(input: { confirm: "DELETE" }): Promise<{ status: "erased" | "erased_with_problems" | "already_erased" }>`
 
 ---
 
@@ -12335,7 +12364,9 @@ back only the fields it changes.
 | Method | Endpoint | Notes |
 |--------|----------|-------|
 | `get()` | `GET /v1/user/settings` | `UserSettings`: `{ tier, publicOutputs, privateOutputsAllowed?, privateOutputsEndedByPlanAt?, promptTemplates, textTemplates, preferredLocale, mcpPreferences, showRecentNodes, showMostUsedNodes, variableDisplayMode, nodeDoubleClickAction, monthlyStatementEmail }`. `UnauthorizedError` when signed out. |
-| `update(patch)` | `PATCH /v1/user/settings` | Only the fields sent change; answers the settings as saved (without `tier`). `promptTemplates` and `textTemplates` replace the stored value whole (send the full map or list; a template key the server does not know, or a value equal to the default, is dropped), `mcpPreferences` merges one axis at a time, and `null` clears one of its fields (`UserMcpPreferencesPatch`: `update({ mcpPreferences: { image: { model: null } } })`), so the MCP tools fall back to their own default for it. `publicOutputs: false` requires a plan with private creations on Nodaro Cloud (`ForbiddenError`) and also takes every existing item out of the public gallery in the same transaction, then makes one more pass after that commits for an item that finished generating during it; other people can then no longer see or use those items. The answer's optional `hiddenFromGallery` (`UserSettingsSaved`) is the total (`0` for any other patch; absent from a server that predates it). When either pass fails `update()` throws a `NodaroError` with status 500 (503 where the deployment's database does not support it yet), no other field of the patch is written, and sending `false` again is safe. `publicOutputs: true` republishes nothing; so does the server's own return to `true` when the account's plan drops from one with private mode to one without (Free or Basic, a cancelled or expired subscription): new results are public again, and items made while private stay private (one created before the switch back, a generation still running then included, never turns public). `privateOutputsAllowed` says whether the plan may switch outputs to private, and `privateOutputsEndedByPlanAt` when a plan drop returned the outputs to public (while still on such a plan; `null` otherwise). An invalid value is a `NodaroError` with status 400 (`validation_error`), and so is a patch with nothing to change; `NotFoundError` with no profile row. `preferredLocale` is one of the languages Nodaro ships (`UserSettingsLocale`). |
+| `update(patch)` | `PATCH /v1/user/settings` | Only the fields sent change; answers the settings as saved (without `tier`). `promptTemplates` and `textTemplates` replace the stored value whole (send the full map or list; a template key the server does not know, or a value equal to the default, is dropped), `mcpPreferences` merges one axis at a time, and `null` clears one of its fields (`UserMcpPreferencesPatch`: `update({ mcpPreferences: { image: { model: null } } })`), so the MCP tools fall back to their own default for it. `publicOutputs: false` requires a subscription on Nodaro Cloud (`ForbiddenError`) and also takes every existing item out of the public gallery in the same transaction, then makes one more pass after that commits for an item that finished generating during it; other people can then no longer see or use those items. The answer's optional `hiddenFromGallery` (`UserSettingsSaved`) is the total (`0` for any other patch; absent from a server that predates it). When either pass fails `update()` throws a `NodaroError` with status 500 (503 where the deployment's database does not support it yet), no other field of the patch is written, and sending `false` again is safe. `publicOutputs: true` republishes nothing; so does the server's own return to `true` when the account's plan drops from one with private mode to one without (Free, a cancelled or expired subscription): new results are public again, and items made while private stay private (one created before the switch back, a generation still running then included, never turns public). `privateOutputsAllowed` says whether the plan may switch outputs to private, and `privateOutputsEndedByPlanAt` when a plan drop returned the outputs to public (while still on such a plan; `null` otherwise). An invalid value is a `NodaroError` with status 400 (`validation_error`), and so is a patch with nothing to change; `NotFoundError` with no profile row. `preferredLocale` is one of the languages Nodaro ships (`UserSettingsLocale`). |
+
+On Nodaro Cloud, starting a paid subscription makes new results private by default. Earlier public results stay public. Renewing or switching between paid plans preserves your setting. An upload alone does not list the source file in the public Gallery. Explicit sharing links are separate from Gallery visibility.
 
 ```ts
 // The monthly statement toggle on a billing screen.

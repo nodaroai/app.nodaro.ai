@@ -87,6 +87,7 @@ describe("editor agent keys", () => {
       add_media: 20_000,
       frames: 35_000,
       show: 5_000,
+      playback: 10_000,
       run_quote: 10_000,
       run_start: 10_000,
       run_answer: 5_000,
@@ -106,7 +107,7 @@ describe("editor agent keys", () => {
 
   it("a show is an edit only when it carries one", () => {
     for (const kind of ["apply", "undo", "add_media"]) expect(isEditCommand(kind, {}), kind).toBe(true)
-    for (const kind of ["timeline", "frames", "show"]) expect(isEditCommand(kind, {}), kind).toBe(false)
+    for (const kind of ["timeline", "frames", "show", "playback"]) expect(isEditCommand(kind, {}), kind).toBe(false)
     expect(isEditCommand("show", { edit: { label: "Trim", ops: [], expectRevision: 1 } })).toBe(true)
     expect(isEditCommand("show", { batchId: "b_1" })).toBe(true)
     expect(isEditCommand("show", { agent: "bot", note: "Looking" })).toBe(false)

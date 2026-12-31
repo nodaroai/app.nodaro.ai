@@ -76,9 +76,9 @@ describe("tierColumns / resolveTierFrom", () => {
   // to public in the same write (lib/private-outputs-plan.ts); any other move
   // leaves the person's choice alone.
   it.each([
-    ["standard", "basic"],
+    ["standard", "free"],
     ["pro", "free"],
-    ["business", "basic"],
+    ["basic", "free"],
   ])("a drop from %s to %s also returns outputs to public", (from, to) => {
     expect(tierColumns(to, from)).toEqual({ tier: to, subscription_tier: to, public_outputs: true })
   })
@@ -87,13 +87,11 @@ describe("tierColumns / resolveTierFrom", () => {
     ["an upgrade", "basic", "pro"],
     ["a change between plans that both include it", "pro", "standard"],
     ["the same paid plan again", "pro", "pro"],
-    // Already on a plan without private outputs (downgraded before this rule):
-    // a renewal, a repeated cancellation or a free → basic grant never resets it in passing.
     ["Basic rewritten as Basic", "basic", "basic"],
     ["Free rewritten as Free", "free", "free"],
-    ["Basic to Free", "basic", "free"],
+    ["Business to Basic", "business", "basic"],
     ["Free to Basic", "free", "basic"],
-  ])("%s leaves the outputs setting alone", (_label, from, to) => {
+  ])("%s omits the visibility column in the application write", (_label, from, to) => {
     expect(tierColumns(to, from)).toEqual({ tier: to, subscription_tier: to })
   })
 

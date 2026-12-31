@@ -592,6 +592,24 @@ export class NodaroClientCore {
     await this.request("POST", `/v1/me/connected-apps/${encodeURIComponent(authorizationId)}/revoke`)
   }
 
+  /**
+   * `POST /v1/me/account/erase` — deletes the signed-in user's account and
+   * everything in it, for good; it cannot be undone. `confirm` must be exactly
+   * `"DELETE"`. A live subscription is cancelled first, without proration.
+   *
+   * A signed-in browser session only, like {@link connectedApps}: an API key,
+   * an app token or an MCP session gets `UnauthorizedError`, so no
+   * integration or AI agent can delete the account it acts for. Throws
+   * `NodaroError`: 400 `confirmation_mismatch` for another `confirm`, 409 for
+   * an administrator account or one that must stay for now (contact support),
+   * 503 `erase_stopped` when it could not finish (call it again).
+   * A second call resolves with `already_erased`.
+   */
+  async deleteMyAccount(input: { confirm: "DELETE" }): Promise<{ status: "erased" | "erased_with_problems" | "already_erased" }> {
+    const res = await this.request<{ data: { status: "erased" | "erased_with_problems" | "already_erased" } }>("POST", "/v1/me/account/erase", { body: { confirm: input.confirm } })
+    return res.data
+  }
+
   private buildUrl(path: string, query?: Record<string, string | number | boolean | undefined>): string {
     const base = this.baseUrl || (typeof window !== "undefined" ? window.location.origin : "http://placeholder")
     const url = new URL(path, base)

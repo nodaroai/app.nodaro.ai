@@ -25,7 +25,7 @@ authorizing the connector; missing scopes cause tools to be omitted entirely
 | `presets:read` | `get_node_preset`, `list_node_presets` |
 | `workspaces:read` | `list_workspaces`† |
 | `workspaces:write` | `select_workspace`† |
-| `editor:read` | `close_editor_session`†, `editor_get_export`†‖, `editor_get_frames`†, `editor_get_run`†§, `editor_get_timeline`†, `editor_set_crew`†‡, `editor_show`†‡, `get_editor_project`†¶, `get_editor_session`†, `list_editor_projects`†¶, `open_editor_session`† |
+| `editor:read` | `close_editor_session`†, `editor_get_export`†‖, `editor_get_frames`†, `editor_get_run`†§, `editor_get_timeline`†, `editor_playback`†, `editor_set_crew`†‡, `editor_show`†‡, `get_editor_project`†¶, `get_editor_session`†, `list_editor_projects`†¶, `open_editor_session`† |
 | `workflows:execute` + `assets:read` | `cancel_social_post`, `save_social_post`, `update_social_post` |
 | `workflows:write` + `workflows:execute` | `describe_studio_production`†, `generate_studio_clip`†, `generate_studio_keyframe`†, `generate_studio_still`†, `new_studio_shot_from_frame`†, `revoice_studio_clip`†, `score_studio_production`†, `voice_studio_shot`† |
 | `editor:read` + `editor:write` | `editor_add_media`†, `editor_answer_run`†§, `editor_apply_edits`†, `editor_cancel_export`†‖, `editor_export`†‖, `editor_run_ai_edit`†§, `editor_stop_run`†§, `editor_undo`† |
@@ -688,6 +688,27 @@ and 10 calls a minute (`429 frames_budget_exhausted`,
 
 ---
 
+### `editor_playback`
+
+Control the player in the person's editor tab.
+
+**Scope:** `editor:read` (playing changes nothing in the project)
+**Input:** `session_id`, `action` (`play`, `pause` or `seek`), `at_seconds`
+(required for `seek`; with `play` or `pause`, the playhead moves there first;
+a time past the end is the end), `agent` (optional: the agent that presses the
+button).
+
+**Response shape:**
+```json
+{ "action": "play", "at_seconds": 12.5, "duration_seconds": 94.2 }
+```
+
+The answer says what the player was asked, not that the browser really plays:
+a browser may hold playback back until the person has clicked in the tab. A
+tab with an older panel answers `409 tab_outdated`. Free.
+
+---
+
 ### `editor_apply_edits`
 
 Change the timeline with one batch of the editor's operations.
@@ -908,7 +929,11 @@ At most 10 declarations a minute per session (`429 crew_rate_limited`).
 ### `editor_show`
 
 Show the person what one of your crew is doing, drawn in their editor as that
-agent's character, with or without an edit. Present only where the
+agent's character, with or without an edit. An edit needs no show to be seen:
+where crews are on, every edit (`editor_apply_edits`, a placed
+`editor_add_media`, a show's `edit` with no `at` and no `gesture`) walks its
+agent to what it changes, plays the matching gesture, then lights up what
+changed for a few seconds. That takes up to 3 seconds before the edit lands. Present only where the
 deployment has turned crews on (`EDITOR_AGENT_FEATURES` lists `crew`).
 
 **Scope:** `editor:read`; with `edit`, `editor:write` as well

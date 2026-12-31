@@ -330,6 +330,7 @@ export function createAgentSession(deps: AgentSessionDeps): AgentSession {
     const runner = createCommandRunner({
       link: deps.link,
       crew,
+      showEdits: grant.crewOn === true,
       grant: grant.grant,
       capabilities,
       projectOpen: () => !live?.held || project === live.held,

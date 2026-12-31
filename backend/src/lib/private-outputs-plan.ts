@@ -1,8 +1,8 @@
 import { hasCredits } from "./config.js"
 import { payerCoverage } from "./deployment-payer.js"
 
-/** The plans that include private outputs. Everything else (Free, Basic, pay-as-you-go) is public. */
-const PRIVATE_OUTPUTS_TIERS: ReadonlySet<string> = new Set(["starter", "standard", "pro", "business"])
+/** The plans that include private outputs. Everything else (Free, pay-as-you-go) is public. */
+const PRIVATE_OUTPUTS_TIERS: ReadonlySet<string> = new Set(["basic", "starter", "standard", "pro", "business"])
 
 /**
  * Whether a person on this STORED plan may keep their outputs private: the one
@@ -38,10 +38,10 @@ export function planIncludesPrivateOutputs(tier: string): boolean {
  * completed while private, or a job still running at the drop — nor one the
  * private switch hid (`jobs.hidden_by_owner_at`, migration 706).
  *
- * Anything else writes nothing: an upgrade, a change between plans that both
+ * The database defaults new subscribers to private atomically. This helper omits the flag on an upgrade, a change between plans that both
  * include it, and a rewrite of a plan without it over a plan without it (a
- * renewal on Basic, a repeated cancellation). The last matters: an account
- * already on Free or Basic with private outputs (downgraded before this rule)
+ * rewrite on Free, a repeated cancellation). The last matters: an account
+ * already on Free with private outputs (downgraded before this rule)
  * is left as it is, never reset in passing by an unrelated write. `fromTier`
  * null means the plan before is not known, which writes nothing either.
  *
