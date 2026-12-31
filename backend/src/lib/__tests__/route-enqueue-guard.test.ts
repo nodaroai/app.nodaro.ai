@@ -366,6 +366,7 @@ const KNOWN_QUEUE_MODULES: Readonly<Record<string, { readonly queues: readonly s
   "backend/src/lib/orchestration-queue.ts": { queues: ["orchestrationQueue"], getters: [] },
   "backend/src/lib/video-director-queue.ts": { queues: ["videoDirectorQueue"], getters: [] },
   "backend/src/lib/social-queue.ts": { queues: ["socialPublishQueue"], getters: [] },
+  "backend/src/lib/ig-autoreply-queue.ts": { queues: ["igAutoreplyQueue"], getters: [] },
   "backend/src/lib/concurrency-lanes/park.ts": { queues: [], getters: ["queueOf"] },
   "backend/src/ee/pipelines/queue.ts": { queues: ["pipelineOrchestrationQueue"], getters: [] },
   // A maintenance script: it builds its queues inside its own function and exports none.
@@ -691,6 +692,13 @@ const routes = routeFiles.map((file) => {
  * `enqueueRunOrThrow` without one), and so stays off this list.
  */
 const QUEUE_ADDS_OUTSIDE_A_HELPER: Readonly<Record<string, { readonly adds: number; readonly reason: string }>> = {
+  "backend/src/lib/ig-autoreply-queue.ts": {
+    adds: 1,
+    reason:
+      "an Instagram webhook event, queued by Meta's webhook call: no job, no credits, no idempotency key. The event is " +
+      "stored (ig_webhook_events, `pending`) before it is queued; a refused add answers Meta 500, Meta delivers again, " +
+      "and the repeat finds the still-pending row and queues it again.",
+  },
   "backend/src/ee/pipelines/queue.ts": {
     adds: 1,
     reason:

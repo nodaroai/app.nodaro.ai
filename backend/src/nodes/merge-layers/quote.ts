@@ -8,10 +8,14 @@ import {
   LAYER_MERGE_FORMATS,
   LAYER_MERGE_MAX_ENTRIES,
   LAYER_MERGE_MAX_LAYERS,
+  LAYER_MERGE_MAX_ROTATION,
+  LAYER_MERGE_NORMALIZED_MAX,
+  LAYER_MERGE_NORMALIZED_MIN,
   layerMergePlan,
   layerMergeProblemText,
   layerMergeRunSettings,
   type LayerMergeFormat,
+  type LayerMergeEditProblem,
   type LayerMergeLayer,
   type LayerMergeProblem,
 } from "@nodaro/render-rules"
@@ -25,18 +29,33 @@ import { descriptor } from "./descriptor.generated.js"
 // Layers' Layer data output gives it (a list of objects, each layer's file
 // under `url`: the name the deployment's input-link rule judges an address by;
 // a bare address in the list is refused), which layers to keep (1-based places in the layer
-// list) and the format. The caller is req.userId (auth), never the body.
+// list) and the format; and, optionally, an edit (decided 2026-12-30): the
+// picture composed by hand — which layers, bottom to top, each one's box and
+// turn, and whether the base is left out (`LayerMergeEdit`, @nodaro/render-rules,
+// which judges what the schema cannot: a place that is not in the list, a
+// layer named twice). The caller is req.userId (auth), never the body.
 // Each layer's address is held to the safe-link rule once the layers are known
 // (`mergeLayersRun`): a layer may be named by the data alone.
 // `sessionId` and `origin` are not declared: the job funnel (insertJob) reads
 // both off the raw body, as on every job-creating route.
 function buildBody() {
+  const share = z.number().finite().min(LAYER_MERGE_NORMALIZED_MIN).max(LAYER_MERGE_NORMALIZED_MAX)
+  const edit = z.object({
+    backgroundHidden: z.boolean().optional(),
+    layers: z.array(z.object({
+      key: z.number().int().min(1).max(LAYER_MERGE_MAX_ENTRIES),
+      visible: z.boolean().optional(),
+      box: z.object({ x1: share, y1: share, x2: share, y2: share }).optional(),
+      rotation: z.number().finite().min(-LAYER_MERGE_MAX_ROTATION).max(LAYER_MERGE_MAX_ROTATION).optional(),
+    })).max(LAYER_MERGE_MAX_LAYERS).optional(),
+  })
   return z.object({
     imageUrl: safeUrlSchema,
     layerUrls: z.array(safeUrlSchema).max(LAYER_MERGE_MAX_LAYERS).optional(),
     layerData: z.array(z.record(z.string(), z.unknown())).max(LAYER_MERGE_MAX_ENTRIES).optional(),
     layersToMerge: z.array(z.number().int().min(1).max(LAYER_MERGE_MAX_LAYERS)).max(LAYER_MERGE_MAX_LAYERS).optional(),
     format: z.enum(LAYER_MERGE_FORMATS).optional(),
+    edit: edit.optional(),
     userId: z.string().uuid().optional(),
   })
 }
@@ -54,10 +73,12 @@ export interface MergeLayersRun {
   readonly imageUrl: string
   readonly layers: readonly LayerMergeLayer[]
   readonly format: LayerMergeFormat
+  /** Only on a run whose edit leaves the base out: the picture is clear wherever no layer is drawn. */
+  readonly backgroundHidden?: true
 }
 
 /** The field a problem is about, as a validation issue's path. */
-function problemPath(problem: LayerMergeProblem): string {
+function problemPath(problem: LayerMergeProblem | LayerMergeEditProblem): string {
   switch (problem.code) {
     case "data-unreadable":
     case "data-too-long":
@@ -70,7 +91,17 @@ function problemPath(problem: LayerMergeProblem): string {
       return "layerUrls"
     case "selection-invalid":
     case "selection-missing":
+    case "edit-with-selection":
       return "layersToMerge"
+    case "edit-unreadable":
+    case "edit-too-many-layers":
+    case "edit-layer-missing":
+    case "edit-layer-twice":
+    case "edit-box-invalid":
+    case "edit-box-out-of-range":
+    case "edit-rotation-invalid":
+    case "edit-nothing-drawn":
+      return "edit"
   }
 }
 
@@ -86,14 +117,17 @@ export function mergeLayersRun(input: {
   readonly layerData?: unknown
   readonly layersToMerge?: unknown
   readonly format?: unknown
+  readonly edit?: unknown
 }): { readonly run: MergeLayersRun } | { readonly message: string; readonly path: string } {
   const settings = layerMergeRunSettings({ layersToMerge: input.layersToMerge, format: input.format })
-  const plan = layerMergePlan({ baseUrl: input.imageUrl, layerUrls: input.layerUrls, layerData: input.layerData, layersToMerge: input.layersToMerge })
+  const plan = layerMergePlan({ baseUrl: input.imageUrl, layerUrls: input.layerUrls, layerData: input.layerData, layersToMerge: input.layersToMerge, ...(input.edit !== undefined ? { edit: input.edit } : {}) })
   if ("problem" in plan) return { message: layerMergeProblemText(plan.problem), path: problemPath(plan.problem) }
   for (const layer of plan.layers) {
     if (!safeUrlSchema.safeParse(layer.url).success) return { message: `Layer ${layer.position}'s file is not a link this server can read.`, path: "layerData" }
   }
-  return { run: { imageUrl: input.imageUrl, layers: plan.layers, format: settings.format } }
+  // A picture with its base left out is clear where nothing is drawn, which a JPEG cannot be.
+  if (plan.backgroundHidden && input.format === "jpeg") return { message: "A picture with its background hidden is a PNG: JPEG has no transparency. Send it without format, or with format png.", path: "format" }
+  return { run: { imageUrl: input.imageUrl, layers: plan.layers, format: settings.format, ...(plan.backgroundHidden ? { backgroundHidden: true as const } : {}) } }
 }
 
 /** Validate FIRST, so a malformed request hears the 400 that names its problem before anything is held. */

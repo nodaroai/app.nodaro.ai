@@ -57,7 +57,7 @@ function form(signedRequest: string): { payload: string; headers: Record<string,
 const VALID = () => sign({ algorithm: "HMAC-SHA256", user_id: "fb-user-1", issued_at: 1_700_000_000 })
 
 let app: FastifyInstance
-const SECRET_ENVS = ["META_APP_SECRET", "INSTAGRAM_APP_SECRET"] as const
+const SECRET_ENVS = ["META_APP_SECRET", "NODARO_CHAT_APP_SECRET"] as const
 const savedEnv: Record<string, string | undefined> = {}
 
 beforeEach(async () => {
@@ -65,7 +65,7 @@ beforeEach(async () => {
   process.env.META_APP_SECRET = SECRET
   // The developer .env carries a real Instagram app secret; clear it so the
   // suite controls exactly which apps are "configured".
-  delete process.env.INSTAGRAM_APP_SECRET
+  delete process.env.NODARO_CHAT_APP_SECRET
   deleteCalls = []
   deletedRows = [{ id: "conn-1" }]
   deleteError = null
@@ -189,7 +189,7 @@ describe("POST /v1/social/meta/data-deletion", () => {
     // Facebook Login and Instagram Login are separate Meta apps with separate
     // secrets. Meta signs with whichever the user authorized, so verifying
     // against only one would silently drop half the deletion requests.
-    process.env.INSTAGRAM_APP_SECRET = IG_SECRET
+    process.env.NODARO_CHAT_APP_SECRET = IG_SECRET
     const signedByIg = sign({ algorithm: "HMAC-SHA256", user_id: "ig-user-9" }, IG_SECRET)
 
     const r = await app.inject({ method: "POST", url: "/v1/social/meta/data-deletion", ...form(signedByIg) })
@@ -199,7 +199,7 @@ describe("POST /v1/social/meta/data-deletion", () => {
   })
 
   it("still rejects a request signed by neither app", async () => {
-    process.env.INSTAGRAM_APP_SECRET = IG_SECRET
+    process.env.NODARO_CHAT_APP_SECRET = IG_SECRET
 
     const r = await app.inject({
       method: "POST",
@@ -215,7 +215,7 @@ describe("POST /v1/social/meta/data-deletion", () => {
     await app.inject({ method: "POST", url: "/v1/social/meta/data-deletion", ...form(VALID()) })
 
     const [, platforms] = deleteCalls[0]!.in as [string, string[]]
-    // Registry-derived: the standalone provider uses INSTAGRAM_APP_ID, a
+    // Registry-derived: the standalone provider uses NODARO_CHAT_APP_ID, a
     // different app from facebook/instagram, and must still be swept.
     expect(platforms).toEqual(expect.arrayContaining(["facebook", "instagram", "instagram-standalone"]))
   })

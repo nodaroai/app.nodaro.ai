@@ -102,6 +102,28 @@ describe("a Nano Banana 3 split writes each layer's fit", () => {
     expect(data[0]!.zIndex).toBe(2)
   })
 
+  it("every layer a split stores has a file: a layer's place among all the entries is its place among the ones with a file (the two ways a layer is numbered agree)", async () => {
+    m.nb3.mockResolvedValue(nb3Result(4))
+    m.fit.mockResolvedValue([MOVED, NOT_PLACED, MOVED])
+    // Three layers are delivered (the fourth of the run is its background).
+    await worker(job({ ...NB3, numLayers: 4 }), ctx as never)
+    // Whatever was stored or dropped, and even where the stored list is short, an entry is written with its file.
+    const whole = layerDataOf(3)
+    const afterDrop = layerDataOf(3, [1])
+    const short = inputOf().extraOutputData({ layers: stored(2) }, { layers: [] }, "https://r2/base.jpg").layerData as Array<Record<string, any>>
+    const none = inputOf().extraOutputData({}, {}, "https://r2/base.jpg").layerData as Array<Record<string, any>>
+    for (const data of [whole, afterDrop, short, none]) {
+      expect(data.length).toBeGreaterThan(0)
+      for (const entry of data) expect(entry.url).toEqual(expect.stringMatching(/^https:\/\//))
+      // What a merge draws, numbered by the entries with a file, is every entry, in its place.
+      const plan = layerMergePlan({ layerData: data })
+      expect("layers" in plan && plan.layers.map((l) => [l.position, l.url])).toEqual(data.map((entry, i) => [i + 1, entry.url]))
+    }
+    expect(whole).toHaveLength(3)
+    expect(afterDrop).toHaveLength(2)
+    expect(short.map((e) => e.url)).toEqual(["https://r2/l1.png", "https://r2/l2.png", "https://kie/l3.png"])
+  })
+
   it("only the layers delivered are fitted: a run that names its layers fits no extra one", async () => {
     m.nb3.mockResolvedValue(nb3Result(5))
     m.fit.mockResolvedValue([MOVED, MOVED, MOVED])

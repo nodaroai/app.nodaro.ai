@@ -1013,6 +1013,71 @@ Where Nodaro intentionally simplifies or extends the standard:
   that post form-encoded bodies work unchanged — `client_secret_post` is
   advertised in the discovery metadata.
 
+## 14. Social network sign-ins (operators)
+
+This section is about the other direction: a Nodaro deployment signing its
+users in to a social network so it can publish for them. Each network needs
+its own app credentials on the server (see
+[Deployment → Social network apps](./deployment.md#2b-2-social-network-apps-optional-per-network));
+`GET /v1/social/providers` links a network that is not set up yet to its
+part of this section (`setupHint`).
+
+### Instagram (no Facebook needed) {#instagram-standalone}
+
+The `instagram-standalone` network connects an Instagram professional
+account (Business or Creator) with Meta's **Instagram API with Unified
+Login**: Facebook Login for Business with a login configuration. The person
+signs in with their Instagram account, or with Facebook if that is how they
+manage it. No Facebook Page is needed.
+
+**Server settings.** `NODARO_CHAT_APP_ID` (the Meta app id),
+`NODARO_CHAT_APP_SECRET` (its secret) and `NODARO_CHAT_CONFIG_ID` (the id of
+the login configuration). The network is listed as unavailable until all
+three are set.
+
+**Redirect URI.** `https://YOUR-DOMAIN/v1/social/callback/instagram-standalone`,
+registered in the Meta app under **Valid OAuth Redirect URIs**.
+
+**The flow:**
+
+1. The connect popup opens Meta's dialog. The login configuration carries
+   the permissions, so the URL has `config_id` instead of `scope`:
+
+   ```
+   https://www.facebook.com/v25.0/dialog/oauth?
+     client_id=NODARO_CHAT_APP_ID&
+     config_id=NODARO_CHAT_CONFIG_ID&
+     redirect_uri=https://YOUR-DOMAIN/v1/social/callback/instagram-standalone&
+     response_type=code&
+     state=<one-time state>
+   ```
+
+   The configuration grants `instagram_basic`,
+   `instagram_content_publish`, `instagram_manage_comments` and
+   `instagram_manage_messages`.
+
+2. Meta redirects back with `code` and `state`. The server checks the state
+   and exchanges the code at
+   `https://graph.facebook.com/v25.0/oauth/access_token` (with
+   `client_id`, `client_secret`, `redirect_uri` and `code`). The answer is
+   a Business Integration System User token, which **does not expire**:
+   there is nothing to refresh. If Meta later refuses it (the person
+   removed the app's access), the account is marked to connect again.
+
+3. The server lists the Instagram accounts the person shared with
+   `GET https://graph.facebook.com/v25.0/me/assigned_instagram_accounts`.
+   One account connects at once; with several, the popup shows an account
+   picker and the person chooses one. None answers with a message asking
+   them to connect again and choose their Instagram account.
+
+4. Once connected, the server subscribes the account to the app's webhook
+   (`POST /{ig-user-id}/subscribed_apps`) so that
+   [Instagram auto-replies](./instagram-auto-replies.md) receive its
+   comments and messages.
+
+Publishing goes through `graph.facebook.com` with the Instagram account's
+id: photos, videos, carousels and stories.
+
 ---
 
 For the SDK methods used in this doc, see the

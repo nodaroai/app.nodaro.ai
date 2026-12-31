@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest"
-import { instagramPublisher, instagramStandalonePublisher } from "../instagram.js"
+import { instagramPublisher, instagramUnifiedPublisher } from "../instagram.js"
 import { BadBodyError, NotPublishedError } from "../../providers/types.js"
 
 type MockFetch = ReturnType<typeof vi.fn>
@@ -287,7 +287,7 @@ describe("instagramPublisher container readiness (error 9007)", () => {
   it("posts nothing when the account or the format cannot invite", async () => {
     const collaborators = ["dana"]
     await expect(instagramPublisher.publish("tok", { action: "post-story", mediaUrl: "https://example.com/a", collaborators }, { instagram_user_id: "ig123" })).rejects.toBeInstanceOf(BadBodyError)
-    await expect(instagramStandalonePublisher.publish("tok", { ...IMAGE_REQUEST, collaborators }, { instagram_user_id: "ig123" })).rejects.toBeInstanceOf(BadBodyError)
+    await expect(instagramUnifiedPublisher.publish("tok", { ...IMAGE_REQUEST, collaborators }, { instagram_user_id: "ig123" })).rejects.toBeInstanceOf(BadBodyError)
     expect(mockFetch).not.toHaveBeenCalled()
   })
 

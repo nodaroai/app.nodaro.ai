@@ -5,8 +5,8 @@ import type { SocialProvider } from "./providers/types.js"
  *
  * Meta issues SEPARATE credentials per login product: Facebook Login for
  * Business (Pages + Instagram-business) uses the Facebook app id/secret, while
- * Instagram Login (`instagram-standalone`) uses the Instagram app's own id and
- * secret. Both, however, share one privacy surface — a user removing "Nodaro"
+ * `instagram-standalone` (Instagram API with Unified Login) runs on a separate
+ * app of its own, with its own id and secret. Both, however, share one privacy surface — a user removing "Nodaro"
  * from their Meta settings can trigger a deletion callback signed by EITHER
  * app — so anything that reasons about "our Meta integration" reads this list
  * instead of naming one app.
@@ -16,7 +16,7 @@ import type { SocialProvider } from "./providers/types.js"
  */
 export const META_APPS = [
   { idEnv: "META_APP_ID", secretEnv: "META_APP_SECRET" },
-  { idEnv: "INSTAGRAM_APP_ID", secretEnv: "INSTAGRAM_APP_SECRET" },
+  { idEnv: "NODARO_CHAT_APP_ID", secretEnv: "NODARO_CHAT_APP_SECRET" },
 ] as const
 
 /** Env var names identifying a Meta-family app. */

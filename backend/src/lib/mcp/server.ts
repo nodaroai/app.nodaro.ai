@@ -49,6 +49,7 @@ import { registerFavoriteTools } from "./tools/favorites.js"
 import { registerDubbingTools } from "./tools/dubbing.js"
 import { registerCollectionTools } from "./tools/collections.js"
 import { registerSocialPostTools } from "./tools/social-posts.js"
+import { registerInstagramAutoreplyTools } from "./tools/instagram-autoreply.js"
 import { registerSuggestionTools } from "./tools/suggestions.js"
 import { registerSessionTools } from "./tools/sessions.js"
 import { registerTrashTools } from "./tools/trash.js"
@@ -399,6 +400,9 @@ export function registerMcpTools(server: McpServer, session: McpSession, opts: M
   // Social accounts and the calendar (list / save / change / cancel): every
   // edition.
   registerSocialPostTools({ server, session, fastify: opts.fastify })
+  // Instagram auto-replies (rules, dry run, activity): every edition; the
+  // routes refuse while INSTAGRAM_AUTOREPLY is off for the caller.
+  registerInstagramAutoreplyTools({ server, session, fastify: opts.fastify })
   // Generation sessions (list / read / create / update): every edition — the
   // `/v1/sessions*` routes are core; jobs:read / assets:write like REST.
   registerSessionTools({ server, session, fastify: opts.fastify })

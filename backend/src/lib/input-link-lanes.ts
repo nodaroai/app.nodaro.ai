@@ -77,10 +77,13 @@ export const EXEMPT_ROUTES: Readonly<Record<string, string>> = Object.freeze({
   "POST /v1/webhooks/replicate-training": "a provider's callback about its own training job",
   "POST /v1/billing/stripe-webhook": "the payment provider's event",
   "POST /v1/telegram/webhook/:webhookToken": "a messaging platform's update about its own channel",
+  "POST /v1/instagram/webhook": "a messaging platform's events about its own accounts",
   // Configuration: addresses this deployment posts to or allows, never media it takes in.
   "POST /v1/webhook-endpoints": "an endpoint this deployment posts events to",
   "PATCH /v1/webhook-endpoints/:id": "an endpoint this deployment posts events to",
   "POST /v1/webhook-output/send": "posts a run's result to the caller's own webhook: outbound",
+  "POST /v1/instagram/autoreply/rules": "an auto-reply rule: its button link is sent to people as written, never fetched",
+  "PATCH /v1/instagram/autoreply/rules/:id": "an auto-reply rule: its button link is sent to people as written, never fetched",
   "POST /v1/workflow-triggers": "a trigger's configuration",
   "PATCH /v1/workflow-triggers/:id": "a trigger's configuration",
   "POST /v1/developer-apps": "a developer app's registration (redirect addresses, homepage, logo shown as given)",

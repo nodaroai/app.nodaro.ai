@@ -37,12 +37,12 @@ assert<Equal<ReturnType<NodaroClient["withWorkspace"]>, NodaroClient>>()
  */
 type PublicMembers =
   | "baseUrl" | "auth" | "timeoutMs" | "uploadStallTimeoutMs" | "uploadAnswerTimeoutMs" | "clientLabel" | "fetch" | "workspaceId"
-  | "requestBytes" | "request" | "requestText" | "me" | "connectedApps" | "revokeConnectedApp"
+  | "requestBytes" | "request" | "requestText" | "me" | "deleteMyAccount" | "connectedApps" | "revokeConnectedApp"
   | "withWorkspace"
   | "workflows" | "projects" | "sessions" | "trash" | "jobs" | "videoPro" | "executions" | "nodes" | "scene3d"
   | "developerApps" | "oauth" | "webhooks" | "apps" | "characters" | "locations" | "objects" | "creatures"
   | "pipelines" | "reduce" | "promptHelper" | "voices" | "dubbing" | "llm" | "media" | "contentRights" | "audio" | "credits" | "billing" | "surface"
-  | "uploads" | "library" | "gallery" | "favorites" | "presets" | "savedPosts" | "social" | "collections" | "palettes" | "moodboards"
+  | "uploads" | "library" | "gallery" | "favorites" | "presets" | "savedPosts" | "social" | "instagramAutoreply" | "collections" | "palettes" | "moodboards"
   | "competitors" | "pickerCatalogs" | "catalogs" | "models" | "shots" | "shares" | "recast" | "videoRemake" | "castSwap" | "trends" | "studio" | "copilot"
   | "community" | "templates" | "tutorials" | "organizations" | "workspaces" | "edit" | "keepers" | "userSettings" | "trendRadar"
 assert<Equal<keyof NodaroClient, PublicMembers>>()

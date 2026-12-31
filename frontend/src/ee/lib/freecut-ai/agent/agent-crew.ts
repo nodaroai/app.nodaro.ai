@@ -112,6 +112,8 @@ export interface SessionCrew {
   edit(agent: string, drawing: CrewEditDrawing): void
   /** One line in the editor's log, in the agent's name and colour. */
   say(agent: string, text: string): void
+  /** The same for what it did, not what it said: its card names its last action already. */
+  log(agent: string, text: string): void
   /** One of its commands was carried out. */
   acted(agent: string, activity: AgentActivity): void
   /** The agent has a note it is not drawn with, the editor being one that would log it. */
@@ -280,6 +282,19 @@ export function createSessionCrew(deps: SessionCrewDeps): SessionCrew {
     deps.onChange()
   }
 
+  /** Writes one line in the editor's log, in the agent's name and colour; the line, or null when nothing is written. */
+  function write(agent: string, text: string): string | null {
+    const line = Array.from(text.trim()).slice(0, SAY_MAX).join("")
+    if (closed || !line) return null
+    const look = outsideLook(agent, entries, deps.outsideName())
+    try {
+      deps.stage.activity([{ agent: look.name, color: look.color, text: line }])
+    } catch {
+      // The editor has closed: its log is only shown there.
+    }
+    return line
+  }
+
   function forget(agent: string) {
     const state = states.get(agent)
     if (state?.timer != null) clock.clearTimeout(state.timer)
@@ -339,19 +354,16 @@ export function createSessionCrew(deps: SessionCrewDeps): SessionCrew {
       changed()
     },
     say(agent, text) {
-      const line = Array.from(text.trim()).slice(0, SAY_MAX).join("")
-      if (closed || !line) return
-      const look = outsideLook(agent, entries, deps.outsideName())
+      const line = write(agent, text)
+      if (line === null) return
       // Only a declared agent's card shows its line.
       if (entryOf(agent)) stateOf(agent).said = line
-      try {
-        deps.stage.activity([{ agent: look.name, color: look.color, text: line }])
-      } catch {
-        // The editor has closed: its log is only shown there.
-      }
       // A note held back until a line was written is drawn now.
       render()
       deps.onChange()
+    },
+    log(agent, text) {
+      if (write(agent, text) !== null) render()
     },
     holdsNote: (agent) => !!states.get(agent)?.note && !(deps.notesShown?.() ?? true),
     acted(agent, activity) {

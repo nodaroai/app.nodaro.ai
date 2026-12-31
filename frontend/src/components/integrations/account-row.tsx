@@ -1,5 +1,6 @@
 import { useState } from "react"
-import { Loader2, MoreHorizontal, RefreshCw, Star, Unlink } from "lucide-react"
+import { Link } from "react-router-dom"
+import { Loader2, MessageCircleReply, MoreHorizontal, RefreshCw, Star, Unlink } from "lucide-react"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -28,6 +29,8 @@ interface AccountRowProps {
   readonly onMakeDefault: () => void
   readonly onReconnect: () => void
   readonly onDisconnect: () => void
+  /** The auto-replies page for this account, when the feature is offered. */
+  readonly autoRepliesHref?: string
 }
 
 export function AccountRow({
@@ -37,6 +40,7 @@ export function AccountRow({
   onMakeDefault,
   onReconnect,
   onDisconnect,
+  autoRepliesHref,
 }: AccountRowProps) {
   const t = useT()
   const [confirming, setConfirming] = useState(false)
@@ -87,7 +91,18 @@ export function AccountRow({
           </span>
         )}
 
-        <div className="ms-auto shrink-0">
+        {autoRepliesHref && (
+          <Link
+            to={autoRepliesHref}
+            className="ms-auto flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold hover:bg-black/5 dark:hover:bg-white/10"
+            style={{ color: "var(--integ-fg)" }}
+          >
+            <MessageCircleReply className="h-3.5 w-3.5" aria-hidden />
+            {t("igAuto.entryLink")}
+          </Link>
+        )}
+
+        <div className={autoRepliesHref ? "shrink-0" : "ms-auto shrink-0"}>
           {busy ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" style={{ color: "var(--integ-muted)" }} />
           ) : (

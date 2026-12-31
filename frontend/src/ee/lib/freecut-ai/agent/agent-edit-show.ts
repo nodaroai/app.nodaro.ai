@@ -26,6 +26,8 @@ const BEATS_MAX = 3
 const MARKS_MAX = 8
 const TYPED_MAX = 120
 const LABEL_MAX = 40
+/** An edit's label as the log shows it. */
+const LOGGED_MAX = 80
 /** How long the timeline is waited for before the edit is shown without it. */
 const TIMELINE_WAIT_MS = 1_000
 const EDITOR_ID = /^[A-Za-z0-9_-]{1,128}$/
@@ -294,6 +296,13 @@ export function landEdit(agent: string, ops: readonly Raw[], results: unknown, c
   const items = landedItems(ops, results)
   const highlights: CrewHighlight[] = items.map((item) => ({ item }))
   ctx.crew!.edit(agent, { ...(items[0] ? { at: { item: items[0] } } : {}), highlights })
+}
+
+/** The line an edit leaves in the editor's activity log: its label, under its agent's name. */
+export function logEdit(agent: string, label: unknown, ctx: CommandContext, mark = ""): void {
+  if (!shows(ctx) || ctx.signal.aborted) return
+  const line = shownText(label, LOGGED_MAX)
+  if (line) ctx.crew!.log(agent, `${mark}${line}`)
 }
 
 /** An agent presses one of the editor's named buttons: it walks there and clicks, briefly, when there is time for it. */

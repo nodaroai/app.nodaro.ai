@@ -36,9 +36,11 @@ interface PlatformCardProps {
   readonly provider: SocialProviderInfo
   readonly connections: readonly SocialConnection[]
   readonly onConnectionChange: () => void
+  /** Where each connected account links for its auto-replies; absent when the feature is not offered. */
+  readonly autoRepliesHref?: string
 }
 
-export function PlatformCard({ provider, connections, onConnectionChange }: PlatformCardProps) {
+export function PlatformCard({ provider, connections, onConnectionChange, autoRepliesHref }: PlatformCardProps) {
   const t = useT()
   const [connecting, setConnecting] = useState(false)
   const [busyConnectionId, setBusyConnectionId] = useState<string | null>(null)
@@ -235,6 +237,7 @@ export function PlatformCard({ provider, connections, onConnectionChange }: Plat
               onMakeDefault={() => handleMakeDefault(conn.id)}
               onReconnect={handleConnect}
               onDisconnect={() => handleDisconnect(conn.id)}
+              autoRepliesHref={autoRepliesHref}
             />
           ))}
         </div>

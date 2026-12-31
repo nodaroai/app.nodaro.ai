@@ -44,6 +44,46 @@ The layer files are read from the layer data (each entry's `url`), so there is n
 - The result is the base's pixel size. A base over the size limits below is scaled down to them first, and the result is that size; a pixel `box` is still read on the base as it was sent.
 - A box may reach outside the picture (the layer is cropped). A box far outside it is refused before the run starts: a `boxNormalized` corner more than one whole picture away from the base (below -1000 or above 2000), or a `box` corner more than 65,536 pixels from the base's corner.
 
+## An edit (API)
+
+Through the API a run can carry an `edit`: the picture composed by hand instead of put back as it was. The node on the canvas has no setting for it; a request without `edit` is read exactly as described above.
+
+```json
+{
+  "imageUrl": "https://…/base.png",
+  "layerData": [ … ],
+  "edit": {
+    "backgroundHidden": false,
+    "layers": [
+      { "key": 3 },
+      { "key": 1, "box": { "x1": 100, "y1": 250, "x2": 500, "y2": 500 }, "rotation": 90 },
+      { "key": 2, "visible": false }
+    ]
+  }
+}
+```
+
+- `edit.layers` lists the layers of the picture, bottom to top. `key` is the layer's place in the layer list, counting from 1 (the same numbering as **Layers to merge**: its place in `layerUrls`, or among the `layerData` entries that name a file). Only the layers listed are drawn, in the order listed, whatever their `zIndex`. `layersToMerge` cannot be sent with it. The limit of 100 layers per run counts the layers the edit draws, not the list it draws from: an edit can draw a few layers out of a longer joined `layerData`. Every entry a Split into Layers job stores names its file, so for a split's own `layerData` this `key` is the `key` of a [saved edit](../ai-image/split-into-layers.md#saved-edits-api); when you join the `layerData` of several splits, a layer's `key` is its place in the joined list.
+- `visible: false` keeps the layer in the list but leaves it out of the picture.
+- `box` (a 0–1000 scale of the base's width and height, each corner from -1000 to 2000) is where the layer is drawn instead of its own box or its fit's. What the layer draws does not change: its whole file, or, for a layer its `fit` moved, the part of the file the fit names. A layer with no `box` in the edit is drawn where a run without an edit draws it.
+- `rotation` (degrees, -180 to 180, positive clockwise) turns the layer about the centre of the box it is drawn into, after it is scaled to that box. The corners the turn uncovers are transparent.
+- `edit.backgroundHidden: true` leaves the base out: the result keeps the base's pixel size and is a PNG, transparent wherever no layer is drawn (`format: "jpeg"` is refused with it). The base is still sent: it gives the picture its size.
+- With `edit.layers`, the layer data is used whole: it is not narrowed to the entries whose `baseUrl` is this run's base. So the `layerData` lists of several splits of the same picture can be joined into one request and their layers mixed; a layer of another split lands by its `boxNormalized` (its share of the picture), whatever pixel size that split had. `edit` without `layers` (only `backgroundHidden`) keeps every layer and the usual reading.
+- An edit that names a layer that is not in the list, lists a layer twice, hides every layer, or gives a box that is not a rectangle or a rotation past ±180 answers `400 validation_error` on `edit`, before any credits are held.
+
+**The placement rule, with numbers.** A layer's box in pixels is each corner's share of the base, rounded: `left = round(x1 ÷ 1000 × width)`, `top = round(y1 ÷ 1000 × height)`, the box's width `round(x2 ÷ 1000 × width) − left` and its height likewise (at least 1). The layer is scaled to exactly that box, then turned about the box's centre (`left + width ÷ 2`, `top + height ÷ 2`).
+
+| Base | `box` | `rotation` | Box in pixels (left, top, width × height) | Centre | Rectangle that holds the turned layer |
+|------|-------|-----------|--------------------------------------------|--------|----------------------------------------|
+| 1000 × 800 | 100, 200 → 500, 700 | 0 | 100, 160, 400 × 400 | 300, 360 | the box itself |
+| 1000 × 800 | 100, 250 → 500, 500 | 90 | 100, 200, 400 × 200 | 300, 300 | 200, 100, 200 × 400 |
+| 1000 × 1000 | 0, 0 → 500, 500 | 45 | 0, 0, 500 × 500 | 250, 250 | -104, -104, 708 × 708 |
+| 1920 × 1080 | 250, 250 → 750, 500 | -30 | 480, 270, 960 × 270 | 960, 405 | 477, 48, 967 × 714 |
+
+The rectangle that holds a turned layer is `⌈|w·cos| + |h·sin|⌉` wide and `⌈|w·sin| + |h·cos|⌉` tall, centred on the same point. A layer is left out only when that rectangle has no part on the base, and it counts toward the size limits below in place of the box. On a canvas the same picture is `translate(centre)`, `rotate(rotation × π ÷ 180)`, then the layer drawn at `-width ÷ 2, -height ÷ 2` at the box's size.
+
+An edit costs what any Merge Layers run costs.
+
 ## Configuration
 
 | Field | Default | Description |
@@ -76,13 +116,14 @@ The merged picture is filed in your Library like any image result.
 
 ## API
 
-`POST /v1/merge-layers` with `{ imageUrl, layerUrls?, layerData?, layersToMerge?, format?, sessionId?, origin? }` queues a job and answers `{ jobId }`.
+`POST /v1/merge-layers` with `{ imageUrl, layerUrls?, layerData?, layersToMerge?, format?, edit?, sessionId?, origin? }` queues a job and answers `{ jobId }`.
 
 - `imageUrl`: the base picture.
 - `layerUrls`: the layer files, up to 100. Optional when `layerData` names each layer's file.
 - `layerData`: a list of layer entries, as Split into Layers' `output_data.layerData` gives it. With `layerUrls`, each file takes the entry with the same `url` (a link that differs only after its `?` or `#`, such as another signed copy of the same file, still matches); the entries are read by place only when none of them carries a `url`. Every entry is an object, and when `layerData` is sent, every layer file that is merged must have an entry: a file no entry names is refused, naming its place. With no `layerData` at all, each file is laid over the whole base.
 - `layersToMerge`: a list of whole numbers from 1, each a layer's place in the layer list.
 - `format`: `png` (the default) or `jpeg`.
+- `edit`: `{ backgroundHidden?, layers?: [{ key, visible?, box?, rotation? }] }`, the picture composed by hand: see [An edit](#an-edit-api).
 
 A request with no layer, a place that is not in the list, a position box that is not a rectangle or is far outside the picture, or a layer file its `layerData` does not name answers `400 validation_error` before any credits are held.
 
@@ -98,7 +139,7 @@ A request with no layer, a place that is not in the list, a position box that is
 }
 ```
 
-The finished job's `output_data.imageUrl` is the merged picture, `output_data.width` and `output_data.height` its pixel size, `output_data.layersMerged` the number of layers drawn and `output_data.layersSkipped` the places of the layers left out because no part of them is on the base (absent when there are none). See [API Integration](../../api-integration.md).
+The finished job's `output_data.imageUrl` is the merged picture, `output_data.width` and `output_data.height` its pixel size, `output_data.layersMerged` the number of layers drawn and `output_data.layersSkipped` the places of the layers left out because no part of them is on the base (absent when there are none). See [API Integration](../../api-integration.md) and the [SDK Reference](../../sdk-reference.md) (`client.media.mergeLayers`).
 
 **The price before a run.** `POST /v1/quote` with `{ "type": "merge-layers", "params": { … the same body … } }` answers the price without starting anything.
 

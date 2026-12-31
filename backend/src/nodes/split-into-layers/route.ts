@@ -8,6 +8,7 @@ import { formatZodError } from "../../lib/zod-error.js"
 import { sendInternalError } from "../../lib/http-errors.js"
 import { insertJobIdempotent } from "../../lib/insert-job.js"
 import { enqueueUnitJob } from "../../lib/enqueue-route-job.js"
+import { registerLayerEditRoutes } from "../../routes/layer-edits.js"
 import { descriptor } from "./descriptor.generated.js"
 import { quote, splitIntoLayersBody } from "./quote.js"
 import { layerSplitProviderModelKey } from "./recover.js"
@@ -19,8 +20,14 @@ import { layerSplitProviderModelKey } from "./recover.js"
 // returned (worker.ts). Its
 // preHandlers are the pricing chain quote.ts declares, the one POST /v1/quote runs.
 // `sessionId` / `origin` in the body are read by the job funnel (insertJob).
+//
+// The saved edits of a split (decided 2026-12-30) are this node's too:
+// GET/POST /v1/jobs/:id/layer-edits and PATCH/DELETE …/:editId
+// (routes/layer-edits.ts), registered here with the node's own type so that
+// only a completed job of this node has them.
 export const route: UnitRoute = async function splitIntoLayersRoutes(app) {
   const body = splitIntoLayersBody()
+  registerLayerEditRoutes(app, { jobType: descriptor.type })
   app.post("/v1/split-into-layers", {
     preHandler: [...quote.pricing.prechecks, creditGuard(quote.pricing.modelResolver, quote.pricing.opts)],
   }, async (req, reply) => {

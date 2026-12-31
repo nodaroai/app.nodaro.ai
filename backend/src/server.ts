@@ -30,6 +30,7 @@ import { startRecastDriverCron, stopRecastDriverCron } from "./lib/recast-driver
 import { startCompetitorScanCron, stopCompetitorScanCron } from "./lib/competitor-scan-cron.js"
 import { startTrendRadarCron, stopTrendRadarCron } from "./lib/trend-radar-cron.js"
 import { createSocialPublishWorker } from "./workers/social-publish-worker.js"
+import { createIgAutoreplyWorker } from "./workers/ig-autoreply-worker.js"
 import {
   startWorkflowExecutionsReconcileCron,
   stopWorkflowExecutionsReconcileCron,
@@ -301,6 +302,9 @@ async function main() {
   startInstagramAutoAcceptCron()
   const socialPublishWorker = createSocialPublishWorker()
   console.log("[social-publish] Worker started in-process")
+  // Instagram auto-replies: answers the events the webhook stored. Idle (no
+  // jobs) unless INSTAGRAM_AUTOREPLY is on for someone.
+  const igAutoreplyWorker = createIgAutoreplyWorker()
 
   // Recast's server-side driver — see recast-driver-cron.ts. OFF by default;
   // it spends credits, so it is enabled deliberately per environment.
@@ -442,6 +446,7 @@ async function main() {
       if (videoDirectorWorker) await videoDirectorWorker.close()
       if (pipelineWorker) await pipelineWorker.close()
       await socialPublishWorker.close()
+      await igAutoreplyWorker.close()
       await storedFileNamesStopped
       await app.close()
     } catch (err) {

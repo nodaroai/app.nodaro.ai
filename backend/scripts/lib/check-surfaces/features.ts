@@ -68,6 +68,7 @@ export const FEATURE_ALIASES: readonly FeatureAlias[] = [
   { id: "userSettings", cli: [], routePrefixes: ["/v1/user/settings"], mcpFiles: [] },
   // Connected accounts and the posts that wait for them. Connecting an account is a browser sign-in, so it stays in the app.
   { id: "social", cli: ["social"], routePrefixes: ["/v1/social"], mcpFiles: ["social-posts.ts"] },
+  { id: "instagramAutoreply", cli: [], routePrefixes: ["/v1/instagram/autoreply"], mcpFiles: ["instagram-autoreply.ts"] },
   // What this deployment offers the caller (node types, models, worlds); the pickers and the shared header read it.
   { id: "surface", cli: [], routePrefixes: ["/v1/surface"], mcpFiles: [] },
   { id: "uploads", cli: [], routePrefixes: ["/v1/upload", "/v1/upload-json", "/v1/upload-page", "/v1/upload-proxy", "/v1/uploads"], mcpFiles: ["upload.ts"] },

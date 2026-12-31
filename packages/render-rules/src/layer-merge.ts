@@ -38,6 +38,27 @@
  *     outside it is left out (`layerMergePlacement` answers null).
  *   - `layersToMerge` keeps only the layers at those places in the list
  *     (1-based); none, or an empty list, keeps every layer.
+ *
+ * An edit (decided 2026-12-30) is a picture composed from the layers by hand
+ * (`edit`, `LayerMergeEdit`); a request without one is read exactly as above:
+ *   - `edit.layers` lists the layers of the picture, bottom to top, each named
+ *     by its place in the layer list (`key`, 1-based). Only the layers it lists
+ *     are drawn, in its order (the first lowest), whatever their `zIndex`: the
+ *     list may hold the layers of several splits, whose `zIndex` values collide.
+ *     With `edit.layers`, the layer data is used whole (never narrowed to the
+ *     run's base), and `layersToMerge` is refused: the edit says which layers.
+ *   - An entry with `visible: false` is left out. An edit that leaves no layer
+ *     to draw is refused.
+ *   - An entry's `box` (0 to 1000 of the base, within the bounds a
+ *     `boxNormalized` may have) is where the layer is drawn instead of its own
+ *     box or its fit's: what the layer draws (its whole file, or the part its
+ *     fit names) is scaled to it. An entry without one is drawn where a
+ *     request with no edit draws it.
+ *   - An entry's `rotation` (degrees, -180 to 180, positive clockwise) turns
+ *     the layer about the centre of the box it is drawn into, after it is
+ *     scaled to that box (`layerMergeDraw`).
+ *   - `edit.backgroundHidden` leaves the base out: the picture is the base's
+ *     size, transparent wherever no layer is drawn (a PNG).
  */
 
 /** The most layers one run draws: the most a split returns (99 layers), and one more. */
@@ -58,6 +79,9 @@ export const LAYER_MERGE_NORMALIZED_MAX = 2000
  * together) is judged by the run, which knows the base.
  */
 export const LAYER_MERGE_MAX_BOX_COORDINATE = 65_536
+
+/** How far a layer may be turned, either way, in degrees. */
+export const LAYER_MERGE_MAX_ROTATION = 180
 
 export const LAYER_MERGE_FORMATS = ["png", "jpeg"] as const
 export type LayerMergeFormat = (typeof LAYER_MERGE_FORMATS)[number]
@@ -91,6 +115,31 @@ export interface LayerMergeLayer {
    * (`layerFitDraw`); absent = the whole file.
    */
   readonly sourceNormalized?: LayerMergeBox
+  /**
+   * Degrees the layer is turned about the centre of its box, positive
+   * clockwise, after it is scaled to the box (`layerMergeDraw`). Only on a
+   * layer an edit turned; absent = not turned.
+   */
+  readonly rotation?: number
+}
+
+/** One layer of an edit: which layer (`key`, its 1-based place in the layer list), and how it is drawn. */
+export interface LayerMergeEditLayer {
+  readonly key: number
+  /** False leaves the layer out. Absent = drawn. */
+  readonly visible?: boolean
+  /** Where the layer is drawn, 0 to 1000 of the base, instead of its own box or its fit's. */
+  readonly box?: LayerMergeBox
+  /** Degrees about the centre of the box it is drawn into, positive clockwise, -180 to 180. */
+  readonly rotation?: number
+}
+
+/** A picture composed from the layers by hand. */
+export interface LayerMergeEdit {
+  /** True leaves the base out: the picture is transparent wherever no layer is drawn. */
+  readonly backgroundHidden?: boolean
+  /** The layers of the picture, bottom to top. Absent = every layer, as a request with no edit draws them. */
+  readonly layers?: readonly LayerMergeEditLayer[]
 }
 
 // =============================================================================
@@ -214,8 +263,20 @@ export type LayerMergeProblem =
   | { readonly code: "box-out-of-range"; readonly position: number }
   | { readonly code: "layer-unmatched"; readonly position: number }
 
+/** Why an edit is refused: only a request that carries one can hear these. */
+export type LayerMergeEditProblem =
+  | { readonly code: "edit-unreadable" }
+  | { readonly code: "edit-with-selection" }
+  | { readonly code: "edit-too-many-layers"; readonly count: number }
+  | { readonly code: "edit-layer-missing"; readonly key: number; readonly count: number }
+  | { readonly code: "edit-layer-twice"; readonly key: number }
+  | { readonly code: "edit-box-invalid"; readonly key: number }
+  | { readonly code: "edit-box-out-of-range"; readonly key: number }
+  | { readonly code: "edit-rotation-invalid"; readonly key: number }
+  | { readonly code: "edit-nothing-drawn" }
+
 /** The sentence a refused run answers with. */
-export function layerMergeProblemText(problem: LayerMergeProblem): string {
+export function layerMergeProblemText(problem: LayerMergeProblem | LayerMergeEditProblem): string {
   switch (problem.code) {
     case "data-unreadable":
       return "The layer data could not be read: it must be a list of layers, as Split into Layers' Layer data output gives it."
@@ -235,6 +296,24 @@ export function layerMergeProblemText(problem: LayerMergeProblem): string {
       return `Layer ${problem.position}'s position box is too large or too far outside the picture.`
     case "layer-unmatched":
       return `The layer data has no entry for layer ${problem.position}: each layer file must be named by an entry's url.`
+    case "edit-unreadable":
+      return "The edit could not be read: it is { backgroundHidden?, layers? }, each layer { key, visible?, box?, rotation? } with key the layer's place in the layer list."
+    case "edit-with-selection":
+      return "An edit that lists its layers says which layers are merged: send it without Layers to merge."
+    case "edit-too-many-layers":
+      return `The edit lists ${problem.count} layers; one run merges at most ${LAYER_MERGE_MAX_LAYERS}.`
+    case "edit-layer-missing":
+      return `The edit names layer ${problem.key}, but there ${problem.count === 1 ? "is 1 layer" : `are ${problem.count} layers`}.`
+    case "edit-layer-twice":
+      return `The edit names layer ${problem.key} twice: each layer is listed once.`
+    case "edit-box-invalid":
+      return `The edit's box for layer ${problem.key} is not a rectangle.`
+    case "edit-box-out-of-range":
+      return `The edit's box for layer ${problem.key} is too large or too far outside the picture.`
+    case "edit-rotation-invalid":
+      return `The edit's rotation for layer ${problem.key} must be a number of degrees from -${LAYER_MERGE_MAX_ROTATION} to ${LAYER_MERGE_MAX_ROTATION}.`
+    case "edit-nothing-drawn":
+      return "The edit leaves no layer to draw: it hides every layer."
   }
 }
 
@@ -334,21 +413,76 @@ export interface LayerMergeRequest {
   /** An array of entries, or the JSON text a wire carries. */
   readonly layerData?: unknown
   readonly layersToMerge?: unknown
+  /** A picture composed by hand (`LayerMergeEdit`): an object, or the JSON text a wire carries. Absent = none. */
+  readonly edit?: unknown
+}
+
+/** An edit as sent, read: its layers in order (undefined when it lists none), or why it cannot be read. */
+function editOf(value: unknown): { readonly backgroundHidden: boolean; readonly layers?: readonly LayerMergeEditLayer[] } | LayerMergeEditProblem | undefined {
+  let edit: unknown = value
+  if (typeof value === "string") {
+    if (value.trim() === "") return undefined
+    try {
+      edit = JSON.parse(value) as unknown
+    } catch {
+      return { code: "edit-unreadable" }
+    }
+  }
+  if (edit === undefined || edit === null) return undefined
+  if (!isRecord(edit)) return { code: "edit-unreadable" }
+  const hidden = edit.backgroundHidden
+  if (hidden !== undefined && hidden !== null && typeof hidden !== "boolean") return { code: "edit-unreadable" }
+  const backgroundHidden = hidden === true
+  if (edit.layers === undefined || edit.layers === null) return { backgroundHidden }
+  if (!Array.isArray(edit.layers)) return { code: "edit-unreadable" }
+  if (edit.layers.length > LAYER_MERGE_MAX_LAYERS) return { code: "edit-too-many-layers", count: edit.layers.length }
+  const layers: LayerMergeEditLayer[] = []
+  const seen = new Set<number>()
+  for (const item of edit.layers as readonly unknown[]) {
+    if (!isRecord(item)) return { code: "edit-unreadable" }
+    const { key, visible, box, rotation } = item
+    if (typeof key !== "number" || !Number.isInteger(key) || key < 1) return { code: "edit-unreadable" }
+    if (visible !== undefined && visible !== null && typeof visible !== "boolean") return { code: "edit-unreadable" }
+    if (seen.has(key)) return { code: "edit-layer-twice", key }
+    seen.add(key)
+    let readBox: LayerMergeBox | undefined
+    if (box !== undefined && box !== null) {
+      readBox = boxOf(box)
+      if (!readBox) return { code: "edit-box-invalid", key }
+      if (!boxInRange(readBox, undefined)) return { code: "edit-box-out-of-range", key }
+    }
+    let turn = 0
+    if (rotation !== undefined && rotation !== null) {
+      if (!finite(rotation) || Math.abs(rotation) > LAYER_MERGE_MAX_ROTATION) return { code: "edit-rotation-invalid", key }
+      turn = rotation
+    }
+    layers.push({ key, ...(visible === false ? { visible: false } : {}), ...(readBox ? { box: readBox } : {}), ...(turn !== 0 ? { rotation: turn } : {}) })
+  }
+  return { backgroundHidden, layers }
 }
 
 /**
  * The layers a run draws, bottom to top, or why it cannot run. The one rule
  * the route, the workflow payload and the editor read a request with.
+ * `backgroundHidden` is answered only when an edit hides the base, and an
+ * edit's own refusals (`LayerMergeEditProblem`) only for a request that
+ * carries one.
  */
-export function layerMergePlan(request: LayerMergeRequest): { readonly layers: readonly LayerMergeLayer[] } | { readonly problem: LayerMergeProblem } {
+export function layerMergePlan(request: LayerMergeRequest & { readonly edit?: undefined }): { readonly layers: readonly LayerMergeLayer[] } | { readonly problem: LayerMergeProblem }
+export function layerMergePlan(request: LayerMergeRequest): { readonly layers: readonly LayerMergeLayer[]; readonly backgroundHidden?: true } | { readonly problem: LayerMergeProblem | LayerMergeEditProblem }
+export function layerMergePlan(request: LayerMergeRequest): { readonly layers: readonly LayerMergeLayer[]; readonly backgroundHidden?: true } | { readonly problem: LayerMergeProblem | LayerMergeEditProblem } {
   const parsed = entriesOf(request.layerData)
   if (!Array.isArray(parsed)) return { problem: parsed }
   const selection = selectionOf(request.layersToMerge)
   if (selection !== undefined && !Array.isArray(selection)) return { problem: selection as LayerMergeProblem }
+  const edit = editOf(request.edit)
+  if (edit !== undefined && "code" in edit) return { problem: edit }
+  const listed = edit?.layers
+  if (listed && selection !== undefined) return { problem: { code: "edit-with-selection" } }
 
-  // Data that names this run's base is narrowed to it (an entry that names no base stays).
+  // Data that names this run's base is narrowed to it (an entry that names no base stays). An edit that lists its layers names them itself: its data is used whole.
   const base = text(request.baseUrl)
-  const entries = base !== undefined && parsed.some((e) => e.baseUrl === base) ? parsed.filter((e) => e.baseUrl === undefined || e.baseUrl === base) : parsed
+  const entries = !listed && base !== undefined && parsed.some((e) => e.baseUrl === base) ? parsed.filter((e) => e.baseUrl === undefined || e.baseUrl === base) : parsed
 
   const urls = (request.layerUrls ?? []).map((u) => text(u)).filter((u): u is string => u !== undefined)
   let rows: Array<{ url: string; entry: Entry | undefined }>
@@ -376,14 +510,22 @@ export function layerMergePlan(request: LayerMergeRequest): { readonly layers: r
   const count = rows.length
   const kept = selection as readonly number[] | undefined
   if (kept) for (const position of kept) if (position > count) return { problem: { code: "selection-missing", position, count } }
+  // The cap is on what a run draws. An edit's list says that itself (it is capped where it is read),
+  // so the layers it leaves out never count: an edit can draw a few layers of a long joined list.
   const keptCount = kept ? kept.length : count
-  if (keptCount > LAYER_MERGE_MAX_LAYERS) return { problem: { code: "too-many-layers", count: keptCount } }
+  if (!listed && keptCount > LAYER_MERGE_MAX_LAYERS) return { problem: { code: "too-many-layers", count: keptCount } }
+
+  if (listed) for (const { key } of listed) if (key > count) return { problem: { code: "edit-layer-missing", key, count } }
+  // The layers an edit lists, in its order (the hidden ones left out); else every layer, in the list's.
+  const drawn: ReadonlyArray<{ readonly position: number; readonly edited?: LayerMergeEditLayer }> = listed
+    ? listed.filter((l) => l.visible !== false).map((l) => ({ position: l.key, edited: l }))
+    : rows.map((_, i) => ({ position: i + 1 }))
+  if (listed && drawn.length === 0) return { problem: { code: "edit-nothing-drawn" } }
 
   const layers: LayerMergeLayer[] = []
-  for (let i = 0; i < count; i++) {
-    const position = i + 1
+  for (const [order, { position, edited }] of drawn.entries()) {
     if (kept && !kept.includes(position)) continue
-    const { url, entry } = rows[i]!
+    const { url, entry } = rows[position - 1]!
     // Layer data was given, and it says nothing of this layer: a mistake to say (a link that does not match), never a layer to stretch.
     if (!entry && parsed.length > 0) return { problem: { code: "layer-unmatched", position } }
     const boxNormalized = boxOf(entry?.boxNormalized)
@@ -393,15 +535,30 @@ export function layerMergePlan(request: LayerMergeRequest): { readonly layers: r
     if (!boxInRange(boxNormalized, box)) return { problem: { code: "box-out-of-range", position } }
     // A fit that moved the layer draws it in place of its box; any other fit changes nothing.
     const fitted = entry?.fit !== undefined ? layerFitDraw(entry.fit) : null
+    let layer: LayerMergeLayer
     if (fitted?.moved) {
       const s = fitted.sourceNormalized
       const wholeFile = s.x1 === 0 && s.y1 === 0 && s.x2 === 1000 && s.y2 === 1000
-      layers.push({ url, position, zIndex: entry?.zIndex ?? position, boxNormalized: fitted.boxNormalized, ...(wholeFile ? {} : { sourceNormalized: s }) })
+      layer = { url, position, zIndex: entry?.zIndex ?? position, boxNormalized: fitted.boxNormalized, ...(wholeFile ? {} : { sourceNormalized: s }) }
     }
-    else layers.push({ url, position, zIndex: entry?.zIndex ?? position, ...(boxNormalized ? { boxNormalized } : {}), ...(box ? { box } : {}) })
+    else layer = { url, position, zIndex: entry?.zIndex ?? position, ...(boxNormalized ? { boxNormalized } : {}), ...(box ? { box } : {}) }
+    if (!edited) {
+      layers.push(layer)
+      continue
+    }
+    // An edit's layer: stacked by its place in the edit, in the edit's box when it gives one (what the layer draws is unchanged), turned when it says so.
+    const { box: _pixelBox, ...placed } = layer
+    layers.push({
+      ...(edited.box ? { ...placed, boxNormalized: edited.box } : layer),
+      zIndex: order + 1,
+      ...(edited.rotation !== undefined ? { rotation: edited.rotation } : {}),
+    })
   }
+  const hidden = edit?.backgroundHidden === true ? { backgroundHidden: true as const } : {}
+  // An edit's layers are in its own order already.
+  if (listed) return { layers, ...hidden }
   // Lowest first; Array.prototype.sort is stable, so equal ones keep the list's order.
-  return { layers: [...layers].sort((a, b) => a.zIndex - b.zIndex) }
+  return { layers: [...layers].sort((a, b) => a.zIndex - b.zIndex), ...hidden }
 }
 
 /** A layer's place on the base, in whole pixels: its top left corner and its size. */
@@ -425,6 +582,16 @@ export function layerMergePlacement(
   base: { readonly w: number; readonly h: number },
   boxBase?: { readonly w: number; readonly h: number },
 ): LayerMergeRect | null {
+  const rect = boxRect(layer, base, boxBase)
+  return onBase(rect, base) ? rect : null
+}
+
+/** A layer's box on a base of `base` pixels, in whole pixels, wherever it is. */
+function boxRect(
+  layer: Pick<LayerMergeLayer, "boxNormalized" | "box">,
+  base: { readonly w: number; readonly h: number },
+  boxBase?: { readonly w: number; readonly h: number },
+): LayerMergeRect {
   let x1 = 0
   let y1 = 0
   let x2 = base.w
@@ -446,8 +613,72 @@ export function layerMergePlacement(
   const top = Math.round(y1)
   const width = Math.max(1, Math.round(x2) - left)
   const height = Math.max(1, Math.round(y2) - top)
-  if (left >= base.w || top >= base.h || left + width <= 0 || top + height <= 0) return null
   return { left, top, width, height }
+}
+
+/** Whether any part of a rectangle is on the base. */
+function onBase(rect: LayerMergeRect, base: { readonly w: number; readonly h: number }): boolean {
+  return !(rect.left >= base.w || rect.top >= base.h || rect.left + rect.width <= 0 || rect.top + rect.height <= 0)
+}
+
+/** How one layer is drawn on the base: the box it is scaled to, and the turn about that box's centre. */
+export interface LayerMergeDraw {
+  /** The box the layer is scaled to, before any turn, in the base's whole pixels (`layerMergePlacement`'s rectangle). */
+  readonly rect: LayerMergeRect
+  /** The centre of `rect`, in the base's pixels (a half when a side is odd): what the layer turns about. */
+  readonly centre: { readonly x: number; readonly y: number }
+  /** Degrees the layer is turned, positive clockwise; 0 for a layer that is not turned. */
+  readonly rotation: number
+  /**
+   * The upright rectangle that holds the turned box, in whole pixels, centred
+   * on `centre`: `rect` itself when the layer is not turned. What a drawing
+   * surface needs room for, and what decides whether the layer is on the base.
+   */
+  readonly bounds: LayerMergeRect
+}
+
+/**
+ * How a layer is drawn on a base of `base` pixels, turn included, or null when
+ * no part of the rectangle that holds it is on the base (the layer is left
+ * out). The one placement rule of a merge, for the server and for a merge
+ * drawn in a browser alike:
+ *
+ *   1. `rect` is the layer's box in whole pixels: each corner is its share of
+ *      the base (`boxNormalized` ÷ 1000 × the base's width or height), rounded
+ *      (`Math.round`); the width and height are the rounded far corner minus
+ *      the rounded near one, at least 1. No box = the whole base.
+ *   2. The layer (its whole file, or the part `sourceNormalized` names) is
+ *      scaled to exactly `rect.width` × `rect.height`.
+ *   3. It is then turned by `rotation` degrees, clockwise for a positive
+ *      number, about `centre` = (`rect.left` + `rect.width` ÷ 2,
+ *      `rect.top` + `rect.height` ÷ 2).
+ *
+ * On a canvas: `translate(centre.x, centre.y)`, `rotate(rotation × π ÷ 180)`,
+ * then `drawImage(file, sx, sy, sw, sh, -rect.width / 2, -rect.height / 2,
+ * rect.width, rect.height)`.
+ *
+ * `bounds` has the turned box's extent, rounded up to whole pixels: its width
+ * is ⌈|w·cos| + |h·sin|⌉ and its height ⌈|w·sin| + |h·cos|⌉ (a result within a
+ * millionth of a whole number is that number), its corner
+ * `Math.round(centre − size ÷ 2)`.
+ */
+export function layerMergeDraw(
+  layer: Pick<LayerMergeLayer, "boxNormalized" | "box" | "rotation">,
+  base: { readonly w: number; readonly h: number },
+  boxBase?: { readonly w: number; readonly h: number },
+): LayerMergeDraw | null {
+  const rect = boxRect(layer, base, boxBase)
+  const centre = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+  const rotation = typeof layer.rotation === "number" && Number.isFinite(layer.rotation) ? layer.rotation : 0
+  if (rotation === 0) return onBase(rect, base) ? { rect, centre, rotation: 0, bounds: rect } : null
+  const turn = (rotation * Math.PI) / 180
+  const cos = Math.abs(Math.cos(turn))
+  const sin = Math.abs(Math.sin(turn))
+  const whole = (v: number): number => Math.max(1, Math.ceil(v - 1e-6))
+  const width = whole(rect.width * cos + rect.height * sin)
+  const height = whole(rect.width * sin + rect.height * cos)
+  const bounds = { left: Math.round(centre.x - width / 2), top: Math.round(centre.y - height / 2), width, height }
+  return onBase(bounds, base) ? { rect, centre, rotation, bounds } : null
 }
 
 /** The settings a run sends, read off a node's data or a request: which layers to keep (only when some are named) and the format. */

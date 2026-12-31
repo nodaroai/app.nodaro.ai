@@ -435,6 +435,8 @@ import { socialCollabInviteRoutes } from "./routes/social-collab-invites.js"
 import { socialRecommendedTimeRoutes } from "./routes/social-recommended-time.js"
 import { socialCreatorInfoRoutes } from "./routes/social-creator-info.js"
 import { telegramWebhookRoutes } from "./routes/telegram-webhook.js"
+import { instagramWebhookRoutes } from "./routes/instagram-webhook.js"
+import { instagramAutoreplyRoutes } from "./routes/instagram-autoreply.js"
 import { telegramChannelRoutes } from "./routes/telegram-channel.js"
 import { publishedAppsRoutes } from "./routes/published-apps.js"
 import { workflowTemplatesRoutes } from "./routes/workflow-templates.js"
@@ -1232,6 +1234,10 @@ if (hasCredits()) await app.register(imageRouteInternalRoutes)
   await app.register(socialPublishRoutes)
   await app.register(scheduledPostsRoutes)
   await app.register(telegramWebhookRoutes)
+  // Instagram auto-replies (Nodaro Chat app): the signed webhook keeps its raw
+  // body in its own plugin scope, like the Stripe webhook.
+  await app.register(instagramWebhookRoutes)
+  await app.register(instagramAutoreplyRoutes)
   await app.register(telegramChannelRoutes)
   await app.register(publishedAppsRoutes)
   await app.register(workflowTemplatesRoutes)

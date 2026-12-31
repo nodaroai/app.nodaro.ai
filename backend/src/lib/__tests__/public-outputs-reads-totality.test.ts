@@ -152,6 +152,8 @@ const PUBLIC_ROUTE_READS: Readonly<Record<string, Read>> = {
   "GET /v1/heygen/voices": CATALOG,
   "* /v1/webhooks*": none("a workflow's trigger, by its token: it starts its owner's run and serves no work"),
   "POST /v1/telegram/webhook/*": CALLBACK,
+  "GET /v1/instagram/webhook": CALLBACK,
+  "POST /v1/instagram/webhook": CALLBACK,
   "GET /v1/social/callback*": CALLBACK,
   "POST /v1/social/meta/data-deletion": CALLBACK,
   "POST /v1/social/meta/deauthorize": CALLBACK,

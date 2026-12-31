@@ -157,6 +157,12 @@ export interface SocialProvider {
   listAccounts?(accessToken: string): Promise<AccountChoice[]>
   /** `oauth2_between_steps`: resolve the chosen account. */
   finalizeAccount?(accessToken: string, accountId: string): Promise<PlatformUserInfo>
+  /**
+   * Runs once the account is saved, with its fresh token: work the network
+   * needs after a connect (Instagram's webhook subscription). Best effort: a
+   * failure is logged and the connection stays.
+   */
+  onConnected?(accessToken: string, userInfo: PlatformUserInfo): Promise<void>
   /** `oauth2_between_steps`: shown when `listAccounts()` returns empty. */
   readonly noAccountsMessage?: string
   /**

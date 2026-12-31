@@ -15,7 +15,7 @@ export const NAV_ENTRY_ROUTES: Record<NavKey, string[]> = {
   templates: ["/templates"],
   apps: ["/apps", "/apps/deleted", "/apps/:appId/analytics"],
   community: [],
-  integrations: ["/integrations"],
+  integrations: ["/integrations", "/integrations/instagram-auto-replies"],
 }
 
 /**
