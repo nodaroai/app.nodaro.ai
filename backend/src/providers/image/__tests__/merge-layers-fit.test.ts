@@ -107,3 +107,116 @@ describe("a layer returned enlarged and moved goes back on its element", () => {
     expect(await pixel(merged, 110, 205)).toEqual(await pixel(picture, 110, 205))
   }, scaledTimeout(20_000))
 })
+
+describe("an edit's part of a layer's file, drawn (decided 2026-12-31)", () => {
+  const URL = "https://media.test/layer.png"
+  const YELLOW: Rgba = { r: 255, g: 255, b: 0, alpha: 1 }
+  /** A request planned, boxed and drawn the way a run draws it, every layer read from `file`. */
+  const drawRequest = async (base: Buffer, file: Buffer, request: Parameters<typeof layerMergePlan>[0]): Promise<Buffer> => {
+    const plan = layerMergePlan(request)
+    if (!("layers" in plan)) throw new Error(`refused: ${plan.problem.code}`)
+    const size = await sharp(base).metadata()
+    const { placed } = boxLayers(plan.layers, { w: size.width!, h: size.height! }, { w: size.width!, h: size.height! })
+    const boxed: BoxedLayer[] = placed.map((p) => ({
+      load: async () => file,
+      box: p.box,
+      position: p.layer.position,
+      ...(p.layer.sourceNormalized ? { sourceNormalized: p.layer.sourceNormalized } : {}),
+      ...(p.layer.rotation ? { rotation: p.layer.rotation } : {}),
+    }))
+    return renderBoxedLayers(base, boxed, plan.backgroundHidden ? { backgroundHidden: true } : {})
+  }
+  const raw = async (png: Buffer) => sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+
+  /** A 200×200 clear file: a red square in its top right (120..180 × 20..80), and a green one, the rest of the file, in its bottom left. */
+  const cornerFile = async () =>
+    sharp(await solid(200, 200, CLEAR))
+      .composite([{ input: await solid(60, 60, RED), left: 120, top: 20 }, { input: await solid(40, 40, GREEN), left: 10, top: 130 }])
+      .png()
+      .toBuffer()
+  const SQUARE = { x1: 600, y1: 100, x2: 900, y2: 400 }
+
+  it("the part fills the box, and nothing else of the file is drawn", async () => {
+    const base = await solid(100, 100, BLUE)
+    const out = await drawRequest(base, await cornerFile(), { layerData: [{ url: URL }], edit: { layers: [{ key: 1, box: { x1: 250, y1: 250, x2: 750, y2: 750 }, part: SQUARE }] } })
+    const { data, info } = await raw(out)
+    expect([info.width, info.height]).toEqual([100, 100])
+    for (let y = 0; y < 100; y++) {
+      for (let x = 0; x < 100; x++) {
+        const at = (y * 100 + x) * 4
+        const inBox = x >= 25 && x < 75 && y >= 25 && y < 75
+        expect([data[at], data[at + 1], data[at + 2]], `${x},${y}`).toEqual(inBox ? [255, 0, 0] : [0, 0, 255])
+      }
+    }
+  })
+
+  it("turned, the part turns about its box's centre: the box's left end goes to the top", async () => {
+    const base = await solid(100, 100, BLUE)
+    // A 400×400 clear file whose top right holds a 200×100 strip, its left half red and its right half yellow; a green square elsewhere.
+    const strip = await sharp(await solid(200, 100, RED)).composite([{ input: await solid(100, 100, YELLOW), left: 100, top: 0 }]).png().toBuffer()
+    const file = await sharp(await solid(400, 400, CLEAR)).composite([{ input: strip, left: 200, top: 0 }, { input: await solid(80, 80, GREEN), left: 20, top: 300 }]).png().toBuffer()
+    const edit = { layers: [{ key: 1, box: { x1: 300, y1: 400, x2: 700, y2: 600 }, part: { x1: 500, y1: 0, x2: 1000, y2: 250 }, rotation: 90 }] }
+    const out = await drawRequest(base, file, { layerData: [{ url: URL }], edit })
+    // The box is 40×20 at 30,40; turned a quarter clockwise it holds 20×40 at 40,30.
+    expect(await pixel(out, 50, 35)).toEqual([255, 0, 0])
+    expect(await pixel(out, 50, 65)).toEqual([255, 255, 0])
+    expect(await pixel(out, 33, 50)).toEqual([0, 0, 255])
+    expect(await pixel(out, 67, 50)).toEqual([0, 0, 255])
+    const { data } = await raw(out)
+    let green = 0
+    for (let i = 0; i < data.length; i += 4) if (data[i]! < 100 && data[i + 1]! > 200 && data[i + 2]! < 100) green++
+    expect(green).toBe(0)
+  })
+
+  it("a request with no part draws the same bytes as one whose part is the whole file, and as the layer handed over with no part at all", async () => {
+    const base = await solid(100, 100, BLUE)
+    const file = await cornerFile()
+    const box = { x1: 100, y1: 200, x2: 800, y2: 900 }
+    const without = await drawRequest(base, file, { layerData: [{ url: URL }], edit: { layers: [{ key: 1, box, rotation: 20 }] } })
+    const whole = await drawRequest(base, file, { layerData: [{ url: URL }], edit: { layers: [{ key: 1, box, part: { x1: 0, y1: 0, x2: 1000, y2: 1000 }, rotation: 20 }] } })
+    const direct = await renderBoxedLayers(base, [{ load: async () => file, box: { left: 10, top: 20, width: 70, height: 70 }, position: 1, rotation: 20 }])
+    expect(whole.equals(without)).toBe(true)
+    expect(direct.equals(without)).toBe(true)
+  })
+
+  it("a whole-file box and the matching part with the element's own box draw the same picture, within a pixel", async () => {
+    const W = 400
+    const H = 300
+    const svg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="180" height="144"><ellipse cx="90" cy="80" rx="88" ry="62" fill="#c0182a"/><rect x="50" y="2" width="80" height="24" fill="#1f3a8a"/></svg>`)
+    // The element in a whole clear canvas, at 200..380 × 20..164 of it.
+    const file = await sharp(await solid(W, H, CLEAR)).composite([{ input: await sharp(svg).png().toBuffer(), left: 200, top: 20 }]).png().toBuffer()
+    const base = await solid(W, H, BLUE)
+    // The whole file drawn at 1.2 × 0.9 of the picture, from -300,0.
+    const fileBox = { x1: -300, y1: 0, x2: 900, y2: 900 }
+    const part = { x1: 500, y1: (20 / H) * 1000, x2: 950, y2: (164 / H) * 1000 }
+    const ownBox = { x1: -300 + part.x1 * 1.2, y1: part.y1 * 0.9, x2: -300 + part.x2 * 1.2, y2: part.y2 * 0.9 }
+    const request = (layer: object) => ({ layerData: [{ url: URL }], edit: { backgroundHidden: true, layers: [{ key: 1, ...layer }] } })
+    const a = await raw(await drawRequest(base, file, request({ box: fileBox })))
+    const b = await raw(await drawRequest(base, file, request({ box: ownBox, part })))
+    const bounds = (data: Buffer): number[] => {
+      let x1 = W, y1 = H, x2 = -1, y2 = -1
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (data[(y * W + x) * 4 + 3]! > 127) { x1 = Math.min(x1, x); y1 = Math.min(y1, y); x2 = Math.max(x2, x); y2 = Math.max(y2, y) }
+      return [x1, y1, x2, y2]
+    }
+    const ba = bounds(a.data)
+    const bb = bounds(b.data)
+    expect(ba[2]! - ba[0]!).toBeGreaterThan(200)
+    for (let i = 0; i < 4; i++) expect(Math.abs(ba[i]! - bb[i]!), `side ${i}: ${ba} against ${bb}`).toBeLessThanOrEqual(1)
+    // And the same picture inside: only the pixels along an edge may differ.
+    let differing = 0
+    for (let i = 0; i < a.data.length; i += 4) {
+      const d = Math.abs(a.data[i]! - b.data[i]!) + Math.abs(a.data[i + 1]! - b.data[i + 1]!) + Math.abs(a.data[i + 2]! - b.data[i + 2]!) + Math.abs(a.data[i + 3]! - b.data[i + 3]!)
+      if (d > 64) differing++
+    }
+    expect(differing / (W * H)).toBeLessThan(0.02)
+  })
+
+  it("a part too small to be a pixel of a small file draws the nearest pixel, never nothing", async () => {
+    const base = await solid(20, 20, BLUE)
+    // A 4×4 file, red but for its last pixel, which is green.
+    const file = await sharp(await solid(4, 4, RED)).composite([{ input: await solid(1, 1, GREEN), left: 3, top: 3 }]).png().toBuffer()
+    const out = await drawRequest(base, file, { layerData: [{ url: URL }], edit: { layers: [{ key: 1, box: { x1: 0, y1: 0, x2: 500, y2: 500 }, part: { x1: 999, y1: 999, x2: 1000, y2: 1000 } }] } })
+    expect(await pixel(out, 5, 5)).toEqual([0, 255, 0])
+    expect(await pixel(out, 15, 15)).toEqual([0, 0, 255])
+  })
+})

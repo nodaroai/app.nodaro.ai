@@ -735,6 +735,7 @@ INSERT INTO not_a_place (tbl, cols, reason) VALUES
   ('first_remake_offers', '{hold_ids}', 'hold ids'),
   ('http_credentials', '{bound_url,config}', 'an outside service''s credentials and address'),
   ('ig_autoreply_contacts', '{igsid}', 'a machine value the platform writes (a client, an environment, a task, a queue, a period, a reference)'),
+  ('ig_autoreply_pages', '{page_name}', 'other accounts and posts on other sites'),
   ('ig_autoreply_rules', '{name}', 'a short name people give a row: shown as a label, never loaded as media'),
   ('ig_autoreply_rules', '{keywords,media_ids}', 'the words and Instagram post ids an automatic reply answers to: matched against comments, never loaded as media'),
   ('ig_autoreply_rules', '{dm_button_title,dm_button_url,dm_text,public_reply}', 'a reply an account owner writes to be sent on Instagram: text and an outside link, never loaded as media'),

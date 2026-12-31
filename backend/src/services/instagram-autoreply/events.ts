@@ -90,7 +90,9 @@ function messagingOf(igAccountId: string, item: Obj): InstagramEvent | null {
     if (!mid || message.is_deleted === true) return null
     return {
       kind: "message",
-      key: `message:${igAccountId}:${mid}`,
+      // By the message id alone: an account linked to a Facebook Page may get the
+      // same message through the Page subscription too, and it is answered once.
+      key: `message:${mid}`,
       igAccountId,
       senderId,
       recipientId,

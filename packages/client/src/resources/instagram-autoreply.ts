@@ -12,6 +12,11 @@ import type { NodaroClientCore } from "../core.js"
  * Messages are not charged credits. On Nodaro Cloud each plan has a monthly
  * message allowance; past it, auto-replies pause until the next month.
  *
+ * An account linked to a Facebook Page gets its messages through the Page:
+ * connect the Page too (`facebookPageConnectUrl()`), and a rule can then also
+ * answer on that Page (`channel: "facebook"`: comments on its posts, and
+ * Messenger messages).
+ *
  * Rolled out behind the server's `INSTAGRAM_AUTOREPLY` setting: while it is
  * off for the caller every route answers `404 feature_disabled`. A plan limit
  * (accounts, rules) answers `403 plan_limit`.
@@ -22,6 +27,9 @@ export type InstagramAutoreplyTrigger = "comment" | "dm"
 
 /** How a keyword is matched: anywhere in the text, or the whole text. */
 export type InstagramAutoreplyMatchMode = "contains" | "exact"
+
+/** Where a rule answers: the Instagram account, or the Facebook Page linked to it. */
+export type InstagramAutoreplyChannel = "instagram" | "facebook"
 
 /** Who has the feature: nobody, the server's testers, or everyone. */
 export type InstagramAutoreplyMode = "off" | "testers" | "on"
@@ -40,6 +48,8 @@ export interface InstagramAutoreplyRule {
   /** The Instagram connection the rule answers for. */
   connectionId: string
   name: string
+  /** Where the rule answers. */
+  channel: InstagramAutoreplyChannel
   trigger: InstagramAutoreplyTrigger
   /** Case-insensitive; empty = every comment (or message). */
   keywords: string[]
@@ -62,6 +72,8 @@ export interface InstagramAutoreplyRuleInput {
   connectionId: string
   /** 1–80 characters. */
   name: string
+  /** Default `"instagram"`. `"facebook"` needs the account's Facebook Page connected first (`409 page_not_connected`). */
+  channel?: InstagramAutoreplyChannel
   trigger: InstagramAutoreplyTrigger
   /** At most 20, each 1–50 characters. */
   keywords?: string[]
@@ -98,6 +110,8 @@ export interface InstagramAutoreplyStatus {
   }
   /** True when the month's allowance is used up: replies resume next month. */
   paused: boolean
+  /** True when "Connect Facebook Page" is offered on this deployment (`facebookPageConnectUrl()`). */
+  pagesAvailable?: boolean
 }
 
 /** A connected Instagram account that rules can answer for. */
@@ -108,6 +122,8 @@ export interface InstagramAutoreplyAccount {
   avatarUrl: string | null
   /** True when the connection must be made again before replies can go out. */
   reconnectNeeded: boolean
+  /** The Facebook Page linked to the account, when it is connected. */
+  facebookPage?: { pageId: string; name: string; reconnectNeeded: boolean } | null
 }
 
 /** `POST /v1/instagram/autoreply/rules/:id/test` — a dry run; nothing is sent. */
@@ -136,6 +152,8 @@ export interface InstagramAutoreplySend {
   id: string
   ruleId: string | null
   connectionId: string
+  /** Where the reply went. */
+  channel?: InstagramAutoreplyChannel
   kind: InstagramAutoreplySendKind
   status: InstagramAutoreplySendStatus
   reason: string | null
@@ -193,6 +211,17 @@ export class InstagramAutoreplyResource {
   /** `POST /v1/instagram/autoreply/accounts/:connectionId/subscribe` → subscribe the account to comment and message events again. */
   async resubscribe(connectionId: string): Promise<void> {
     await this.client.request<{ success: true }>("POST", `${BASE}/accounts/${encodeURIComponent(connectionId)}/subscribe`)
+  }
+
+  /**
+   * `GET /v1/social/auth-url?platform=instagram-standalone&variant=pages` → the
+   * address to open (in a browser, signed in) to connect the Facebook Page of
+   * your Instagram account. Answers `400 provider_not_configured` where the
+   * deployment does not offer it.
+   */
+  async facebookPageConnectUrl(): Promise<string> {
+    const res = await this.client.request<{ url: string }>("GET", "/v1/social/auth-url?platform=instagram-standalone&variant=pages")
+    return res.url
   }
 
   /** `GET /v1/instagram/autoreply/rules` → your rules, for one account when `connectionId` is given. */

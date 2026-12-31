@@ -1,9 +1,10 @@
+import { autoreplyFacebookReady } from "../../lib/autoreply-facebook-column.js"
 import { supabase } from "../../lib/supabase.js"
 import { TOKEN_COLUMNS, type TokenBearingConnection } from "../social/connection-token.js"
 import { AUTOREPLY_PLATFORM } from "./config.js"
-import type { InstagramEvent } from "./events.js"
+import { eventAccountId, type AutoreplyEvent } from "./delivery.js"
 import { monthStart } from "./limits.js"
-import { RULE_COLUMNS, ruleFromRow, type Rule, type RuleRow } from "./rules.js"
+import { ruleColumns, ruleFromRow, type Channel, type Rule, type RuleRow } from "./rules.js"
 
 /**
  * Database reads and writes for auto-replies. Every table is server-only
@@ -35,6 +36,19 @@ export async function connectionsForIgAccount(igAccountId: string): Promise<Auto
   return (data ?? []) as unknown as AutoreplyConnection[]
 }
 
+/** Connections by id (the accounts a Facebook Page is linked to), newest first. */
+export async function connectionsByIds(ids: readonly string[]): Promise<AutoreplyConnection[]> {
+  if (ids.length === 0) return []
+  const { data, error } = await supabase
+    .from("social_connections") // tenant-scope-ignore: the ids come from Page rows a webhook named, each kept for its owner
+    .select(CONNECTION_COLUMNS)
+    .in("id", [...ids])
+    .eq("platform", AUTOREPLY_PLATFORM)
+    .order("updated_at", { ascending: false })
+  if (error) throw new Error(`connections could not be read: ${error.message}`)
+  return (data ?? []) as unknown as AutoreplyConnection[]
+}
+
 export async function ownedConnections(userId: string): Promise<AutoreplyConnection[]> {
   const { data, error } = await supabase
     .from("social_connections")
@@ -61,7 +75,7 @@ export async function ownedConnection(userId: string, connectionId: string): Pro
 export async function rulesForConnection(connectionId: string, activeOnly: boolean): Promise<Rule[]> {
   let query = supabase
     .from("ig_autoreply_rules") // tenant-scope-ignore: the connection was read for its owner first
-    .select(RULE_COLUMNS)
+    .select(ruleColumns())
     .eq("connection_id", connectionId)
   if (activeOnly) query = query.eq("active", true)
   const { data, error } = await query.order("created_at", { ascending: true })
@@ -70,7 +84,7 @@ export async function rulesForConnection(connectionId: string, activeOnly: boole
 }
 
 export async function ownedRules(userId: string, connectionId?: string): Promise<Rule[]> {
-  let query = supabase.from("ig_autoreply_rules").select(RULE_COLUMNS).eq("user_id", userId)
+  let query = supabase.from("ig_autoreply_rules").select(ruleColumns()).eq("user_id", userId)
   if (connectionId) query = query.eq("connection_id", connectionId)
   const { data, error } = await query.order("created_at", { ascending: true })
   if (error) throw new Error(`rules could not be read: ${error.message}`)
@@ -80,7 +94,7 @@ export async function ownedRules(userId: string, connectionId?: string): Promise
 export async function ownedRule(userId: string, ruleId: string): Promise<Rule | null> {
   const { data, error } = await supabase
     .from("ig_autoreply_rules")
-    .select(RULE_COLUMNS)
+    .select(ruleColumns())
     .eq("id", ruleId)
     .eq("user_id", userId)
     .maybeSingle()
@@ -158,6 +172,8 @@ export async function ruleAnsweredRecently(ruleId: string, recipientId: string, 
 export interface SendRecord {
   readonly userId: string
   readonly connectionId: string
+  /** Where the reply went; Instagram when not said. */
+  readonly channel?: Channel
   readonly ruleId: string | null
   readonly eventId: string | null
   readonly kind: SendKind
@@ -186,6 +202,7 @@ export async function recordSend(send: SendRecord): Promise<void> {
     recipient_username: send.recipientUsername ?? null,
     comment_id: send.commentId ?? null,
     message_id: send.messageId ?? null,
+    ...(send.channel && autoreplyFacebookReady() ? { channel: send.channel } : {}),
   })
   if (error && error.code !== "23505") throw new Error(`send could not be recorded: ${error.message}`)
 }
@@ -209,7 +226,7 @@ export interface StoredEvent {
   readonly event_key: string
   readonly ig_account_id: string
   readonly field: string
-  readonly payload: InstagramEvent
+  readonly payload: AutoreplyEvent
   readonly status: string
   readonly received_at: string
 }
@@ -218,11 +235,11 @@ export interface StoredEvent {
  * Store an event once. Returns its id while it still waits to be handled (new,
  * or a repeat of one whose queueing failed), null for a repeat already handled.
  */
-export async function storeEvent(event: InstagramEvent, field: string): Promise<string | null> {
+export async function storeEvent(event: AutoreplyEvent, field: string): Promise<string | null> {
   const { data, error } = await supabase
     .from("ig_webhook_events")
     .upsert(
-      { event_key: event.key, ig_account_id: event.igAccountId, field, payload: event },
+      { event_key: event.key, ig_account_id: eventAccountId(event), field, payload: event },
       { onConflict: "event_key", ignoreDuplicates: true },
     )
     .select("id")

@@ -1,5 +1,11 @@
 import { useT, formatDateTime, type MessageKey } from "@/lib/i18n"
-import type { AutoReplyRule, AutoReplySend, AutoReplySendKind, AutoReplySendStatus } from "@/lib/instagram-autoreply-api"
+import {
+  instagramHandle,
+  type AutoReplyRule,
+  type AutoReplySend,
+  type AutoReplySendKind,
+  type AutoReplySendStatus,
+} from "@/lib/instagram-autoreply-api"
 
 const KIND_LABELS: Readonly<Record<AutoReplySendKind, MessageKey>> = {
   private_reply: "igAuto.kindPrivateReply",
@@ -44,9 +50,14 @@ export function ActivityList({ sends, rules }: ActivityListProps) {
               <li key={send.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
                 <span className={`font-medium ${STATUS_CLASS[send.status]}`}>{t(STATUS_LABELS[send.status])}</span>
                 <span>{t(KIND_LABELS[send.kind])}</span>
+                {send.channel === "facebook" && (
+                  <span className="rounded-full bg-[#1877f2]/10 px-2 py-0.5 text-[11px] font-medium text-[#1877f2]">
+                    {t("igAuto.channelFacebook")}
+                  </span>
+                )}
                 <span dir="ltr" className="font-mono text-xs">
                   {send.recipientUsername
-                    ? t("igAuto.recipient", { username: send.recipientUsername })
+                    ? t("igAuto.recipient", { username: instagramHandle(send.recipientUsername) })
                     : t("igAuto.unknownRecipient")}
                 </span>
                 {name && <span className="text-xs text-muted-foreground">{name}</span>}

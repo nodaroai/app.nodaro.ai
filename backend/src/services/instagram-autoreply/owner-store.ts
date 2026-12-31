@@ -1,5 +1,6 @@
+import { autoreplyFacebookReady } from "../../lib/autoreply-facebook-column.js"
 import { supabase } from "../../lib/supabase.js"
-import { RULE_COLUMNS, ruleFromRow, type Rule, type RuleRow } from "./rules.js"
+import { ruleColumns, ruleFromRow, type Rule, type RuleRow } from "./rules.js"
 
 /**
  * Writes and reads the signed-in owner makes from the auto-reply page.
@@ -11,6 +12,7 @@ export interface SendSummary {
   id: string
   ruleId: string | null
   connectionId: string
+  channel: "instagram" | "facebook"
   kind: string
   status: string
   reason: string | null
@@ -23,6 +25,7 @@ interface SendRow {
   id: string
   rule_id: string | null
   connection_id: string
+  channel?: string | null
   kind: string
   status: string
   reason: string | null
@@ -35,6 +38,7 @@ const sendOf = (row: SendRow): SendSummary => ({
   id: row.id,
   ruleId: row.rule_id,
   connectionId: row.connection_id,
+  channel: row.channel === "facebook" ? "facebook" : "instagram",
   kind: row.kind,
   status: row.status,
   reason: row.reason,
@@ -47,7 +51,7 @@ export async function insertRule(userId: string, connectionId: string, fields: R
   const { data, error } = await supabase
     .from("ig_autoreply_rules")
     .insert({ ...fields, user_id: userId, connection_id: connectionId })
-    .select(RULE_COLUMNS)
+    .select(ruleColumns())
     .single()
   if (error) throw new Error(error.message)
   return ruleFromRow(data as unknown as RuleRow)
@@ -59,7 +63,7 @@ export async function updateRule(userId: string, ruleId: string, fields: Record<
     .update({ ...fields, updated_at: new Date().toISOString() })
     .eq("id", ruleId)
     .eq("user_id", userId)
-    .select(RULE_COLUMNS)
+    .select(ruleColumns())
     .single()
   if (error) throw new Error(error.message)
   return ruleFromRow(data as unknown as RuleRow)
@@ -83,7 +87,7 @@ export interface SendsFilter {
 export async function listSends(userId: string, filter: SendsFilter): Promise<SendSummary[]> {
   let query = supabase
     .from("ig_autoreply_sends")
-    .select("id, rule_id, connection_id, kind, status, reason, recipient_username, comment_id, created_at")
+    .select(`id, rule_id, connection_id, kind, status, reason, recipient_username, comment_id, created_at${autoreplyFacebookReady() ? ", channel" : ""}`)
     .eq("user_id", userId)
   if (filter.connectionId) query = query.eq("connection_id", filter.connectionId)
   if (filter.ruleId) query = query.eq("rule_id", filter.ruleId)
@@ -91,7 +95,7 @@ export async function listSends(userId: string, filter: SendsFilter): Promise<Se
   if (filter.before) query = query.lt("created_at", filter.before)
   const { data, error } = await query.order("created_at", { ascending: false }).limit(filter.limit ?? 50)
   if (error) throw new Error(error.message)
-  return ((data ?? []) as SendRow[]).map(sendOf)
+  return ((data ?? []) as unknown as SendRow[]).map(sendOf)
 }
 
 export interface SendCountFilter {

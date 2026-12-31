@@ -571,6 +571,16 @@ export interface LayerEditLayer {
    * one whole picture outside it (-1000 to 2000). Absent: where its split put it.
    */
   box?: LayerEditBox
+  /**
+   * The part of the layer's own file that is drawn into `box`, in shares of
+   * that file: 0 to 1000 of its width and height, inside it, each side at
+   * least 1. The box is then the box of what is seen (an element in a layer
+   * that is a whole transparent canvas), not of the whole file, and `rotation`
+   * turns about that element's centre. Measured on the whole file as it is
+   * stored; it takes the place of the part the layer's `fit` names. Only with
+   * `box`. Absent: what the layer draws by itself.
+   */
+  part?: LayerEditBox
   /** Degrees about the centre of the layer's box, positive clockwise, -180 to 180. Absent: not turned. */
   rotation?: number
   /** Only on a read: the layer's split was deleted, or is in the Trash. Never sent. */
@@ -612,7 +622,18 @@ export interface CreateLayerEditParams {
 }
 
 /** What {@link JobsResource.updateLayerEdit} takes: only the fields to change (`layers` replaces the whole list). */
-export type UpdateLayerEditParams = Partial<CreateLayerEditParams>
+export type UpdateLayerEditParams = Partial<CreateLayerEditParams> & {
+  /**
+   * The `updatedAt` of the edit as you last read it. The change is then
+   * written only when the edit has not changed since: when it has (in another
+   * tab, on another device), the call throws the 409 `conflict` and writes
+   * nothing. Pass the `updatedAt` string exactly as you received it, never
+   * one rebuilt through a `Date` (a millisecond clock): the value carries
+   * microseconds, and one that lost them is a different instant and is
+   * refused. Left out, the change is written onto whatever the edit is now.
+   */
+  ifUpdatedAt?: string
+}
 
 export class JobsResource {
   constructor(private client: NodaroClientCore) {}
@@ -793,10 +814,13 @@ export class JobsResource {
    * Change a saved edit: only the fields sent (`PATCH
    * /v1/jobs/:id/layer-edits/:editId`); `layers` replaces the whole list.
    * Refused as {@link createLayerEdit} refuses, judged as the edit it will
-   * store. When another change to the same edit landed first, a `NodaroError`
-   * with `status` 409 and `code` `conflict`, and nothing is written: read the
-   * edit and send the change again. OAuth apps need the
-   * `assets:write` scope.
+   * store. Pass `ifUpdatedAt` (the `updatedAt` you last read) so a change made
+   * from an edit that has changed since is refused. When another change to the
+   * same edit landed first, or the edit is no longer the one `ifUpdatedAt`
+   * names, a `NodaroError` with `status` 409 and `code` `conflict`, and nothing
+   * is written: its `details.current` is the edit as it is now (a
+   * {@link LayerEdit}), to make the change from and send again. OAuth apps need
+   * the `assets:write` scope.
    */
   updateLayerEdit(jobId: string, editId: string, changes: UpdateLayerEditParams): Promise<{ data: LayerEdit }> {
     return this.client.request<{ data: LayerEdit }>(

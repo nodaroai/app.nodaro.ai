@@ -6,6 +6,7 @@ const rule = (over: Partial<Rule> = {}): Rule => ({
   id: "r1",
   connectionId: "c1",
   name: "Link",
+  channel: "instagram",
   trigger: "comment",
   keywords: ["link"],
   matchMode: "contains",

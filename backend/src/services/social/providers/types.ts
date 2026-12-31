@@ -107,6 +107,22 @@ export interface OAuth2Config {
   }>
 }
 
+/**
+ * A second login on the same app and the same redirect URI, with another Meta
+ * login configuration (`config_id`): asked for with
+ * `GET /v1/social/auth-url?platform=<id>&variant=<key>`, carried in the OAuth
+ * state, and completed by `complete` instead of the account picker. It saves
+ * what it connects itself; nothing is written to `social_connections`.
+ */
+export interface LoginVariant {
+  readonly label: string
+  /** Env vars this variant needs on top of the provider's own. */
+  readonly requiredEnv: readonly string[]
+  configId(): string | undefined
+  // What the callback does with the tokens is not here: it is registered in
+  // services/social/login-variant-completions.ts, so this registry stays light.
+}
+
 export interface SocialProvider {
   /** Matches route param + `social_connections.platform` DB value. */
   readonly id: string
@@ -163,6 +179,8 @@ export interface SocialProvider {
    * failure is logged and the connection stays.
    */
   onConnected?(accessToken: string, userInfo: PlatformUserInfo): Promise<void>
+  /** Other logins on the same app and redirect URI (see `LoginVariant`), by key. */
+  readonly loginVariants?: Readonly<Record<string, LoginVariant>>
   /** `oauth2_between_steps`: shown when `listAccounts()` returns empty. */
   readonly noAccountsMessage?: string
   /**

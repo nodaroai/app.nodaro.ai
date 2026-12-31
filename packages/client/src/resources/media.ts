@@ -1059,6 +1059,14 @@ export interface MergeLayersEdit {
     visible?: boolean
     /** Where the layer is drawn, 0–1000 of the base (a corner may sit from -1000 to 2000), instead of its own box or its fit's. */
     box?: SplitLayerBox
+    /**
+     * The part of the layer's own file that is drawn into `box`: 0–1000 of
+     * that file's width and height, inside it, each side at least 1. That part
+     * is cut out of the file and scaled to `box`, in place of the whole file
+     * or the part the layer's `fit` names (with `part` the fit is not read).
+     * Only with `box`.
+     */
+    part?: SplitLayerBox
     /** Degrees about the centre of the box it is drawn into, positive clockwise, -180 to 180, applied after the layer is scaled to the box. */
     rotation?: number
   }>

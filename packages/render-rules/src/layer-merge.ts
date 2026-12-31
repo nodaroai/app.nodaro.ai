@@ -54,6 +54,16 @@
  *     box or its fit's: what the layer draws (its whole file, or the part its
  *     fit names) is scaled to it. An entry without one is drawn where a
  *     request with no edit draws it.
+ *   - An entry's `part` (decided 2026-12-31; 0 to 1000 of the layer's OWN
+ *     file, inside it, each side at least `LAYER_MERGE_PART_MIN_SIZE`) is the
+ *     part of the layer's file that is drawn: that part is cut out of the file
+ *     and scaled to the entry's `box`, so the box is the box of what is seen
+ *     (an element in a whole-canvas layer), not of the file. It is measured on
+ *     the whole file as it is stored, whatever the layer's fit says, and takes
+ *     the place of the part a fit names: with `part`, the fit is not read for
+ *     that layer. It needs a `box` in the same entry (a part with no box of its
+ *     own is refused: the layer's own box is the whole file's). An entry
+ *     without `part` is drawn exactly as before.
  *   - An entry's `rotation` (degrees, -180 to 180, positive clockwise) turns
  *     the layer about the centre of the box it is drawn into, after it is
  *     scaled to that box (`layerMergeDraw`).
@@ -79,6 +89,26 @@ export const LAYER_MERGE_NORMALIZED_MAX = 2000
  * together) is judged by the run, which knows the base.
  */
 export const LAYER_MERGE_MAX_BOX_COORDINATE = 65_536
+
+/**
+ * The least an edit's `part` may measure, each way, on the 0 to 1000 scale of
+ * the layer's file: a thousandth of the file's width and of its height. On a
+ * file of 1000 pixels or more that is a pixel or more; on a smaller one the
+ * cut is still at least one whole pixel (`layerMergeSourceRect`).
+ */
+export const LAYER_MERGE_PART_MIN_SIZE = 1
+
+/**
+ * Whether a box is a part of a layer's file an edit may name: four finite
+ * numbers, inside the file (0 to 1000), each side at least
+ * `LAYER_MERGE_PART_MIN_SIZE`. The one rule of every place that takes a part.
+ */
+export function layerMergePartValid(value: unknown): value is LayerMergeBox {
+  const part = boxOf(value)
+  if (!part) return false
+  if (Math.min(part.x1, part.y1) < 0 || Math.max(part.x2, part.y2) > 1000) return false
+  return part.x2 - part.x1 >= LAYER_MERGE_PART_MIN_SIZE && part.y2 - part.y1 >= LAYER_MERGE_PART_MIN_SIZE
+}
 
 /** How far a layer may be turned, either way, in degrees. */
 export const LAYER_MERGE_MAX_ROTATION = 180
@@ -111,8 +141,9 @@ export interface LayerMergeLayer {
   readonly box?: LayerMergeBox
   /**
    * The part of the layer's file that is drawn into the box, on a 0 to 1000
-   * scale of the file's own width and height. Only on a layer a fit moved
-   * (`layerFitDraw`); absent = the whole file.
+   * scale of the file's own width and height. On a layer a fit moved
+   * (`layerFitDraw`), or one whose edit names its part (`part`); absent = the
+   * whole file.
    */
   readonly sourceNormalized?: LayerMergeBox
   /**
@@ -130,6 +161,12 @@ export interface LayerMergeEditLayer {
   readonly visible?: boolean
   /** Where the layer is drawn, 0 to 1000 of the base, instead of its own box or its fit's. */
   readonly box?: LayerMergeBox
+  /**
+   * The part of the layer's own file that is drawn into `box`, 0 to 1000 of
+   * that file (inside it), in place of the whole file or the part its fit
+   * names. Only with `box`. Absent = what the layer draws without an edit.
+   */
+  readonly part?: LayerMergeBox
   /** Degrees about the centre of the box it is drawn into, positive clockwise, -180 to 180. */
   readonly rotation?: number
 }
@@ -273,6 +310,8 @@ export type LayerMergeEditProblem =
   | { readonly code: "edit-box-invalid"; readonly key: number }
   | { readonly code: "edit-box-out-of-range"; readonly key: number }
   | { readonly code: "edit-rotation-invalid"; readonly key: number }
+  | { readonly code: "edit-part-invalid"; readonly key: number }
+  | { readonly code: "edit-part-without-box"; readonly key: number }
   | { readonly code: "edit-nothing-drawn" }
 
 /** The sentence a refused run answers with. */
@@ -297,7 +336,7 @@ export function layerMergeProblemText(problem: LayerMergeProblem | LayerMergeEdi
     case "layer-unmatched":
       return `The layer data has no entry for layer ${problem.position}: each layer file must be named by an entry's url.`
     case "edit-unreadable":
-      return "The edit could not be read: it is { backgroundHidden?, layers? }, each layer { key, visible?, box?, rotation? } with key the layer's place in the layer list."
+      return "The edit could not be read: it is { backgroundHidden?, layers? }, each layer { key, visible?, box?, part?, rotation? } with key the layer's place in the layer list."
     case "edit-with-selection":
       return "An edit that lists its layers says which layers are merged: send it without Layers to merge."
     case "edit-too-many-layers":
@@ -312,6 +351,10 @@ export function layerMergeProblemText(problem: LayerMergeProblem | LayerMergeEdi
       return `The edit's box for layer ${problem.key} is too large or too far outside the picture.`
     case "edit-rotation-invalid":
       return `The edit's rotation for layer ${problem.key} must be a number of degrees from -${LAYER_MERGE_MAX_ROTATION} to ${LAYER_MERGE_MAX_ROTATION}.`
+    case "edit-part-invalid":
+      return `The edit's part for layer ${problem.key} must be a rectangle inside the layer's own file: x1, y1, x2, y2 from 0 to 1000 of the file, each side at least ${LAYER_MERGE_PART_MIN_SIZE}.`
+    case "edit-part-without-box":
+      return `The edit's part for layer ${problem.key} needs a box in the same layer: the box is where that part is drawn.`
     case "edit-nothing-drawn":
       return "The edit leaves no layer to draw: it hides every layer."
   }
@@ -440,7 +483,7 @@ function editOf(value: unknown): { readonly backgroundHidden: boolean; readonly 
   const seen = new Set<number>()
   for (const item of edit.layers as readonly unknown[]) {
     if (!isRecord(item)) return { code: "edit-unreadable" }
-    const { key, visible, box, rotation } = item
+    const { key, visible, box, part, rotation } = item
     if (typeof key !== "number" || !Number.isInteger(key) || key < 1) return { code: "edit-unreadable" }
     if (visible !== undefined && visible !== null && typeof visible !== "boolean") return { code: "edit-unreadable" }
     if (seen.has(key)) return { code: "edit-layer-twice", key }
@@ -451,12 +494,18 @@ function editOf(value: unknown): { readonly backgroundHidden: boolean; readonly 
       if (!readBox) return { code: "edit-box-invalid", key }
       if (!boxInRange(readBox, undefined)) return { code: "edit-box-out-of-range", key }
     }
+    let readPart: LayerMergeBox | undefined
+    if (part !== undefined && part !== null) {
+      if (!layerMergePartValid(part)) return { code: "edit-part-invalid", key }
+      if (!readBox) return { code: "edit-part-without-box", key }
+      readPart = { x1: part.x1, y1: part.y1, x2: part.x2, y2: part.y2 }
+    }
     let turn = 0
     if (rotation !== undefined && rotation !== null) {
       if (!finite(rotation) || Math.abs(rotation) > LAYER_MERGE_MAX_ROTATION) return { code: "edit-rotation-invalid", key }
       turn = rotation
     }
-    layers.push({ key, ...(visible === false ? { visible: false } : {}), ...(readBox ? { box: readBox } : {}), ...(turn !== 0 ? { rotation: turn } : {}) })
+    layers.push({ key, ...(visible === false ? { visible: false } : {}), ...(readBox ? { box: readBox } : {}), ...(readPart ? { part: readPart } : {}), ...(turn !== 0 ? { rotation: turn } : {}) })
   }
   return { backgroundHidden, layers }
 }
@@ -547,7 +596,11 @@ export function layerMergePlan(request: LayerMergeRequest): { readonly layers: r
       continue
     }
     // An edit's layer: stacked by its place in the edit, in the edit's box when it gives one (what the layer draws is unchanged), turned when it says so.
-    const { box: _pixelBox, ...placed } = layer
+    // A part the edit names is what the layer draws, in place of its whole file or the part its fit names (the whole file is no part to cut).
+    const { box: _pixelBox, sourceNormalized: fitPart, ...rest } = layer
+    const p = edited.part
+    const drawnPart = p ? (p.x1 === 0 && p.y1 === 0 && p.x2 === 1000 && p.y2 === 1000 ? undefined : p) : fitPart
+    const placed = { ...rest, ...(drawnPart ? { sourceNormalized: drawnPart } : {}) }
     layers.push({
       ...(edited.box ? { ...placed, boxNormalized: edited.box } : layer),
       zIndex: order + 1,

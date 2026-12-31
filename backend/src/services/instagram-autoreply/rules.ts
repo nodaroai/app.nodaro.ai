@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { autoreplyFacebookReady } from "../../lib/autoreply-facebook-column.js"
 
 /**
  * An auto-reply rule: when a comment (or a direct message) matches, what is
@@ -8,6 +9,9 @@ import { z } from "zod"
 
 export const TRIGGERS = ["comment", "dm"] as const
 export const MATCH_MODES = ["contains", "exact"] as const
+/** Where a rule answers: the Instagram account, or the Facebook Page linked to it. */
+export const CHANNELS = ["instagram", "facebook"] as const
+export type Channel = (typeof CHANNELS)[number]
 
 /** Instagram's button template text limit: a longer message is sent as text with the link after it. */
 export const BUTTON_TEXT_MAX = 640
@@ -20,6 +24,7 @@ const buttonSchema = z.object({
 
 const ruleFields = {
   name: z.string().trim().min(1).max(80),
+  channel: z.enum(CHANNELS).optional(),
   trigger: z.enum(TRIGGERS),
   keywords: z.array(keyword).max(20).optional(),
   matchMode: z.enum(MATCH_MODES).optional(),
@@ -48,6 +53,7 @@ export interface Rule {
   readonly id: string
   readonly connectionId: string
   readonly name: string
+  readonly channel: Channel
   readonly trigger: (typeof TRIGGERS)[number]
   readonly keywords: readonly string[]
   readonly matchMode: (typeof MATCH_MODES)[number]
@@ -65,6 +71,7 @@ export interface RuleRow {
   user_id: string
   connection_id: string
   name: string
+  channel?: string | null
   trigger: string
   keywords: string[] | null
   match_mode: string
@@ -78,14 +85,20 @@ export interface RuleRow {
   updated_at: string
 }
 
-export const RULE_COLUMNS =
+const BASE_RULE_COLUMNS =
   "id, user_id, connection_id, name, trigger, keywords, match_mode, media_ids, public_reply, dm_text, dm_button_title, dm_button_url, active, created_at, updated_at"
+
+/** The columns a rule is read from: `channel` only once migration 999131 is in the database. */
+export function ruleColumns(): string {
+  return autoreplyFacebookReady() ? `${BASE_RULE_COLUMNS}, channel` : BASE_RULE_COLUMNS
+}
 
 export function ruleFromRow(row: RuleRow): Rule {
   return {
     id: row.id,
     connectionId: row.connection_id,
     name: row.name,
+    channel: row.channel === "facebook" ? "facebook" : "instagram",
     trigger: row.trigger === "dm" ? "dm" : "comment",
     keywords: row.keywords ?? [],
     matchMode: row.match_mode === "exact" ? "exact" : "contains",
@@ -104,6 +117,7 @@ export function rowFields(input: Partial<Omit<RuleInput, "connectionId">>, trigg
   const isDm = trigger === "dm"
   const out: Record<string, unknown> = {}
   if (input.name !== undefined) out.name = input.name
+  if (input.channel !== undefined && autoreplyFacebookReady()) out.channel = input.channel
   if (input.trigger !== undefined) out.trigger = input.trigger
   if (input.keywords !== undefined) out.keywords = [...new Set(input.keywords.map((k) => k.toLowerCase()))]
   if (input.matchMode !== undefined) out.match_mode = input.matchMode

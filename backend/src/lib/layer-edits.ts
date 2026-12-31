@@ -2,8 +2,8 @@
  * Saved edits of a split (migration 999130, decided 2026-12-30): a picture
  * composed by hand from the layers of a layer-split job, kept under a name in
  * the owner's account. An edit says which layers are drawn, bottom to top,
- * each one's box and turn, whether the background is shown and which split's
- * background it is.
+ * each one's box and turn (and, optionally, the part of its file that box
+ * holds), whether the background is shown and which split's background it is.
  *
  * An edit is kept under one split job, its home. Its layers may come from the
  * owner's other splits too (a second split of the same picture finds other
@@ -30,11 +30,15 @@
  * migration, under a lock per split), so two saves at once cannot both pass a
  * count read here. A change is written only onto the edit as it was read
  * (`updated_at` unchanged since): of two changes at once one lands and the
- * other is told so (`conflict`), never silently lost. Whether two splits are of the same source picture is not judged:
+ * other is told so (`conflict`), never silently lost. A caller can also say
+ * which edit its change was made from (`ifUpdatedAt`, the `updatedAt` it last
+ * read, decided 2026-12-31): a change made from an edit that has changed since
+ * (in another tab, on another device) is a `conflict` too, and the answer
+ * carries the edit as it is now. Whether two splits are of the same source picture is not judged:
  * the same picture can be sent under two addresses, so the address says
  * nothing reliable.
  */
-import { LAYER_MERGE_MAX_LAYERS } from "@nodaro/render-rules"
+import { LAYER_MERGE_MAX_LAYERS, layerMergePartValid } from "@nodaro/render-rules"
 import { supabase } from "./supabase.js"
 import { isMissingTableError } from "./postgrest-errors.js"
 import { CHILD_JOB_COLUMN, TRASHED_JOB_COLUMN } from "./public-job-data.js"
@@ -64,6 +68,12 @@ export interface LayerEditLayer {
   readonly visible: boolean
   /** Where it is drawn, 0 to 1000 of the picture; absent = where the split put it. */
   readonly box?: LayerEditBox
+  /**
+   * The part of the layer's own file that is drawn into `box`, 0 to 1000 of
+   * that file (decided 2026-12-31): the box is then the box of what is seen,
+   * not of the whole file. Only with `box`; absent = what the layer draws by itself.
+   */
+  readonly part?: LayerEditBox
   /** Degrees about the centre of its box, positive clockwise; absent = not turned. */
   readonly rotation?: number
 }
@@ -96,8 +106,8 @@ export type LayerEditOutcome<T> =
   | { readonly kind: "invalid"; readonly message: string; readonly path: string }
   /** The split already keeps as many edits as it may. */
   | { readonly kind: "limit" }
-  /** Another change to the same edit landed first; nothing was written. */
-  | { readonly kind: "conflict" }
+  /** Another change to the same edit landed first; nothing was written. `current` is the edit as it is now. */
+  | { readonly kind: "conflict"; readonly current?: LayerEditView }
 
 interface Row {
   readonly id: string
@@ -174,11 +184,14 @@ function contentOf(stored: unknown, homeId: string): LayerEditContent {
     const box = isRecord(item.box) && finite(item.box.x1) && finite(item.box.y1) && finite(item.box.x2) && finite(item.box.y2)
       ? { x1: item.box.x1, y1: item.box.y1, x2: item.box.x2, y2: item.box.y2 }
       : undefined
+    // A part is kept only with the box it is drawn into, as it was written.
+    const part = box && layerMergePartValid(item.part) ? { x1: item.part.x1, y1: item.part.y1, x2: item.part.x2, y2: item.part.y2 } : undefined
     layers.push({
       split: item.split,
       key: item.key,
       visible: item.visible !== false,
       ...(box ? { box } : {}),
+      ...(part ? { part } : {}),
       ...(finite(item.rotation) && item.rotation !== 0 ? { rotation: item.rotation } : {}),
     })
   }
@@ -272,6 +285,7 @@ const storedLayer = (l: LayerEditLayer): LayerEditLayer => ({
   key: l.key,
   visible: l.visible,
   ...(l.box ? { box: { x1: l.box.x1, y1: l.box.y1, x2: l.box.x2, y2: l.box.y2 } } : {}),
+  ...(l.box && l.part ? { part: { x1: l.part.x1, y1: l.part.y1, x2: l.part.x2, y2: l.part.y2 } } : {}),
   ...(l.rotation !== undefined && l.rotation !== 0 ? { rotation: l.rotation } : {}),
 })
 
@@ -335,7 +349,29 @@ export async function createLayerEdit(ownerId: string, jobId: string, jobType: s
   return { kind: "ok", edit: (await viewsOf(ownerId, [data as Row], jobType, home))[0]! }
 }
 
+/**
+ * A time as a count of microseconds, the precision the database keeps, or
+ * null when the text is not one: a date, a time to the second, at most six
+ * fraction digits and a zone (`Z` or an offset), of a day and an hour that
+ * exist (no 30 February, no 24:00). The same instant reads the same however
+ * it is spelled (`Z` or an offset, fewer fraction digits for trailing zeros),
+ * and two times a microsecond apart never read the same, as they would
+ * through a millisecond clock.
+ */
+export function layerEditInstant(text: string): bigint | null {
+  const m = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.(\d{1,6}))?(Z|[+-](?:[01]\d|2[0-3])(?::?[0-5]\d)?)$/i.exec(text.trim())
+  if (!m) return null
+  const zone = m[4]!.toUpperCase() === "Z" ? "Z" : m[4]!.length === 3 ? `${m[4]}:00` : m[4]!.length === 5 ? `${m[4]!.slice(0, 3)}:${m[4]!.slice(3)}` : m[4]!
+  const wall = `${m[1]}T${m[2]}`
+  const seconds = Date.parse(`${wall}${zone}`)
+  // A day or an hour that does not exist is rolled over to the next one by the clock: read back, it is another text.
+  if (!Number.isFinite(seconds) || new Date(Date.parse(`${wall}Z`)).toISOString().slice(0, 19) !== wall.toUpperCase()) return null
+  return BigInt(seconds) * 1000n + BigInt((m[3] ?? "").padEnd(6, "0"))
+}
+
 export interface LayerEditChanges {
+  /** The `updatedAt` the caller last read, as it was answered (a copy cut to milliseconds is another time): the change is written only when the edit has not changed since. Absent = whatever the edit is now. */
+  readonly ifUpdatedAt?: string
   readonly name?: string
   readonly background?: { readonly split: string }
   readonly backgroundHidden?: boolean
@@ -368,6 +404,14 @@ export async function updateLayerEdit(
   if (isMissingTableError(readError)) return { kind: "not_available" }
   if (readError) throw readError
   if (!current) return { kind: "not_found" }
+  // A change made from an older edit than the one stored is refused with the edit as it is now: after the name is checked (a bad name is `invalid` first), before the layers and the background are judged.
+  if (changes.ifUpdatedAt !== undefined) {
+    const seen = layerEditInstant(changes.ifUpdatedAt)
+    if (seen === null) return { kind: "invalid", message: "ifUpdatedAt must be the updatedAt of the edit as you last read it", path: "ifUpdatedAt" }
+    if (seen !== layerEditInstant((current as Row).updated_at)) {
+      return { kind: "conflict", current: (await viewsOf(ownerId, [current as Row], jobType, home))[0]! }
+    }
+  }
 
   const touchesContent = changes.background !== undefined || changes.backgroundHidden !== undefined || changes.layers !== undefined
   const patch: Record<string, unknown> = {}
@@ -400,9 +444,9 @@ export async function updateLayerEdit(
   if (error) throw error
   if (!data) {
     // Changed meanwhile, or deleted meanwhile.
-    const { data: still, error: stillError } = await supabase.from("layer_edits").select("id").eq("id", editId).eq("job_id", jobId).eq("user_id", ownerId).maybeSingle()
+    const { data: still, error: stillError } = await supabase.from("layer_edits").select(ROW_COLUMNS).eq("id", editId).eq("job_id", jobId).eq("user_id", ownerId).maybeSingle()
     if (stillError) throw stillError
-    return still ? { kind: "conflict" } : { kind: "not_found" }
+    return still ? { kind: "conflict", current: (await viewsOf(ownerId, [still as Row], jobType, home))[0]! } : { kind: "not_found" }
   }
   return { kind: "ok", edit: (await viewsOf(ownerId, [data as Row], jobType, home))[0]! }
 }

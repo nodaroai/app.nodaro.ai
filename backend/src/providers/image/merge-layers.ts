@@ -4,7 +4,8 @@
  *
  * A layer a split's fit moved (decided 2026-12-29) names the part of its file
  * to draw (`sourceNormalized`): that part is cut out first, then drawn into its
- * box like any other layer.
+ * box like any other layer. An edit that names a layer's part (`part`, decided
+ * 2026-12-31) reaches here the same way, as that layer's `sourceNormalized`.
  *
  * An edit (decided 2026-12-30) may turn a layer and hide the base: a turned
  * layer is scaled to its box first, then turned about the box's centre (its

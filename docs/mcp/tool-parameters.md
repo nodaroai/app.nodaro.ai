@@ -3231,10 +3231,11 @@ Needs `workflows:execute` and `assets:read`.
 | `rule` | string |  | Change this rule instead of creating one: only the fields given change. |
 | `account` | string |  | The account (connection id) a new rule belongs to. |
 | `name` | string |  | A short name the user will recognise. Required for a new rule. From 1 to 80 characters. |
+| `channel` | string |  | Where the rule answers: instagram (default) or facebook, the Facebook Page linked to the account. One of `instagram`, `facebook`. |
 | `trigger` | string |  | comment = answer comments on posts with a private message; dm = answer direct messages. Required for a new rule. One of `comment`, `dm`. |
 | `keywords` | string[] |  | Words that start the rule, case-insensitive. Empty = every comment or message. At most 20 items. |
 | `match_mode` | string |  | contains (default): the word anywhere; exact: the whole text. One of `contains`, `exact`. |
-| `media_ids` | string[] |  | comment rules only: Instagram post ids. Empty = any post. At most 50 items. |
+| `media_ids` | string[] |  | comment rules only: the post ids the rule watches (Instagram posts, or the Facebook Page's posts for a facebook rule). Empty = any post. At most 50 items. |
 | `public_reply` | string or null |  | comment rules only: also reply publicly under the comment with this text. At most 2200 characters. |
 | `dm_text` | string |  | The private message sent, exactly as written. Required for a new rule. From 1 to 1000 characters. |
 | `button_title` | string |  | Optional link button text; give button_url with it. From 1 to 20 characters. |

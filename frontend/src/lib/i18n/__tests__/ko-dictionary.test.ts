@@ -23,6 +23,7 @@ const PLACEHOLDER = /\{[^{}]*\}/g
  * that gains Korean must leave this list.
  */
 const LATIN_OK: ReadonlySet<string> = new Set<string>([
+  "igAuto.channelInstagram", // the auto-reply rule's "Where" choice: the network's name, as the app shows it
   "auth.pitchEyebrow", // the sign-in page's eyebrow: "Flow", the product's name
   "node.applyEdlEdlIn", // the Apply EDL pip: "EDL" is a format name, as in the handle table
   "ugc.category.saas", // the product category "SaaS": an industry term, kept as written

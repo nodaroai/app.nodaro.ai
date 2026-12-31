@@ -1,12 +1,15 @@
 /**
  * Instagram auto-replies (comment-to-DM automation) for accounts connected
- * through Instagram Login (`instagram-standalone`, no Facebook Page). Every
+ * through Instagram Login (`instagram-standalone`), and on the Facebook Page
+ * linked to such an account once that Page is connected too. Every
  * call goes through `apiJson`, so errors carry the server's `code`
  * (`plan_limit`, `feature_disabled`, ...) and a translated message.
  */
 import { apiJson } from "@/lib/api"
 
 export type AutoReplyMode = "off" | "testers" | "on"
+/** Where a rule answers: the Instagram account, or the Facebook Page linked to it. */
+export type AutoReplyChannel = "instagram" | "facebook"
 export type AutoReplyTrigger = "comment" | "dm"
 export type AutoReplyMatchMode = "contains" | "exact"
 export type AutoReplySendKind = "private_reply" | "dm" | "public_reply"
@@ -22,6 +25,14 @@ export interface AutoReplyStatus {
   }
   readonly usage: { readonly dmsThisMonth: number; readonly periodStart: string }
   readonly paused: boolean
+  /** Whether "Connect Facebook Page" is offered on this deployment. Absent on an older server. */
+  readonly pagesAvailable?: boolean
+}
+
+export interface AutoReplyFacebookPage {
+  readonly pageId: string
+  readonly name: string
+  readonly reconnectNeeded: boolean
 }
 
 export interface AutoReplyAccount {
@@ -30,6 +41,8 @@ export interface AutoReplyAccount {
   readonly username: string
   readonly avatarUrl: string | null
   readonly reconnectNeeded: boolean
+  /** The linked Facebook Page once it is connected. Absent on an older server. */
+  readonly facebookPage?: AutoReplyFacebookPage | null
 }
 
 export interface AutoReplyButton {
@@ -41,6 +54,8 @@ export interface AutoReplyRule {
   readonly id: string
   readonly connectionId: string
   readonly name: string
+  /** Absent on an older server: Instagram. */
+  readonly channel?: AutoReplyChannel
   readonly trigger: AutoReplyTrigger
   readonly keywords: readonly string[]
   readonly matchMode: AutoReplyMatchMode
@@ -56,6 +71,7 @@ export interface AutoReplyRule {
 export interface AutoReplyRuleInput {
   readonly connectionId: string
   readonly name: string
+  readonly channel?: AutoReplyChannel
   readonly trigger: AutoReplyTrigger
   readonly keywords?: readonly string[]
   readonly matchMode?: AutoReplyMatchMode
@@ -81,6 +97,7 @@ export interface AutoReplySend {
   readonly id: string
   readonly ruleId: string | null
   readonly connectionId: string
+  readonly channel?: AutoReplyChannel
   readonly kind: AutoReplySendKind
   readonly status: AutoReplySendStatus
   readonly reason: string | null
@@ -116,6 +133,19 @@ export function resubscribeAutoReplyAccount(connectionId: string): Promise<{ suc
     method: "POST",
     label: "apiErr.igAutoSubscribe",
   })
+}
+
+/** The Meta address that connects the Facebook Page of an Instagram account (the Pages login of the same network). */
+export function getFacebookPageConnectUrl(): Promise<{ url: string }> {
+  return apiJson("/v1/social/auth-url?platform=instagram-standalone&variant=pages", {
+    method: "GET",
+    label: "apiErr.getAuthURL",
+  })
+}
+
+/** The account name as Instagram shows it: one "@", whether or not the stored name already has it. */
+export function instagramHandle(username: string): string {
+  return username.replace(/^@+/, "")
 }
 
 export function listAutoReplyRules(connectionId: string): Promise<{ rules: AutoReplyRule[] }> {

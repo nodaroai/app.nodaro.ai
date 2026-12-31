@@ -32,6 +32,7 @@ const RULE: InstagramAutoreplyRule = {
   id: "00000000-0000-4000-8000-0000000000r1",
   connectionId: CONNECTION,
   name: "Price list",
+  channel: "instagram",
   trigger: "comment",
   keywords: ["price"],
   matchMode: "contains",
@@ -74,6 +75,20 @@ describe("instagramAutoreply resource", () => {
     await client(fetchMock).instagramAutoreply.resubscribe(CONNECTION)
 
     expect(call(fetchMock)).toMatchObject({ url: `${BASE}/accounts/${CONNECTION}/subscribe`, method: "POST" })
+  })
+
+  it("facebookPageConnectUrl() asks for the Pages login of the Instagram provider", async () => {
+    const fetchMock = vi.fn().mockReturnValueOnce(mockOk({ url: "https://www.facebook.com/v25.0/dialog/oauth?config_id=p" }))
+    expect(await client(fetchMock).instagramAutoreply.facebookPageConnectUrl()).toBe("https://www.facebook.com/v25.0/dialog/oauth?config_id=p")
+    expect(call(fetchMock)).toMatchObject({ url: "https://api.example.com/v1/social/auth-url?platform=instagram-standalone&variant=pages", method: "GET" })
+  })
+
+  it("createRule() sends a Facebook rule's channel", async () => {
+    const fetchMock = vi.fn().mockReturnValueOnce(mockOk({ rule: { ...RULE, channel: "facebook" } }, 201))
+    const input = { connectionId: CONNECTION, name: "FB", channel: "facebook" as const, trigger: "dm" as const, dmText: "Hi" }
+    const out = await client(fetchMock).instagramAutoreply.createRule(input)
+    expect(call(fetchMock).body).toEqual(input)
+    expect(out.channel).toBe("facebook")
   })
 
   it("listRules() sends connectionId only when given", async () => {

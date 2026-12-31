@@ -9,7 +9,7 @@
  * rule against them.
  */
 import { describe, it, expect } from "vitest"
-import { LAYER_MERGE_MAX_LAYERS, layerMergeDraw, layerMergePlacement, layerMergePlan, layerMergeProblemText } from "@nodaro/render-rules"
+import { LAYER_MERGE_MAX_LAYERS, LAYER_MERGE_PART_MIN_SIZE, layerMergeDraw, layerMergeFileBox, layerMergePartValid, layerMergeSourceRect, layerMergePlacement, layerMergePlan, layerMergeProblemText } from "@nodaro/render-rules"
 
 const BASE = "https://media.test/split-a/base.png"
 const A1 = "https://media.test/split-a/1.png"
@@ -215,7 +215,88 @@ describe("an edit that is refused", () => {
     for (const problem of [
       { code: "edit-unreadable" }, { code: "edit-with-selection" }, { code: "edit-too-many-layers", count: 101 }, { code: "edit-layer-missing", key: 2, count: 1 },
       { code: "edit-layer-twice", key: 2 }, { code: "edit-box-invalid", key: 2 }, { code: "edit-box-out-of-range", key: 2 }, { code: "edit-rotation-invalid", key: 2 }, { code: "edit-nothing-drawn" },
+      { code: "edit-part-invalid", key: 2 }, { code: "edit-part-without-box", key: 2 },
     ] as const) expect(layerMergeProblemText(problem).length).toBeGreaterThan(20)
+  })
+})
+
+describe("an edit that names the part of a layer's file it draws (decided 2026-12-31)", () => {
+  const BOX = { x1: -200, y1: 100, x2: 300, y2: 600 }
+  const PART = { x1: 600, y1: 50, x2: 900, y2: 400 }
+  /** A fit that moved the layer so that part of its file falls off the picture: the plan draws a part of the file. */
+  const FIT = { placed: true, confidence: 0.9, sourceNormalized: { x1: 200, y1: 200, x2: 600, y2: 600 }, boxNormalized: { x1: 0, y1: 0, x2: 300, y2: 300 } }
+  const FITTED = [{ url: A1, zIndex: 1, boxNormalized: { x1: 0, y1: 0, x2: 1000, y2: 1000 }, fit: FIT }]
+
+  it("the part goes on the plan as what the layer draws, into the edit's box, turned as the edit says", () => {
+    expect(planOf({ layerData: DATA, edit: { layers: [{ key: 2, box: BOX, part: PART, rotation: 40 }] } }).layers).toEqual([
+      { url: A2, position: 2, zIndex: 1, boxNormalized: BOX, sourceNormalized: PART, rotation: 40 },
+    ])
+  })
+
+  it("is measured on the whole file and takes the place of the part a fit names; without it the fit's part is drawn, as before", () => {
+    const fitOnly = planOf({ layerData: FITTED, edit: { layers: [{ key: 1, box: BOX }] } }).layers[0]!
+    expect(fitOnly.sourceNormalized).toBeDefined()
+    expect(fitOnly.sourceNormalized).not.toEqual(PART)
+    expect(planOf({ layerData: FITTED, edit: { layers: [{ key: 1, box: BOX, part: PART }] } }).layers).toEqual([
+      { url: A1, position: 1, zIndex: 1, boxNormalized: BOX, sourceNormalized: PART },
+    ])
+  })
+
+  it("a part that is the whole file is the whole file: nothing is cut, a fit's part included", () => {
+    const whole = { x1: 0, y1: 0, x2: 1000, y2: 1000 }
+    expect(planOf({ layerData: DATA, edit: { layers: [{ key: 2, box: BOX, part: whole }] } }).layers).toEqual([{ url: A2, position: 2, zIndex: 1, boxNormalized: BOX }])
+    expect(planOf({ layerData: FITTED, edit: { layers: [{ key: 1, box: BOX, part: whole }] } }).layers).toEqual([{ url: A1, position: 1, zIndex: 1, boxNormalized: BOX }])
+  })
+
+  it("an edit without a part plans exactly what it planned before", () => {
+    expect(planOf({ layerData: DATA, edit: { layers: [{ key: 1, box: BOX, rotation: 10 }, { key: 3 }] } }).layers).toEqual([
+      { url: A1, position: 1, zIndex: 1, boxNormalized: BOX, rotation: 10 },
+      { url: A3, position: 3, zIndex: 2 },
+    ])
+  })
+
+  it("refuses a part that is no rectangle inside the file, or smaller than the least size", () => {
+    for (const part of [
+      { x1: 500, y1: 0, x2: 400, y2: 100 },
+      { x1: 0, y1: 300, x2: 100, y2: 300 },
+      { x1: -1, y1: 0, x2: 100, y2: 100 },
+      { x1: 0, y1: 0, x2: 1000.5, y2: 100 },
+      { x1: 0, y1: 0, x2: 100, y2: 1001 },
+      { x1: 10, y1: 10, x2: 10.5, y2: 100 },
+      { x1: 10, y1: 10, x2: 100, y2: 10.99 },
+      { x1: 0, y1: 0, x2: "100", y2: 100 },
+      { x1: 0, y1: 0, x2: Number.NaN, y2: 100 },
+      [0, 0, 100, 100],
+      "0,0,100,100",
+    ]) {
+      expect(problemOf({ layerData: DATA, edit: { layers: [{ key: 2, box: BOX, part }] } }), JSON.stringify(part)).toEqual({ code: "edit-part-invalid", key: 2 })
+      expect(layerMergePartValid(part)).toBe(false)
+    }
+    // The least size itself, and the file's own edges, are taken.
+    const least = { x1: 999, y1: 0, x2: 999 + LAYER_MERGE_PART_MIN_SIZE, y2: LAYER_MERGE_PART_MIN_SIZE }
+    expect(LAYER_MERGE_PART_MIN_SIZE).toBe(1)
+    expect(planOf({ layerData: DATA, edit: { layers: [{ key: 2, box: BOX, part: least }] } }).layers[0]!.sourceNormalized).toEqual(least)
+  })
+
+  it("refuses a part with no box in the same layer, hidden or not", () => {
+    const problem = problemOf({ layerData: DATA, edit: { layers: [{ key: 2, part: PART }] } })
+    expect(problem).toEqual({ code: "edit-part-without-box", key: 2 })
+    expect(layerMergeProblemText(problem)).toContain("needs a box")
+    expect(problemOf({ layerData: DATA, edit: { layers: [{ key: 1 }, { key: 2, part: PART, visible: false }] } })).toEqual({ code: "edit-part-without-box", key: 2 })
+  })
+
+  it("the cut is whole pixels inside the file and never empty, however small the file", () => {
+    const least = { x1: 999, y1: 0, x2: 1000, y2: 1 }
+    expect(layerMergeSourceRect({ sourceNormalized: least }, { w: 2000, h: 1000 })).toEqual({ left: 1998, top: 0, width: 2, height: 1 })
+    // On a file too small for the part to be a pixel, the nearest pixel is drawn.
+    expect(layerMergeSourceRect({ sourceNormalized: least }, { w: 40, h: 30 })).toEqual({ left: 39, top: 0, width: 1, height: 1 })
+    expect(layerMergeSourceRect({ sourceNormalized: { x1: 500, y1: 500, x2: 501, y2: 501 } }, { w: 1, h: 1 })).toEqual({ left: 0, top: 0, width: 1, height: 1 })
+    expect(layerMergeSourceRect({ sourceNormalized: PART }, { w: 1024, h: 768 })).toEqual({ left: 614, top: 38, width: 308, height: 269 })
+  })
+
+  it("the whole file's box, for a surface that clips by itself, follows from the part and its box", () => {
+    // A part that is the file's right half, drawn into 0..500: the whole file sits at -500..500.
+    expect(layerMergeFileBox({ boxNormalized: { x1: 0, y1: 0, x2: 500, y2: 1000 }, sourceNormalized: { x1: 500, y1: 0, x2: 1000, y2: 1000 } })).toEqual({ x1: -500, y1: 0, x2: 500, y2: 1000 })
   })
 })
 

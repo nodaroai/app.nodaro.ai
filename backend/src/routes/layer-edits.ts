@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply } from "fastify"
 import { z } from "zod"
-import { LAYER_MERGE_MAX_ROTATION, LAYER_MERGE_NORMALIZED_MAX, LAYER_MERGE_NORMALIZED_MIN } from "@nodaro/render-rules"
+import { LAYER_MERGE_MAX_ROTATION, LAYER_MERGE_NORMALIZED_MAX, LAYER_MERGE_NORMALIZED_MIN, LAYER_MERGE_PART_MIN_SIZE, layerMergePartValid } from "@nodaro/render-rules"
 import { openApiRegistry } from "../lib/openapi-registry.js"
 import { formatZodError } from "../lib/zod-error.js"
 import { sendInternalError } from "../lib/http-errors.js"
@@ -12,6 +12,7 @@ import {
   LAYER_EDIT_NAME_MAX_CHARS,
   createLayerEdit,
   deleteLayerEdit,
+  layerEditInstant,
   listLayerEdits,
   updateLayerEdit,
   type LayerEditOutcome,
@@ -22,7 +23,7 @@ import {
  *
  *   GET    /v1/jobs/:id/layer-edits            the split's edits, oldest first
  *   POST   /v1/jobs/:id/layer-edits            keep a new one
- *   PATCH  /v1/jobs/:id/layer-edits/:editId    change one (only the fields sent)
+ *   PATCH  /v1/jobs/:id/layer-edits/:editId    change one (only the fields sent; `ifUpdatedAt` holds it to the edit last read)
  *   DELETE /v1/jobs/:id/layer-edits/:editId    delete one
  *
  * `:id` is a completed split job of the caller's; anything else (another job
@@ -44,13 +45,20 @@ const box = z
   .refine((b) => b.x2 > b.x1 && b.y2 > b.y1, { message: "box must be a rectangle: x2 greater than x1 and y2 greater than y1" })
   .describe(`Where the layer is drawn, in shares of the picture (0 to 1000 of its width and height); a corner may sit up to one whole picture outside it (${LAYER_MERGE_NORMALIZED_MIN} to ${LAYER_MERGE_NORMALIZED_MAX}).`)
 
+const fileShare = z.number().finite().min(0).max(1000)
+const part = z
+  .object({ x1: fileShare, y1: fileShare, x2: fileShare, y2: fileShare })
+  .refine((p) => layerMergePartValid(p), { message: `part must be a rectangle inside the layer's own file: x2 greater than x1 and y2 greater than y1, each by at least ${LAYER_MERGE_PART_MIN_SIZE}` })
+  .describe(`The part of the layer's own file that is drawn into \`box\`, in shares of that file (0 to 1000 of its width and height, each side at least ${LAYER_MERGE_PART_MIN_SIZE}): the box is then the box of what is seen, not of the whole file. It is measured on the whole file as it is stored and takes the place of the part the layer's \`fit\` names. Only with \`box\`.`)
+
 const layer = z.object({
   split: z.string().uuid().describe("The split job the layer is from: this one, or another completed split of yours."),
   key: z.number().int().min(1).describe("The layer's place in that split's `output_data.layerData` (1-based)."),
   visible: z.boolean().default(true).describe("False keeps the layer in the edit but leaves it out of the picture."),
   box: box.optional(),
+  part: part.optional(),
   rotation: z.number().finite().min(-LAYER_MERGE_MAX_ROTATION).max(LAYER_MERGE_MAX_ROTATION).optional().describe("Degrees about the centre of the layer's box, positive clockwise."),
-})
+}).refine((l) => l.part === undefined || l.box !== undefined, { message: "part needs a box in the same layer: the box is where that part is drawn", path: ["part"] })
 
 const background = z.object({ split: z.string().uuid().describe("The split job whose background the picture uses.") })
 // The cap here only bounds the request; the real rule (trimmed, 1–80 characters, one line) is normalizeLayerEditName's.
@@ -65,7 +73,18 @@ const createBody = z.object({
 })
 
 const updateBody = z
-  .object({ name: name.optional(), background: background.optional(), backgroundHidden: z.boolean().optional(), layers: layers.optional() })
+  .object({
+    name: name.optional(),
+    background: background.optional(),
+    backgroundHidden: z.boolean().optional(),
+    layers: layers.optional(),
+    ifUpdatedAt: z
+      .string()
+      .max(64)
+      .refine((v) => layerEditInstant(v) !== null, { message: "ifUpdatedAt must be the updatedAt of the edit as you last read it" })
+      .optional()
+      .describe("The `updatedAt` of the edit as you last read it. The change is written only when the edit has not changed since; otherwise `409 conflict`. Send the text exactly as it was answered: it carries microseconds, and a copy cut to milliseconds is another time and is refused. Left out: the change is written onto whatever the edit is now."),
+  })
   .refine((b) => b.name !== undefined || b.background !== undefined || b.backgroundHidden !== undefined || b.layers !== undefined, {
     message: "Send name, background, backgroundHidden or layers",
   })
@@ -81,6 +100,7 @@ const Edit = z.object({
     key: z.number().int(),
     visible: z.boolean(),
     box: z.object({ x1: z.number(), y1: z.number(), x2: z.number(), y2: z.number() }).optional(),
+    part: z.object({ x1: z.number(), y1: z.number(), x2: z.number(), y2: z.number() }).optional().describe("The part of the layer's own file drawn into `box`, 0 to 1000 of that file."),
     rotation: z.number().optional(),
     missing: z.literal(true).optional().describe("The layer's split was deleted, or is in the Trash."),
   })),
@@ -89,8 +109,9 @@ const Edit = z.object({
 })
 
 const DOC_COMMON =
-  " An edit is a picture composed by hand from a split's layers: `layers` lists them bottom to top, each `{ split, key, visible, box?, rotation? }` " +
-  "(`split` a completed split job of yours, `key` the layer's 1-based place in that split's `output_data.layerData`, `box` in 0–1000 shares of the picture, `rotation` in degrees, clockwise), " +
+  " An edit is a picture composed by hand from a split's layers: `layers` lists them bottom to top, each `{ split, key, visible, box?, part?, rotation? }` " +
+  "(`split` a completed split job of yours, `key` the layer's 1-based place in that split's `output_data.layerData`, `box` in 0–1000 shares of the picture, " +
+  "`part` the part of the layer's own file drawn into that box, in 0–1000 shares of the file, `rotation` in degrees, clockwise), " +
   "`background.split` says whose background it uses and `backgroundHidden` leaves it out. " +
   "A layer whose split was since deleted, or is in the Trash, reads back with `missing: true`. Free. The owner only: anyone else's job, a job that is not a completed split, or one in the Trash, is `404 not_found`."
 
@@ -127,13 +148,18 @@ openApiRegistry.registerPath({
 openApiRegistry.registerPath({
   method: "patch",
   path: "/v1/jobs/{id}/layer-edits/{editId}",
-  description: "Change a saved edit: only the fields sent (`name`, `background`, `backgroundHidden`, `layers`; `layers` replaces the whole list)." + DOC_COMMON + " OAuth apps need `assets:write`.",
+  description:
+    "Change a saved edit: only the fields sent (`name`, `background`, `backgroundHidden`, `layers`; `layers` replaces the whole list). " +
+    "Send `ifUpdatedAt` (the `updatedAt` you last read) to have the change refused, `409 conflict`, when the edit has changed since, in another tab or on another device." + DOC_COMMON + " OAuth apps need `assets:write`.",
   security: [{ bearerAuth: [] }],
   request: { params: editParams, body: { content: { "application/json": { schema: updateBody } } } },
   responses: {
     200: { description: "The edit now", content: { "application/json": { schema: z.object({ data: Edit }) } } },
     400: { description: "No field sent, or a field refused as on create (the edit is judged as it will be stored: what is sent, over what is there)" },
-    409: { description: "Another change to this edit landed first; nothing was written (`conflict`). Read the edit and send the change again" },
+    409: {
+      description: "Another change to this edit landed first, or the edit is no longer the one `ifUpdatedAt` names; nothing was written (`conflict`). `error.current` is the edit as it is now: make the change from it and send it again",
+      content: { "application/json": { schema: z.object({ error: z.object({ code: z.literal("conflict"), message: z.string(), current: Edit.optional() }) }) } },
+    },
     ...RESPONSES,
   },
 })
@@ -165,7 +191,9 @@ function refuse(reply: FastifyReply, outcome: Exclude<LayerEditOutcome<unknown>,
     case "limit":
       return reply.status(400).send({ error: { code: "limit_reached", message: `A split keeps at most ${LAYER_EDITS_PER_SPLIT} edits. Delete one first.` } })
     case "conflict":
-      return reply.status(409).send({ error: { code: "conflict", message: "Another change to this edit landed first. Read the edit and try again." } })
+      return reply.status(409).send({
+        error: { code: "conflict", message: "Another change to this edit landed first. Read the edit and try again.", ...(outcome.current ? { current: outcome.current } : {}) },
+      })
     case "invalid":
       return reply.status(400).send({ error: { code: "validation_error", message: outcome.message, issues: [{ path: outcome.path, message: outcome.message }] } })
   }

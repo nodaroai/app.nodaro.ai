@@ -1637,6 +1637,7 @@
         "backend/src/services/social/providers/discord.ts",
         "backend/src/services/social/providers/facebook.ts",
         "backend/src/services/social/providers/hashnode.ts",
+        "backend/src/services/social/providers/instagram-standalone-pages.ts",
         "backend/src/services/social/providers/instagram-standalone.ts",
         "backend/src/services/social/providers/instagram.ts",
         "backend/src/services/social/providers/lemmy.ts",

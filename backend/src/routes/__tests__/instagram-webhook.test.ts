@@ -84,4 +84,21 @@ describe("POST /v1/instagram/webhook", () => {
     const res = await app.inject({ method: "POST", url: "/v1/instagram/webhook", payload: delivery, headers: signed(delivery) })
     expect(res.statusCode).toBe(500)
   })
+
+  it("stores a Facebook Page delivery signed with the same app secret", async () => {
+    const page = JSON.stringify({
+      object: "page",
+      entry: [{
+        id: "1001",
+        changes: [{ field: "feed", value: { item: "comment", verb: "add", comment_id: "1001_5_7", post_id: "1001_5", parent_id: "1001_5", message: "guide", from: { id: "u1", name: "Dana" } } }],
+        messaging: [{ sender: { id: "psid" }, recipient: { id: "1001" }, timestamp: 1, message: { mid: "m.1", text: "hi" } }],
+      }],
+    })
+    const res = await app.inject({ method: "POST", url: "/v1/instagram/webhook", payload: page, headers: signed(page) })
+    expect(res.statusCode).toBe(200)
+    expect(storeEvent).toHaveBeenCalledWith(expect.objectContaining({ kind: "fb_comment", pageId: "1001", commentId: "1001_5_7" }), "feed")
+    expect(storeEvent).toHaveBeenCalledWith(expect.objectContaining({ kind: "fb_message", senderId: "psid" }), "messages")
+    const unsigned = await app.inject({ method: "POST", url: "/v1/instagram/webhook", payload: page, headers: signed(page, "other") })
+    expect(unsigned.statusCode).toBe(401)
+  })
 })

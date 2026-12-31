@@ -2,8 +2,8 @@
  * The Instagram auto-replies page, against a mocked server: it lists the
  * account's rules, a new rule posts the body the server takes, a toggle
  * patches `active`, the dry run shows what would be sent, the plan limit is
- * said in words, and with the feature off the page says so and asks nothing
- * else.
+ * said in words, the linked Facebook Page row and the "Where" choice, and
+ * with the feature off the page says so and asks nothing else.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
@@ -11,7 +11,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router-dom"
 import { useLocaleStore } from "@/lib/locale-store"
 import { en } from "@/lib/i18n/en"
-import type { AutoReplyRule, AutoReplyStatus } from "@/lib/instagram-autoreply-api"
+import type { AutoReplyAccount, AutoReplyRule, AutoReplyStatus } from "@/lib/instagram-autoreply-api"
 import { axeViolations } from "@/test/axe"
 
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: { id: "u1" } }) }))
@@ -33,6 +33,7 @@ const RULE: AutoReplyRule = {
   id: "rule-1",
   connectionId: CONN,
   name: "Price question",
+  channel: "instagram",
   trigger: "comment",
   keywords: ["price", "cost"],
   matchMode: "contains",
@@ -51,7 +52,17 @@ interface Call {
   readonly body: unknown
 }
 
+const ACCOUNT: AutoReplyAccount = {
+  connectionId: CONN,
+  igUserId: "1789",
+  username: "shop.example",
+  avatarUrl: null,
+  reconnectNeeded: false,
+  facebookPage: null,
+}
+
 let status: AutoReplyStatus = STATUS_ON
+let account: AutoReplyAccount = ACCOUNT
 let rules: AutoReplyRule[] = [RULE]
 let createResponse: { status: number; body: unknown } | null = null
 const calls: Call[] = []
@@ -67,10 +78,9 @@ const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
   const path = url.split("?")[0]
   if (path === "/v1/instagram/autoreply/status") return json(200, status)
   if (path === "/v1/instagram/autoreply/accounts") {
-    return json(200, {
-      accounts: [{ connectionId: CONN, igUserId: "1789", username: "shop.example", avatarUrl: null, reconnectNeeded: false }],
-    })
+    return json(200, { accounts: [account] })
   }
+  if (path === "/v1/social/auth-url") return json(200, { url: "https://www.facebook.com/dialog/oauth?config_id=pages" })
   if (path === "/v1/instagram/autoreply/rules" && method === "GET") return json(200, { rules })
   if (path === "/v1/instagram/autoreply/rules" && method === "POST") {
     if (createResponse) return json(createResponse.status, createResponse.body)
@@ -133,6 +143,7 @@ function renderPage() {
 beforeEach(() => {
   useLocaleStore.setState({ locale: "en", dir: "ltr" })
   status = STATUS_ON
+  account = ACCOUNT
   rules = [RULE]
   createResponse = null
   calls.length = 0
@@ -180,6 +191,7 @@ describe("Instagram auto-replies page", () => {
     expect(post?.body).toEqual({
       connectionId: CONN,
       name: "Link please",
+      channel: "instagram",
       trigger: "comment",
       keywords: ["link", "LINK", "info"],
       matchMode: "exact",
@@ -259,6 +271,62 @@ describe("Instagram auto-replies page", () => {
     expect(screen.queryByRole("button", { name: "Try" })).not.toBeInTheDocument()
   })
 
+  it("shows one @ before a stored name that already has it", async () => {
+    account = { ...ACCOUNT, username: "@shop.example" }
+    renderPage()
+    expect(await screen.findByText("@shop.example")).toBeInTheDocument()
+    expect(screen.queryByText("@@shop.example")).not.toBeInTheDocument()
+  })
+
+  it("offers no Facebook Page row where the Page connect is not offered", async () => {
+    renderPage()
+    await screen.findByRole("switch", { name: "Rule on: Price question" })
+    expect(screen.queryByTestId("facebook-page-row")).not.toBeInTheDocument()
+  })
+
+  it("offers to connect the Facebook Page, opening the Pages login", async () => {
+    status = { ...STATUS_ON, pagesAvailable: true }
+    const open = vi.fn((_url: string, _name: string, _features: string): Window | null => null)
+    vi.stubGlobal("open", open)
+    renderPage()
+    const row = await screen.findByTestId("facebook-page-row")
+    expect(within(row).getByText(en["igAuto.fbNotConnected"])).toBeInTheDocument()
+    expect(within(row).getByText(en["igAuto.fbHint"])).toBeInTheDocument()
+    fireEvent.click(within(row).getByRole("button", { name: "Connect Facebook Page" }))
+    await waitFor(() => expect(open).toHaveBeenCalled())
+    expect(calls.some((c) => c.url === "/v1/social/auth-url?platform=instagram-standalone&variant=pages")).toBe(true)
+    expect(open.mock.calls[0]?.[0]).toBe("https://www.facebook.com/dialog/oauth?config_id=pages")
+  })
+
+  it("keeps the Facebook choice off until the Page is connected", async () => {
+    status = { ...STATUS_ON, pagesAvailable: true }
+    renderPage()
+    await screen.findByRole("switch", { name: "Rule on: Price question" })
+    fireEvent.click(screen.getByRole("button", { name: "New rule" }))
+    const dialog = await screen.findByRole("dialog")
+    expect(within(dialog).getByRole("radio", { name: "Instagram" })).toBeChecked()
+    expect(within(dialog).getByRole("radio", { name: "Facebook Page" })).toBeDisabled()
+  })
+
+  it("with the Page connected, shows it and saves a rule that answers on Facebook", async () => {
+    status = { ...STATUS_ON, pagesAvailable: true }
+    account = { ...ACCOUNT, facebookPage: { pageId: "555", name: "Shop Page", reconnectNeeded: false } }
+    renderPage()
+    const row = await screen.findByTestId("facebook-page-row")
+    expect(within(row).getByText("Shop Page · Connected")).toBeInTheDocument()
+    expect(within(row).queryByRole("button")).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "New rule" }))
+    const dialog = await screen.findByRole("dialog")
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Facebook Page" }))
+    expect(within(dialog).getByText(en["igAuto.howCommentFacebook"])).toBeInTheDocument()
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "FB price" } })
+    fireEvent.change(within(dialog).getByLabelText("Private message"), { target: { value: "Prices inside" } })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true))
+    expect(calls.find((c) => c.method === "POST")?.body).toMatchObject({ channel: "facebook", name: "FB price" })
+  })
+
   it("with the feature off, says it is not available and asks for nothing else", async () => {
     status = { ...STATUS_ON, enabled: false, mode: "off" }
     renderPage()
@@ -272,5 +340,14 @@ describe("Instagram auto-replies page", () => {
     await screen.findByRole("switch", { name: "Rule on: Price question" })
     await screen.findByText("@dana")
     expect(await axeViolations(container)).toEqual([])
+  })
+
+  it("has no accessibility violations with the Facebook Page row and the rule form open", async () => {
+    status = { ...STATUS_ON, pagesAvailable: true }
+    renderPage()
+    await screen.findByTestId("facebook-page-row")
+    fireEvent.click(screen.getByRole("button", { name: "New rule" }))
+    const dialog = await screen.findByRole("dialog")
+    expect(await axeViolations(dialog)).toEqual([])
   })
 })

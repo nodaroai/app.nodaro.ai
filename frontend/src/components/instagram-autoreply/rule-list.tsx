@@ -45,6 +45,11 @@ export function RuleList({ rules, sentByRule, busyRuleId, onToggle, onEdit, onDe
                 <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
                   {t(TRIGGER_LABELS[rule.trigger])}
                 </span>
+                {rule.channel === "facebook" && (
+                  <span className="rounded-full bg-[#1877f2]/10 px-2 py-0.5 text-[11px] font-medium text-[#1877f2]">
+                    {t("igAuto.channelFacebook")}
+                  </span>
+                )}
               </div>
               <span className="text-xs text-muted-foreground">{listens}</span>
               <span className="line-clamp-2 text-xs" dir="auto">

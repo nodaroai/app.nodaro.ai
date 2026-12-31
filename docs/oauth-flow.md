@@ -1078,6 +1078,37 @@ registered in the Meta app under **Valid OAuth Redirect URIs**.
 Publishing goes through `graph.facebook.com` with the Instagram account's
 id: photos, videos, carousels and stories.
 
+#### Connect Facebook Page {#instagram-standalone-pages}
+
+An Instagram account that is linked to a Facebook Page gets its messages
+through the Page: Meta delivers them only once the app is also subscribed on
+the Page, with the Page's own token. **Connect Facebook Page** (in Instagram
+auto-replies) is a second login of the same network, on the same app and the
+same redirect URI, with a second login configuration.
+
+**Server settings.** `NODARO_CHAT_PAGES_CONFIG_ID` (the Pages login
+configuration) on top of the three above; without it the login is not
+offered (`400 provider_not_configured`).
+
+1. `GET /v1/social/auth-url?platform=instagram-standalone&variant=pages`
+   returns Meta's dialog with `config_id=NODARO_CHAT_PAGES_CONFIG_ID` and
+   the same `redirect_uri`; the one-time state remembers the variant.
+2. The callback exchanges the code as above (a Business Integration System
+   User token) and lists the Pages the person shared:
+   `GET /me/accounts?fields=id,name,access_token,instagram_business_account`,
+   or `GET /me/assigned_pages` and then `GET /{page-id}?fields=access_token,...`
+   for each.
+3. Each Page whose Instagram account is one the person connected here is
+   linked to that account, with its Page token encrypted at rest, and
+   subscribed with `POST /{page-id}/subscribed_apps` (fields `messages`,
+   `messaging_postbacks`, `feed`). A Page linked to no connected account
+   is left out and named in the popup. The account's rules keep working as
+   they are; nothing is added to the network's list of connections.
+4. From then on the account's private replies and messages are sent from
+   the Page (`POST /{page-id}/messages` with the Page token); public replies
+   under Instagram comments stay on the account. A Page token that expires
+   or is refused marks the Page to connect again.
+
 ---
 
 For the SDK methods used in this doc, see the
