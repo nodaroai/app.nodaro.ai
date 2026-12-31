@@ -372,10 +372,33 @@ describe("LinkedIn", () => {
     await expect(comment()).resolves.toEqual({ success: true, platformPostId: "5" })
     expect(calls[0].url).toBe("https://api.linkedin.com/rest/socialActions/urn%3Ali%3Ashare%3A7/comments")
     expect(jsonBody(calls[0])).toEqual({ actor: me.person_urn, object: "urn:li:share:7", message: { text: "a (b) #c" } })
-    answers = [{ match: "/rest/socialActions/", status: 403, json: { message: "Not enough permissions to access: partnerApiSocialActions.CREATE" } }]
-    const refused = await comment().catch((err: unknown) => err)
-    expect(refused).toBeInstanceOf(BadBodyError)
-    expect((refused as Error).message).toBe("LinkedIn did not let this app add the comment. The post itself is up: add the comment there yourself.")
+    const refusedBody = { status: 403, serviceErrorCode: 100, code: "ACCESS_DENIED", message: "Not enough permissions to access: partnerApiSocialActions.CREATE" }
+    answers = [{ match: "/rest/socialActions/", status: 403, json: refusedBody }]
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      const refused = await comment({ ...me, scheduledPostId: "sp-1", connectionId: "conn-1" }).catch((err: unknown) => err)
+      expect(refused).toBeInstanceOf(BadBodyError)
+      // Our sentence, then LinkedIn's own status, code and words, for whoever reads the stored failure.
+      expect((refused as Error).message).toBe(
+        "LinkedIn did not let this app add the comment. The post itself is up: add the comment there yourself." +
+          " (LinkedIn 403: 100 ACCESS_DENIED Not enough permissions to access: partnerApiSocialActions.CREATE)",
+      )
+      // One server line with the status, the answer and the ids; never the token.
+      expect(warn).toHaveBeenCalledTimes(1)
+      const line = String(warn.mock.calls[0]![0])
+      expect(line).toContain("LinkedIn did not take the comment (HTTP 403) [scheduledPostId=sp-1 connectionId=conn-1]")
+      expect(line).toContain('"serviceErrorCode":100')
+      expect(line).not.toContain("tok")
+
+      // An answer that is not JSON keeps the status alone, and a long one is cut short in the log.
+      warn.mockClear()
+      globalThis.fetch = vi.fn(async () => new Response("<html>" + "x".repeat(2000), { status: 403 })) as typeof fetch
+      const plain = await comment().catch((err: unknown) => err)
+      expect((plain as Error).message).toMatch(/yourself\. \(LinkedIn 403\)$/)
+      expect(String(warn.mock.calls[0]![0]).length).toBeLessThan(700)
+    } finally {
+      warn.mockRestore()
+    }
     await expect(comment({})).rejects.toBeInstanceOf(BadBodyError)
     await expect(post({ action: "first-comment", caption: "x" })).rejects.toBeInstanceOf(BadBodyError)
   })

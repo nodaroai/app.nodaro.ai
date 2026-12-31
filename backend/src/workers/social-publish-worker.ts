@@ -295,7 +295,8 @@ export async function processScheduledPost(job: Job<SocialPublishJobData>, token
     if (media.length === 1) request.mediaUrl = media[0]!.url
     if (media.length >= 1) request.mediaItems = media
 
-    const extraMetadata: Record<string, unknown> = {}
+    // The ids name the post and the account on a refusal's server log line (publish-steps.ts).
+    const extraMetadata: Record<string, unknown> = { scheduledPostId: row.id, connectionId }
     if (payload.chatId) extraMetadata.chatId = payload.chatId
     if (payload.parseMode) extraMetadata.parseMode = payload.parseMode
 
