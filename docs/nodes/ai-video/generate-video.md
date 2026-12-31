@@ -99,7 +99,7 @@ Generate Video covers the union of the legacy image-to-video and text-to-video c
 | HappyWan | `happywan` (HappyWan), `happywan-prime` (HappyWan Prime) | T2V, I2V (first frame, last frame or both), reference | **2–45s, any whole second** (default 5), or **Auto** — the model picks the length (see [HappyWan pricing](#happywan-pricing)); 480p / 720p / 1080p (default **720p**), and on `happywan-prime` **4K** too, with an **HDR** option (see [HappyWan Prime at 4K](#happywan-prime-at-4k)); aspect **adaptive** (default) / 21:9 / 16:9 / 4:3 / 1:1 / 3:4 / 9:16, and on `happywan-prime` at 4K **UHD** / **DCI** — **adaptive leaves the shape to the model**: an edit keeps its clip's shape, and a run with no frame or clip to follow comes back in a shape the model picks (one text run came back 992×432, close to 21:9), so name a ratio when the shape matters; up to 50 image + 10 video + 10 audio refs (a wired first/last frame **folds into the reference pool** — the provider takes frames or references, never both); an end frame alone is the clip's closing frame; ambient audio on by default (switchable off); no seed; prompt up to 20,000 characters. A different model from Wan 3.0. `happywan-prime` is the higher tier, at a higher per-second price |
 | Vidu Q4 | `vidu-q4` | I2V (start frame), reference — **image required** (no text-to-video) | **3–16s, any whole second** (default 5); **540p / 720p / 1080p / 2K / 4K** (default **720p**; 4K not on the free tier). One id over two provider endpoints, picked by what is wired: a **start frame alone** animates that frame (the prompt is optional; the output keeps the frame's shape, so the aspect ratio is not sent); **any reference image or reference audio** switches to reference mode (up to **15 image + 3 audio** refs, a prompt is **required**, aspect 16:9 (default) / 9:16 / 1:1 / 4:3 / 3:4). No end frame and no reference videos. Native audio on by default (switchable off); reference audio is **MP3 only, 3–12s per clip** |
 | HappyHorse 1.1 | `happyhorse-i2v` (one picker row; remaps to `happyhorse` for T2V), `happyhorse-ref2v` | T2V + I2V — mode auto-selected by image presence; Ref2V is reference-only (image required) | 3–15s; 720p / 1080p; per-second pricing; 9 aspect ratios (T2V/Ref2V) incl. 4:5 / 5:4 / 21:9 / 9:21 |
-| Kling 3 Omni | `kling-3-omni` | I2V (input image required) | **3–15s, any whole second** (default 5); **720p (default) / 1080p**; a start frame, with or without an end frame, and up to 7 reference images; aspect 16:9 / 9:16 / 1:1 (a request that names none takes the one nearest its start frame, or 16:9 from reference images alone); native audio on by default (switchable off); no seed; prompt up to 3,072 characters, a negative prompt included (8,000, and a negative prompt sent on its own, for a clip made from frames and reference images together); per-second pricing, with price ids of its own for a clip made from frames and reference images together (see [Kling 3 Omni pricing](#kling-3-omni-pricing)) |
+| Kling 3 Omni | `kling-3-omni` | I2V (input image required) | **3–15s, any whole second** (default 5); **720p (default) / 1080p**; a start frame, with or without an end frame, and up to 7 reference images; aspect 16:9 / 9:16 / 1:1 (a request that names none takes the one nearest its start frame, or 16:9 from reference images alone); native audio on by default (switchable off); no seed; prompt up to 3,072 characters, a negative prompt included (8,000, and a negative prompt sent on its own, for a clip made from frames and reference images together); per-second pricing, with prices of its own for a clip made from frames and reference images together (see [Kling 3 Omni pricing](#kling-3-omni-pricing)) |
 | Kling 4.0 | `kling-4` (Kling 4.0), `kling-4-keyframes` (Kling 4.0 Keyframes) | `kling-4`: T2V, reference (images, videos, characters, voices); `kling-4-keyframes`: T2V, start / in-between / end frames | **3–30s, any whole second** (default 5); **720p (default) / 1080p / 4K** — any other value renders and bills 720p; **HDR** at 1080p and 4K (an add-on on the output seconds); aspect **auto** (default; follows the materials, 16:9 with none) / 16:9 / 9:16 / 1:1 / 21:9 / 4:3; native audio always on (no toggle); no seed; prompt up to 8,000 characters. `kling-4` takes up to **10 image + 5 video refs, 7 characters and 3 voice clips — 15 materials in all**; `kling-4-keyframes` takes a start frame, up to **8 in-between frames** and an end frame, capped by duration. See [Kling 4.0](#kling-40-references-characters-and-keyframes) |
 | Kling 4.5 Preview | `kling-4-5-preview` | Text, first frame, first and last frames, reference (up to 9 images) | 3–45s in whole seconds, 480p or 1080p, sound included |
 | Kling 4.0 Flash | `kling-4-flash` | T2V, I2V (start frame), reference (images, videos, characters, each character's voice) | **3–20s, any whole second** (default 5); **720p only** — any other value renders and bills 720p; aspect **auto** (default) / 16:9 / 9:16 / 1:1 / 21:9; native audio always on (no toggle); no seed; no end frame; prompt up to 8,000 characters. One id over two provider endpoints, picked by what is wired: a **start frame alone** is the exact opening frame; anything else runs in reference mode with up to **10 image + 5 video refs and 7 characters — 15 materials in all**, reference videos **2–20s together**, and Audio Refs clip N becomes **character N's voice** (a character needs 2–4 images to carry one). See [Kling 4.0 Flash](#kling-40-flash) |
@@ -943,11 +943,11 @@ and an end frame or from reference images alone costs the same.
 
 | Resolution | 5 s, no sound | 5 s, sound | 10 s, sound | 15 s, sound |
 |---|---|---|---|---|
-| 720p | 462<!-- credits: kling-3-omni:5s:720p --> | 616<!-- credits: kling-3-omni:5s:720p:audio --> | 1232<!-- credits: kling-3-omni:10s:720p:audio --> | 1848<!-- credits: kling-3-omni:15s:720p:audio --> |
-| 1080p | 616<!-- credits: kling-3-omni:5s:1080p --> | 770<!-- credits: kling-3-omni:5s:1080p:audio --> | 1540<!-- credits: kling-3-omni:10s:1080p:audio --> | 2310<!-- credits: kling-3-omni:15s:1080p:audio --> |
+| 720p | 209<!-- credits: kling-3-omni:5s:720p --> | 286<!-- credits: kling-3-omni:5s:720p:audio --> | 561<!-- credits: kling-3-omni:10s:720p:audio --> | 836<!-- credits: kling-3-omni:15s:720p:audio --> |
+| 1080p | 286<!-- credits: kling-3-omni:5s:1080p --> | 352<!-- credits: kling-3-omni:5s:1080p:audio --> | 693<!-- credits: kling-3-omni:10s:1080p:audio --> | 1045<!-- credits: kling-3-omni:15s:1080p:audio --> |
 
-A clip made from **frames and reference images together** has price ids of its own,
-`kling-3-omni:frame-refs:<N>s:<720p|1080p>[:audio]`, at the same prices:
+A clip made from **frames and reference images together** has prices of its own:
+`kling-3-omni:frame-refs:<N>s:<720p|1080p>[:audio]`.
 
 | Resolution | 5 s, no sound | 5 s, sound | 10 s, sound | 15 s, sound |
 |---|---|---|---|---|
@@ -1031,7 +1031,7 @@ reserves its output seconds at that same length.
 | `grok` (from text) | 6s | `grok-i2v:6s:720p` | 77<!-- credits: grok-i2v:6s:720p --> |
 | `hailuo-2.3-pro` | 6s | `hailuo-2.3-pro:6s` | 132<!-- credits: hailuo-2.3-pro:6s --> |
 | `kling` | 5s | `kling:5s` | 176<!-- credits: kling:5s --> |
-| `kling-3-omni` | 5s | `kling-3-omni:5s:720p:audio` | 616<!-- credits: kling-3-omni:5s:720p:audio --> |
+| `kling-3-omni` | 5s | `kling-3-omni:5s:720p:audio` | 286<!-- credits: kling-3-omni:5s:720p:audio --> |
 | `wan-2.7-i2v` | 5s | `wan-2.7-i2v:5s:1080p` | 330<!-- credits: wan-2.7-i2v:5s:1080p --> |
 | `ltx-2.5-fast` | 10s | `ltx-2.5-fast:10s:1080p` | 429<!-- credits: ltx-2.5-fast:10s:1080p --> |
 | `ltx-2.5-pro` | 10s | `ltx-2.5-pro:10s:1080p` | 561<!-- credits: ltx-2.5-pro:10s:1080p --> |
@@ -1058,7 +1058,7 @@ charged as the nearest length it does:
 | `veo3_lite` | 8s | 720p | t2v | — | 83<!-- credits: veo3_lite --> |
 | `kling-turbo` | 5s | — | i2v | — | 176<!-- credits: kling-turbo:5s --> |
 | `kling` | 10s | — | t2v | sound on | 693<!-- credits: kling:10s:audio --> |
-| `kling-3-omni` | 7s | 1080p | i2v | sound off | 869<!-- credits: kling-3-omni:7s:1080p --> |
+| `kling-3-omni` | 7s | 1080p | i2v | sound off | 396<!-- credits: kling-3-omni:7s:1080p --> |
 | `kling-3-omni` | 7s | 1080p | i2v | start frame + 2 images, sound off | 869<!-- credits: kling-3-omni:frame-refs:7s:1080p --> |
 | `kling-3.0` | 10s | 1080p (pro) | i2v | sound on | 836<!-- credits: kling-3.0:10s:1080p:audio --> |
 | `kling-3.0` | 5s | 720p (std) | t2v | sound off | 209<!-- credits: kling-3.0:5s:720p --> |
@@ -1843,9 +1843,9 @@ carries reference images, several models cannot keep a real start frame at all �
 Seedance and Wan move it into the reference list, Minimax H3 switches endpoints,
 and Veo 3.1 sends its frames after the reference images, named in the prompt as
 the opening and closing frame. That is provider behaviour, unchanged by these
-settings. Kling 3 Omni keeps the frames beside your reference images, under
-[price ids of its own](#kling-3-omni-pricing), so there this setting decides
-which id is charged.
+settings. Kling 3 Omni keeps the frames beside your reference images, at
+[prices of its own](#kling-3-omni-pricing), so there this setting decides the
+price too.
 
 API and SDK callers set `frameFit` and `frameDelivery` on `POST /v1/generate-video`.
 Both are optional and default as above.

@@ -4625,8 +4625,8 @@ orchestrator already use):
   (`videoReferenceRunIgnoresLoneEndFrame(provider)` in `@nodaro/shared/models`).
 - **Kling 3 Omni: frames and reference images together.** A `kling-3-omni`
   request that sends an `imageUrl` or an `endFrameUrl` beside at least one
-  reference image keeps the frames as frames and is charged under price ids
-  of its own, `kling-3-omni:frame-refs:<N>s:<720p|1080p>[:audio]` (see
+  reference image keeps the frames as frames and is charged at prices of its
+  own, `kling-3-omni:frame-refs:<N>s:<720p|1080p>[:audio]` (see
   [Kling 3 Omni pricing](nodes/ai-video/generate-video.md#kling-3-omni-pricing)).
   Pictures attached through `connectedReferences` count as reference images.
   With `frameDelivery: "reference"` the frames join the reference images, as

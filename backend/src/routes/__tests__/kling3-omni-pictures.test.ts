@@ -172,7 +172,8 @@ describe("a list that runs the node: one price stands for its runs, the dearest 
     const edges = [wire("l", "imageReferences")]
     expect(() => reservedForVideo(nodes, edges, "v")).toThrow(/requires an input image/)
     expect(() => reservedForVideo([upload, video({ duration: 5 })], [wire("up", "imageReferences", "image")], "v")).toThrow(/requires an input image/)
-    expect(estimated(nodes, edges)).toBe(plain * 2)
+    // A run that is charged has a frame, wherever it comes from (`quotesFramesWithReferences`): the quote is that of a frame beside the reference.
+    expect(estimated(nodes, edges)).toBe(together * 2)
   })
 
   it("rows that are never of one run: a frame in one, a reference image in the other", () => {
