@@ -750,14 +750,14 @@ describe("the outputs setting follows the plan", () => {
   }
   const jobWrites = () => state.writes.filter((w) => w.table === "jobs")
 
-  it("an update down to Basic returns the setting to public, in the tier's own write", async () => {
+  it("an update down to Basic keeps the setting private, in the tier's own write", async () => {
     await privatePro()
     fresh.price = STRIPE_PRODUCTS.basic.monthly
 
     await handleSubscriptionUpdated(updated("active", { priceId: STRIPE_PRODUCTS.basic.monthly }))
 
-    expect(profile()).toMatchObject({ tier: "basic", subscription_tier: "basic", public_outputs: true })
-    expect(profileWrites().filter((w) => (w.update as Row | undefined)?.public_outputs === true)).toHaveLength(1)
+    expect(profile()).toMatchObject({ tier: "basic", subscription_tier: "basic", public_outputs: false })
+    expect(profileWrites().filter((w) => (w.update as Row | undefined)?.public_outputs === true)).toHaveLength(0)
     expect(profileWrites().every((w) => (w.update as Row | undefined)?.public_outputs !== false)).toBe(true)
     expect(jobWrites()).toEqual([])
   })
@@ -828,16 +828,16 @@ describe("the outputs setting follows the plan", () => {
     expect(profile()).toMatchObject({ tier: "basic", public_outputs: false })
   })
 
-  it("the same drop, in order (Stripe still on Basic), resets", async () => {
+  it("the same drop, in order (Stripe still on Basic), preserves privacy", async () => {
     await privatePro()
     fresh.retrieve = async () => ({ items: { data: [{ price: { id: STRIPE_PRODUCTS.basic.monthly } }] } })
 
     await handleSubscriptionUpdated(updated("active", { priceId: STRIPE_PRODUCTS.basic.monthly }))
 
-    expect(profile()).toMatchObject({ tier: "basic", public_outputs: true })
+    expect(profile()).toMatchObject({ tier: "basic", public_outputs: false })
   })
 
-  it("a drop whose confirmation cannot be read asks Stripe to redeliver, before the profile is written", async () => {
+  it("a paid change with scheduled cancellation needs no privacy confirmation from Stripe", async () => {
     await privatePro()
     fresh.retrieve = async () => {
       throw new Error("stripe down")
@@ -850,23 +850,9 @@ describe("the outputs setting follows the plan", () => {
       currentPeriodEnd: "2027-01-01T00:00:00.000Z",
       cancelAtPeriodEnd: true,
     })
-    const rowBefore = { ...subscription() }
-    state.logTransaction.mockClear()
     state.notifyCancellation.mockClear()
-    await expect(handleSubscriptionUpdated(event)).rejects.toMatchObject({ name: "StripeEventRetryError" })
-
-    // Nothing of the event is written: no table write, no RPC, no ledger line, no alert.
-    expect(state.writes).toEqual([])
-    expect(state.logTransaction).not.toHaveBeenCalled()
-    expect(state.notifyCancellation).not.toHaveBeenCalled()
-    expect(subscription()).toEqual(rowBefore)
-    expect(profile()).toMatchObject({ tier: "pro", public_outputs: false })
-
-    // The redelivery, once Stripe answers, applies all of it — the reset and the cancellation alert included.
-    fresh.retrieve = null
-    fresh.price = STRIPE_PRODUCTS.basic.monthly
     await handleSubscriptionUpdated(event)
-    expect(profile()).toMatchObject({ tier: "basic", public_outputs: true })
+    expect(profile()).toMatchObject({ tier: "basic", public_outputs: false })
     expect(state.notifyCancellation).toHaveBeenCalled()
   })
 
@@ -878,7 +864,7 @@ describe("the outputs setting follows the plan", () => {
     fresh.price = STRIPE_PRODUCTS.basic.monthly
 
     await handleSubscriptionUpdated(updated("active", { priceId: STRIPE_PRODUCTS.basic.monthly }))
-    expect(profile()).toMatchObject({ tier: "basic", public_outputs: true })
+    expect(profile()).toMatchObject({ tier: "basic", public_outputs: false })
   })
 
   it("a profile already on Basic and private is not reset because the subscription row said Pro", async () => {

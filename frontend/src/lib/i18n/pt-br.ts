@@ -1135,7 +1135,7 @@ export const ptBR: ChromeDict = {
   "settings.invalidTemplateFile": "Arquivo de templates inválido",
   "settings.resetAllConfirm": "Tem certeza? Isso vai remover todos os seus templates personalizados e restaurar os padrões do sistema.",
   "settings.galleryPublicDesc": "Os novos resultados gerados por IA vão aparecer na galeria pública por padrão.",
-  "settings.galleryPrivateDesc": "Os novos resultados serão privados por padrão. Se você tornar os resultados públicos de novo, os itens que já criou continuam privados.",
+  "settings.galleryPrivateDesc": "Novas criações são privadas por padrão. Os itens públicos anteriores continuam públicos. Reativar o compartilhamento não publica criações privadas.",
   "settings.makePrivateConfirmTitle": "Tornar seus resultados privados?",
   "settings.makePrivateConfirmDesc": "Os novos resultados serão privados por padrão.",
   "settings.makePrivateHidesExisting": "Seus itens existentes também serão removidos da galeria pública. Tornar os resultados públicos de novo não os traz de volta.",

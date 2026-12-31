@@ -1135,7 +1135,7 @@ export const ko: ChromeDict = {
   "settings.invalidTemplateFile": "템플릿 파일이 올바르지 않습니다",
   "settings.resetAllConfirm": "계속하시겠습니까? 사용자 지정 템플릿이 모두 삭제되고 시스템 기본값으로 복원됩니다.",
   "settings.galleryPublicDesc": "새로 AI로 생성한 출력은 기본적으로 공개 갤러리에 표시됩니다.",
-  "settings.galleryPrivateDesc": "새 출력은 기본적으로 비공개로 설정됩니다. 다시 공개로 전환해도 이미 만든 항목은 비공개로 유지됩니다.",
+  "settings.galleryPrivateDesc": "새 작품은 기본적으로 비공개입니다. 기존 공개 항목은 공개 상태로 유지됩니다. 공유를 다시 켜도 비공개 작품은 공개되지 않습니다.",
   "settings.makePrivateConfirmTitle": "출력을 비공개로 전환할까요?",
   "settings.makePrivateConfirmDesc": "새 출력은 기본적으로 비공개로 설정됩니다.",
   "settings.makePrivateHidesExisting": "기존 항목도 공개 갤러리에서 제거됩니다. 다시 공개로 전환해도 되돌아오지 않습니다.",

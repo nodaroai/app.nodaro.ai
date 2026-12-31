@@ -106,7 +106,7 @@ describe("GalleryVisibilityCard — switching back to public", () => {
     render(<GalleryVisibilityCard userId={USER} publicOutputs={false} canToggle />)
 
     expect(screen.getByText(en["settings.galleryPrivateDesc"])).toBeTruthy()
-    expect(en["settings.galleryPrivateDesc"]).toMatch(/items you already made stay private/)
+    expect(en["settings.galleryPrivateDesc"]).toMatch(/Earlier public items stay public.*won’t publish private creations/)
 
     fireEvent.click(screen.getByRole("button", { name: en["settings.makePublic"] }))
 

@@ -1,13 +1,13 @@
 // @test-watches backend/src/**/*.ts supabase/migrations/*.sql
 /**
- * `profiles.public_outputs` has exactly three writes, in two files:
+ * `profiles.public_outputs` has three application writes and one subscription default:
  *
- *  - `false` only through `makeOutputsPrivate` (lib/gallery-removal.ts →
+ *  - `false` on an explicit settings change through `makeOutputsPrivate` (lib/gallery-removal.ts →
  *    `make_outputs_private`, migration 706), called by the user settings
  *    route, which hides the person's existing gallery items in the same
- *    transaction. A plain write of `false` anywhere else (an admin tool, a
- *    plan change) would leave their items public while telling them
- *    "private".
+ *    transaction.
+ *  - The subscription default in migration 999128 changes future visibility
+ *    only. The settings description explains that past items stay public.
  *  - `true` as a plain preference write in the settings route, which
  *    republishes nothing.
  *  - `true` when a plan change drops the person from a plan with private
@@ -16,7 +16,7 @@
  *    write goes through): their NEW results are public again, and it touches
  *    no job row, so nothing made while private is republished. It fires only
  *    on that drop, never on a rewrite of a plan without private outputs, so
- *    an account already on Free or Basic with private outputs is not reset in
+ *    an account already on Free with private outputs is not reset in
  *    passing.
  *
  * A writer that also flipped `jobs.is_public` back on would break "switching
@@ -106,7 +106,7 @@ describe("profiles.public_outputs has one writer", () => {
     expect(stampWriters).toEqual([])
   })
 
-  it("no migration after 706 sets it outside make_outputs_private", () => {
+  it("only the subscriber default backfill sets it outside make_outputs_private", () => {
     const later = readdirSync(MIGRATIONS)
       .filter((name) => /^\d+_.*\.sql$/.test(name) && Number.parseInt(name, 10) > 706)
       .filter((name) => {
@@ -117,6 +117,9 @@ describe("profiles.public_outputs has one writer", () => {
         )
         return /\bSET\s+public_outputs\b/i.test(sql)
       })
-    expect(later).toEqual([])
+    expect(later).toEqual(["999128_subscriber_privacy.sql"])
+    const migration = readFileSync(join(MIGRATIONS, later[0]!), "utf8")
+    expect(migration.match(/SET public_outputs = .*/gi)).toEqual(["SET public_outputs = false"])
+    expect(migration).not.toMatch(/UPDATE (?:public\.)?jobs/i)
   })
 })

@@ -33,7 +33,7 @@ import { tierColumns } from "../tier-columns.js"
 
 const USER = "00000000-0000-4000-8000-0000000000aa"
 /** Every stored tier a profile can hold, plus values a stale or odd row could carry. */
-const TIERS = ["free", "basic", "standard", "pro", "business", "enterprise", "payg", "unknown-plan"]
+const TIERS = ["free", "basic", "starter", "standard", "pro", "business", "enterprise", "payg", "unknown-plan"]
 
 let app: FastifyInstance
 
@@ -87,8 +87,8 @@ describe("the settings route and the plan-change reset ask the same rule", () =>
 
   it("covers both answers (the table is not all one side)", () => {
     const resets = TIERS.filter((tier) => "public_outputs" in tierColumns(tier, "pro"))
-    expect(resets).toEqual(expect.arrayContaining(["free", "basic"]))
-    expect(TIERS.filter((tier) => !resets.includes(tier))).toEqual(["standard", "pro", "business"])
+    expect(resets).toEqual(expect.arrayContaining(["free", "payg"]))
+    expect(TIERS.filter((tier) => !resets.includes(tier))).toEqual(["basic", "starter", "standard", "pro", "business"])
   })
 })
 
@@ -97,14 +97,14 @@ describe("GET /v1/user/settings: privateOutputsEndedByPlanAt, for the Settings c
   const get = async () => (await app.inject({ method: "GET", url: "/v1/user/settings" })).json().data.privateOutputsEndedByPlanAt
 
   it("the day a plan drop returned the outputs to public, while still on a plan without private outputs", async () => {
-    profile("basic", { outputs_public_since: SINCE, outputs_public_reason: "plan" })
+    profile("free", { outputs_public_since: SINCE, outputs_public_reason: "plan" })
     expect(await get()).toBe(SINCE)
   })
 
   it.each([
-    ["the person's own switch back", "basic", { outputs_public_since: SINCE, outputs_public_reason: "owner" }],
+    ["the person's own switch back", "free", { outputs_public_since: SINCE, outputs_public_reason: "owner" }],
     ["back on a plan that allows it", "pro", { outputs_public_since: SINCE, outputs_public_reason: "plan" }],
-    ["private again", "basic", { outputs_public_since: SINCE, outputs_public_reason: "plan", public_outputs: false }],
+    ["private again", "free", { outputs_public_since: SINCE, outputs_public_reason: "plan", public_outputs: false }],
     ["never reset", "free", {}],
   ])("null after %s", async (_label, tier, extra) => {
     profile(tier as string, extra as Record<string, unknown>)

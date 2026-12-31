@@ -265,10 +265,10 @@ SELECT pg_temp.assert_eq('P10 the same lift still restores a user who never went
 -- ---------------------------------------------------------------------------
 INSERT INTO auth.users (id, email, raw_user_meta_data, aud, role) VALUES
   ('a7060000-0000-4000-8000-000000000005', 'po-e@po.test', '{}', 'authenticated', 'authenticated');
-UPDATE public.profiles SET public_outputs = true, tier = 'pro', subscription_tier = 'pro'
- WHERE id = 'a7060000-0000-4000-8000-000000000005';
 INSERT INTO public.jobs (id, user_id, status, is_public) VALUES
   ('a7067000-0000-4000-8000-000000000001', 'a7060000-0000-4000-8000-000000000005', 'completed', true);
+UPDATE public.profiles SET public_outputs = true, tier = 'pro', subscription_tier = 'pro'
+ WHERE id = 'a7060000-0000-4000-8000-000000000005';
 SELECT pg_temp.assert_eq('P11 the switch hides E''s public row',
   public.make_outputs_private('a7060000-0000-4000-8000-000000000005')::text, '1');
 -- A generation completed while private: written public, kept private by the clamp, not marked.
@@ -309,8 +309,8 @@ INSERT INTO auth.users (id, email, raw_user_meta_data, aud, role) VALUES
   ('a7060000-0000-4000-8000-000000000006', 'po-f@po.test', '{}', 'authenticated', 'authenticated'),
   ('a7060000-0000-4000-8000-000000000007', 'po-g@po.test', '{}', 'authenticated', 'authenticated');
 UPDATE public.profiles SET public_outputs = true, tier = 'pro', subscription_tier = 'pro'
- WHERE id IN ('a7060000-0000-4000-8000-000000000006', 'a7060000-0000-4000-8000-000000000007');
-SELECT pg_temp.assert_eq('P12 an account public all along has no stamp',
+ WHERE id = 'a7060000-0000-4000-8000-000000000006';
+SELECT pg_temp.assert_eq('P12 a subscription grant has no public stamp',
   (SELECT (outputs_public_since IS NULL)::text FROM public.profiles WHERE id = 'a7060000-0000-4000-8000-000000000006'), 'true');
 SELECT public.make_outputs_private('a7060000-0000-4000-8000-000000000006');
 INSERT INTO public.jobs (id, user_id, status, is_public, created_at) VALUES
@@ -379,6 +379,25 @@ SELECT pg_temp.assert_eq('P13 anon and authenticated hold no privilege on the no
         OR has_table_privilege('authenticated', 'public.outputs_public_notices', 'SELECT,INSERT,UPDATE,DELETE'))::text), 'false');
 SELECT pg_temp.assert_eq('P13 no policy opens the notice table',
   (SELECT count(*)::text FROM pg_policies WHERE schemaname = 'public' AND tablename = 'outputs_public_notices'), '0');
+
+DO $$
+DECLARE
+  u uuid := 'a7060000-0000-4000-8000-000000000007';
+  plan text;
+BEGIN
+  FOREACH plan IN ARRAY ARRAY['basic','starter','standard','pro','business'] LOOP
+    UPDATE public.profiles SET tier = plan, subscription_tier = plan WHERE id = u;
+    PERFORM pg_temp.assert_eq(plan || ' grant', (SELECT public_outputs::text FROM public.profiles WHERE id = u), 'false');
+    UPDATE public.profiles SET tier = 'basic', subscription_tier = 'basic', public_outputs = true WHERE id = u;
+    PERFORM pg_temp.assert_eq(plan || ' paid switch', (SELECT public_outputs::text FROM public.profiles WHERE id = u), 'false');
+    UPDATE public.profiles SET public_outputs = true WHERE id = u;
+    UPDATE public.profiles SET tier = plan, subscription_tier = plan WHERE id = u;
+    UPDATE public.profiles SET tier = plan, subscription_tier = plan WHERE id = u;
+    PERFORM pg_temp.assert_eq(plan || ' respects opt-in', (SELECT public_outputs::text FROM public.profiles WHERE id = u), 'true');
+    UPDATE public.profiles SET tier = 'free', subscription_tier = 'free', public_outputs = true WHERE id = u;
+  END LOOP;
+END;
+$$;
 
 DO $$ BEGIN RAISE NOTICE 'ALL BEHAVIOR ASSERTIONS PASSED'; END $$;
 ROLLBACK;

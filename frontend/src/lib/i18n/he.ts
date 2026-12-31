@@ -1169,7 +1169,7 @@ export const he: ChromeDict = {
   "settings.invalidTemplateFile": "קובץ תבניות לא תקין",
   "settings.resetAllConfirm": "האם אתם בטוחים? פעולה זו תסיר את כל התבניות המותאמות אישית ותחזיר את ברירות המחדל של המערכת.",
   "settings.galleryPublicDesc": "תוצרים חדשים של AI יופיעו בגלריה הציבורית כברירת מחדל.",
-  "settings.galleryPrivateDesc": "תוצרים חדשים יהיו פרטיים כברירת מחדל. אם תחזירו את התוצרים לציבוריים, תוצרים שכבר יצרתם יישארו פרטיים.",
+  "settings.galleryPrivateDesc": "יצירות חדשות פרטיות כברירת מחדל. פריטים ציבוריים קודמים נשארים ציבוריים. הפעלה מחדש של השיתוף לא תפרסם יצירות פרטיות.",
   "settings.makePrivateConfirmTitle": "להפוך את התוצרים לפרטיים?",
   "settings.makePrivateConfirmDesc": "תוצרים חדשים יהיו פרטיים כברירת מחדל.",
   "settings.makePrivateHidesExisting": "גם התוצרים הקיימים שלכם יוסרו מהגלריה הציבורית. אם תהפכו את התוצרים לציבוריים שוב, הם לא יחזרו אליה.",

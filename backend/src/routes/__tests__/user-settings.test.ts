@@ -381,8 +381,8 @@ describe("plan gates under a deployment payer (decided 2026-11-08)", () => {
     expect(mockUpdate).not.toHaveBeenCalled()
   })
 
-  it("a payer below Standard keeps the gate closed, as its own plan would", async () => {
-    __setDeploymentPayerForTests(PAYER, { tierForGates: "basic" })
+  it("a free payer keeps the gate closed, as its own plan would", async () => {
+    __setDeploymentPayerForTests(PAYER, { tierForGates: "free" })
     storedFreeProfile()
     const res = await disablePublicOutputs()
     expect(res.statusCode).toBe(403)

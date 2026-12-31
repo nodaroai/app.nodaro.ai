@@ -300,7 +300,7 @@ describe("PUT /v1/admin/users/:id/tier", () => {
   })
 
   it.each([
-    ["basic", true],
+    ["basic", false],
     ["standard", false],
     ["business", false],
   ])("an admin move to %s returns outputs to public only on a plan without private outputs", async (tier, resets) => {

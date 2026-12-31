@@ -266,7 +266,7 @@ export async function userSettingsRoutes(app: FastifyInstance) {
       return reply.status(404).send({ error: "Profile not found" })
     }
 
-    // Only Standard+ tiers can disable public outputs — a Cloud pricing lever.
+    // Only subscribers can disable public outputs — a Cloud pricing lever.
     // Self-hosted editions have no tier to buy and the gallery is the
     // operator's own instance, so the restriction doesn't apply there
     // (community grind, 2026-08-13). Under a deployment payer the plan is the
@@ -275,7 +275,7 @@ export async function userSettingsRoutes(app: FastifyInstance) {
     // to a plan without it (`tierColumns`), so the two cannot disagree.
     if (publicOutputs === false && !planAllowsPrivateOutputs(profile.tier)) {
       return reply.status(403).send({
-        error: "Private mode is available on Starter plan and above",
+        error: "Private mode requires a subscription",
       })
     }
 

@@ -1135,7 +1135,7 @@ export const de: ChromeDict = {
   "settings.invalidTemplateFile": "Ungültige Vorlagendatei",
   "settings.resetAllConfirm": "Bist du sicher? Dadurch werden alle deine eigenen Vorlagen entfernt und die Systemstandards wiederhergestellt.",
   "settings.galleryPublicDesc": "Neue KI-generierte Ausgaben erscheinen standardmäßig in der öffentlichen Galerie.",
-  "settings.galleryPrivateDesc": "Neue Ausgaben sind standardmäßig privat. Wenn du Ausgaben wieder öffentlich machst, bleiben bereits erstellte Einträge privat.",
+  "settings.galleryPrivateDesc": "Neue Werke sind standardmäßig privat. Bisher öffentliche Inhalte bleiben öffentlich. Wenn du die Freigabe wieder aktivierst, bleiben private Werke privat.",
   "settings.makePrivateConfirmTitle": "Ausgaben privat machen?",
   "settings.makePrivateConfirmDesc": "Neue Ausgaben sind standardmäßig privat.",
   "settings.makePrivateHidesExisting": "Deine bestehenden Einträge werden ebenfalls aus der öffentlichen Galerie entfernt. Wenn du Ausgaben wieder öffentlich machst, kommen sie nicht zurück.",

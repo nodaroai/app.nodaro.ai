@@ -667,8 +667,8 @@ describe("POST /v1/billing/change-plan", () => {
     const profileWrites = tables.updates("profiles")
     expect(profileWrites.some((p) => "subscription_credits" in p)).toBe(false)
     expect(profileWrites.some((p) => "storage_limit_bytes" in p)).toBe(false)
-    // Basic has no private outputs: the setting returns to public in the tier's own write.
-    expect(profileWrites).toContainEqual(expect.objectContaining({ tier: "basic", subscription_tier: "basic", public_outputs: true }))
+    expect(profileWrites.every((p) => !("public_outputs" in p))).toBe(true)
+    expect(profileWrites).toContainEqual(expect.objectContaining({ tier: "basic", subscription_tier: "basic" }))
   })
 
   it.each([

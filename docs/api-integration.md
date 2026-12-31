@@ -6859,7 +6859,7 @@ without `tier`) and answers them as saved. On a deployment-payer instance
 `textTemplates` replace the stored value whole; `mcpPreferences` merges one
 axis at a time (`image`, `video`, `audio`, `flows`): a field left out keeps its
 stored value, and a field sent as `null` is cleared, so the MCP tools fall
-back to their own default for it (`{ "mcpPreferences": { "image": { "model": null } } }`). `publicOutputs: false` needs a plan with private creations on
+back to their own default for it (`{ "mcpPreferences": { "image": { "model": null } } }`). `publicOutputs: false` needs a subscription on
 Nodaro Cloud (`403`); an invalid value is `400 validation_error`, a patch with
 nothing to change `400`, a missing profile `404`. SDK:
 `client.userSettings.get()` / `update(patch)`.
@@ -6881,14 +6881,11 @@ finishes the job. `publicOutputs: true` republishes nothing: every item the
 switch hid stays private, including one under a moderation hold that is
 lifted later.
 
-When the person's plan drops from one with private mode
-to one without it on Nodaro Cloud — a plan change down, a
-cancelled or expired subscription, an admin moving the account —
-`publicOutputs` returns to `true` in the same write as the plan, with the same
-effect: new results are public again, and nothing made while private is
-republished. Any other plan change (an upgrade, Pro to Standard, a renewal)
-leaves the setting as it was. A change arriving from Stripe out of order
-resets it only when the subscription is still on the lower plan.
+On Nodaro Cloud, starting a subscription sets new results to private by
+default. It leaves earlier public results public. A file upload alone does
+not list the file in the public Gallery. Renewals and switches between paid
+plans keep the current preference. When the account returns to Free,
+`publicOutputs` returns to `true` for new results.
 
 What the person made while private stays private for good, whichever way the
 setting went back to public (their own switch or a plan drop): an item

@@ -70,13 +70,13 @@ describe("admin subscription sync", () => {
     expect((state.db.tables.profiles as Row[])[0]!.current_period_end).toBe(new Date(END * 1000).toISOString())
   })
 
-  it("a sync that finds the account on a lower plan (Pro → Basic) returns private outputs to public", async () => {
+  it("a sync that finds the account on a lower plan (Pro → Basic) preserves private outputs", async () => {
     ;(state.db.tables.profiles as Row[])[0]!.public_outputs = false
     state.db.tables.subscriptions = [row("sub_a")]
     state.stripeSubs = [stripeSub("sub_a", "price_basic")]
     const res = await sync()
     expect(res.statusCode).toBe(200)
-    expect((state.db.tables.profiles as Row[])[0]).toMatchObject({ tier: "basic", public_outputs: true })
+    expect((state.db.tables.profiles as Row[])[0]).toMatchObject({ tier: "basic", public_outputs: false })
   })
 
   it("a sync onto a price that maps to no plan (unknown or retired: read as free) resets nothing", async () => {

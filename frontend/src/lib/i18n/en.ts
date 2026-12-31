@@ -1174,7 +1174,7 @@ export const en = {
   "settings.invalidTemplateFile": "Invalid template file",
   "settings.resetAllConfirm": "Are you sure? This will remove all your custom templates and restore system defaults.",
   "settings.galleryPublicDesc": "New AI-generated outputs will appear in the public gallery by default.",
-  "settings.galleryPrivateDesc": "New outputs will be private by default. If you make outputs public again, items you already made stay private.",
+  "settings.galleryPrivateDesc": "New creations are private by default. Earlier public items stay public. Turning sharing back on won’t publish private creations.",
   "settings.makePrivateConfirmTitle": "Make your outputs private?",
   "settings.makePrivateConfirmDesc": "New outputs will be private by default.",
   "settings.makePrivateHidesExisting": "Your existing items will be removed from the public gallery too. Making outputs public again won't put them back.",

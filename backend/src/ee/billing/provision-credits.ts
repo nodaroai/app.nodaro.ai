@@ -276,8 +276,8 @@ interface SubscriptionUpdatedData {
  *    while a reset would not;
  *  - it would reset, but Stripe's subscription as it is NOW is not on a plan
  *    without private outputs. Stripe does not deliver events in order or only
- *    once: a Standard → Basic event arriving after the Basic → Standard one
- *    must not turn a Standard subscriber's outputs public. The tier it writes
+ *    once: a stale event arriving after another plan change
+ *    must not turn a subscriber's outputs public. The tier it writes
  *    is unchanged (that heals as before); only the reset waits on agreement.
  * Reading Stripe's subscription fails → `StripeEventRetryError`. It is asked
  * near the top of `handleSubscriptionUpdated`, before the renewal hold, the

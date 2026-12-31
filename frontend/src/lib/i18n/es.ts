@@ -1135,7 +1135,7 @@ export const es: ChromeDict = {
   "settings.invalidTemplateFile": "Archivo de plantillas no válido",
   "settings.resetAllConfirm": "¿Seguro? Se quitarán todas tus plantillas personalizadas y se restaurarán los valores predeterminados del sistema.",
   "settings.galleryPublicDesc": "Los nuevos resultados generados con IA aparecerán en la galería pública de forma predeterminada.",
-  "settings.galleryPrivateDesc": "Los nuevos resultados serán privados de forma predeterminada. Si vuelves a hacerlos públicos, los elementos que ya creaste seguirán siendo privados.",
+  "settings.galleryPrivateDesc": "Las nuevas creaciones son privadas de forma predeterminada. Las anteriores que eran públicas siguen siéndolo. Volver a activar el uso compartido no publica las creaciones privadas.",
   "settings.makePrivateConfirmTitle": "¿Hacer privados tus resultados?",
   "settings.makePrivateConfirmDesc": "Los nuevos resultados serán privados de forma predeterminada.",
   "settings.makePrivateHidesExisting": "Tus elementos existentes también se quitarán de la galería pública. Volver a hacerlos públicos no los devolverá.",

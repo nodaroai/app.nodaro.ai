@@ -1239,7 +1239,7 @@ export const ja: ChromeDict = {
   "settings.invalidTemplateFile": "無効なテンプレートファイルです",
   "settings.resetAllConfirm": "よろしいですか？すべてのカスタムテンプレートが削除され、システムのデフォルトに戻ります。",
   "settings.galleryPublicDesc": "新しく AI で生成した出力は、デフォルトで公開ギャラリーに表示されます。",
-  "settings.galleryPrivateDesc": "新しい出力はデフォルトで非公開になります。出力を再び公開に戻しても、作成済みの項目は非公開のままです。",
+  "settings.galleryPrivateDesc": "新しい作品はデフォルトで非公開です。以前の公開作品は公開のままです。共有を再開しても、非公開の作品は公開されません。",
   "settings.makePrivateConfirmTitle": "出力を非公開にしますか？",
   "settings.makePrivateConfirmDesc": "新しい出力はデフォルトで非公開になります。",
   "settings.makePrivateHidesExisting": "既存の項目も公開ギャラリーから削除されます。あとで公開に戻しても、元には戻りません。",
