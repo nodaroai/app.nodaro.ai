@@ -1,4 +1,5 @@
 import { sniffInputType } from "../../../lib/media-sniff.js"
+import { redactProviderDetail } from "../../../lib/provider-error-detail.js"
 import { safeFetch } from "../../../lib/safe-fetch.js"
 import { BadBodyError, NotPublishedError, RefreshTokenError } from "../providers/types.js"
 import type { SubmissionHooks } from "./index.js"
@@ -23,6 +24,8 @@ const PUBLISH_BUDGET_MS = 9 * 60_000
 /** Kept for the call that creates the post. */
 const LAST_CALL_RESERVE_MS = 15_000
 const MAX_REASON_CHARS = 300
+/** The network's own code and words, kept beside a sentence of ours. */
+const MAX_TECHNICAL_CHARS = 200
 
 export interface PublishMedia {
   bytes: Buffer
@@ -87,9 +90,42 @@ function reasonFrom(raw: string): string {
   }
 }
 
-/** A refusal, typed for the retry rules. Only for a call that posted nothing. */
-async function refusal(res: Response, network: string, { forbiddenHint = "", forbidden, what = "post" }: CallOptions): Promise<Error> {
-  const reason = reasonFrom(await res.text().catch(() => ""))
+/**
+ * The network's status, error code and words, for whoever reads a failure
+ * where our own sentence replaced them: LinkedIn's `serviceErrorCode` and
+ * `code` name a missing permission exactly. Redacted, and short.
+ */
+function technicalNote(network: string, status: number, raw: string): string {
+  let codes: unknown[] = []
+  try {
+    const body = JSON.parse(raw) as { serviceErrorCode?: unknown; code?: unknown }
+    codes = [body.serviceErrorCode, body.code]
+  } catch {
+    // Not JSON: the status alone.
+  }
+  const words = [...codes.filter((c) => typeof c === "number" || (typeof c === "string" && c !== "")), reasonFrom(raw)]
+    .filter((w) => w !== "")
+    .join(" ")
+  const redacted = redactProviderDetail(words)?.slice(0, MAX_TECHNICAL_CHARS)
+  return ` (${network} ${status}${redacted ? `: ${redacted}` : ""})`
+}
+
+/**
+ * One server log line for a call that creates a post and was not taken: the
+ * status and the network's own answer, redacted and cut short, with the ids
+ * that name the post and the account. Never the request, its headers or the token.
+ */
+function logRefusal(network: string, what: string, status: number, raw: string, metadata: Record<string, unknown>): void {
+  const ids = (["scheduledPostId", "connectionId"] as const)
+    .filter((key) => typeof metadata[key] === "string" && metadata[key] !== "")
+    .map((key) => `${key}=${String(metadata[key])}`)
+  const where = ids.length > 0 ? ` [${ids.join(" ")}]` : ""
+  console.warn(`[social] ${network} did not take the ${what} (HTTP ${status})${where}: ${redactProviderDetail(raw) ?? "no body"}`)
+}
+
+/** A refusal, typed for the retry rules. Only for a call that posted nothing. `raw` is the answer's body. */
+function refusal(res: Response, raw: string, network: string, { forbiddenHint = "", forbidden, what = "post" }: CallOptions): Error {
+  const reason = reasonFrom(raw)
   if (res.status === 401) {
     return Object.assign(
       new RefreshTokenError(`${network} no longer accepts this connection. Reconnect the account in Integrations.`),
@@ -99,7 +135,7 @@ async function refusal(res: Response, network: string, { forbiddenHint = "", for
   if (res.status === 429 || res.status >= 500) {
     return new NotPublishedError(`${network} is busy right now. Nothing was posted. Try again in a few minutes.`)
   }
-  if (res.status === 403 && forbidden) return new BadBodyError(forbidden)
+  if (res.status === 403 && forbidden) return new BadBodyError(`${forbidden}${technicalNote(network, res.status, raw)}`)
   const hint = res.status === 403 && forbiddenHint ? ` ${forbiddenHint}` : ""
   return new BadBodyError(`${network} refused the ${what}: ${reason || `HTTP ${res.status}`}.${hint}`)
 }
@@ -171,7 +207,7 @@ export function publishSteps(network: string, metadata: Record<string, unknown>,
       } catch {
         throw new NotPublishedError(`Could not reach ${network}. Nothing was posted. Try again in a few minutes.`)
       }
-      if (!res.ok && res.status !== opts.alsoOk) throw await refusal(res, network, opts)
+      if (!res.ok && res.status !== opts.alsoOk) throw refusal(res, await res.text().catch(() => ""), network, opts)
       return res
     },
 
@@ -207,9 +243,11 @@ export function publishSteps(network: string, metadata: Record<string, unknown>,
       timeFor(1) // Not started without its reserve.
       const signal = AbortSignal.timeout(Math.min(opts.timeoutMs ?? CALL_TIMEOUT_MS, deadline - Date.now()))
       const res = await fetch(url, { ...init, signal })
+      if (res.ok || res.status === opts.alsoOk) return res
+      const raw = await res.text().catch(() => "")
+      logRefusal(network, opts.what ?? "post", res.status, raw, metadata)
       if (res.status >= 500) throw new Error(`${network} failed while creating the ${opts.what ?? "post"} (HTTP ${res.status}).`)
-      if (!res.ok && res.status !== opts.alsoOk) throw await refusal(res, network, opts)
-      return res
+      throw refusal(res, raw, network, opts)
     },
   }
   return steps
