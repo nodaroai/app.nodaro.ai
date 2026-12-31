@@ -51,7 +51,7 @@ import { addMedia } from "./agent-media"
 import { renderFrames } from "./agent-frames"
 import { RUN_EDIT_KINDS, RUN_HANDLERS } from "./agent-runs"
 import { EXPORT_EDIT_KINDS, EXPORT_HANDLERS, exportUnavailable } from "./agent-exports"
-import { landEdit, playEdit } from "./agent-edit-show"
+import { landEdit, logEdit, playEdit } from "./agent-edit-show"
 import { playback } from "./agent-playback"
 import { show } from "./agent-show"
 import { undo } from "./agent-undo"
@@ -136,7 +136,10 @@ async function apply(args: Readonly<Record<string, unknown>>, ctx: CommandContex
   if (refused) return refused
   if (!(await playEdit(batch.agent, batch.ops, ctx, deadline))) return fail("editor_unreachable", "The session stopped before the edit was applied. Nothing was applied.")
   const outcome = await postBatch(batch, ctx, deadline)
-  if (outcome.kind === "ok") landEdit(batch.agent, batch.ops, outcome.result.results, ctx)
+  if (outcome.kind === "ok") {
+    landEdit(batch.agent, batch.ops, outcome.result.results, ctx)
+    logEdit(batch.agent, batch.label, ctx)
+  }
   return outcome
 }
 

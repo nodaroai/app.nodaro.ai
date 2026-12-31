@@ -22,7 +22,7 @@ import { batchOf, batchRefusal, postBatch, type AgentBatch } from "./agent-apply
 import type { CrewDrawing, CrewHighlight, CrewMood, CrewPlace } from "./agent-crew"
 import type { PresenceGesture, PresenceRect } from "../editor-link"
 import { shownText } from "../crew/shown-text"
-import { landEdit, playEdit } from "./agent-edit-show"
+import { landEdit, logEdit, playEdit } from "./agent-edit-show"
 import {
   agentOf,
   drawBudget,
@@ -235,6 +235,8 @@ export async function show(args: Readonly<Record<string, unknown>>, ctx: Command
   // The session ended here while the editor applied it: nothing more is said, in this session or the next.
   if (outcome.kind !== "ok" || ctx.signal.aborted) return outcome
   if (plain) landEdit(agent, edit.ops, outcome.result.results, ctx)
+  // What it says of the edit stands for the edit's own line in the log.
   if (say) crew.say(agent, say)
+  else logEdit(agent, edit.label, ctx)
   return ok({ ...shownResult(), ...outcome.result })
 }

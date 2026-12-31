@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { PresenceCursor, PresenceHighlight } from "../../editor-link"
+import type { ActivityLine, PresenceCursor, PresenceHighlight } from "../../editor-link"
 import type { CrewEntry } from "../../crew/crew-looks"
 import { beatsOf, landedItems, readShownTimeline } from "../agent-edit-show"
 import { createSessionCrew, DONE_MS } from "../agent-crew"
@@ -28,8 +28,9 @@ const batch = (ops: Array<Record<string, unknown>>, agent = "trimmer", n = 1) =>
 
 function setup({ showEdits = true, capabilities = CAPABILITIES }: { showEdits?: boolean; capabilities?: readonly string[] } = {}) {
   const pictures: Array<{ readonly cursors: readonly PresenceCursor[]; readonly highlights: readonly PresenceHighlight[] }> = []
+  const lines: ActivityLine[] = []
   const crew = createSessionCrew({
-    stage: { presence: (cursors, highlights) => void pictures.push({ cursors, highlights }), activity: () => undefined },
+    stage: { presence: (cursors, highlights) => void pictures.push({ cursors, highlights }), activity: (added) => void lines.push(...added) },
     clock: browserClock,
     capabilities: () => capabilities,
     outsideName: () => "Outside agent",
@@ -41,7 +42,7 @@ function setup({ showEdits = true, capabilities = CAPABILITIES }: { showEdits?: 
   h.link.applyOps.mockResolvedValue({ ok: true, results: [], revision: 8 })
   const cursor = (id = "agent:trimmer") => pictures.at(-1)?.cursors.find((c) => c.id === id)
   const gestures = () => pictures.flatMap((p) => p.cursors.flatMap((c) => (c.gesture ? [c.gesture.kind] : [])))
-  return { ...h, crew, pictures, cursor, gestures }
+  return { ...h, crew, pictures, lines, cursor, gestures }
 }
 
 beforeEach(() => void vi.useFakeTimers())
@@ -134,6 +135,50 @@ describe("an edit moves its agent", () => {
     busy.runner.run(busy.command("timeline", {}))
     await vi.advanceTimersByTimeAsync(4_000)
     expect(new Set(busy.gestures())).toEqual(new Set(["cut"]))
+  })
+})
+
+describe("the editor's activity log", () => {
+  const run = async (s: ReturnType<typeof setup>, kind: "apply" | "show" | "undo", args: Record<string, unknown>) => {
+    const answered = s.answer(kind, args)
+    await vi.advanceTimersByTimeAsync(4_000)
+    return answered
+  }
+
+  it("says what each edit did under its agent's name, and what an undo took back", async () => {
+    const s = setup()
+    const edit = batch([{ op: "removeItems", ids: ["v1"] }])
+    expect(await run(s, "apply", edit)).toMatchObject({ ok: true })
+    expect(s.lines).toEqual([{ agent: "Trimmer", color: "#eab308", text: "Trim" }])
+    // The card names it as the last action, not as something the agent said.
+    expect(s.crew.cards()[0]).toMatchObject({ said: null, lastAction: { label: "Trim" } })
+    expect(await run(s, "apply", batch([{ op: "removeItems", ids: ["v2"] }], "stranger", 2))).toMatchObject({ ok: true })
+    expect(s.lines.at(-1)).toMatchObject({ agent: "Outside agent", text: "Trim" })
+    s.link.undoBatch.mockResolvedValue({ undone: true, revision: 9 })
+    expect(await run(s, "undo", { batchId: edit.batchId })).toMatchObject({ ok: true })
+    expect(s.lines.at(-1)).toMatchObject({ agent: "Trimmer", text: "↩ Trim" })
+  })
+
+  it("says nothing of a refused edit, or where the server offers no crews", async () => {
+    const refused = setup()
+    refused.link.applyOps.mockResolvedValue({ ok: false, reason: "revision_changed", revision: 9 })
+    await run(refused, "apply", batch([{ op: "removeItems", ids: ["v1"] }]))
+    expect(refused.lines).toEqual([])
+    const off = setup({ showEdits: false })
+    expect(await run(off, "apply", batch([{ op: "removeItems", ids: ["v1"] }]))).toMatchObject({ ok: true })
+    expect(off.lines).toEqual([])
+  })
+
+  it("a show's own words stand for its edit's line", async () => {
+    const s = setup()
+    const shown = (id: string, n: number, more: Record<string, unknown> = {}) => {
+      const { agent, batchId, ...edit } = batch([{ op: "removeItems", ids: [id] }], "trimmer", n)
+      return run(s, "show", { agent, batchId, edit, ...more })
+    }
+    expect(await shown("v1", 1, { say: "Cut the intro" })).toMatchObject({ ok: true })
+    expect(s.lines.map((line) => line.text)).toEqual(["Cut the intro"])
+    expect(await shown("v2", 2)).toMatchObject({ ok: true })
+    expect(s.lines.at(-1)?.text).toBe("Trim")
   })
 })
 

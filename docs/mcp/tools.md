@@ -933,7 +933,10 @@ agent's character, with or without an edit. An edit needs no show to be seen:
 where crews are on, every edit (`editor_apply_edits`, a placed
 `editor_add_media`, a show's `edit` with no `at` and no `gesture`) walks its
 agent to what it changes, plays the matching gesture, then lights up what
-changed for a few seconds. That takes up to 3 seconds before the edit lands. Present only where the
+changed for a few seconds. That takes up to 3 seconds before the edit lands.
+Its `label` is then written in the editor's Agent activity log under the
+agent's name (a show's `say` stands for it; an undone batch is written with a
+`↩`), so give each edit a label that says what it did. Present only where the
 deployment has turned crews on (`EDITOR_AGENT_FEATURES` lists `crew`).
 
 **Scope:** `editor:read`; with `edit`, `editor:write` as well

@@ -17,6 +17,7 @@
  *   this tab sent before it being the newest. This tab having undone it
  *   proves nothing: the person may have redone it since.
  */
+import { logEdit } from "./agent-edit-show"
 import {
   filedAgentOf,
   commitByOf,
@@ -78,6 +79,7 @@ export async function undo(args: Readonly<Record<string, unknown>>, ctx: Command
   }
   if (answer.undone === true) {
     if (owner) ctx.stacks.drop(owner, batchId)
+    logEdit(owner ?? agent, label, ctx, "↩ ")
     return ok({ undone: true, batchId, label, revision: num(answer.revision) ?? null })
   }
   if (refusedAsLate(answer)) {
