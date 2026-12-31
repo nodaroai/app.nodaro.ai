@@ -2965,21 +2965,21 @@ availability may lag this document.
 
 Two behaviors to know:
 
-- **Outputs are public by default.** Private mode is a subscription
-  feature on eligible plans — pay-as-you-go outputs appear in
-  the public gallery like free-tier outputs do. (Jobs created through
-  the MCP server are always private, regardless of tier.) Turning
-  private mode on also takes everything you already made out of the
+- **Visibility depends on your subscription and how you create the result.**
+  On Nodaro Cloud, free and pay-as-you-go results appear in the public
+  Gallery by default. Jobs created through the MCP server are always private.
+  Every paid subscription, including Basic, starts with private results.
+  Starting a subscription leaves earlier public results public. Switching
+  between paid plans keeps your visibility setting. Turning on private
+  mode manually also takes everything you already made out of the
   public gallery, in the same step: other people can no longer see those
   items, open them from their favorites, or use them as an input. A
   generation that finishes during the switch is caught by a second pass
   right after it, and one that finishes later stays private. Turning
   private mode off again applies to new outputs only: items the switch
   hid stay private, even if a moderation hold on one is lifted later.
-  Leaving a plan with private mode for one without it (a downgrade to Free
-  or Basic, a cancelled or expired subscription) turns it off the same way:
-  new outputs are public again, and everything made while private stays
-  private.
+  When your account returns to Free after cancellation or expiration,
+  private mode turns off for future results only.
 - **Media retention follows account activity.** Your generated files are
   stored while your account is active; after roughly 3 months without a
   purchase or any credit spend, files older than 60 days may be cleaned
