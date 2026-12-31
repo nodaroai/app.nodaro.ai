@@ -2301,10 +2301,13 @@ createLayerEdit(jobId: string, params: {
     key: number                              // the layer's 1-based place in that split's output_data.layerData
     visible?: boolean                        // default true
     box?: { x1: number; y1: number; x2: number; y2: number } // 0–1000 of the picture; corners from -1000 to 2000
+    part?: { x1: number; y1: number; x2: number; y2: number } // the part of the layer's own file the box holds, 0–1000 of that file; only with box
     rotation?: number                        // degrees about the box's centre, clockwise, -180 to 180
   }>
 }): Promise<{ data: LayerEdit }>
-updateLayerEdit(jobId: string, editId: string, changes: Partial<CreateLayerEditParams>): Promise<{ data: LayerEdit }>
+updateLayerEdit(jobId: string, editId: string, changes: Partial<CreateLayerEditParams> & {
+  ifUpdatedAt?: string                       // the updatedAt you last read: refuse the change if the edit has changed since
+}): Promise<{ data: LayerEdit }>
 deleteLayerEdit(jobId: string, editId: string): Promise<{ data: { id: string; deleted: true } }>
 ```
 
@@ -2313,15 +2316,25 @@ pictures composed by hand from its layers, kept under a name in the account.
 `layers` is the picture bottom to top. A layer names its split job and its place
 in that split's `layerData`, so one edit can mix the layers of several of your
 splits of the same picture (up to 10 splits, 100 layers, each layer once);
-`background.split` says whose background it uses. A split keeps at most 50
-edits (`limit_reached`). `updateLayerEdit` changes only the fields sent
+`background.split` says whose background it uses. A layer's `part` names the
+part of its own file that its `box` holds (0–1000 of that file, each side at
+least 1, only with `box`): the box is then the box of the object seen, not of
+the whole file, and `rotation` turns the object about its own centre. Use it
+for a layer that is a whole transparent canvas with one small object in it. A
+split keeps at most 50 edits (`limit_reached`). `updateLayerEdit` changes only the fields sent
 (`layers` replaces the whole list); the edit is judged as it will be stored, and
 when another change to the same edit landed first it throws a `NodaroError`
-with `status: 409` and `code: "conflict"` and writes nothing: read the edit and
-send the change again.
+with `status: 409` and `code: "conflict"` and writes nothing. Pass
+`ifUpdatedAt` (the `updatedAt` of the edit as you last read it) and a change
+made from an edit that has changed since, in another tab or on another device,
+is refused the same way; without it the change is written onto whatever the
+edit is now. Pass the `updatedAt` string exactly as you received it, never one
+rebuilt through a `Date` (a millisecond clock): a value that lost its
+microseconds is a different instant and is refused. The error's `details.current` is the edit as it is now: make the
+change from it and send it again.
 
 A `LayerEdit` is `{ id, jobId, name, background: { split, missing? },
-backgroundHidden, layers: [{ split, key, visible, box?, rotation?, missing? }],
+backgroundHidden, layers: [{ split, key, visible, box?, part?, rotation?, missing? }],
 createdAt, updatedAt }`. `missing: true` marks a layer (or the background) whose
 split was since deleted or is in the Trash; the edit itself stays until the split it is
 kept under is deleted for good. A job that is not a completed split of yours, or one
@@ -2335,6 +2348,15 @@ const { data: edit } = await client.jobs.createLayerEdit(splitJobId, {
   layers: [{ split: splitJobId, key: 2 }, { split: splitJobId, key: 1, rotation: 15 }],
 })
 await client.jobs.updateLayerEdit(splitJobId, edit.id, { backgroundHidden: true })
+
+// Only if the edit is still the one this change was made from.
+try {
+  await client.jobs.updateLayerEdit(splitJobId, edit.id, { name: "Night", ifUpdatedAt: edit.updatedAt })
+} catch (err) {
+  if (err instanceof NodaroError && err.status === 409 && err.code === "conflict") {
+    const current = err.details.current as LayerEdit // the newer edit: show it, then change that one
+  } else throw err
+}
 ```
 
 Full reference: [Split into Layers](./nodes/ai-image/split-into-layers.md#saved-edits-api).
@@ -9187,6 +9209,7 @@ mergeLayers(
         key: number                          // the layer's 1-based place in the layer list
         visible?: boolean                    // false leaves it out
         box?: SplitLayerBox                  // where it is drawn, 0–1000 of the base (corners from -1000 to 2000)
+        part?: SplitLayerBox                 // the part of the layer's own file drawn into box, 0–1000 of that file; only with box
         rotation?: number                    // degrees about the box's centre, clockwise, -180 to 180
       }>
     }
@@ -9201,7 +9224,10 @@ Draws a base picture and its layers back into one picture
 (`POST /v1/merge-layers`), locally, with no AI model. Hand it a split's
 `output_data.imageUrl` and `output_data.layerData`. With `edit` the picture is
 composed by hand: only the layers `edit.layers` lists are drawn, in that order,
-each in its own place or in the `box` given, turned by `rotation`; the layer
+each in its own place or in the `box` given, turned by `rotation`. A layer's
+`part` (0–1000 of its own file, each side at least 1, only with `box`) is cut
+out of the file and scaled to the box, in place of the whole file or the part
+the layer's `fit` names. The layer
 data is then used whole, so the `layerData` of several splits can be joined and
 their layers mixed (`layersToMerge` is refused with `edit.layers`). The
 completed job's `output_data` is a `MergeLayersOutput`: `{ imageUrl, width,

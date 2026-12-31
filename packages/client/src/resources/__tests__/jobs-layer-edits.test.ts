@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { createClient, StaticTokenAuth } from "../../index.js"
+import { createClient, NodaroError, StaticTokenAuth } from "../../index.js"
 import type { LayerEdit } from "../../entries/jobs.js"
 
 function mockOk<T>(body: T, status = 200) {
@@ -35,7 +35,7 @@ describe("jobs: the saved edits of a split", () => {
 
   it("createLayerEdit POSTs the edit as given", async () => {
     const fetchMock = vi.fn().mockReturnValueOnce(mockOk({ data: EDIT }, 201))
-    const params = { name: "No sky", backgroundHidden: true, background: { split: "job-2" }, layers: [{ split: "job-1", key: 2, rotation: 15 }] }
+    const params = { name: "No sky", backgroundHidden: true, background: { split: "job-2" }, layers: [{ split: "job-1", key: 2, rotation: 15 }, { split: "job-1", key: 3, box: { x1: 300, y1: 300, x2: 450, y2: 400 }, part: { x1: 620, y1: 40, x2: 910, y2: 333 } }] }
     const out = await make(fetchMock).jobs.createLayerEdit("job-1", params)
     const init = fetchMock.mock.calls[0][1] as { method: string; body: string }
     expect(fetchMock.mock.calls[0][0]).toBe("https://api.example.com/v1/jobs/job-1/layer-edits")
@@ -63,6 +63,27 @@ describe("jobs: the saved edits of a split", () => {
   })
 })
 
+describe("jobs.updateLayerEdit: the edit the change was made from", () => {
+  it("sends ifUpdatedAt in the body beside the fields to change", async () => {
+    const fetchMock = vi.fn().mockReturnValueOnce(mockOk({ data: { ...EDIT, name: "Night" } }))
+    await make(fetchMock).jobs.updateLayerEdit("job-1", "edit-1", { name: "Night", ifUpdatedAt: EDIT.updatedAt })
+    const init = fetchMock.mock.calls[0][1] as { body: string }
+    expect(JSON.parse(init.body)).toEqual({ name: "Night", ifUpdatedAt: "2026-12-30T10:00:00Z" })
+  })
+
+  it("a refused stale change carries the edit as it is now in details.current", async () => {
+    const current = { ...EDIT, name: "Theirs", updatedAt: "2026-12-30T11:00:00Z" }
+    const body = { error: { code: "conflict", message: "Another change to this edit landed first. Read the edit and try again.", current } }
+    const fetchMock = vi.fn().mockReturnValue(
+      Promise.resolve({ ok: false, status: 409, headers: new Headers(), json: async () => body, text: async () => JSON.stringify(body) } as unknown as Response),
+    )
+    const err = await make(fetchMock).jobs.updateLayerEdit("job-1", "edit-1", { backgroundHidden: true, ifUpdatedAt: EDIT.updatedAt }).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(NodaroError)
+    expect(err).toMatchObject({ status: 409, code: "conflict" })
+    expect((err as NodaroError).details.current).toEqual(current)
+  })
+})
+
 describe("jobs.updateLayerEdit: another change landed first", () => {
   it("throws the server's 409 conflict, by status and code", async () => {
     const fetchMock = vi.fn().mockReturnValue(
@@ -84,7 +105,7 @@ describe("media.mergeLayers()", () => {
     const body = {
       imageUrl: "https://x/base.png",
       layerData: [{ url: "https://x/1.png", zIndex: 1 }, { url: "https://x/2.png", zIndex: 2 }],
-      edit: { backgroundHidden: true, layers: [{ key: 2, rotation: -30 }, { key: 1, box: { x1: 0, y1: 0, x2: 500, y2: 500 }, visible: false }] },
+      edit: { backgroundHidden: true, layers: [{ key: 2, rotation: -30 }, { key: 1, box: { x1: 0, y1: 0, x2: 500, y2: 500 }, visible: false }, { key: 3, box: { x1: 300, y1: 300, x2: 450, y2: 400 }, part: { x1: 620, y1: 40, x2: 910, y2: 333 } }] },
     }
     const out = await make(fetchMock).media.mergeLayers(body, { idempotencyKey: "merge-key-1" })
     const init = fetchMock.mock.calls[0][1] as { method: string; body: string; headers: Record<string, string> }

@@ -31,7 +31,8 @@ import { descriptor } from "./descriptor.generated.js"
 // a bare address in the list is refused), which layers to keep (1-based places in the layer
 // list) and the format; and, optionally, an edit (decided 2026-12-30): the
 // picture composed by hand — which layers, bottom to top, each one's box and
-// turn, and whether the base is left out (`LayerMergeEdit`, @nodaro/render-rules,
+// turn, the part of its own file that is drawn into that box (`part`, decided
+// 2026-12-31), and whether the base is left out (`LayerMergeEdit`, @nodaro/render-rules,
 // which judges what the schema cannot: a place that is not in the list, a
 // layer named twice). The caller is req.userId (auth), never the body.
 // Each layer's address is held to the safe-link rule once the layers are known
@@ -40,12 +41,15 @@ import { descriptor } from "./descriptor.generated.js"
 // both off the raw body, as on every job-creating route.
 function buildBody() {
   const share = z.number().finite().min(LAYER_MERGE_NORMALIZED_MIN).max(LAYER_MERGE_NORMALIZED_MAX)
+  // A part of a layer's own file: inside it. Whether it is a rectangle of the least size, and has a box to be drawn into, is the plan's to say.
+  const fileShare = z.number().finite().min(0).max(1000)
   const edit = z.object({
     backgroundHidden: z.boolean().optional(),
     layers: z.array(z.object({
       key: z.number().int().min(1).max(LAYER_MERGE_MAX_ENTRIES),
       visible: z.boolean().optional(),
       box: z.object({ x1: share, y1: share, x2: share, y2: share }).optional(),
+      part: z.object({ x1: fileShare, y1: fileShare, x2: fileShare, y2: fileShare }).optional(),
       rotation: z.number().finite().min(-LAYER_MERGE_MAX_ROTATION).max(LAYER_MERGE_MAX_ROTATION).optional(),
     })).max(LAYER_MERGE_MAX_LAYERS).optional(),
   })
@@ -100,6 +104,8 @@ function problemPath(problem: LayerMergeProblem | LayerMergeEditProblem): string
     case "edit-box-invalid":
     case "edit-box-out-of-range":
     case "edit-rotation-invalid":
+    case "edit-part-invalid":
+    case "edit-part-without-box":
     case "edit-nothing-drawn":
       return "edit"
   }

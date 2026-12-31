@@ -131,6 +131,11 @@ describe("POST /v1/merge-layers with an edit", () => {
       [{ edit: { layers: [{ key: 1, box: { x1: 10, y1: 10, x2: 10, y2: 90 } }] } }, "edit"],
       [{ edit: { layers: [{ key: 1, box: { x1: 0, y1: 0, x2: 2001, y2: 90 } }] } }, "edit.layers.0.box.x2"],
       [{ edit: { layers: [{ key: 1, rotation: 181 }] } }, "edit.layers.0.rotation"],
+      [{ edit: { layers: [{ key: 1, box: NORM, part: { x1: 0, y1: 0, x2: 1001, y2: 500 } }] } }, "edit.layers.0.part.x2"],
+      [{ edit: { layers: [{ key: 1, box: NORM, part: { x1: -1, y1: 0, x2: 500, y2: 500 } }] } }, "edit.layers.0.part.x1"],
+      [{ edit: { layers: [{ key: 1, box: NORM, part: { x1: 500, y1: 0, x2: 400, y2: 500 } }] } }, "edit"],
+      [{ edit: { layers: [{ key: 1, box: NORM, part: { x1: 100, y1: 0, x2: 100.5, y2: 500 } }] } }, "edit"],
+      [{ edit: { layers: [{ key: 1, part: { x1: 0, y1: 0, x2: 500, y2: 500 } }] } }, "edit"],
       [{ edit: { layers: [{ key: 0 }] } }, "edit.layers.0.key"],
       [{ edit: { layers: [{ key: 1, visible: "no" }] } }, "edit.layers.0.visible"],
       [{ edit: { backgroundHidden: "yes" } }, "edit.backgroundHidden"],
@@ -146,6 +151,20 @@ describe("POST /v1/merge-layers with an edit", () => {
     }
     expect(m.resolved).toEqual([])
     expect(m.insertJob).not.toHaveBeenCalled()
+  })
+
+  it("a layer's part is queued as what the layer draws, into the edit's box, at the same flat row (decided 2026-12-31)", async () => {
+    const app = await makeApp()
+    const box = { x1: 300, y1: 300, x2: 450, y2: 400 }
+    const part = { x1: 620.5, y1: 40, x2: 910, y2: 333.25 }
+    const res = await app.inject({ method: "POST", url: URL, payload: { imageUrl: BASE, layerData: DATA, edit: { layers: [{ key: 2, box, part, rotation: -20 }, { key: 1, box }] } } })
+    expect(res.statusCode, res.body).toBe(200)
+    expect(m.resolved).toEqual([descriptor.type])
+    expect(m.reserveIds).toEqual([descriptor.type])
+    expect(queued().layers).toEqual([
+      { url: A2, position: 2, zIndex: 1, boxNormalized: box, sourceNormalized: part, rotation: -20 },
+      { url: A1, position: 1, zIndex: 2, boxNormalized: box },
+    ])
   })
 
   it("a JPEG is still written when the base is shown", async () => {

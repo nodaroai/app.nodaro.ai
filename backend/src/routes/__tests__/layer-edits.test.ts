@@ -213,6 +213,41 @@ describe("POST /v1/jobs/:id/layer-edits", () => {
     expect(JSON.stringify(db.layer_edits)).not.toContain("https://")
   })
 
+  it("a layer's part (the part of its own file its box holds) is stored and answered as sent; a layer without one is unchanged", async () => {
+    const box = { x1: 310, y1: 420.5, x2: 455, y2: 600 }
+    const part = { x1: 612.25, y1: 40, x2: 910, y2: 333.5 }
+    const kept = await keep({ name: "Cup", layers: [{ split: SPLIT, key: 2, box, part, rotation: 30 }, { split: SPLIT, key: 1, box }] })
+    expect(kept.layers).toEqual([{ split: SPLIT, key: 2, visible: true, box, part, rotation: 30 }, { split: SPLIT, key: 1, visible: true, box }])
+    expect((db.layer_edits[0]!.edit as { layers: unknown[] }).layers).toEqual(kept.layers)
+    // Read again, and after a change of something else, it is still there.
+    const listed = await call("GET", `${SPLIT}/layer-edits`)
+    expect(listed.json().data[0].layers).toEqual(kept.layers)
+    const renamed = await call("PATCH", `${SPLIT}/layer-edits/${kept.id}`, { name: "Mug" })
+    expect(renamed.json().data.layers).toEqual(kept.layers)
+    // A change of the layers replaces the list: the part goes with the layer that carried it.
+    const moved = await call("PATCH", `${SPLIT}/layer-edits/${kept.id}`, { layers: [{ split: SPLIT, key: 2, box }] })
+    expect(moved.json().data.layers).toEqual([{ split: SPLIT, key: 2, visible: true, box }])
+  })
+
+  it("refuses a part that is not a rectangle inside the layer's file, one under the least size, and one with no box", async () => {
+    const box = { x1: 0, y1: 0, x2: 500, y2: 500 }
+    for (const [layer, path] of [
+      [{ box, part: { x1: 500, y1: 0, x2: 400, y2: 100 } }, "layers.0.part"],
+      [{ box, part: { x1: 0, y1: 0, x2: 0.5, y2: 100 } }, "layers.0.part"],
+      [{ box, part: { x1: -1, y1: 0, x2: 100, y2: 100 } }, "layers.0.part.x1"],
+      [{ box, part: { x1: 0, y1: 0, x2: 100, y2: 1000.1 } }, "layers.0.part.y2"],
+      [{ box, part: { x1: 0, y1: 0, x2: 100 } }, "layers.0.part.y2"],
+      [{ part: { x1: 0, y1: 0, x2: 100, y2: 100 } }, "layers.0.part"],
+    ] as const) {
+      const res = await call("POST", `${SPLIT}/layer-edits`, { name: "x", layers: [{ split: SPLIT, key: 1, ...layer }] })
+      expect(res.statusCode, JSON.stringify(layer)).toBe(400)
+      expect(res.json().error.issues.map((i: { path: string }) => i.path), JSON.stringify(layer)).toContain(path)
+    }
+    expect(db.layer_edits).toHaveLength(0)
+    // The whole file, and the least size, are taken.
+    await keep({ name: "whole", layers: [{ split: SPLIT, key: 1, box, part: { x1: 0, y1: 0, x2: 1000, y2: 1000 } }, { split: SPLIT, key: 2, box, part: { x1: 999, y1: 999, x2: 1000, y2: 1000 } }] })
+  })
+
   it("an edit with no layers is the background alone", async () => {
     expect((await keep({ name: "Background", layers: [] })).layers).toEqual([])
   })
@@ -511,10 +546,76 @@ describe("PATCH /v1/jobs/:id/layer-edits/:editId", () => {
     expect(res.statusCode).toBe(409)
     expect(res.json().error.code).toBe("conflict")
     expect(db.layer_edits[0]).toMatchObject({ name: "Theirs", edit: { backgroundHidden: false } })
+    // The answer carries the edit as it is now.
+    expect(res.json().error.current).toMatchObject({ id: kept.id, name: "Theirs", backgroundHidden: false, updatedAt: "2026-12-30T12:00:00.000Z" })
     // Sent again, on the edit as it now is, it lands, and the other change is kept.
     const again = await call("PATCH", `${SPLIT}/layer-edits/${kept.id}`, { backgroundHidden: true })
     expect(again.statusCode).toBe(200)
     expect(again.json().data).toMatchObject({ name: "Theirs", backgroundHidden: true })
+  })
+
+  it("a change that names the edit it was made from (ifUpdatedAt) lands while the edit is still that one", async () => {
+    const kept = await keep()
+    const res = await call("PATCH", `${SPLIT}/layer-edits/${kept.id}`, { name: "Night", ifUpdatedAt: kept.updatedAt })
+    expect(res.statusCode).toBe(200)
+    expect(res.json().data.name).toBe("Night")
+    // Only the edit's own columns are written: the precondition is never stored.
+    expect(Object.keys(db.layer_edits[0]!).sort()).toEqual(["created_at", "edit", "id", "job_id", "name", "updated_at", "user_id"])
+    expect(JSON.stringify(db.layer_edits[0])).not.toContain("ifUpdatedAt")
+    // The next change is made from the edit as that answer gave it.
+    const next = await call("PATCH", `${SPLIT}/layer-edits/${kept.id}`, { backgroundHidden: true, ifUpdatedAt: res.json().data.updatedAt })
+    expect(next.statusCode).toBe(200)
+  })
+
+  it("a change made from an edit that has changed since (an old tab, another device) is 409 conflict, writes nothing and answers the edit as it is now", async () => {
+    const kept = await keep()
+    const theirs = await call("PATCH", `${SPLIT}/layer-edits/${kept.id}`, { name: "Theirs" })
+    expect(theirs.statusCode).toBe(200)
+    const before = structuredClone(db.layer_edits[0])
+
+    const stale = await call("PATCH", `${SPLIT}/layer-edits/${kept.id}`, { backgroundHidden: true, layers: [], ifUpdatedAt: kept.updatedAt })
+    expect(stale.statusCode).toBe(409)
+    expect(stale.json().error.code).toBe("conflict")
+    expect(stale.json().error.current).toEqual(theirs.json().data)
+    expect(db.layer_edits[0]).toEqual(before)
+
+    // The same change with no precondition lands, as it always did.
+    const blind = await call("PATCH", `${SPLIT}/layer-edits/${kept.id}`, { backgroundHidden: true })
+    expect(blind.statusCode).toBe(200)
+    expect(blind.json().data).toMatchObject({ name: "Theirs", backgroundHidden: true })
+  })
+
+  it("ifUpdatedAt is compared as a time, not as text: the same instant spelled another way matches, a microsecond apart does not", async () => {
+    const kept = await keep()
+    // As the database spells it: microseconds and an offset.
+    db.layer_edits[0]!.updated_at = "2026-12-30T10:00:00.123456+00:00"
+    for (const same of ["2026-12-30T10:00:00.123456Z", "2026-12-30T12:00:00.123456+02:00", "2026-12-30 10:00:00.123456+00", "2026-12-30T10:00:00.123456+0000"]) {
+      const res = await call("PATCH", `${SPLIT}/layer-edits/${kept.id}`, { name: "Same", ifUpdatedAt: same })
+      expect(res.statusCode, same).toBe(200)
+      db.layer_edits[0]!.updated_at = "2026-12-30T10:00:00.123456+00:00"
+    }
+    // What a millisecond clock makes of that time is another instant.
+    for (const other of ["2026-12-30T10:00:00.123Z", "2026-12-30T10:00:00.123457+00:00", "2026-12-30T10:00:00.123456+01:00"]) {
+      const res = await call("PATCH", `${SPLIT}/layer-edits/${kept.id}`, { name: "Other", ifUpdatedAt: other })
+      expect(res.statusCode, other).toBe(409)
+    }
+    expect(db.layer_edits[0]!.name).toBe("Same")
+  })
+
+  it("an ifUpdatedAt that is not a time is refused, and is not a change by itself", async () => {
+    const kept = await keep()
+    for (const bad of [
+      "yesterday", "", "2026-12-30", "2026-12-30T10:00:00", 5,
+      // A day, an hour or an offset that does not exist, and more fraction digits than the database keeps.
+      "2026-02-30T10:00:00Z", "2026-12-30T24:00:00Z", "2026-13-01T10:00:00Z", "2026-12-30T10:00:00+24:00", "2026-12-30T10:00:00.1234567Z",
+    ]) {
+      const res = await call("PATCH", `${SPLIT}/layer-edits/${kept.id}`, { name: "x", ifUpdatedAt: bad })
+      expect(res.statusCode, String(bad)).toBe(400)
+      expect(res.json().error.issues[0].path).toBe("ifUpdatedAt")
+    }
+    const alone = await call("PATCH", `${SPLIT}/layer-edits/${kept.id}`, { ifUpdatedAt: kept.updatedAt })
+    expect(alone.statusCode).toBe(400)
+    expect(db.layer_edits[0]!.name).toBe(kept.name)
   })
 
   it("an edit deleted while it is being changed is not found", async () => {
