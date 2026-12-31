@@ -39,6 +39,13 @@ export type {
   JobCoverInput,
   UpdateJobParams,
   UpdateJobResult,
+  // A saved edit of a Split into Layers job.
+  LayerEdit,
+  LayerEditBox,
+  LayerEditLayer,
+  LayerEditLayerInput,
+  CreateLayerEditParams,
+  UpdateLayerEditParams,
   // A completed video job's output: its playable file and the original kept beside it.
   VideoJobOutput,
   Model3dFormat,

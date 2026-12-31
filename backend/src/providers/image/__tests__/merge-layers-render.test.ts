@@ -180,3 +180,114 @@ describe("boxLayers", () => {
     expect(boxLayers(layers.slice(0, 6), big, big).placed).toHaveLength(6)
   })
 })
+
+describe("renderBoxedLayers: an edit's turn and hidden base (decided 2026-12-30)", () => {
+  async function rgba(png: Buffer, x: number, y: number): Promise<number[]> {
+    const { data, info } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+    const at = (y * info.width + x) * info.channels
+    return [...data.subarray(at, at + 4)]
+  }
+
+  it("a quarter turn clockwise turns the layer about its box's centre, after it is scaled to the box", async () => {
+    const base = await solid(200, 200, BLUE)
+    // Left half red, right half green, scaled to a 100×40 box centred on (100, 100).
+    const file = await sharp({ create: { width: 20, height: 10, channels: 4, background: RED } })
+      .composite([{ input: await solid(10, 10, GREEN), left: 10, top: 0 }])
+      .png()
+      .toBuffer()
+    const out = await renderBoxedLayers(base, [{ load: async () => file, box: { left: 50, top: 80, width: 100, height: 40 }, position: 1, rotation: 90 }])
+    // Turned, it is 40 wide and 100 tall about the same centre: x 80 to 120, y 50 to 150.
+    expect(await pixel(out, 100, 60)).toEqual([255, 0, 0]) // what was the left end is now at the top
+    expect(await pixel(out, 100, 140)).toEqual([0, 255, 0]) // what was the right end is now at the bottom
+    expect(await pixel(out, 60, 100)).toEqual([0, 0, 255]) // where the box's left end was: the base again
+    expect(await pixel(out, 140, 100)).toEqual([0, 0, 255])
+    expect(await pixel(out, 100, 45)).toEqual([0, 0, 255])
+    expect(await pixel(out, 100, 155)).toEqual([0, 0, 255])
+  })
+
+  it("a quarter turn anticlockwise sends the left end to the bottom", async () => {
+    const base = await solid(200, 200, BLUE)
+    const file = await sharp({ create: { width: 20, height: 10, channels: 4, background: RED } })
+      .composite([{ input: await solid(10, 10, GREEN), left: 10, top: 0 }])
+      .png()
+      .toBuffer()
+    const out = await renderBoxedLayers(base, [{ load: async () => file, box: { left: 50, top: 80, width: 100, height: 40 }, position: 1, rotation: -90 }])
+    expect(await pixel(out, 100, 140)).toEqual([255, 0, 0])
+    expect(await pixel(out, 100, 60)).toEqual([0, 255, 0])
+  })
+
+  it("a turn by 45 degrees keeps the centre, leaves the corners of its rectangle clear, and is cropped at the picture's edge", async () => {
+    const base = await solid(200, 200, BLUE)
+    const out = await renderBoxedLayers(base, [{ load: async () => solid(10, 10, RED), box: { left: -50, top: 50, width: 100, height: 100 }, position: 1, rotation: 45 }])
+    const meta = await sharp(out).metadata()
+    expect([meta.width, meta.height]).toEqual([200, 200])
+    // The square's centre is the picture's left edge, half way down: a diamond reaching x = 70.
+    expect(await pixel(out, 2, 100)).toEqual([255, 0, 0])
+    expect(await pixel(out, 60, 100)).toEqual([255, 0, 0])
+    expect(await pixel(out, 80, 100)).toEqual([0, 0, 255])
+    // Inside the unturned box, but outside the diamond: the base shows.
+    expect(await pixel(out, 45, 55)).toEqual([0, 0, 255])
+    expect(await pixel(out, 45, 145)).toEqual([0, 0, 255])
+  })
+
+  it("a turned layer with no part on the picture is left out, not an error", async () => {
+    const base = await solid(100, 100, BLUE)
+    const out = await renderBoxedLayers(base, [{ load: async () => solid(10, 10, RED), box: { left: 300, top: 300, width: 40, height: 40 }, position: 1, rotation: 30 }])
+    expect(await pixel(out, 99, 99)).toEqual([0, 0, 255])
+  })
+
+  it("with the base hidden the picture keeps the base's size and is clear wherever no layer is drawn", async () => {
+    const base = await solid(120, 80, BLUE)
+    const out = await renderBoxedLayers(base, [{ load: async () => solid(10, 10, RED), box: { left: 20, top: 20, width: 40, height: 40 }, position: 1 }], { backgroundHidden: true })
+    const meta = await sharp(out).metadata()
+    expect([meta.width, meta.height, meta.format, meta.hasAlpha]).toEqual([120, 80, "png", true])
+    expect(await rgba(out, 30, 30)).toEqual([255, 0, 0, 255])
+    expect(await rgba(out, 5, 5)).toEqual([0, 0, 0, 0])
+    expect(await rgba(out, 100, 70)).toEqual([0, 0, 0, 0])
+  })
+
+  it("with the base hidden a layer's own transparency stays transparent", async () => {
+    const base = await solid(100, 100, BLUE)
+    const layer = await sharp({ create: { width: 100, height: 100, channels: 4, background: CLEAR } })
+      .composite([{ input: await solid(20, 20, GREEN), left: 40, top: 40 }])
+      .png()
+      .toBuffer()
+    const out = await renderBoxedLayers(base, [{ load: async () => layer, box: { left: 0, top: 0, width: 100, height: 100 }, position: 1 }], { backgroundHidden: true })
+    expect(await rgba(out, 50, 50)).toEqual([0, 255, 0, 255])
+    expect(await rgba(out, 10, 10)).toEqual([0, 0, 0, 0])
+  })
+
+  it("without either, the picture is what it was: the base under the layers", async () => {
+    const base = await solid(100, 100, BLUE)
+    const layers = [{ load: async () => solid(10, 10, RED), box: { left: 10, top: 10, width: 30, height: 30 }, position: 1 }]
+    expect((await renderBoxedLayers(base, layers)).equals(await renderBoxedLayers(base, layers, {}))).toBe(true)
+    expect(await rgba(await renderBoxedLayers(base, layers), 90, 90)).toEqual([0, 0, 255, 255])
+  })
+})
+
+describe("boxLayers: a turned layer", () => {
+  it("is scaled to its own box, and measured by the rectangle that holds it once turned", () => {
+    const layer = { url: "https://media.test/a.png", position: 1, zIndex: 1, boxNormalized: { x1: 0, y1: 0, x2: 500, y2: 500 }, rotation: 45 }
+    const { placed, skipped } = boxLayers([layer], { w: 1000, h: 1000 }, { w: 1000, h: 1000 })
+    expect(skipped).toEqual([])
+    expect(placed[0]!.box).toEqual({ left: 0, top: 0, width: 500, height: 500 })
+    // 8192 is the longest side a layer may have: a square of 5800 fits, but turned 45 degrees it needs 8203.
+    const big = { url: "https://media.test/a.png", position: 2, zIndex: 1, box: { x1: 0, y1: 0, x2: 5800, y2: 5800 } }
+    expect(() => boxLayers([big], { w: 8000, h: 8000 }, { w: 8000, h: 8000 })).not.toThrow()
+    expect(() => boxLayers([{ ...big, rotation: 45 }], { w: 8000, h: 8000 }, { w: 8000, h: 8000 })).toThrow(/layer 2's box, turned, takes 8203×8203/)
+  })
+
+  it("holds the box itself to the longest side too: a long thin box is refused turned as it is refused unturned, never scaled to a smaller one", () => {
+    // 11000×10 pixels on a 4000×4000 picture; turned 45 degrees the rectangle that holds it is only 7786 on a side.
+    const thin = { url: "https://media.test/a.png", position: 5, zIndex: 1, boxNormalized: { x1: -1000, y1: 500, x2: 1750, y2: 502.5 } }
+    const base = { w: 4000, h: 4000 }
+    expect(() => boxLayers([thin], base, base)).toThrow(/layer 5's box is 11000×10 pixels/)
+    expect(() => boxLayers([{ ...thin, rotation: 45 }], base, base)).toThrow(/layer 5's box is 11000×10 pixels/)
+    expect(() => boxLayers([{ ...thin, rotation: 90 }], base, base)).toThrow(/layer 5's box is 11000×10 pixels/)
+  })
+
+  it("leaves out a turned layer whose rectangle has no part on the picture", () => {
+    const layer = { url: "https://media.test/a.png", position: 3, zIndex: 1, boxNormalized: { x1: 1200, y1: 0, x2: 1400, y2: 200 }, rotation: 45 }
+    expect(boxLayers([layer], { w: 1000, h: 1000 }, { w: 1000, h: 1000 })).toEqual({ placed: [], skipped: [3] })
+  })
+})

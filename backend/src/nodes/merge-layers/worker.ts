@@ -9,11 +9,13 @@ import { descriptor } from "./descriptor.generated.js"
 
 // The video-queue handler: download the base and the layers, draw each layer on
 // the base at its box, bottom to top (providers/image/merge-layers.ts, Image
-// Overlay's compositor at pixel boxes), upload, complete, commit. A layer that
+// Overlay's compositor at pixel boxes; a layer an edit turned is turned about
+// its box's centre, and a run whose edit hides the base draws on a clear
+// canvas), upload, complete, commit. A layer that
 // cannot be read throws a sentence naming it: the job fails and is refunded,
 // never completed with a layer missing.
 export const worker: UnitWorker = async function handleMergeLayers(job, ctx) {
-  const { imageUrl, layers, format } = job.data as { jobId: string; imageUrl: string; layers?: readonly LayerMergeLayer[]; format?: string }
+  const { imageUrl, layers, format, backgroundHidden } = job.data as { jobId: string; imageUrl: string; layers?: readonly LayerMergeLayer[]; format?: string; backgroundHidden?: boolean }
   const list = Array.isArray(layers) ? layers : []
   if (list.length > LAYER_MERGE_MAX_LAYERS) throw new Error(`Merge Layers: one run merges at most ${LAYER_MERGE_MAX_LAYERS} layers`)
   console.log(`[worker] ${descriptor.type} ${ctx.jobId}: ${list.length} layer(s), ${layerMergeFormat(format)}`)
@@ -21,7 +23,7 @@ export const worker: UnitWorker = async function handleMergeLayers(job, ctx) {
 
   // createLayerMerge removes its work dir itself on failure; this finally
   // covers the upload so a failed store cannot leak the rendered file.
-  const render = await createLayerMerge({ imageUrl, layers: list, format: layerMergeFormat(format), workDirPrefix: descriptor.type })
+  const render = await createLayerMerge({ imageUrl, layers: list, format: layerMergeFormat(format), ...(backgroundHidden === true ? { backgroundHidden: true } : {}), workDirPrefix: descriptor.type })
   await setJobProgress(job, ctx.jobId, 80)
   let r2Url: string
   try {

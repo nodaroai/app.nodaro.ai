@@ -196,6 +196,50 @@ The finished job's `output_data.imageUrl` is the base picture, `output_data.laye
 
 **The price before a run.** `POST /v1/quote` with `{ "type": "split-into-layers", "params": { … the same body … } }` answers the hold without starting anything: `identifier` is the row it holds (`split-into-layers:<1k|2k>:<images>`), `reserve` the credits, a `max_images` adjustment says how many images that is, and the warning `settles_to_actual` says it is the most the run can cost. Max layers 5 at 1K quotes 64 credits<!-- credits: split-into-layers:1k:6 -->; the default quotes 104 credits<!-- credits: split-into-layers:1k:10 -->. A Nano Banana 3 run quotes its hold, `nano-banana-3-layers:<resolution>:x<N>`: 220 credits<!-- credits: nano-banana-3-layers:1K:x10 --> at 1K with **Layers** on Auto and no descriptions, 66 credits<!-- credits: nano-banana-3-layers:1K:x3 --> at 1K with `numLayers: 3` or three `layerPrompts`. SDK: `client.nodes.quote("split-into-layers", body)`. A deployment that does not offer you the node refuses the quote as it refuses the run (`403 node_not_available`).
 
+### Saved edits (API)
+
+A completed split can keep named edits in your account: pictures composed by hand from its layers, for an editor that moves, resizes, turns and hides layers. They are free, and they are data only: an edit is drawn by a merge ([Merge Layers](../processing-video/merge-layers.md#an-edit-api), or in a browser by the same rule).
+
+| Method | Path | |
+|--------|------|-|
+| `GET` | `/v1/jobs/:id/layer-edits` | The split's edits, oldest first: `{ data: [edit, …] }`. |
+| `POST` | `/v1/jobs/:id/layer-edits` | Keep a new one: body `{ name, background?, backgroundHidden?, layers }`, answers `201 { data: edit }`. |
+| `PATCH` | `/v1/jobs/:id/layer-edits/:editId` | Change one: any of `name`, `background`, `backgroundHidden`, `layers` (`layers` replaces the whole list), answers `{ data: edit }`. |
+| `DELETE` | `/v1/jobs/:id/layer-edits/:editId` | Delete one: `{ data: { id, deleted: true } }`. The split and its layers are untouched. |
+
+`:id` is the split job. An edit reads back as:
+
+```json
+{
+  "id": "…",
+  "jobId": "<the split job>",
+  "name": "No sky",
+  "background": { "split": "<a split job>" },
+  "backgroundHidden": false,
+  "layers": [
+    { "split": "<a split job>", "key": 2, "visible": true, "box": { "x1": 100, "y1": 250, "x2": 500, "y2": 500 }, "rotation": 90 },
+    { "split": "<another split job>", "key": 1, "visible": false }
+  ],
+  "createdAt": "…",
+  "updatedAt": "…"
+}
+```
+
+- `layers` is the picture, bottom to top: the order of the list is the stacking order, not each layer's `zIndex`.
+- A layer is named by its split job (`split`) and its place in that split's `output_data.layerData`, counting from 1 (`key`). The place never changes once the split has completed. Every entry of a split's `layerData` has its file (`url`), so this is the same number [Merge Layers](../processing-video/merge-layers.md#an-edit-api) calls the layer's `key` when it is handed that split's `layerData` alone.
+- `split` may be another completed split of yours: split the same picture again and one edit can mix the layers of both. Up to 10 splits per edit, up to 100 layers, each layer once. Whether two splits are of the same picture is not checked.
+- `box` is where the layer is drawn, on a 0–1000 scale of the picture (each corner from -1000 to 2000); without it the layer sits where its split put it. `rotation` is degrees about the centre of that box, positive clockwise, from -180 to 180.
+- `background.split` is the split whose background the picture uses (default: this split); `backgroundHidden` leaves it out.
+- `name` is trimmed: 1 to 80 characters on one line (counted in Unicode code points: a simple emoji is one, an emoji joined from several, such as a family or a flag, counts as several). Line and paragraph separators, control characters, half of a surrogate pair standing alone and characters that turn the text's direction around (bidi embeddings, overrides and isolates) are refused, and so is a name of invisible characters only. A split keeps at most 50 edits (`400 limit_reached`); two saves at once cannot pass it together.
+- A change (`PATCH`) is judged as the edit it will store: what you send, over what is already there. So a new `background` alone is refused when it would make an eleventh split with the stored layers. A change is written only if the edit has not changed since the server read it: of two changes at once one lands and the other answers `409 conflict` and writes nothing. Read the edit and send the change again.
+- A job that is not a completed split of yours, or one that is in the Trash, answers `404 not_found` on all four routes (restore it and its edits are there again). A split in the Trash cannot be named in a new edit, or added by a change, either (`400 validation_error`, as any split that is not yours). A split, a `key` or a box that is not valid answers `400 validation_error`, naming the field.
+- When a split that an edit names is later deleted or is in the Trash, the edit stays: its layers from that split read back with `"missing": true` (so does `background`), and without the mark again once the split is restored. A change still goes through while it keeps those layers: a `PATCH` may send `layers` with a layer the edit already holds (the same `split` and `key`, its box, turn or place in the list changed or not) even though its split is gone, and the same for the `background` it already has. Only a layer or a background the change adds must be of a completed split of yours that is not in the Trash. Deleting the split the edit is kept under for good deletes the edit.
+- OAuth apps need `jobs:read` to list and `assets:write` to change.
+
+SDK: `client.jobs.listLayerEdits`, `createLayerEdit`, `updateLayerEdit`, `deleteLayerEdit` ([SDK Reference](../../sdk-reference.md)).
+
+**From an edit to a picture.** Send [Merge Layers](../processing-video/merge-layers.md#an-edit-api) the background of `background.split` as `imageUrl`, the `layerData` lists of every split the edit names joined into one list, and the edit with each layer's `key` counted in that joined list (a layer of the second split is its own `key` plus the number of layers of the first).
+
 ## Tips
 
 - To recompose a picture, wire **Base** and **Layer data** into [Merge Layers](../processing-video/merge-layers.md): it draws each layer on the base at its `box`, in `zIndex` order.

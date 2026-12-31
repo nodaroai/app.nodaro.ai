@@ -2288,6 +2288,57 @@ await client.jobs.rate(jobId, "good")
 await client.jobs.rate(jobId, null) // clear it
 ```
 
+#### `listLayerEdits(jobId)` / `createLayerEdit(jobId, params)` / `updateLayerEdit(jobId, editId, changes)` / `deleteLayerEdit(jobId, editId)`
+
+```ts
+listLayerEdits(jobId: string): Promise<{ data: LayerEdit[] }>
+createLayerEdit(jobId: string, params: {
+  name: string                               // trimmed; 1–80 characters on one line
+  background?: { split: string }             // default: the split itself
+  backgroundHidden?: boolean                 // default false
+  layers: Array<{
+    split: string                            // a completed split job of yours
+    key: number                              // the layer's 1-based place in that split's output_data.layerData
+    visible?: boolean                        // default true
+    box?: { x1: number; y1: number; x2: number; y2: number } // 0–1000 of the picture; corners from -1000 to 2000
+    rotation?: number                        // degrees about the box's centre, clockwise, -180 to 180
+  }>
+}): Promise<{ data: LayerEdit }>
+updateLayerEdit(jobId: string, editId: string, changes: Partial<CreateLayerEditParams>): Promise<{ data: LayerEdit }>
+deleteLayerEdit(jobId: string, editId: string): Promise<{ data: { id: string; deleted: true } }>
+```
+
+The saved edits of a completed Split into Layers job (`/v1/jobs/:id/layer-edits`):
+pictures composed by hand from its layers, kept under a name in the account.
+`layers` is the picture bottom to top. A layer names its split job and its place
+in that split's `layerData`, so one edit can mix the layers of several of your
+splits of the same picture (up to 10 splits, 100 layers, each layer once);
+`background.split` says whose background it uses. A split keeps at most 50
+edits (`limit_reached`). `updateLayerEdit` changes only the fields sent
+(`layers` replaces the whole list); the edit is judged as it will be stored, and
+when another change to the same edit landed first it throws a `NodaroError`
+with `status: 409` and `code: "conflict"` and writes nothing: read the edit and
+send the change again.
+
+A `LayerEdit` is `{ id, jobId, name, background: { split, missing? },
+backgroundHidden, layers: [{ split, key, visible, box?, rotation?, missing? }],
+createdAt, updatedAt }`. `missing: true` marks a layer (or the background) whose
+split was since deleted or is in the Trash; the edit itself stays until the split it is
+kept under is deleted for good. A job that is not a completed split of yours, or one
+in the Trash, is a `NotFoundError`. Free. OAuth apps need `jobs:read` to list and `assets:write` to
+change. An edit is data only: to make its picture, hand it to
+`client.media.mergeLayers` (see below), or draw it in a browser by the same rule.
+
+```ts
+const { data: edit } = await client.jobs.createLayerEdit(splitJobId, {
+  name: "No sky",
+  layers: [{ split: splitJobId, key: 2 }, { split: splitJobId, key: 1, rotation: 15 }],
+})
+await client.jobs.updateLayerEdit(splitJobId, edit.id, { backgroundHidden: true })
+```
+
+Full reference: [Split into Layers](./nodes/ai-image/split-into-layers.md#saved-edits-api).
+
 #### `rename(id, title)`
 
 ```ts
@@ -9119,6 +9170,54 @@ const { jobId } = await client.media.splitIntoLayers({ imageUrl: "https://exampl
 ```
 
 Full reference: [Split into Layers](./nodes/ai-image/split-into-layers.md).
+
+#### `mergeLayers(input, options?)`
+
+```ts
+mergeLayers(
+  input: {
+    imageUrl: string                         // the base picture: the result has its pixel size
+    layerUrls?: string[]                     // up to 100 layer files; optional when layerData names each file
+    layerData?: Array<Partial<SplitLayer>>   // as a split's output_data.layerData gives it
+    layersToMerge?: number[]                 // 1-based places of the layers to keep; default all
+    format?: "png" | "jpeg"                  // default "png"
+    edit?: {
+      backgroundHidden?: boolean             // true: a PNG with no base, transparent where nothing is drawn
+      layers?: Array<{
+        key: number                          // the layer's 1-based place in the layer list
+        visible?: boolean                    // false leaves it out
+        box?: SplitLayerBox                  // where it is drawn, 0–1000 of the base (corners from -1000 to 2000)
+        rotation?: number                    // degrees about the box's centre, clockwise, -180 to 180
+      }>
+    }
+    sessionId?: string
+    origin?: string
+  },
+  options?: { idempotencyKey?: string; signal?: AbortSignal; timeoutMs?: number },
+): Promise<{ jobId: string; deduped?: true }>
+```
+
+Draws a base picture and its layers back into one picture
+(`POST /v1/merge-layers`), locally, with no AI model. Hand it a split's
+`output_data.imageUrl` and `output_data.layerData`. With `edit` the picture is
+composed by hand: only the layers `edit.layers` lists are drawn, in that order,
+each in its own place or in the `box` given, turned by `rotation`; the layer
+data is then used whole, so the `layerData` of several splits can be joined and
+their layers mixed (`layersToMerge` is refused with `edit.layers`). The
+completed job's `output_data` is a `MergeLayersOutput`: `{ imageUrl, width,
+height, layersMerged, layersSkipped? }`. A flat price per run; ask it first with
+`client.nodes.quote("merge-layers", input)`.
+
+```ts
+const split = (await client.jobs.get(splitJobId)).data.output_data as SplitIntoLayersOutput
+const { jobId } = await client.media.mergeLayers({
+  imageUrl: split.imageUrl,
+  layerData: split.layerData,
+  edit: { backgroundHidden: true, layers: [{ key: 2 }, { key: 1, rotation: 15 }] },
+})
+```
+
+Full reference: [Merge Layers](./nodes/processing-video/merge-layers.md#an-edit-api).
 
 #### `segmentObjects(input, options?)`
 

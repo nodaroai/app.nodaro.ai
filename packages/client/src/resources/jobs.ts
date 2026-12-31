@@ -555,6 +555,65 @@ export interface JobStatusResult {
   queue?: JobQueueInfo
 }
 
+/** A box on a picture, in shares of it: 0 to 1000 of its width and height, `x1`/`y1` the top left corner. */
+export interface LayerEditBox { x1: number; y1: number; x2: number; y2: number }
+
+/** One layer of a {@link LayerEdit}. */
+export interface LayerEditLayer {
+  /** The split job the layer is from: the edit's own, or another completed split of yours. */
+  split: string
+  /** The layer's place in that split's `output_data.layerData`, 1-based. */
+  key: number
+  /** False keeps the layer in the edit but leaves it out of the picture. */
+  visible: boolean
+  /**
+   * Where the layer is drawn, in shares of the picture; a corner may sit up to
+   * one whole picture outside it (-1000 to 2000). Absent: where its split put it.
+   */
+  box?: LayerEditBox
+  /** Degrees about the centre of the layer's box, positive clockwise, -180 to 180. Absent: not turned. */
+  rotation?: number
+  /** Only on a read: the layer's split was deleted, or is in the Trash. Never sent. */
+  missing?: true
+}
+
+/**
+ * A saved edit of a Split into Layers job (decided 2026-12-30): a picture
+ * composed by hand from its layers, kept under a name in the account. The
+ * order of `layers` is the stacking order, the first lowest.
+ */
+export interface LayerEdit {
+  id: string
+  /** The split the edit is kept under. */
+  jobId: string
+  name: string
+  /** The split whose background the picture uses; `missing` when that split was deleted, or is in the Trash. */
+  background: { split: string; missing?: true }
+  /** True leaves the background out: the picture is transparent wherever no layer is drawn. */
+  backgroundHidden: boolean
+  layers: LayerEditLayer[]
+  createdAt: string
+  updatedAt: string
+}
+
+/** A layer as {@link JobsResource.createLayerEdit} and {@link JobsResource.updateLayerEdit} take it (`visible` defaults to true). */
+export type LayerEditLayerInput = Omit<LayerEditLayer, "missing" | "visible"> & { visible?: boolean }
+
+/** What {@link JobsResource.createLayerEdit} takes. */
+export interface CreateLayerEditParams {
+  /** Trimmed; 1–80 characters of plain text on one line. */
+  name: string
+  /** Default: the split's own background. */
+  background?: { split: string }
+  /** Default false. */
+  backgroundHidden?: boolean
+  /** Bottom to top; at most 100, from at most 10 splits, each layer once. */
+  layers: LayerEditLayerInput[]
+}
+
+/** What {@link JobsResource.updateLayerEdit} takes: only the fields to change (`layers` replaces the whole list). */
+export type UpdateLayerEditParams = Partial<CreateLayerEditParams>
+
 export class JobsResource {
   constructor(private client: NodaroClientCore) {}
 
@@ -702,6 +761,59 @@ export class JobsResource {
       "DELETE",
       `/v1/jobs/${encodeURIComponent(id)}`,
       options.forever ? { query: { forever: "true" } } : {},
+    )
+  }
+
+  /**
+   * The saved edits of one of your completed Split into Layers jobs, oldest
+   * first (`GET /v1/jobs/:id/layer-edits`). An edit is a picture composed by
+   * hand from the split's layers: see {@link LayerEdit}. A layer whose split
+   * was since deleted, or is in the Trash, reads back with `missing: true`. Any
+   * other job (another type, not completed, in the Trash, not yours) is a
+   * `NotFoundError`. OAuth apps
+   * need the `jobs:read` scope.
+   */
+  listLayerEdits(jobId: string): Promise<{ data: LayerEdit[] }> {
+    return this.client.request<{ data: LayerEdit[] }>("GET", `/v1/jobs/${encodeURIComponent(jobId)}/layer-edits`)
+  }
+
+  /**
+   * Keep a new edit of one of your completed splits (`POST
+   * /v1/jobs/:id/layer-edits`). Free. A split keeps at most 50 edits
+   * (`limit_reached`). Every layer names a completed split of yours and a
+   * layer that split has; anything else, a layer listed twice, or a name that
+   * is empty or over 80 characters, is a `NodaroError` (`validation_error`).
+   * OAuth apps need the `assets:write` scope.
+   */
+  createLayerEdit(jobId: string, params: CreateLayerEditParams): Promise<{ data: LayerEdit }> {
+    return this.client.request<{ data: LayerEdit }>("POST", `/v1/jobs/${encodeURIComponent(jobId)}/layer-edits`, { body: params })
+  }
+
+  /**
+   * Change a saved edit: only the fields sent (`PATCH
+   * /v1/jobs/:id/layer-edits/:editId`); `layers` replaces the whole list.
+   * Refused as {@link createLayerEdit} refuses, judged as the edit it will
+   * store. When another change to the same edit landed first, a `NodaroError`
+   * with `status` 409 and `code` `conflict`, and nothing is written: read the
+   * edit and send the change again. OAuth apps need the
+   * `assets:write` scope.
+   */
+  updateLayerEdit(jobId: string, editId: string, changes: UpdateLayerEditParams): Promise<{ data: LayerEdit }> {
+    return this.client.request<{ data: LayerEdit }>(
+      "PATCH",
+      `/v1/jobs/${encodeURIComponent(jobId)}/layer-edits/${encodeURIComponent(editId)}`,
+      { body: changes },
+    )
+  }
+
+  /**
+   * Delete a saved edit (`DELETE /v1/jobs/:id/layer-edits/:editId`). The split
+   * and its layers are untouched. OAuth apps need the `assets:write` scope.
+   */
+  deleteLayerEdit(jobId: string, editId: string): Promise<{ data: { id: string; deleted: true } }> {
+    return this.client.request<{ data: { id: string; deleted: true } }>(
+      "DELETE",
+      `/v1/jobs/${encodeURIComponent(jobId)}/layer-edits/${encodeURIComponent(editId)}`,
     )
   }
 

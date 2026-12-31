@@ -441,6 +441,30 @@ export class MediaResource {
   }
 
   /**
+   * Draw a base picture and its layers back into one picture
+   * (`POST /v1/merge-layers`), locally, with no AI model: each layer scaled to
+   * its position box and drawn in stacking order. Hand it a split's
+   * `output_data.imageUrl` and `output_data.layerData`. With `edit` the picture
+   * is composed by hand: which layers, bottom to top, each one's box and
+   * rotation, and the base left out (`backgroundHidden`): see
+   * {@link MergeLayersEdit}. A flat price per run, whatever the size or the
+   * number of layers: ask it first with `client.nodes.quote("merge-layers",
+   * input)`. Poll `jobs.get(jobId)`; the completed job's `output_data` is a
+   * {@link MergeLayersOutput}.
+   *
+   * With `options.idempotencyKey` a retry of the same request answers the job
+   * it already started (`deduped: true`) instead of starting a second one.
+   */
+  mergeLayers(input: MergeLayersInput, options: MediaRunOptions = {}): Promise<MediaJobStarted> {
+    return this.client.request<MediaJobStarted>("POST", "/v1/merge-layers", {
+      body: input,
+      ...(options.idempotencyKey ? { headers: { "Idempotency-Key": options.idempotencyKey } } : {}),
+      ...(options.signal ? { signal: options.signal } : {}),
+      ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+    })
+  }
+
+  /**
    * Cut objects out of one picture (`POST /v1/segment-objects`): one
    * transparent PNG per object, in the order named. Name 1–6 objects in
    * `objects` (each 1–200 characters), and/or pass `markedImageUrl`, a copy of
@@ -1012,6 +1036,58 @@ export interface SplitIntoLayersOutput {
   layersNotSaved?: number
   /** Each layer as it was filed in the Library, under its name. */
   libraryImages?: Array<{ url: string; name?: string }>
+}
+
+/**
+ * A picture composed by hand from the layers of a Merge Layers run (decided
+ * 2026-12-30). A layer is named by its place in the run's layer list (`key`,
+ * 1-based: its place in `layerUrls`, or among the `layerData` entries that
+ * name a file).
+ */
+export interface MergeLayersEdit {
+  /** True leaves the base out: the result is a PNG, transparent wherever no layer is drawn. */
+  backgroundHidden?: boolean
+  /**
+   * The layers of the picture, bottom to top. Only these are drawn, in this
+   * order, whatever their `zIndex`; with it the layer data is used whole (the
+   * layers of several splits can be mixed) and `layersToMerge` is refused.
+   * Absent: every layer, as a run with no edit draws them.
+   */
+  layers?: Array<{
+    key: number
+    /** False leaves the layer out. */
+    visible?: boolean
+    /** Where the layer is drawn, 0–1000 of the base (a corner may sit from -1000 to 2000), instead of its own box or its fit's. */
+    box?: SplitLayerBox
+    /** Degrees about the centre of the box it is drawn into, positive clockwise, -180 to 180, applied after the layer is scaled to the box. */
+    rotation?: number
+  }>
+}
+
+/** What {@link MediaResource.mergeLayers} takes. */
+export interface MergeLayersInput extends GenerationSessionParams {
+  /** The base picture (an http or https URL): the result has its pixel size. */
+  imageUrl: string
+  /** Up to 100 layer files; optional when `layerData` names each layer's file. */
+  layerUrls?: string[]
+  /** The layers' data, as a split's `output_data.layerData` gives it (the lists of several splits may be joined). */
+  layerData?: Array<Partial<SplitLayer> & Record<string, unknown>>
+  /** The 1-based places of the layers to keep; default all. Not with `edit.layers`. */
+  layersToMerge?: number[]
+  /** `"png"` (default) or `"jpeg"`. A run whose edit hides the background is a PNG. */
+  format?: "png" | "jpeg"
+  edit?: MergeLayersEdit
+}
+
+/** A completed merge-layers job's `output_data`. */
+export interface MergeLayersOutput {
+  imageUrl: string
+  width?: number
+  height?: number
+  /** The number of layers drawn. */
+  layersMerged: number
+  /** The places of the layers left out because no part of them is on the base. */
+  layersSkipped?: number[]
 }
 
 /** Where each Segment Objects cutout sits: `original` keeps the picture's shape with the object in place; `centered` crops tightly around it and redraws it. */

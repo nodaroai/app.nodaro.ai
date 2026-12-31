@@ -6,8 +6,13 @@
  * to draw (`sourceNormalized`): that part is cut out first, then drawn into its
  * box like any other layer.
  *
+ * An edit (decided 2026-12-30) may turn a layer and hide the base: a turned
+ * layer is scaled to its box first, then turned about the box's centre (its
+ * corners left transparent), and a run with the base hidden draws the layers
+ * on a clear canvas of the base's size.
+ *
  * It is Image Overlay's compositor at pixel boxes: where a layer goes is the
- * shared rule (`layerMergePlacement`, @nodaro/render-rules), and each layer is
+ * shared rule (`layerMergeDraw`, @nodaro/render-rules), and each layer is
  * scaled into its box, cropped to the base and composited by the same steps
  * Image Overlay runs (`rasteriseLayer`, `clipToBase`, `orientedSize`), under
  * the same limits: the download cap per file, the pixel cap per decode, the
@@ -33,7 +38,7 @@
 import { join } from "node:path"
 import { readFile, stat } from "node:fs/promises"
 import sharp from "sharp"
-import { layerMergePlacement, layerMergeSourceRect, type LayerMergeBox, type LayerMergeFormat, type LayerMergeLayer, type LayerMergeRect } from "@nodaro/render-rules"
+import { layerMergeDraw, layerMergeSourceRect, type LayerMergeBox, type LayerMergeFormat, type LayerMergeLayer, type LayerMergeRect } from "@nodaro/render-rules"
 import { cleanupWorkDir, createWorkDir, downloadFile, isDownloadByteCapError, withFfmpegSlot } from "../video/ffmpeg-utils.js"
 import { DOWNLOAD_TIMEOUT_MS } from "../video/ffmpeg-timeouts.js"
 import { settledWithLimit } from "../../lib/settled-with-limit.js"
@@ -63,6 +68,8 @@ export interface LayerMergeParams {
   /** The layers to draw, bottom to top (`layerMergePlan`). */
   readonly layers: readonly LayerMergeLayer[]
   readonly format: LayerMergeFormat
+  /** True leaves the base out: the layers are drawn on a clear canvas of its size. */
+  readonly backgroundHidden?: boolean
   /** The work dir's name prefix (the caller's job type). */
   readonly workDirPrefix: string
 }
@@ -86,7 +93,11 @@ export interface BoxedLayer {
   readonly position: number
   /** The part of the file drawn into the box (a fitted layer, `layerFitDraw`), 0 to 1000 of the file; absent = the whole file. */
   readonly sourceNormalized?: LayerMergeBox
+  /** Degrees the layer is turned about its box's centre, positive clockwise, after it is scaled to the box; absent = not turned. */
+  readonly rotation?: number
 }
+
+const CLEAR = { r: 0, g: 0, b: 0, alpha: 0 }
 
 /** The part of a fitted layer's file that is drawn, cut out of it (after its EXIF orientation) as a PNG. */
 async function cutSource(bytes: Buffer, sourceNormalized: LayerMergeBox): Promise<Buffer> {
@@ -103,34 +114,52 @@ function reasonOf(err: unknown): string {
 
 /**
  * Composite `layers` onto `baseBuffer`, in the order given (the first lowest),
- * each stretched to its box and cropped to the base. Each layer's file is read,
- * scaled to its box and let go before the next is read. Returns PNG bytes of
- * the base's own size.
+ * each stretched to its box, turned when it says so, and cropped to the base.
+ * Each layer's file is read, scaled to its box and let go before the next is
+ * read. Returns PNG bytes of the base's own size; with `backgroundHidden` the
+ * base itself is left out (clear wherever no layer is drawn).
  */
-export async function renderBoxedLayers(baseBuffer: Buffer, layers: readonly BoxedLayer[]): Promise<Buffer> {
+export async function renderBoxedLayers(baseBuffer: Buffer, layers: readonly BoxedLayer[], opts: { readonly backgroundHidden?: boolean } = {}): Promise<Buffer> {
   const base = await orientedSize(baseBuffer)
   const composites: sharp.OverlayOptions[] = []
   for (const layer of layers) {
     const box = { left: layer.box.left, top: layer.box.top, width: layer.box.width, height: layer.box.height }
-    const clip = clipToBase(box, base)
-    if (!clip) continue
+    const turned = typeof layer.rotation === "number" && layer.rotation !== 0
+    // A layer that is not turned and has no part on the base is never read.
+    if (!turned && !clipToBase(box, base)) continue
     let png: Buffer
+    let placed = box
     try {
       // "stretch" with both sides given: the layer fills its box exactly.
       const file = await layer.load()
       png = await rasteriseLayer(layer.sourceNormalized ? await cutSource(file, layer.sourceNormalized) : file, box, "stretch", true)
-      if (clip.cropLeft !== 0 || clip.cropTop !== 0 || clip.cropWidth !== box.width || clip.cropHeight !== box.height) {
+      if (turned) {
+        // Turned about the box's centre: the turned picture is larger than the box, and sits centred where the box's centre is.
+        const out = await sharp(png, { limitInputPixels: OVERLAY_PIXEL_LIMIT }).rotate(layer.rotation, { background: CLEAR }).png().toBuffer({ resolveWithObject: true })
+        png = out.data
+        placed = {
+          left: Math.round(box.left + box.width / 2 - out.info.width / 2),
+          top: Math.round(box.top + box.height / 2 - out.info.height / 2),
+          width: out.info.width,
+          height: out.info.height,
+        }
+      }
+      const clip = clipToBase(placed, base)
+      if (!clip) continue
+      if (clip.cropLeft !== 0 || clip.cropTop !== 0 || clip.cropWidth !== placed.width || clip.cropHeight !== placed.height) {
         png = await sharp(png, { limitInputPixels: OVERLAY_PIXEL_LIMIT })
           .extract({ left: clip.cropLeft, top: clip.cropTop, width: clip.cropWidth, height: clip.cropHeight })
           .png()
           .toBuffer()
       }
+      composites.push({ input: png, left: clip.left, top: clip.top, blend: "over" })
     } catch (err) {
       throw new Error(`Merge Layers: layer ${layer.position} could not be read as a picture${reasonOf(err)}`)
     }
-    composites.push({ input: png, left: clip.left, top: clip.top, blend: "over" })
   }
-  const out = sharp(baseBuffer, { limitInputPixels: OVERLAY_PIXEL_LIMIT }).rotate().ensureAlpha()
+  const out = opts.backgroundHidden
+    ? sharp({ create: { width: base.w, height: base.h, channels: 4, background: CLEAR }, limitInputPixels: OVERLAY_PIXEL_LIMIT })
+    : sharp(baseBuffer, { limitInputPixels: OVERLAY_PIXEL_LIMIT }).rotate().ensureAlpha()
   return composites.length === 0 ? out.png().toBuffer() : out.composite(composites).png().toBuffer()
 }
 
@@ -159,15 +188,23 @@ export function boxLayers(
   const skipped: number[] = []
   let pixels = 0
   for (const layer of layers) {
-    const box = layerMergePlacement(layer, base, boxBase)
-    if (!box) {
+    const draw = layerMergeDraw(layer, base, boxBase)
+    if (!draw) {
       skipped.push(layer.position)
       continue
     }
+    // The box the layer is scaled to; a turned layer is measured by the rectangle that holds it once turned (what is drawn).
+    const box = draw.rect
+    const held = draw.bounds
+    // Both are held to the edge: the box itself is what the layer is scaled to before it is turned,
+    // so a long thin box is refused turned as it is refused unturned (never scaled to a smaller one instead).
     if (Math.max(box.width, box.height) > OVERLAY_MAX_LAYER_EDGE) {
       throw new Error(`Merge Layers: layer ${layer.position}'s box is ${box.width}×${box.height} pixels; its long side must be at most ${OVERLAY_MAX_LAYER_EDGE}`)
     }
-    pixels += box.width * box.height
+    if (Math.max(held.width, held.height) > OVERLAY_MAX_LAYER_EDGE) {
+      throw new Error(`Merge Layers: layer ${layer.position}'s box, turned, takes ${held.width}×${held.height} pixels; its long side must be at most ${OVERLAY_MAX_LAYER_EDGE}`)
+    }
+    pixels += held.width * held.height
     if (pixels > OVERLAY_MAX_TOTAL_LAYER_PIXELS) {
       throw new Error(`Merge Layers: the layers add up to more than ${Math.round(OVERLAY_MAX_TOTAL_LAYER_PIXELS / 1e6)} megapixels; merge fewer layers, or a smaller picture`)
     }
@@ -321,13 +358,13 @@ export async function createLayerMerge(params: LayerMergeParams): Promise<LayerM
     }, { timeoutMs: FIT_TIMEOUT_MS, label: "Merge Layers fit" })
 
     // Read when drawn: one layer's file in memory at a time.
-    const boxed: BoxedLayer[] = paths.map((path, i) => ({ load: () => readFile(path), box: placed[i]!.box, position: placed[i]!.layer.position, ...(placed[i]!.layer.sourceNormalized ? { sourceNormalized: placed[i]!.layer.sourceNormalized } : {}) }))
+    const boxed: BoxedLayer[] = paths.map((path, i) => ({ load: () => readFile(path), box: placed[i]!.box, position: placed[i]!.layer.position, ...(placed[i]!.layer.sourceNormalized ? { sourceNormalized: placed[i]!.layer.sourceNormalized } : {}), ...(placed[i]!.layer.rotation ? { rotation: placed[i]!.layer.rotation } : {}) }))
 
     const outputPath = join(workDir, `merged.${params.format === "jpeg" ? "jpg" : "png"}`)
     await withFfmpegSlot(
       () =>
         withTimeout(
-          (async () => writeMerged(await renderBoxedLayers(baseBuffer, boxed), params.format, outputPath))(),
+          (async () => writeMerged(await renderBoxedLayers(baseBuffer, boxed, params.backgroundHidden ? { backgroundHidden: true } : {}), params.format, outputPath))(),
           RENDER_TIMEOUT_MS,
           "Merge Layers: the merge timed out",
         ),
