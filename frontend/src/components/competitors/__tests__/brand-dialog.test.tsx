@@ -277,7 +277,10 @@ describe("the brand window over time", () => {
     fireEvent.click(screen.getByRole("button", { name: en["competitors.presetCustom"] }))
     const calls = api.competitorCompare.mock.calls.length
     const from = screen.getAllByLabelText(en["competitors.periodFrom"])[0] as HTMLInputElement
-    fireEvent.change(from, { target: { value: "2026-12-31" } })
+    const to = screen.getAllByLabelText(en["competitors.periodTo"])[0] as HTMLInputElement
+    // Date inputs use UTC midnight. End the range a day before its displayed start.
+    const previousDay = new Date(from.valueAsNumber - 86_400_000).toISOString().slice(0, 10)
+    fireEvent.change(to, { target: { value: previousDay } })
     expect(await screen.findByText(en["competitors.periodInvalid"])).toBeInTheDocument()
     expect(api.competitorCompare.mock.calls.length).toBe(calls)
   })
