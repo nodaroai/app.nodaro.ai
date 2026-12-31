@@ -1,5 +1,29 @@
 # @nodaro/prompts
 
+## 1.69.0
+
+### Minor Changes
+
+- dfb6b5f: What a Kling 3 Omni run is sent. `VIDEO_AUDIO_CAPABILITY["kling-3-omni"].field` is `audio` (was `generateAudio`; the request fields that set it stay as they are). Its negative prompt is worded into the prompt, as `Avoid: …`: `NATIVE_NEGATIVE_VIDEO_PROVIDERS` no longer lists it, so `applyVideoNegativePrompt` folds it in. Its prompt takes up to 3072 characters (`MAX_VIDEO_PROMPT_CHARS_BY_PROVIDER`, 8000 before). The catalog says that it takes no seed (`noSeed`). A run that sends frames together with reference images keeps the 8000 characters and a negative prompt of its own: `getMaxVideoPromptChars`, `applyVideoNegativePrompt` and the new `takesNativeVideoNegative` take a last argument, `framesWithReferences`, that says so, and `FRAMES_WITH_REFERENCES_APART_PROVIDERS` lists the models it counts for. In `@nodaro/prompts`, the run that `effectiveVideoPromptCeiling` and `videoPromptCeilingFor` take as their third argument has the same `framesWithReferences`, and they answer the ceiling of such a run.
+- ab934d5: Readings of the wires that carry a list, for a client that plans or prices a run as Nodaro does. `resolveListFanOut` and `planFanOut` name the wires whose lists make the runs (`wireIds`, the driving one last) when their candidates carry a `wireId`. Combine Text, Split Text and Extract Field are in `FAN_IN_TARGETS`: they take the list wired into them in one run. `fanOutTextFeedsPrompt` is false for a field's own input and for Audio Style. `resolveIndex` reads a number as well as text, `buildConditionVariables` hands its reader the wire, and `resolveFieldMappings` reads the output that a mapping names (`sourceHandle`). `collectAncestorRefs` takes time that grows with the graph, however long a chain of texts it goes behind. New: `wiredSettingsOf`, `withWiredSettings` for every node of a graph. In `@nodaro/prompts`, `composeSoundHintFromConnections` and `assembleSunoInput` take the words that wires on Audio Style bring.
+
+### Patch Changes
+
+- 4ac6df9: Gemini Omni Flash costs what Gemini Omni Video costs for the same clip. A new clip is priced by its length at its resolution, so 1080p has rows of its own: `buildVideoCreditModelIdentifier` returns `gemini-omni-flash:1080p:<4|6|8|10>` for it, where it returned the 720p id. A video edit is priced by the seconds of the clip it edits: `geminiOmniBillsSourceClip` is true and `geminiOmniEditCreditId` returns `gemini-omni-flash[:1080p|:4k]:vref:<1-10>s` for this model too. The ids without a length stay, as the price of a run whose length nobody states. The Gemini Omni prompt guide says that both models cost the same and that 4K costs over twice the credits on both.
+- dfb6b5f: The Kling prompt guide words the sound default once for Kling 3.0 and Kling 3 Omni: both make sound unless it is switched off.
+- 82e9206: What a mention leaves out of its location (its other variants and its reference photos) no longer takes places of a model's image limit, so the images listed after the location are attached too.
+- 2bdc787: A prompt that mentions a location by its name (`@old-library:1`) is given the location's main image. Where reference photos of the location were listed beside it, the last of them was attached instead.
+- Updated dependencies [d6ddc8f]
+- Updated dependencies [8951cd4]
+- Updated dependencies [4ac6df9]
+- Updated dependencies [dfb6b5f]
+- Updated dependencies [dfb6b5f]
+- Updated dependencies [57bf987]
+- Updated dependencies [ab934d5]
+- Updated dependencies [f861a18]
+- Updated dependencies [9ee6c41]
+  - @nodaro/shared@3.99.0
+
 ## 1.68.0
 
 ### Minor Changes
