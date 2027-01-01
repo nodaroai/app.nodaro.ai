@@ -5,6 +5,7 @@ import { getRuntimeEnv } from "../../lib/runtime-env.js"
 import { requireAdmin } from "../middleware/require-admin.js"
 import { requirePlatformOperator } from "../middleware/require-platform-operator.js"
 import { experimentAvailable } from "../billing/pricing-experiment.js"
+import { pricingRange } from "../billing/pricing-range.js"
 import { readPricingSales } from "../billing/pricing-sales.js"
 import { readBillingPlans } from "../billing/plans.js"
 
@@ -19,21 +20,22 @@ export async function pricingExperimentAdmin(app: FastifyInstance) {
   app.get("/v1/admin/pricing-page/experiment", { preHandler: requireAdmin }, async (req, reply) => {
     reply.header("Cache-Control", "no-store")
     if (!experimentAvailable()) return reply.status(503).send(unavailable)
+    const range = pricingRange(req.query)
+    if (!range) return reply.status(400).send({ error: "Invalid reporting range" })
     const env = getRuntimeEnv()
     const { data, error } = await supabase.from("pricing_rollouts").select("revision,b_percent,subscriber_pack,changed_at")
       .eq("runtime_env", env).order("revision", { ascending: false }).limit(1).maybeSingle()
     if (error) return reply.status(503).send(unavailable)
     const revision = data?.revision ?? 0
-    const until = new Date().toISOString()
-    const settings = { revision, bPercent: data?.b_percent ?? 0, subscriberPack: data?.subscriber_pack ?? false, since: data?.changed_at ?? null, until }
+    const settings = { revision, bPercent: data?.b_percent ?? 0, subscriberPack: data?.subscriber_pack ?? false, ...range }
     try {
-      return { ...settings, ...await readPricingSales(env, revision, settings.since, until) }
+      return { ...settings, ...await readPricingSales(env, range.since, range.until) }
     } catch {
       req.log.warn("Pricing results could not be read")
       return { ...settings, report: null, sales: null }
     }
   })
-  // An append is both the audit log and an optimistic lock. Each split starts a fresh report.
+  // An append is both the audit log and an optimistic lock. Report filters never change the split.
   app.put("/v1/admin/pricing-page/experiment", { preHandler: requirePlatformOperator }, async (req, reply) => {
     const parsed = change.safeParse(req.body)
     if (!parsed.success) return reply.status(400).send({ error: "Invalid pricing split" })

@@ -53,6 +53,19 @@ begin
   if not (result @> '{"A":{"visitors":3,"viewers":{"guests":0,"newAccounts":1,"existingAccounts":1,"subscribers":1}}}') then
     raise exception 'Expected three non-admin viewers grouped as of first view %', result;
   end if;
+  -- Repeat the same opening after membership ends, as the existing API does.
+  insert into public.pricing_observations(runtime_env,revision,variant,participant,user_id,step,at)
+    values ('pricing-proof',1,'A',member,member,'shown',now()+interval '1 hour')
+    on conflict(runtime_env,revision,participant,step) do nothing;
+  if (select array_agg(subscriber_at_view order by at) from public.pricing_history
+      where runtime_env='pricing-proof' and participant=member)
+      is distinct from array[true,false] then
+    raise exception 'A return visit needs its own membership snapshot';
+  end if;
+  delete from public.pricing_observations where participant=member;
+  if exists(select from public.pricing_history where participant=member) then
+    raise exception 'Revisits must follow deletion';
+  end if;
   raise notice 'ALL BEHAVIOR ASSERTIONS PASSED';
 end $$;
 rollback;
