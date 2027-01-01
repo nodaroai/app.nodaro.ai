@@ -25,6 +25,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
+import { scaledTimeout } from "../../../../tools/vitest/ci-limits.mjs"
 import {
   FACTORY_PRESETS,
   FACTORY_PRESET_PREVIEW_FILES,
@@ -99,7 +100,8 @@ function checkMap(map: Readonly<Record<string, string>>, large: boolean): void {
       if (FILE_NAME.exec(parts(file, large).name)?.[2] !== hash) wrong.push(`${id}: ${file} does not carry its hash ${hash}`)
     }
     expect(wrong).toEqual([])
-  })
+    // Reads and hashes every picture in the folder: disk work, slow on a busy runner.
+  }, scaledTimeout(15_000))
 }
 
 const LARGE_FILES: Readonly<Record<string, string>> = Object.fromEntries(
