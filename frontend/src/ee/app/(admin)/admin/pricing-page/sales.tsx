@@ -1,6 +1,12 @@
 import { useNumbersLanguage } from "@/ee/components/admin/numbers/language"
 
-type Amount = { buyers: number; payments: number; cents: number; refunds: number; firstSubscribers: number }
+type Amount = {
+  buyers: number
+  payments: number
+  cents: number
+  refunds: number
+  firstSubscribers: number
+}
 export type Amounts = Record<"total" | "first" | "change" | "repeat" | "topup" | "refund", Amount>
 export type PricingSales = Amounts &
   Record<"earlier" | "attributed" | "expired" | "untracked", Amount> & {
@@ -11,10 +17,21 @@ export type PricingSales = Amounts &
   }
 
 export function dollars(cents: number) {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100)
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+  }).format(cents / 100)
 }
 
-export function SplitDates({ since, until }: { since: string | null; until?: string }) {
+export function SplitDates({
+  since,
+  until,
+  trackingSince,
+}: {
+  trackingSince?: string | null
+  since: string | null
+  until?: string
+}) {
   const { say, lang } = useNumbersLanguage()
   const format = new Intl.DateTimeFormat(lang === "he" ? "he-IL" : "en-GB", {
     timeZone: "Asia/Jerusalem",
@@ -27,7 +44,7 @@ export function SplitDates({ since, until }: { since: string | null; until?: str
   })
   return (
     <p className="text-sm text-muted-foreground">
-      {say({ en: "Current split · Israel time", he: "החלוקה הנוכחית · שעון ישראל" })}
+      {say({ en: "Report · Israel time", he: "דוח · שעון ישראל" })}
       {since && (
         <>
           {" "}
@@ -39,6 +56,15 @@ export function SplitDates({ since, until }: { since: string | null; until?: str
           {" "}
           · {say({ en: "Through", he: "עד" })} <time dateTime={until}>{format.format(new Date(until))}</time>
         </>
+      )}
+      {trackingSince && (!since || Date.parse(trackingSince) > Date.parse(since)) && (
+        <span className="block">
+          {say({
+            en: "Pricing views recorded since",
+            he: "צפיות בתמחור מתועדות החל מ־",
+          })}{" "}
+          <time dateTime={trackingSince}>{format.format(new Date(trackingSince))}</time>
+        </span>
       )}
     </p>
   )
@@ -55,15 +81,27 @@ export function SalesPanel({
   const categories: [string, Amount][] = [
     [say({ en: "First subscriptions", he: "מנויים ראשונים" }), s.first],
     [say({ en: "Paid plan changes", he: "שינויי מסלול בתשלום" }), s.change],
-    [say({ en: "Other repeat subscription payments", he: "תשלומי מנוי חוזרים אחרים" }), s.repeat],
+    [
+      say({
+        en: "Other repeat subscription payments",
+        he: "תשלומי מנוי חוזרים אחרים",
+      }),
+      s.repeat,
+    ],
     [say({ en: "Credit top-ups", he: "רכישות קרדיטים" }), s.topup],
     [say({ en: "Refunds", he: "החזרים" }), s.refund],
   ]
   const sources: [string, Amount][] = [
     [say({ en: "Matched to A or B", he: "שויכו ל־A או ל־B" }), s.attributed],
-    [say({ en: "View in a previous split only", he: "צפייה רק בחלוקה קודמת" }), s.earlier],
+    [say({ en: "Viewed before this period", he: "צפייה לפני התקופה" }), s.earlier],
     [say({ en: "After the seven-day window", he: "אחרי חלון שבעת הימים" }), s.expired],
-    [say({ en: "No recorded view before payment", he: "ללא צפייה מתועדת לפני התשלום" }), s.untracked],
+    [
+      say({
+        en: "No recorded view before payment",
+        he: "ללא צפייה מתועדת לפני התשלום",
+      }),
+      s.untracked,
+    ],
   ]
   const totals: [string, string | number][] = [
     [say({ en: "Net revenue", he: "הכנסה נטו" }), dollars(s.total.cents)],
@@ -74,7 +112,10 @@ export function SalesPanel({
   return (
     <section className="space-y-3 rounded-lg border p-3">
       <h3 className="font-semibold">
-        {say({ en: "All customer sales by payment date", he: "כל רכישות הלקוחות לפי תאריך התשלום" })}
+        {say({
+          en: "All customer sales by payment date",
+          he: "כל רכישות הלקוחות לפי תאריך התשלום",
+        })}
       </h3>
       <dl className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         {totals.map(([label, n]) => (
@@ -117,7 +158,11 @@ export function SalesPanel({
                         en: ` · First-time subscribers ${n.firstSubscribers}`,
                         he: ` · ${n.firstSubscribers} מנויים לראשונה`,
                       })}
-                    {n.refunds > 0 && say({ en: ` · Refunds ${n.refunds}`, he: ` · ${n.refunds} החזרים` })}
+                    {n.refunds > 0 &&
+                      say({
+                        en: ` · Refunds ${n.refunds}`,
+                        he: ` · ${n.refunds} החזרים`,
+                      })}
                   </dd>
                 </div>
               ))}
@@ -160,12 +205,18 @@ export function SalesPanel({
                 {say({ en: "Paid plan changes", he: "שינויי מסלול בתשלום" })} · <bdi>{dollars(amounts.change.cents)}</bdi>
               </p>
               <p>
-                {say({ en: "Other repeat subscription payments", he: "תשלומי מנוי חוזרים אחרים" })} ·{" "}
-                <bdi>{dollars(amounts.repeat.cents)}</bdi>
+                {say({
+                  en: "Other repeat subscription payments",
+                  he: "תשלומי מנוי חוזרים אחרים",
+                })}{" "}
+                · <bdi>{dollars(amounts.repeat.cents)}</bdi>
               </p>
               <p>
-                {say({ en: "Net revenue per viewer across all purchases", he: "הכנסה נטו לצופה מכל הרכישות" })} ·{" "}
-                <bdi>{dollars(amounts.total.cents / row.visitors)}</bdi>
+                {say({
+                  en: "Net revenue per viewer across all purchases",
+                  he: "הכנסה נטו לצופה מכל הרכישות",
+                })}{" "}
+                · <bdi>{dollars(amounts.total.cents / row.visitors)}</bdi>
               </p>
             </div>
           )

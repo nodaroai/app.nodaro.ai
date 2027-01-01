@@ -5,7 +5,12 @@ import { verifiedPeriod, type Sale } from "../../journey/payment-period.js"
 const day = 86400000
 const from = Date.parse("2027-01-01T00:00:00Z")
 const iso = (delta: number) => new Date(from + delta).toISOString()
-const profile = (id: string, age = 0) => ({ id, created_at: iso(-age), email: "", role: "user" })
+const profile = (id: string, age = 0) => ({
+  id,
+  created_at: iso(-age),
+  email: "",
+  role: "user",
+})
 const shown = (id: string, delta = 0) => ({
   user_id: id,
   participant: id,
@@ -28,7 +33,6 @@ describe("first subscriptions and payment reconciliation", () => {
       shown("new"),
     ]
     const r = reconcilePricing(
-      1,
       from,
       from + day,
       observations,
@@ -81,7 +85,6 @@ describe("first subscriptions and payment reconciliation", () => {
       profile("other"),
     ]
     const r = reconcilePricing(
-      1,
       from,
       from + 9 * day,
       obs,
@@ -135,4 +138,15 @@ describe("first subscriptions and payment reconciliation", () => {
     expect(data.sales.map((p) => p.kind)).toEqual(["topup", "first"])
     expect(data.firstPaidAt.get("user")).toBe(from + 1)
   })
+})
+
+it("attributes once across revisions, using the first version seen within the dates", () => {
+  const history = [{ ...shown("u", -day), revision: 0 }, { ...shown("u"), variant: "B" as const }, shown("u", 1)]
+  const read = (start: number) =>
+    reconcilePricing(start, from + day, history, [profile("u", 2 * day)], [sale("u", "first", 1200)], 0, new Map())
+  expect(read(0).report.A.newSubscribers).toBe(1)
+  expect(read(0).report.B.visitors).toBe(0)
+  expect(read(from).report.B.newSubscribers).toBe(1)
+  expect(read(from).report.A.visitors).toBe(0)
+  expect(read(from + 2).sales.earlier.firstSubscribers).toBe(1)
 })
