@@ -52,6 +52,7 @@ import { runSilentCutReview } from "../sub-steps/silent-cut-review.js"
 import { runShotRealignment } from "../sub-steps/shot-realignment.js"
 import { runMusicTimeline } from "../music-timeline.js"
 import { runEditor } from "../llms/editor.js"
+import { outputAfterApproval } from "../sub-gate-steps.js"
 import { runAnimateAudioEditStage } from "../stages/animate-audio-edit.js"
 import { OWNER_ID, ownerUrl, useStorageHost, victimUrl, withStorageOwnerTables } from "../../../test/storage-owner-tables.js"
 
@@ -732,6 +733,28 @@ describe("runAnimateAudioEditStage — Phase 1C.2 sub-step chain", () => {
       _stageUpdates: Array<Record<string, unknown>>
     })._stageUpdates
     expect(stageUpdates.some((u) => u.status === "approved")).toBe(true)
+  })
+
+  // The saved state is the one the pause wrote and the approval route changed, never one written by hand.
+  it.each([
+    ["silent_cut_preview", runSilentCutReview, { ok: true, previewUrl: "https://r2/silent-preview.mp4", awaitingApproval: true }],
+    ["dialogue_recheck", runDialogueRecheck, { ok: true, rebalances: [], warnings: [], awaitingUserDecision: true }],
+  ] as const)("an approved %s is not run again: the film goes on to its final merge", async (gate, step, paused) => {
+    setupHappyScenes()
+    const scenes = [{ id: "scene-1", entity_key: "scene_01", scene_node_data: makeSceneNodeData(1) }]
+    const args = { pipelineId: "p1", userId: "u1", userTier: "pro" } as const
+    ;(step as ReturnType<typeof vi.fn>).mockResolvedValueOnce(paused)
+    const first = makeSupabase({ scenes, pipelineMode: "manual" })
+    await runAnimateAudioEditStage({ supabase: first, ...args })
+    const pause = (first as never as { _stageUpdates: Array<Record<string, unknown>> })._stageUpdates.find(
+      (u) => u.status === "awaiting_approval",
+    )!.output as Record<string, unknown>
+    expect(pause.current_sub_gate).toBe(gate)
+
+    const resumed = makeSupabase({ scenes, pipelineMode: "manual", initialStageOutput: outputAfterApproval(pause, gate) })
+    await runAnimateAudioEditStage({ supabase: resumed, ...args })
+    expect(step).toHaveBeenCalledTimes(1)
+    expect(pipelineFinalMerge).toHaveBeenCalledTimes(1)
   })
 
   it("H1: music disabled — runEditor gets empty beatGrid; final_merge gets empty url", async () => {

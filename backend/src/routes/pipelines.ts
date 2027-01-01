@@ -3008,9 +3008,9 @@ export async function pipelinesRoutes(app: FastifyInstance) {
   // Phase 1C.2 task L1. The user approves a mid-Stage-7 sub-gate
   // (dialogue_recheck / silent_cut_preview). Clears `current_sub_gate` from
   // the stage output, flips stage status back to 'running', and re-enqueues
-  // the orchestrator so the chain resumes from where it paused. The
-  // `sub_step_completed` flag for that sub-step is already set by the SUT
-  // before the pause, so the resumed handler skips past it.
+  // the orchestrator so the chain resumes from where it paused. The approval
+  // also completes the step that paused (sub-gate-steps.ts), so the resumed
+  // handler goes past it.
   app.post<{
     Params: { id: string; gate: string }
   }>(
@@ -3057,9 +3057,8 @@ export async function pipelinesRoutes(app: FastifyInstance) {
         return reply.status(404).send({ error: { code: "not_found" } })
       }
 
-      // Strip current_sub_gate from output (delete the key).
-      const nextOutput: Record<string, unknown> = { ...output }
-      delete nextOutput.current_sub_gate
+      const { outputAfterApproval } = await import("../ee/pipelines/sub-gate-steps.js")
+      const nextOutput = outputAfterApproval(output, gate)
       const resumedAt = new Date().toISOString()
       const { error: updateErr } = await supabase
         .from("pipeline_stages")
