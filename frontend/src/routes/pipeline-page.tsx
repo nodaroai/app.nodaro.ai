@@ -36,6 +36,7 @@ import { SceneGraphPlayerPreview } from "@/components/editor/scene-graph-player-
 import { ComposerSpec } from "@/components/pipeline/composer-spec"
 import { FilmLipSyncSwitch } from "@/components/pipeline/film-lip-sync-switch"
 import { ClipEditor } from "@/components/pipeline/clip-editor"
+import { FinalCut } from "@/components/pipeline/final-cut"
 import { FailedScenes, failedScenesOf, type FailedScene } from "@/components/pipeline/failed-scenes"
 import { CinemaTopBar, FlowGraphModal } from "@/components/pipeline/cinema-top-bar"
 import { AiDirectorPanel } from "@/components/pipeline/ai-director-panel"
@@ -1507,6 +1508,7 @@ function PipelineSession({ pipelineId }: { pipelineId: string }) {
   const [screenplay, setScreenplay] = useState<Screenplay | null>(null)
   const [sceneGraph, setSceneGraph] = useState<SceneGraph | null>(null)
   const [sceneMedia, setSceneMedia] = useState<FilmMediaItem[]>([])
+  const [finalVideoUrl, setFinalVideoUrl] = useState<string | null>(null)
   const [completedScenes, setCompletedScenes] = useState(0)
   // Seconds elapsed with no script yet — drives the "is the worker running?"
   // hint when a film sits queued/working with nothing processing it.
@@ -1577,7 +1579,9 @@ function PipelineSession({ pipelineId }: { pipelineId: string }) {
       // during a stage handoff / re-drive (the row briefly has no
       // current_stage). Otherwise the tab view bounces back to "Script" on
       // every approval and snaps back a moment later.
-      if (p.current_stage) setCurrentStage(p.current_stage)
+      // A finished film's stage is "final", which has no step of its own: it is
+      // shown on the last one.
+      if (p.current_stage) setCurrentStage(p.current_stage === "final" ? "post_merge" : p.current_stage)
     } catch {
       /* ignore */
     }
@@ -1599,6 +1603,7 @@ function PipelineSession({ pipelineId }: { pipelineId: string }) {
       // as the live animate progress count.
       setCompletedScenes(timeline.scenes.length)
       setAnimateProgress(timeline.animateProgress ?? null)
+      setFinalVideoUrl(timeline.finalVideoUrl ?? null)
       // Only rebuild the player when a NEW scene lands — rebuilding every poll
       // would reset in-progress playback of the partial film.
       if (
@@ -2111,7 +2116,9 @@ npm run pipeline-worker:dev
                   </div>
                 </div>
               ) : null}
-              {sceneGraph ? (
+              {viewStage === "post_merge" && finalVideoUrl ? (
+                <FinalCut url={finalVideoUrl} />
+              ) : sceneGraph ? (
                 <SceneGraphPlayerPreview sceneGraph={sceneGraph} />
               ) : (
                 <p className="text-sm text-muted-foreground">

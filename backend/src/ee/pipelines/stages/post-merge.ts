@@ -184,6 +184,8 @@ export async function runPostMergeStage(
       finalOutputAssetId: finalAssetId,
       finalOutputUrl: finalAssetUrl,
     })
+    const { settleFinishedFilm } = await import("../film-settle.js")
+    await settleFinishedFilm(supabase, pipelineId)
     return
   }
 

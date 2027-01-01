@@ -23,6 +23,8 @@ export interface PipelineTimelineInput {
   readonly scenes: ReadonlyArray<PipelineTimelineScene>
   readonly musicUrl?: string
   readonly narrationUrl?: string
+  /** The finished film, with its music and cuts. Present once the final cut is made. */
+  readonly finalVideoUrl?: string
   /**
    * Live per-shot animate progress (Stage 7). Present while the film is being
    * animated; lets the studio show a smooth shot-level bar instead of a

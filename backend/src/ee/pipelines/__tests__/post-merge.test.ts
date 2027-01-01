@@ -6,6 +6,8 @@ vi.mock("../stage-utils.js", () => ({
   ensureStageRow: vi.fn().mockResolvedValue("stage-8"),
   failStage: vi.fn(),
 }))
+const settleFinishedFilm = vi.hoisted(() => vi.fn(async () => true))
+vi.mock("../film-settle.js", () => ({ settleFinishedFilm }))
 vi.mock("../events.js", () => ({
   pipelineEvents: { publish: vi.fn() },
 }))
@@ -165,6 +167,7 @@ describe("runPostMergeStage (J1 — pure approval gate)", () => {
       finalOutputAssetId: "asset-final",
       finalOutputUrl: "https://r2/final.mp4",
     })
+    expect(settleFinishedFilm).toHaveBeenCalledExactlyOnceWith(supabase, "p1")
     expect(failStage).not.toHaveBeenCalled()
   })
 

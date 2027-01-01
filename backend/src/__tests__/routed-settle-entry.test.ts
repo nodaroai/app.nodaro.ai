@@ -30,6 +30,7 @@ const COMMIT_SITES: Record<string, { count: number; why: string }> = {
   "ee/routes/credits.ts": { count: 1, why: "the internal commit route refuses a log of a job carrying a routing decision (409 settled_by_route)" },
   "lib/credits-job-lifecycle.ts": { count: 2, why: "use-case fees, pipeline merges and background scrapes: never a routable video price id" },
   "ee/billing/commit-at-charged-price.ts": { count: 3, why: "Suno / transcription runs priced at another id: never a routable video price id" },
+  "ee/pipelines/film-settle.ts": { count: 1, why: "a finished film's planning hold (pipeline-orchestration): never a routable video price id" },
   "ee/billing/llm-cancel-settle.ts": { count: 1, why: NOT_VIDEO },
   "ee/billing/llm-side-hold-impl.ts": { count: 1, why: NOT_VIDEO },
   "ee/billing/llm-billing-impl.ts": { count: 5, why: NOT_VIDEO },

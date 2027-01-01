@@ -105,6 +105,8 @@ export async function drivePipeline(args: DriveArgs): Promise<void> {
       // theoretical case where every stage row is approved but the pipeline
       // row didn't move yet.
       await supabase.from("pipelines").update({ status: "completed" }).eq("id", pipelineId)
+      const { settleFinishedFilm } = await import("./film-settle.js")
+      await settleFinishedFilm(supabase, pipelineId)
       pipelineEvents.publish({ type: "pipeline:status", pipelineId, status: "completed" })
       pipelineEvents.publish({ type: "pipeline:done", pipelineId })
       return

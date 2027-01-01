@@ -42,6 +42,7 @@
 import { supabase } from "../../lib/supabase.js"
 import { pipelineOrchestrationQueue, enqueuePipelineRun } from "./queue.js"
 import { refundPipelineCredits } from "./credits.js"
+import { settleFinishedFilms } from "./film-settle.js"
 import { MAX_RESUME } from "./resume.js"
 import { readPipelineOwner, scanOwnFilms, takenByAnotherInstall } from "./owner.js"
 import { scopeToRuntimeEnv } from "../../lib/runtime-env.js"
@@ -129,6 +130,10 @@ export async function reconcilePipelinesTick(): Promise<void> {
   // never skip the running scan this tick.
   const owed = await redriveOwedPausedPipelines(backoffCutoff)
   if (owed > 0) console.log(`[reconcile/pipelines] tick: re-drove ${owed} paused pipeline(s) owed a drive`)
+
+  // Finished films whose hold could not be settled when they ended. Never throws.
+  const settled = await settleFinishedFilms(supabase)
+  if (settled > 0) console.log(`[reconcile/pipelines] tick: settled the hold of ${settled} finished pipeline(s)`)
 
   if (error) {
     console.error("[reconcile/pipelines] query failed:", error.message)

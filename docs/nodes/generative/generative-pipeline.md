@@ -482,7 +482,9 @@ As entities materialize, the canvas runs ELK auto-layout (`elkjs`, `layered` alg
 ## Credits
 
 Phase 1A: 300 credits<!-- credits: n/a --> per Stage 1 run (LLM calls only). Reserved upfront on POST;
-refunded on cancel/failure. A future hard cap defaults to the tier ceiling and is
+refunded on cancel/failure. When the film finishes, the AI planning and checks it used are
+charged from the reservation and the rest comes back. Pictures, clips, speech, music and
+the final cut are charged as they are made. A future hard cap defaults to the tier ceiling and is
 overridable via `max_cost_credits` in the request body.
 
 ## Edition gating

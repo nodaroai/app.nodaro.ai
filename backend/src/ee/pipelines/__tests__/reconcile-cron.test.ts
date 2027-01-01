@@ -216,6 +216,8 @@ vi.mock("../queue.js", () => ({
   }),
 }))
 
+const settleFinishedFilms = vi.hoisted(() => vi.fn(async () => 0))
+vi.mock("../film-settle.js", () => ({ settleFinishedFilms }))
 vi.mock("../credits.js", () => ({
   refundPipelineCredits: vi.fn(
     (args: { pipelineId: string; reason: string }) => {
@@ -284,6 +286,12 @@ describe("reconcilePipelinesTick", () => {
     expect(mocks.stageAttemptInserts[0].trigger).toBe("cron_reconcile")
     expect(mocks.stageAttemptInserts[0].attempt_n).toBe(2)
     expect(mocks.refundCalls).toHaveLength(0)
+  })
+
+  it("settles finished films on every tick, with no film running", async () => {
+    settleFinishedFilms.mockClear()
+    await reconcilePipelinesTick()
+    expect(settleFinishedFilms).toHaveBeenCalledTimes(1)
   })
 
   it("skips a pipeline whose BullMQ job is active", async () => {

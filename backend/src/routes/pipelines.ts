@@ -1723,7 +1723,16 @@ export async function pipelinesRoutes(app: FastifyInstance) {
         (animateStage?.output as {
           music_result?: { musicAssetUrl?: string } | null
           narration_audio_url?: string | null
+          final_output_asset_id?: string | null
+          final_output_format?: string | null
         } | null) ?? {}
+      // The final cut: a video only (an editing-project export is a file for
+      // another editor), read from the owner's own asset, so a restricted file
+      // or another user's has no address here.
+      const finalAssetId =
+        animateOutput.final_output_format === "mp4" ? animateOutput.final_output_asset_id?.toLowerCase() : undefined
+      const finalVideoUrl =
+        (finalAssetId && (await ownedAssetUrlsById(supabase, [finalAssetId], userId)).get(finalAssetId)) || undefined
       // `musicAssetUrl` is "" when music is disabled or the Suno step failed
       // (see MusicTimelineResult) — use a truthy check, not ??, so an empty
       // string never becomes a phantom audio track.
@@ -1744,6 +1753,7 @@ export async function pipelinesRoutes(app: FastifyInstance) {
         scenes: sceneClips,
         ...(musicUrl ? { musicUrl } : {}),
         ...(narrationUrl ? { narrationUrl } : {}),
+        ...(finalVideoUrl ? { finalVideoUrl } : {}),
         ...(animateProgress ? { animateProgress } : {}),
       }
     },

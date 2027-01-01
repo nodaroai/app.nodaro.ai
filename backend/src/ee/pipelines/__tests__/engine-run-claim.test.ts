@@ -23,6 +23,8 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock("../stages/script.js", () => ({ runScriptStage: h.script }))
+const settleFinishedFilm = vi.hoisted(() => vi.fn(async () => true))
+vi.mock("../film-settle.js", () => ({ settleFinishedFilm }))
 vi.mock("../events.js", () => ({ pipelineEvents: { publish: (e: { type: string; status?: string }) => { h.published.push(e) } } }))
 
 const { drivePipeline, PIPELINE_CLAIM_STATUSES } = await import("../engine.js")
@@ -92,5 +94,14 @@ describe("a pipeline drive's claim is a compare-and-set", () => {
     expect(row().status).toBe("cancelled")
     expect(h.script).not.toHaveBeenCalled()
     expect(h.published).toEqual([])
+  })
+})
+
+describe("the drive after the last step is approved", () => {
+  it("completes the film and settles its hold", async () => {
+    db.rows("pipeline_stages").push({ id: "s8", pipeline_id: PIPELINE, stage_name: "post_merge", status: "approved" })
+    await drivePipeline({ supabase: clientWith(null) as never, pipelineId: PIPELINE })
+    expect(row().status).toBe("completed")
+    expect(settleFinishedFilm).toHaveBeenCalledExactlyOnceWith(expect.anything(), PIPELINE)
   })
 })

@@ -13619,7 +13619,7 @@ not two.
 - `PipelineInput`, `PipelineStatus`, `PipelineMode`, `PipelineStageName`, `SubGateName`, `AnimateSubGate`, `ChatEnabledStage`, `ProposedChange` — re-exported from `@nodaro/shared`
 - `PipelineInput` — body for `create()`, re-exported from `@nodaro/shared`
 - `PendingApproval` — `{ stage_name: PipelineStageName; output: unknown }`
-- `PipelineTimeline` — `{ fps, width, height, scenes, musicUrl?, narrationUrl?, animateProgress? }`
+- `PipelineTimeline` — `{ fps, width, height, scenes, musicUrl?, narrationUrl?, finalVideoUrl?, animateProgress? }` (`finalVideoUrl` is the finished film, once its final cut is made)
 - `BranchPipelineInput` — `{ fromStage: PipelineStageName }`
 - `BranchPipelineResult` — `{ pipelineId, clonedStages, clonedEntities }`
 - `ChatTurn` — one persisted turn: `{ id, turn_n, role, content, proposed_change, llm_call_id, applied_to_attempt_id, created_at }`

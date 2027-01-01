@@ -66,6 +66,8 @@ export interface PipelineTimeline {
   scenes: Array<{ compositeUrl: string; durationSeconds: number }>
   musicUrl?: string
   narrationUrl?: string
+  /** The finished film, with its music and cuts. Present once the final cut is made. */
+  finalVideoUrl?: string
   animateProgress?: {
     totalShots: number
     shotsDone: number

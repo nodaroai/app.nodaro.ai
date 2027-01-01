@@ -160,6 +160,40 @@ describe("GET /v1/pipelines/:id/timeline — the pipeline's own jobs", () => {
   })
 })
 
+describe("GET /v1/pipelines/:id/timeline — the final cut", () => {
+  const URL = "https://media.example.com/film.mp4"
+  it.each([
+    ["the finished film", "mp4", {}, URL],
+    // An editing-project export is no video a page could play.
+    ["nothing for an editing project", "freecut", {}, undefined],
+    ["nothing for a restricted file", "mp4", { restricted_at: "2027-01-01T00:00:00Z" }, undefined],
+    ["nothing for another user's file", "mp4", { user_id: "attacker" }, undefined],
+  ])("answers %s", async (_what, format, asset, expected) => {
+    db.tables = {
+      pipelines: [{ id: PIPELINE, user_id: OWNER, output_resolution: "720p" }],
+      pipeline_entities: [],
+      pipeline_stages: [
+        {
+          pipeline_id: PIPELINE,
+          stage_name: "animate_audio_edit",
+          output: { final_output_format: format, final_output_asset_id: aid("film"), final_output_url: URL },
+        },
+      ],
+      assets: [{ id: aid("film"), user_id: OWNER, r2_url: URL, restricted_at: null, ...asset }],
+      jobs: [],
+    }
+    const app = Fastify({ logger: false })
+    app.addHook("preHandler", async (req) => {
+      ;(req as unknown as { userId: string }).userId = OWNER
+    })
+    await app.register(pipelinesRoutes)
+    await app.ready()
+    const res = await app.inject({ method: "GET", url: `/v1/pipelines/${PIPELINE}/timeline` })
+    expect(res.json().finalVideoUrl).toBe(expected)
+    await app.close()
+  })
+})
+
 describe("POST /v1/pipelines/:id/entities/:entity_id/force-approve-image-critic-failure — the owner's own asset", () => {
   it("attacker: another user's asset naming the entity is not adopted as its main image", async () => {
     const ENTITY = "00000000-0000-4000-8000-000000000222"
