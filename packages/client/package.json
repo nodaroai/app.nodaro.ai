@@ -1,6 +1,6 @@
 {
   "name": "@nodaro/sdk",
-  "version": "2.104.0",
+  "version": "2.105.0",
   "description": "Typed REST client for the Nodaro API — workflows, jobs, executions, apps, characters, and more.",
   "type": "module",
   "license": "Apache-2.0",
@@ -372,7 +372,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@nodaro/shared": "^3.99.0",
+    "@nodaro/shared": "^3.99.1",
     "@nodaro/prompts": "^1.69.0"
   },
   "peerDependencies": {
