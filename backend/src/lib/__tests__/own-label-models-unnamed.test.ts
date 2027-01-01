@@ -19,6 +19,7 @@
  * without publishing it; the private marker list the CI gate reads holds those.
  */
 import { describe, it, expect } from "vitest"
+import { scaledTimeout } from "../../../../tools/vitest/ci-limits.mjs"
 import { execFileSync } from "node:child_process"
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { dirname, extname, join, relative, resolve } from "node:path"
@@ -136,7 +137,7 @@ describe("the guard's own scanners (fixtures, never a real model)", () => {
   })
 })
 
-describe("house models name no upstream", () => {
+describe("house models name no upstream", { timeout: scaledTimeout(30_000) }, () => {
   const ids = [...ownLabelModelIds()]
   const terms = houseModelTerms(ids)
 
@@ -178,5 +179,5 @@ describe("house models name no upstream", () => {
     }
     expect(hits).toEqual([])
     // Reads every tracked text file: about 2 s alone, past the default 5 s when the whole suite shares the disk.
-  }, 60_000)
+  }, scaledTimeout(60_000))
 })
