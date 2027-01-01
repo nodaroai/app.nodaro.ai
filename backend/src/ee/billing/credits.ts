@@ -248,6 +248,7 @@ import { quoteBaseCredits } from "../../lib/credit-base-cost.js"
 import { listColumnMediaType, uiResolutionFill } from "@nodaro/shared/video"
 import { UNIT_QUOTE_MAX_UNITS, parseRateQuoteCreditId, pricedExtendRunQuote } from "../../lib/unit-quote-rates.js"
 import { SPEECH_NODE_TYPES, llmScriptChars, speechEstimate, speechEstimateChars, speechScriptTraits, upstreamSpeechText, type ExposedTextCaps } from "../../lib/speech-estimate.js"
+import { withSavedLines } from "../../lib/template-saved-lines.js"
 import { exposedMediaNodeIds } from "../../lib/exposed-text-caps.js"
 import { usecaseFeesTotal } from "./use-case-fees.js"
 import { getWelcomeOfferConfig } from "../lib/welcome-offer-config.js"
@@ -9442,6 +9443,16 @@ function dearestRuns(priced: readonly PricedRuns[], made: number): number {
 }
 
 /**
+ * A listing's readings of a run's wires, where the audio that drives a Lip Sync is read by the listing's own walk
+ * (`listingUtilityWireSecOf`): a voice made in the run at the length its script takes, on every model, not only those
+ * priced by a rate per second. A voice whose script the listing cannot bound stays unknown, at the longest a run takes.
+ */
+const withListedVoices = (read: RunWireReaders, listedSec: MeasuredWireSecOf): RunWireReaders => ({
+  ...read,
+  measuredSec: (sourceId, step, extra) => (step === "lip-sync" ? listedSec : read.measuredSec)(sourceId, step, extra),
+})
+
+/**
  * The listed parts of the nodes `include` keeps: each node's fixed and
  * per-minute credits, times every run the node makes (`listedRunsOf`, the
  * editor's own rule: a clips plan's clips, a List's items, a Content Ideas'
@@ -9485,7 +9496,7 @@ function sumListingParts(
   /** The runs of a node on these wires, priced: of a video from what each starts from there, or all of them from `start`. */
   const runsOn = (kept: ReadonlyArray<EstimateEdge>, start?: VideoRunStart) => {
     const counted = runsGiven(nodes, kept, rerunIds, filled)
-    const wires: RunWireReaders = { ...runWireReadersOf(lengthNodes, kept, rerunIds, counted, openValueNodeIds, replacedMediaIds), itemsOnWire }
+    const wires: RunWireReaders = { ...withListedVoices(runWireReadersOf(lengthNodes, kept, rerunIds, counted, openValueNodeIds, replacedMediaIds), utilityWireSec), itemsOnWire }
     // The listing's own measured walk (a generated voice by its script, as Pitch & Tempo and Dubbing read it).
     const unitsOf: UnitsOf = (n, wired) => graphPricingUnits(n, lengthNodes, wired, rerunIds, utilityWireSec, replacedMediaIds)
     // Several providers on one node: each its run reads, at its own price
@@ -9494,7 +9505,7 @@ function sumListingParts(
       const wireSec = listingUtilityWireSecOf(shown, edges, rerunIds, openValueNodeIds, speechTextCaps)
       return {
         nodes: shown,
-        read: runWireReadersOf(shown, kept, rerunIds, counted, openValueNodeIds, replacedMediaIds),
+        read: withListedVoices(runWireReadersOf(shown, kept, rerunIds, counted, openValueNodeIds, replacedMediaIds), wireSec),
         unitsOf: (n, wired) => graphPricingUnits(n, shown, wired, rerunIds, wireSec, replacedMediaIds),
       }
     })
@@ -11683,7 +11694,10 @@ export async function estimateWorkflowListingCredits(
 ): Promise<AppListingEstimate & { readonly ceiling?: AppListingEstimate; readonly leftOutChoices?: LeftOutChoices | null }> {
   // A saved graph (a stale use-case continuation dropped), priced on the graph
   // the run executes (teleport pairs bypassed, in `listingPricer`).
-  const { nodes, edges } = asListedGraph(savedNodes, rawEdges)
+  const listed = asListedGraph(savedNodes, rawEdges)
+  const { edges } = listed
+  // A template's voice that an AI text node writes for: at the line saved in it, not at the most that node can write.
+  const nodes = options.publishType === "template" ? withSavedLines(listed.nodes, edges, options.speechTextCaps) : listed.nodes
   // A figure past what a listed price can be stored at refuses the listing, before anything is
   // written (decided 2026-12-24) — one check for every publish path and backfill, all of which list here.
   if (options.snapshotSettings !== undefined) {

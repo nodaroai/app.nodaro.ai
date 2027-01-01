@@ -1212,6 +1212,7 @@
         "backend/src/lib/sync-call-watch.ts",
         "backend/src/lib/sync-llm-meter.ts",
         "backend/src/lib/template-preview-key.ts",
+        "backend/src/lib/template-saved-lines.ts",
         "backend/src/lib/token-upload-inflight.ts",
         "backend/src/lib/topaz-rhea-timeouts.ts",
         "backend/src/lib/topaz-video-availability.ts",
