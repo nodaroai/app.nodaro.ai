@@ -36,6 +36,7 @@ import { SceneGraphPlayerPreview } from "@/components/editor/scene-graph-player-
 import { ComposerSpec } from "@/components/pipeline/composer-spec"
 import { FilmLipSyncSwitch } from "@/components/pipeline/film-lip-sync-switch"
 import { ClipEditor } from "@/components/pipeline/clip-editor"
+import { FailedScenes, failedScenesOf, type FailedScene } from "@/components/pipeline/failed-scenes"
 import { CinemaTopBar, FlowGraphModal } from "@/components/pipeline/cinema-top-bar"
 import { AiDirectorPanel } from "@/components/pipeline/ai-director-panel"
 import { ReelPipeline } from "@/components/pipeline/reel-pipeline"
@@ -223,6 +224,7 @@ function friendlyActionError(e: unknown): MessageKey {
   const map: Record<string, MessageKey> = {
     entity_not_awaiting_approval: "pipe.errAlreadyMoved",
     entity_already_advanced: "pipe.errAlreadyMoved",
+    entity_not_failed: "pipe.errAlreadyMoved",
     validation_error: "pipe.errValidation",
   }
   return (code && map[code]) || "pipe.errGeneric"
@@ -1500,6 +1502,7 @@ function PipelineSession({ pipelineId }: { pipelineId: string }) {
   const [entities, setEntities] = useState<Record<string, EntityCard>>({})
   const [stageStatus, setStageStatus] = useState<Record<string, string>>({})
   const [awaiting, setAwaiting] = useState<StageGate[]>([])
+  const [failedScenes, setFailedScenes] = useState<FailedScene[]>([])
   const [acting, setActing] = useState(false)
   const [screenplay, setScreenplay] = useState<Screenplay | null>(null)
   const [sceneGraph, setSceneGraph] = useState<SceneGraph | null>(null)
@@ -1642,6 +1645,11 @@ function PipelineSession({ pipelineId }: { pipelineId: string }) {
             (p.output as { current_sub_gate?: string } | null)?.current_sub_gate ?? null,
         })),
       )
+    } catch {
+      /* ignore */
+    }
+    try {
+      setFailedScenes(failedScenesOf(await pipelinesApi.getEntities(pipelineId, "scene")))
     } catch {
       /* ignore */
     }
@@ -1939,7 +1947,14 @@ function PipelineSession({ pipelineId }: { pipelineId: string }) {
           {/* Global status: what the engine is doing right now, independent of
               which tab is open. When a gate is open on a stage you're not
               viewing, the banner is a button that jumps you there. */}
-          {!isTerminal &&
+          {!isTerminal && failedScenes.length > 0 && (
+            <FailedScenes
+              scenes={failedScenes}
+              busy={acting}
+              onRetry={(sceneId) => act(() => pipelinesApi.retryScenePlan(pipelineId, sceneId))}
+            />
+          )}
+          {!isTerminal && (hasGate || failedScenes.length === 0) &&
             (hasGate ? (
               viewStage === currentStage ? (
                 <div className="mb-4 flex items-center gap-3 rounded-md border bg-card px-3 py-2.5 text-sm">

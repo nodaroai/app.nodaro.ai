@@ -27,6 +27,18 @@ export function SceneGrid({ pipelineId, title }: Props) {
     }
   }
 
+  async function handleRetry(entityId: string) {
+    setBusyId(entityId)
+    try {
+      await pipelinesApi.retryScenePlan(pipelineId, entityId)
+    } catch {
+      // The refetch below shows where the scene stands now.
+    } finally {
+      refetch()
+      setBusyId(null)
+    }
+  }
+
   async function handleReject(entityId: string) {
     if (!feedback.trim()) return
     setBusyId(entityId)
@@ -55,6 +67,7 @@ export function SceneGrid({ pipelineId, title }: Props) {
               entity={entity}
               onApprove={() => handleApprove(entity.id)}
               onReject={() => setRejectingId(entity.id)}
+              onRetry={() => void handleRetry(entity.id)}
               disabled={busyId === entity.id}
             />
           ))}

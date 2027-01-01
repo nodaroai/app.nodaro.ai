@@ -351,6 +351,9 @@ export const pipelinesApi = {
       `/v1/pipelines/${id}/entities/${entityId}/retry-variants`,
       {},
     ),
+  /** Plan a scene again whose shot plan failed (`status='failed'`); any other scene answers 409. */
+  retryScenePlan: (id: string, entityId: string) =>
+    postJson<{ ok: true }>(`/v1/pipelines/${id}/entities/${entityId}/retry-scene-plan`, {}),
   /**
    * Phase 1D.2c-b-ii §9 (J1) — Skip button on the per-shot video-critic surface
    * (scene-configs.tsx). Accepts the failed clip AS-IS: backend flips

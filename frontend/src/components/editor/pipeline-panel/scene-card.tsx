@@ -3,12 +3,15 @@ import type { PipelineEntity } from "@/hooks/use-pipeline-entities"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { storyMomentLabel } from "@/lib/story-moment-labels"
+import { scenePlanErrorKey } from "@/lib/scene-plan-error"
 import { useT } from "@/lib/i18n"
 
 interface Props {
   entity: PipelineEntity
   onApprove: () => void
   onReject: () => void
+  /** Plans a failed scene again. */
+  onRetry: () => void
   disabled?: boolean
 }
 
@@ -38,7 +41,7 @@ const STATUS_PILL_COLORS: Record<EntityStatus, string> = {
   skipped: "bg-zinc-100 text-zinc-500",
 }
 
-export function SceneCard({ entity, onApprove, onReject, disabled }: Props) {
+export function SceneCard({ entity, onApprove, onReject, onRetry, disabled }: Props) {
   const t = useT()
   const metadata = (entity.metadata ?? {}) as Record<string, unknown>
   const scene = (metadata.scene_node_data ?? {}) as SceneNodeData
@@ -75,6 +78,14 @@ export function SceneCard({ entity, onApprove, onReject, disabled }: Props) {
               </div>
             </div>
           ))}
+        </div>
+      )}
+      {status === "failed" && (
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-xs text-red-700">{t(scenePlanErrorKey(entity.metadata))}</p>
+          <Button size="sm" variant="outline" onClick={onRetry} disabled={disabled} className="shrink-0">
+            {t("common.retry")}
+          </Button>
         </div>
       )}
       {status === "awaiting_approval" && (

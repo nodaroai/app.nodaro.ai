@@ -10584,6 +10584,29 @@ newest finished one, `GET /v1/pipelines/:id` carries it as `walletRefusal`:
 (`offer` always with `actionUrl`, the `https` page where the person takes it).
 A pipeline with nothing declined answers exactly as before.
 
+### Retry a scene whose plan failed
+
+#### `POST /v1/pipelines/:id/entities/:entity_id/retry-scene-plan`
+
+Plans one scene again after its shot plan failed. The pipeline waits at that
+scene until you call this; scenes that are already planned are kept.
+
+**Scope (OAuth):** `pipelines:approve`
+
+**Body:** none. **Response 200:** `{ "ok": true }`
+
+`GET /v1/pipelines/:id/entities?type=scene` shows a failed scene with `status:
+"failed"` and the reason in `metadata.plan_error`: `invalid_plan` (the plan
+could not be used), `refused` (the model declined the scene) or `failed`
+(anything else).
+
+| Status | Code | When |
+|---|---|---|
+| 404 | `not_found` | No such pipeline of yours, or no such entity in it. |
+| 409 | `entity_not_scene` | The entity is not a scene. |
+| 409 | `entity_not_failed` | The scene did not fail, or is already being planned again. |
+| 409 | `pipeline_terminal` | The pipeline has ended (`status` says how). |
+
 ### Branch (re-run from stage)
 
 #### `POST /v1/pipelines/:id/branch`

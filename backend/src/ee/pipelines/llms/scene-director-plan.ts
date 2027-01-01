@@ -130,6 +130,17 @@ function withoutKeys(obj: Obj, keys: readonly string[]): Obj {
 }
 
 /**
+ * A stored scene as a plan: what the Director wrote, without the execution
+ * state the engine keeps beside it. A reviewer of the plan reads this one: a
+ * freshly planned shot with a spoken line still says `has_dialogue: false`
+ * (Stage 7 sets it once the speech exists), which reads as a contradiction.
+ */
+export function planOfScene(scene: SceneNodeData): SceneDirectorPlan {
+  const shots = scene.shots.map((shot) => withoutKeys(shot as unknown as Obj, SHOT_EXECUTION_KEYS))
+  return { ...withoutKeys(scene as unknown as Obj, SCENE_EXECUTION_KEYS), shots } as unknown as SceneDirectorPlan
+}
+
+/**
  * The empty execution state a schema defaults to for `keys` (scene asset
  * refs: null / []; a shot's `has_dialogue`: false). A key with no default is
  * left out.
