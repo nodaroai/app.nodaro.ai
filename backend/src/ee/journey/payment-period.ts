@@ -30,6 +30,18 @@ function purchase(p: Payment) {
 /** The live Stripe mirror arrives nightly. A keyed live webhook covers today's payments.
  * Classify across all history before slicing by payment time, never by signup time. */
 export function paymentPeriod(range: Range, records: Records) {
+  return verifiedPeriod(range, records).totals
+}
+
+export interface Sale {
+  userId: string
+  at: number
+  cents: number
+  kind: "first" | "repeat" | "change" | "topup" | "refund"
+}
+
+export function verifiedPeriod(range: Range, records: Records) {
+  const sales: Sale[] = []
   const from = Date.parse(range.from),
     to = Date.parse(range.to)
   const inside = (at: number) => at >= from && at < to
@@ -54,17 +66,25 @@ export function paymentPeriod(range: Range, records: Records) {
       if (inside(at)) totals.unverified++
       continue
     }
-    verified.push({ user, at, type: p.type, reason: invoice?.billing_reason ?? live?.props?.variant })
+    // A credit load can be bought by a subscriber. Membership does not make it a plan payment.
+    const category = live?.props?.category
+    const credit = ["credit_pack", "credit_load", "org_pack", "auto_recharge"].includes(String(category))
+    const cents = Math.round(Number(p.amount_usd) * 100)
+    verified.push({ user, at, cents, type: credit ? "topup" : p.type, reason: invoice?.billing_reason ?? live?.props?.variant })
   }
-  const subscribed = new Set<string>()
-  for (const { user, at, type, reason } of verified.sort((a, b) => a.at - b.at)) {
+  const firstPaidAt = new Map<string, number>()
+  for (const { user, at, cents, type, reason } of verified.sort((a, b) => a.at - b.at)) {
     if (type === "topup") {
-      if (inside(at)) totals.topUps++
+      if (inside(at)) {
+        totals.topUps++
+        sales.push({ userId: user.id, at, cents, kind: "topup" })
+      }
       continue
     }
-    const first = !subscribed.has(user.id) && reason !== "subscription_cycle" && reason !== "subscription_update"
-    subscribed.add(user.id)
+    const first = !firstPaidAt.has(user.id) && reason !== "subscription_cycle" && reason !== "subscription_update"
+    if (!firstPaidAt.has(user.id)) firstPaidAt.set(user.id, at)
     if (!inside(at)) continue
+    sales.push({ userId: user.id, at, cents, kind: first ? "first" : reason === "subscription_update" ? "change" : "repeat" })
     if (!first) totals.repeatPayments++
     else {
       totals.firstSubscribers++
@@ -72,11 +92,11 @@ export function paymentPeriod(range: Range, records: Records) {
       else totals.recentSignups++
     }
   }
-  return totals
+  return { totals, sales, firstPaidAt }
 }
 
 // Batch IN filters so even long payment histories fit the PostgREST URL limit.
-async function related<T>(source: string, select: string, column: string, ids: string[]) {
+export async function related<T>(source: string, select: string, column: string, ids: string[]) {
   const rows: SourceRow[] = []
   const unique = [...new Set(ids)]
   for (let i = 0; i < unique.length; i += 60) {
@@ -86,6 +106,10 @@ async function related<T>(source: string, select: string, column: string, ids: s
 }
 
 export async function readPaymentPeriod(range: Range) {
+  return (await readVerifiedPeriod(range)).totals
+}
+
+export async function readVerifiedPeriod(range: Range) {
   const rows = await readAll({
     source: "transactions",
     select: "user_id,stripe_transaction_id,type,status,amount_usd,created_at",
@@ -120,5 +144,5 @@ export async function readPaymentPeriod(range: Range) {
       ids.filter((id) => id.startsWith("pi_"))
     ),
   ])
-  return paymentPeriod(range, { payments, profiles, events, invoices, charges })
+  return verifiedPeriod(range, { payments, profiles, events, invoices, charges })
 }

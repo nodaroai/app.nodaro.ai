@@ -5,6 +5,7 @@ import { getRuntimeEnv } from "../../lib/runtime-env.js"
 import { requireAdmin } from "../middleware/require-admin.js"
 import { requirePlatformOperator } from "../middleware/require-platform-operator.js"
 import { experimentAvailable } from "../billing/pricing-experiment.js"
+import { readPricingSales } from "../billing/pricing-sales.js"
 import { readBillingPlans } from "../billing/plans.js"
 
 const change = z.object({
@@ -23,10 +24,13 @@ export async function pricingExperimentAdmin(app: FastifyInstance) {
       .eq("runtime_env", env).order("revision", { ascending: false }).limit(1).maybeSingle()
     if (error) return reply.status(503).send(unavailable)
     const revision = data?.revision ?? 0
-    const report = await supabase.rpc("pricing_report", { p_env: env, p_revision: revision })
-    return {
-      revision, bPercent: data?.b_percent ?? 0, subscriberPack: data?.subscriber_pack ?? false,
-      since: data?.changed_at ?? null, report: report.error ? null : report.data,
+    const until = new Date().toISOString()
+    const settings = { revision, bPercent: data?.b_percent ?? 0, subscriberPack: data?.subscriber_pack ?? false, since: data?.changed_at ?? null, until }
+    try {
+      return { ...settings, ...await readPricingSales(env, revision, settings.since, until) }
+    } catch {
+      req.log.warn("Pricing results could not be read")
+      return { ...settings, report: null, sales: null }
     }
   })
   // An append is both the audit log and an optimistic lock. Each split starts a fresh report.
