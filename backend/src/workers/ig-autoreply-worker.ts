@@ -17,8 +17,15 @@ async function processIgEvent(job: Job<IgAutoreplyJobData>): Promise<void> {
   const stored = await loadEvent(job.data.eventId)
   if (!stored || stored.status !== "pending") return
   try {
-    const outcome = await handleEvent(stored.payload, { eventId: stored.id, receivedAt: new Date(stored.received_at) })
-    await finishEvent(stored.id, outcome)
+    let problem: string | undefined
+    const outcome = await handleEvent(stored.payload, {
+      eventId: stored.id,
+      receivedAt: new Date(stored.received_at),
+      onProblem: (message) => {
+        problem = problem ?? message
+      },
+    })
+    await finishEvent(stored.id, outcome, problem)
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
     const lastTry = job.attemptsMade + 1 >= (job.opts.attempts ?? 1)

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
-import { listManagedPages, pageOf, replyToPageComment, sendPageMessage, sendPagePrivateReply, subscribePageWebhooks } from "../page-graph.js"
+import { isPageAuthError, listManagedPages, pageOf, readPageComment, replyToPageComment, sendPageMessage, sendPagePrivateReply, subscribePageWebhooks } from "../page-graph.js"
 
 const okJson = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } })
 const refused = (status: number, message: string) => new Response(JSON.stringify({ error: { message, code: 200 } }), { status })
@@ -81,5 +81,32 @@ describe("Page calls", () => {
     fetchMock.mockResolvedValueOnce(okJson({ id: "c-new" }))
     expect(await replyToPageComment("7_1_2", "pt", "Sent!")).toEqual({ ok: true, id: "c-new" })
     expect(fetchMock.mock.calls[0]![0]).toBe(`${GRAPH}/7_1_2/comments`)
+  })
+})
+
+describe("readPageComment", () => {
+  it("reads a comment's words and author with the Page token", async () => {
+    fetchMock.mockResolvedValueOnce(okJson({ message: "nodarotest", from: { id: "u1", name: "Dana" }, id: "7_1_2" }))
+    expect(await readPageComment("7_1_2", "pt")).toEqual({ ok: true, message: "nodarotest", fromId: "u1", fromName: "Dana" })
+    const [url, init] = fetchMock.mock.calls[0]!
+    expect(url).toBe(`${GRAPH}/7_1_2?fields=message,from`)
+    expect((init as RequestInit).headers).toMatchObject({ Authorization: "Bearer pt" })
+  })
+
+  it("answers empty words when Meta gives none", async () => {
+    fetchMock.mockResolvedValueOnce(okJson({ id: "7_1_2" }))
+    expect(await readPageComment("7_1_2", "pt")).toEqual({ ok: true, message: "" })
+  })
+
+  it("says what Meta refused, never throws, and knows a token it no longer accepts", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error: { message: "Error validating access token", code: 190 } }), { status: 400 }))
+    const read = await readPageComment("7_1_2", "pt")
+    expect(read).toEqual({ ok: false, error: "Error validating access token", code: 190, status: 400 })
+    expect(!read.ok && isPageAuthError(read)).toBe(true)
+    fetchMock.mockResolvedValueOnce(refused(400, "Unsupported get request"))
+    const other = await readPageComment("7_1_2", "pt")
+    expect(!other.ok && isPageAuthError(other)).toBe(false)
+    fetchMock.mockRejectedValueOnce(new Error("offline"))
+    expect(await readPageComment("7_1_2", "pt")).toEqual({ ok: false, error: "Network error", code: null, status: 0 })
   })
 })

@@ -30,7 +30,15 @@ describe("parseFacebookDelivery", () => {
     expect(parseFacebookDelivery(feed({ item: "reaction", verb: "add", from: { id: "u1" } }))).toEqual([])
     expect(parseFacebookDelivery(feed({ item: "status", verb: "add", post_id: "1001_6", from: { id: PAGE } }))).toEqual([])
     expect(parseFacebookDelivery({ object: "page", entry: [{ id: PAGE, changes: [{ field: "ratings", value: comment() }] }] })).toEqual([])
-    expect(parseFacebookDelivery(feed(comment({ from: undefined })))).toEqual([])
+    expect(parseFacebookDelivery(feed(comment({ comment_id: undefined })))).toEqual([])
+  })
+
+  it("keeps a comment Meta sent without its words or author, to be read from Graph", () => {
+    // Seen live: a comment under a Page reel arrived with no `message`.
+    const [bare] = parseFacebookDelivery(feed(comment({ message: undefined, from: undefined })))
+    expect(bare).toMatchObject({ kind: "fb_comment", commentId: "1001_5_77", text: "", fromId: "" })
+    expect(bare).not.toHaveProperty("fromName")
+    expect(isOwnFacebookEvent(bare!)).toBe(false)
   })
 
   it("reads Messenger messages and echoes, keyed by the message id alone", () => {

@@ -1,4 +1,5 @@
 // @reads-none calls the Facebook Graph API over the network; reads no file
+import { META_SIGNED_OUT_CODE } from "../social/platforms/graph-error.js"
 import { UNIFIED_GRAPH } from "../social/platforms/instagram-unified.js"
 import { postGraph, sendInstagramMessage, type ReplyButton, type SendOutcome } from "./graph.js"
 
@@ -14,6 +15,7 @@ import { postGraph, sendInstagramMessage, type ReplyButton, type SendOutcome } f
  *   private reply     POST /{page-id}/messages  recipient { comment_id }  (one per comment, within 7 days)
  *   message           POST /{page-id}/messages  recipient { id: PSID or IGSID }, messaging_type RESPONSE
  *   public reply      POST /{comment-id}/comments  message
+ *   read comment      GET  /{comment-id}?fields=message,from  (a feed webhook may leave the words out)
  *
  * The same /{page-id}/messages call answers Instagram messages of an account
  * linked to the Page (Instagram Messaging through the Messenger Platform):
@@ -140,6 +142,43 @@ export function sendPagePrivateReply(pageId: string, pageToken: string, commentI
 /** A message from the Page inside the 24-hour window: to a Messenger PSID, or an IGSID of the linked account. */
 export function sendPageMessage(pageId: string, pageToken: string, recipientId: string, text: string, button: ReplyButton | null): Promise<SendOutcome> {
   return sendInstagramMessage(pageId, pageToken, { id: recipientId }, text, button, { messaging_type: "RESPONSE" })
+}
+
+export type CommentRead =
+  | { readonly ok: true; readonly message: string; readonly fromId?: string; readonly fromName?: string }
+  | { readonly ok: false; readonly error: string; readonly code: number | null; readonly status: number }
+
+/** Graph's answer to a token that can no longer be used: the Page must be connected again. */
+export function isPageAuthError(read: { readonly code: number | null; readonly status: number }): boolean {
+  return read.code === META_SIGNED_OUT_CODE || read.status === 401
+}
+
+/**
+ * One comment on the Page, read with the Page token: its words and who wrote
+ * it. Meta's `feed` webhook sometimes leaves `message` out (seen on a comment
+ * under a Page reel), so the words are read here before any rule is matched.
+ * Never throws.
+ */
+export async function readPageComment(commentId: string, pageToken: string): Promise<CommentRead> {
+  const res = await getJson(`${UNIFIED_GRAPH}/${encodeURIComponent(commentId)}?fields=message,from`, pageToken)
+  if (!res.ok) {
+    const code = obj(res.body?.error)?.code
+    return {
+      ok: false,
+      error: graphMessage(res.body, res.status === 0 ? "Network error" : `HTTP ${res.status}`),
+      code: typeof code === "number" ? code : null,
+      status: res.status,
+    }
+  }
+  const from = obj(res.body?.from)
+  const fromId = str(from?.id)
+  const fromName = str(from?.name)
+  return {
+    ok: true,
+    message: typeof res.body?.message === "string" ? res.body.message : "",
+    ...(fromId ? { fromId } : {}),
+    ...(fromName ? { fromName } : {}),
+  }
 }
 
 /** A public reply under a Facebook comment, as the Page. */

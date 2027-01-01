@@ -8,7 +8,10 @@
  *     is `value.item = "comment"`, `value.verb = "add"`, with `comment_id`,
  *     `post_id`, `parent_id` (the post for a top-level comment, another
  *     comment for a reply), `message` and `from.{id,name}`. Edits, removals,
- *     likes, posts and the rest are skipped.
+ *     likes, posts and the rest are skipped. Meta sometimes leaves `message`
+ *     (and possibly `from`) out, e.g. for a comment under a Page reel: the
+ *     comment is kept with empty `text` / `fromId`, and the engine reads
+ *     them from Graph before matching (facebook-engine.ts).
  *   - `messaging[]` carries Messenger messages: `sender.id` (a Page-scoped
  *     id), `recipient.id`, `timestamp`, `message.{mid,text,is_echo}`.
  */
@@ -21,7 +24,9 @@ export interface FacebookCommentEvent {
   readonly postId?: string
   /** Set on a reply to another comment (not on a comment straight under the post). */
   readonly parentId?: string
+  /** Empty when the webhook left the words out: read from Graph before matching. */
   readonly text: string
+  /** Empty when the webhook left the author out: read from Graph before answering. */
   readonly fromId: string
   readonly fromName?: string
 }
@@ -51,7 +56,7 @@ export function feedCommentOf(pageId: string, value: Obj): FacebookCommentEvent 
   const commentId = str(value.comment_id)
   const from = obj(value.from)
   const fromId = str(from?.id)
-  if (!commentId || !fromId) return null
+  if (!commentId) return null
   const postId = str(value.post_id)
   const rawParent = str(value.parent_id)
   const parentId = rawParent && rawParent !== postId ? rawParent : undefined
@@ -64,7 +69,7 @@ export function feedCommentOf(pageId: string, value: Obj): FacebookCommentEvent 
     ...(postId ? { postId } : {}),
     ...(parentId ? { parentId } : {}),
     text: typeof value.message === "string" ? value.message : "",
-    fromId,
+    fromId: fromId ?? "",
     ...(fromName ? { fromName } : {}),
   }
 }

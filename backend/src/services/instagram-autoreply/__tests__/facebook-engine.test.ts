@@ -10,8 +10,14 @@ const store = vi.hoisted(() => ({
   recordSend: vi.fn(),
   touchContact: vi.fn(),
 }))
-const pages = vi.hoisted(() => ({ pagesForPageId: vi.fn(), usablePageToken: vi.fn() }))
-const pageGraph = vi.hoisted(() => ({ sendPagePrivateReply: vi.fn(), sendPageMessage: vi.fn(), replyToPageComment: vi.fn() }))
+const pages = vi.hoisted(() => ({ pagesForPageId: vi.fn(), usablePageToken: vi.fn(), markPageReconnectNeeded: vi.fn() }))
+const pageGraph = vi.hoisted(() => ({
+  sendPagePrivateReply: vi.fn(),
+  sendPageMessage: vi.fn(),
+  replyToPageComment: vi.fn(),
+  readPageComment: vi.fn(),
+  isPageAuthError: (r: { code: number | null; status: number }) => r.code === 190 || r.status === 401,
+}))
 const gates = vi.hoisted(() => ({ enabled: vi.fn(), allowance: vi.fn() }))
 
 vi.mock("../store.js", () => store)
@@ -115,6 +121,92 @@ describe("Facebook Page comments", () => {
     gates.enabled.mockResolvedValue(true)
     pages.pagesForPageId.mockResolvedValue([])
     expect(await handleFacebookEvent(comment(), meta)).toBe("ignored")
+  })
+})
+
+describe("Facebook Page comments sent without their words", () => {
+  // Seen live on a Page reel: the feed webhook had no `message`; Graph had "nodarotest".
+  const bare = (over: Record<string, unknown> = {}) => comment({ text: "", ...over })
+
+  beforeEach(() => {
+    store.rulesForConnection.mockResolvedValue([rule({ keywords: ["nodarotest"] })])
+    pageGraph.readPageComment.mockResolvedValue({ ok: true, message: "nodarotest", fromId: "u1", fromName: "Dana" })
+  })
+
+  it("reads the words from Graph with the Page token before matching, and answers", async () => {
+    expect(await handleFacebookEvent(bare(), meta)).toBe("processed")
+    expect(pageGraph.readPageComment).toHaveBeenCalledWith("1001_5_7", "page-tok")
+    expect(pageGraph.sendPagePrivateReply).toHaveBeenCalledWith(PAGE_ID, "page-tok", "1001_5_7", "Here is the guide", null)
+  })
+
+  it("does not read Graph when the webhook carried the words", async () => {
+    await handleFacebookEvent(comment({ text: "nodarotest" }), meta)
+    expect(pageGraph.readPageComment).not.toHaveBeenCalled()
+  })
+
+  it("does not read Graph when the account has no Facebook comment rule", async () => {
+    store.rulesForConnection.mockResolvedValue([rule({ channel: "instagram" })])
+    expect(await handleFacebookEvent(bare(), meta)).toBe("ignored")
+    expect(pageGraph.readPageComment).not.toHaveBeenCalled()
+  })
+
+  it("fills in a missing author, and never answers the Page's own comment", async () => {
+    expect(await handleFacebookEvent(bare({ fromId: "", fromName: undefined }), meta)).toBe("processed")
+    expect(store.recordSend).toHaveBeenCalledWith(expect.objectContaining({ recipientId: "u1", recipientUsername: "Dana" }))
+    vi.clearAllMocks()
+    pageGraph.readPageComment.mockResolvedValue({ ok: true, message: "nodarotest", fromId: PAGE_ID })
+    expect(await handleFacebookEvent(bare({ fromId: "" }), meta)).toBe("ignored")
+    expect(pageGraph.sendPagePrivateReply).not.toHaveBeenCalled()
+  })
+
+  it("does not answer when the author stays unknown", async () => {
+    pageGraph.readPageComment.mockResolvedValue({ ok: true, message: "nodarotest" })
+    const onProblem = vi.fn()
+    expect(await handleFacebookEvent(bare({ fromId: "" }), { ...meta, onProblem })).toBe("ignored")
+    expect(pageGraph.sendPagePrivateReply).not.toHaveBeenCalled()
+    expect(onProblem).toHaveBeenCalledWith("comment author unknown")
+  })
+
+  it("treats a failed read as no words, and says why", async () => {
+    pageGraph.readPageComment.mockResolvedValue({ ok: false, error: "Unsupported get request", code: 100, status: 400 })
+    const onProblem = vi.fn()
+    expect(await handleFacebookEvent(bare(), { ...meta, onProblem })).toBe("ignored")
+    expect(onProblem).toHaveBeenCalledWith("comment text could not be read: Unsupported get request")
+    expect(pages.markPageReconnectNeeded).not.toHaveBeenCalled()
+    expect(pageGraph.sendPagePrivateReply).not.toHaveBeenCalled()
+  })
+
+  it("still answers a no-keyword rule when the read fails", async () => {
+    store.rulesForConnection.mockResolvedValue([rule({ keywords: [] })])
+    pageGraph.readPageComment.mockResolvedValue({ ok: false, error: "boom", code: null, status: 500 })
+    expect(await handleFacebookEvent(bare(), meta)).toBe("processed")
+  })
+
+  it("marks the Page to connect again when Meta no longer accepts its token", async () => {
+    pageGraph.readPageComment.mockResolvedValue({ ok: false, error: "Error validating access token", code: 190, status: 400 })
+    const onProblem = vi.fn()
+    expect(await handleFacebookEvent(bare(), { ...meta, onProblem })).toBe("ignored")
+    expect(pages.markPageReconnectNeeded).toHaveBeenCalledWith("row-1")
+    expect(onProblem).toHaveBeenCalledWith(expect.stringContaining("Error validating access token"))
+  })
+
+  it("does not read Graph with a Page token that can no longer be used", async () => {
+    pages.usablePageToken.mockResolvedValue(null)
+    const onProblem = vi.fn()
+    expect(await handleFacebookEvent(bare(), { ...meta, onProblem })).toBe("ignored")
+    expect(pageGraph.readPageComment).not.toHaveBeenCalled()
+    expect(onProblem).toHaveBeenCalledWith("comment text not read: page_reconnect_needed")
+  })
+
+  it("reads once, with the next linked account's token when the first cannot be used", async () => {
+    const second = { ...page, id: "row-2", user_id: "user-2", connection_id: "conn-2" }
+    pages.pagesForPageId.mockResolvedValue([page, second])
+    pages.usablePageToken.mockImplementation(async (p: { id: string }) => (p.id === "row-1" ? null : "tok-2"))
+    store.rulesForConnection.mockImplementation(async (id: string) => [rule({ connectionId: id, keywords: id === "conn-1" ? ["other"] : ["nodarotest"] })])
+    expect(await handleFacebookEvent(bare(), meta)).toBe("processed")
+    expect(pageGraph.readPageComment).toHaveBeenCalledTimes(1)
+    expect(pageGraph.readPageComment).toHaveBeenCalledWith("1001_5_7", "tok-2")
+    expect(pageGraph.sendPagePrivateReply).toHaveBeenCalledWith(PAGE_ID, "tok-2", "1001_5_7", "Here is the guide", null)
   })
 })
 

@@ -3,7 +3,7 @@ import { getProvider } from "../social/providers/registry.js"
 import { AUTOREPLY_PLATFORM, autoreplyEnabledFor } from "./config.js"
 import { isFacebookEvent, type AutoreplyEvent } from "./delivery.js"
 import type { CommentEvent, InstagramEvent, MessageEvent } from "./events.js"
-import { handleFacebookEvent } from "./facebook-engine.js"
+import { handleFacebookEvent, type FacebookEventMeta } from "./facebook-engine.js"
 import { replyToComment, sendDirectMessage, sendPrivateReply, type SendOutcome } from "./graph.js"
 import { firstMatchingRule, ruleMatchesComment, ruleMatchesMessage } from "./match.js"
 import { sendPageMessage, sendPagePrivateReply } from "./page-graph.js"
@@ -160,7 +160,7 @@ async function connectionsForEvent(accountId: string): Promise<AutoreplyConnecti
  */
 export async function handleEvent(
   event: AutoreplyEvent,
-  meta: { eventId: string; receivedAt: Date; now?: Date },
+  meta: FacebookEventMeta,
 ): Promise<EventOutcome> {
   if (isFacebookEvent(event)) return handleFacebookEvent(event, meta)
   if (isOwnEvent(event)) return "ignored"
