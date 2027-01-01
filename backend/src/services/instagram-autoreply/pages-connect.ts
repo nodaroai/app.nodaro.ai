@@ -1,8 +1,9 @@
 import { autoreplyFacebookReady } from "../../lib/autoreply-facebook-column.js"
+import { fetchLoginUserIds } from "../social/platforms/instagram-unified.js"
 import { PAGES_CONFIG_ENV } from "../social/providers/instagram-standalone-pages.js"
 import { listManagedPages, subscribePageWebhooks, type ManagedPage } from "./page-graph.js"
 import { savePage } from "./page-store.js"
-import { ownedConnections } from "./store.js"
+import { ownedConnections, recordMetaUserIds } from "./store.js"
 
 /**
  * "Connect Facebook Page": the second login of Nodaro Chat, on the same Meta
@@ -46,6 +47,7 @@ export async function connectFacebookPages(
 
   const expiresAt = tokens.expiresIn ? new Date(Date.now() + tokens.expiresIn * 1000) : null
   const saved: string[] = []
+  const savedConnectionIds: string[] = []
   const problems: string[] = []
   for (const page of linked) {
     const account = byInstagramId.get(page.instagramId!)!
@@ -63,16 +65,31 @@ export async function connectFacebookPages(
       expiresAt,
     })
     saved.push(page.name)
+    savedConnectionIds.push(account.id)
     try {
       await subscribePageWebhooks(page.id, page.accessToken)
     } catch (err) {
       problems.push(`${page.name}: ${err instanceof Error ? err.message : "the Page could not be subscribed."}`)
     }
   }
+  await rememberLoginPerson(userId, savedConnectionIds, tokens.accessToken)
   if (problems.length > 0) {
     const prefix = saved.length > 0 ? `Connected ${saved.join(", ")}, but: ` : ""
     throw new Error(`${prefix}${problems.join(" ")}`)
   }
   return { label: saved.join(", ") }
+}
+
+/**
+ * The Meta user ids this Page login names, kept with each connection a Page
+ * was linked to, so Meta's data deletion request for this person finds those
+ * connections (and, by the cascade, the Pages) whichever login they used.
+ * Best effort: a failure here never fails the Page connect.
+ */
+async function rememberLoginPerson(userId: string, connectionIds: readonly string[], accessToken: string): Promise<void> {
+  if (connectionIds.length === 0) return
+  const ids = await fetchLoginUserIds(accessToken)
+  if (ids.length === 0) return
+  await Promise.all(connectionIds.map((id) => recordMetaUserIds(userId, id, ids).catch(() => undefined)))
 }
 

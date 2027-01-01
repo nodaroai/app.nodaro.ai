@@ -1078,6 +1078,26 @@ registered in the Meta app under **Valid OAuth Redirect URIs**.
 Publishing goes through `graph.facebook.com` with the Instagram account's
 id: photos, videos, carousels and stories.
 
+**Data deletion requests.** Meta's Data Deletion Request and Deauthorize
+callbacks (`POST /v1/social/meta/data-deletion`,
+`POST /v1/social/meta/deauthorize`) accept a `signed_request` from either
+Meta app and name the person by their app-scoped user id. This network's
+token belongs to the business's system user, so the connection's
+`root_internal_id` is that system user, not the person. At connect time the
+server therefore also reads the token with
+`GET /debug_token?input_token=...` (under the app's own app token) and keeps
+the `user_id` it names in the connection's `metadata.meta_user_ids`; the
+Connect Facebook Page login below adds the ids its token names to each
+account a Page was linked to. A deletion request removes every Meta
+connection whose `root_internal_id` or `metadata.meta_user_ids` holds the
+id, plus any connection of this network whose Instagram account id is the
+id. Removing a connection removes its auto-reply rules, replies, events and
+linked Page. When nothing matches, the callback still answers with a status
+URL and confirmation code, and the status page says no connection was held
+instead of claiming a deletion. A connection made before this was added has
+no `meta_user_ids` until it is connected again (or a Page is connected for
+it).
+
 #### Connect Facebook Page {#instagram-standalone-pages}
 
 An Instagram account that is linked to a Facebook Page gets its messages

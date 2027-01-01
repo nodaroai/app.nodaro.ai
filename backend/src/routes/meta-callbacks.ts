@@ -4,6 +4,7 @@ import { appBaseUrl } from "../lib/deployment-urls.js"
 import { sendInternalError } from "../lib/http-errors.js"
 import { supabase } from "../lib/supabase.js"
 import { configuredMetaAppSecrets, isMetaBackedProvider } from "../services/social/meta-apps.js"
+import { META_USER_IDS_KEY } from "../services/social/meta-user-ids.js"
 import { PROVIDERS } from "../services/social/providers/registry.js"
 
 /**
@@ -77,42 +78,93 @@ export function parseSignedRequest(signed: string, appSecret: string): { metaUse
 }
 
 /**
- * The confirmation code Meta shows the user. Self-verifying (HMAC over the Meta
- * user id plus issue time) so the status endpoint can validate it without a new
- * table: deletion runs synchronously BEFORE we mint a code, so any code we
- * issued describes a deletion that already completed.
+ * What a deletion request found: "deleted" when at least one connection was
+ * removed, "none" when nothing stored here matched the person. Meta's contract
+ * wants a status URL and a code either way; the code says which, so the status
+ * page never claims a deletion that did not happen.
  */
-export function issueConfirmationCode(metaUserId: string, appSecret: string, issuedAtMs: number): string {
-  const body = `${metaUserId}.${issuedAtMs}`
+export type DeletionOutcome = "deleted" | "none"
+
+const OUTCOME_TAG: Readonly<Record<DeletionOutcome, string>> = { deleted: "d", none: "n" }
+
+/**
+ * The confirmation code Meta shows the user. Self-verifying (HMAC over the Meta
+ * user id, issue time and outcome) so the status endpoint can validate it
+ * without a new table: deletion runs synchronously BEFORE we mint a code, so
+ * any code we issued describes a request that already completed.
+ */
+export function issueConfirmationCode(
+  metaUserId: string,
+  appSecret: string,
+  issuedAtMs: number,
+  outcome: DeletionOutcome = "deleted",
+): string {
+  const body = `${metaUserId}.${issuedAtMs}.${OUTCOME_TAG[outcome]}`
   const sig = createHmac("sha256", appSecret).update(body).digest("hex").slice(0, 24)
   return `${Buffer.from(body, "utf8").toString("base64url")}.${sig}`
 }
 
-export function verifyConfirmationCode(code: string, appSecret: string): boolean {
+/**
+ * The outcome a code we issued records, or null when the code is not ours.
+ * A code minted before the outcome was recorded (two parts) reads as "deleted".
+ */
+export function confirmationOutcome(code: string, appSecret: string): DeletionOutcome | null {
   const dot = code.lastIndexOf(".")
-  if (dot <= 0) return false
+  if (dot <= 0) return null
   const body = Buffer.from(code.slice(0, dot), "base64url").toString("utf8")
   const expected = createHmac("sha256", appSecret).update(body).digest("hex").slice(0, 24)
-  return hmacEqual(Buffer.from(code.slice(dot + 1), "utf8"), Buffer.from(expected, "utf8"))
+  if (!hmacEqual(Buffer.from(code.slice(dot + 1), "utf8"), Buffer.from(expected, "utf8"))) return null
+  const parts = body.split(".")
+  return parts.length >= 3 && parts[parts.length - 1] === OUTCOME_TAG.none ? "none" : "deleted"
 }
 
+export function verifyConfirmationCode(code: string, appSecret: string): boolean {
+  return confirmationOutcome(code, appSecret) !== null
+}
+
+/** Nodaro Chat's providers: backed by its own Meta app (NODARO_CHAT_APP_ID). */
+function nodaroChatPlatformIds(): string[] {
+  return Object.values(PROVIDERS)
+    .filter((p) => p.requiredEnv.includes("NODARO_CHAT_APP_ID"))
+    .map((p) => p.id)
+}
+
+type DeleteResult = { data: Array<{ id: string }> | null; error: { message: string } | null }
+
 /**
- * Drop every Meta connection belonging to this Meta user. Matches on
- * `root_internal_id` — the Facebook user id behind the login (see
- * meta-accounts.ts::fetchRootId) — which is the same app-scoped id Meta signs
- * into the request. `platform_user_id` would be WRONG here: it holds the Page
- * or IG-business id, not the person's.
+ * Drop every Meta connection belonging to this Meta user, whichever of our
+ * Meta apps signed the request. The person is found three ways, each a
+ * separate delete so one id never has to be spliced into a filter string:
+ *
+ *   1. `root_internal_id`: the Facebook user id behind a Facebook-chained login
+ *      (meta-accounts.ts::fetchRootId), the same app-scoped id Meta signs in.
+ *      For Nodaro Chat it holds the business's system user instead, so:
+ *   2. `metadata.meta_user_ids`: the user ids a Nodaro Chat login's token named
+ *      (services/social/meta-user-ids.ts), kept at connect time.
+ *   3. `platform_user_id` of a Nodaro Chat connection: the Instagram account
+ *      itself, for a person who signed in with Instagram and whose request
+ *      names that account. For the Facebook-chained providers this column holds
+ *      a Page or IG-business id and is NOT matched.
+ *
+ * Deleting the connection removes its auto-reply rules, sends, events and
+ * linked Facebook Page (ON DELETE CASCADE). Returns how many were removed.
  */
 async function deleteMetaConnections(metaUserId: string): Promise<number> {
-  const { data, error } = await supabase
-    .from("social_connections")
-    .delete()
-    .eq("root_internal_id", metaUserId)
-    .in("platform", metaPlatformIds())
-    .select("id")
+  const platforms = metaPlatformIds()
+  const chatPlatforms = nodaroChatPlatformIds().filter((id) => platforms.includes(id))
+  const table = () => supabase.from("social_connections")
 
-  if (error) throw new Error(`social_connections delete failed: ${error.message}`)
-  return (data ?? []).length
+  const results: DeleteResult[] = [
+    await table().delete().eq("root_internal_id", metaUserId).in("platform", platforms).select("id"),
+    await table().delete().contains("metadata", { [META_USER_IDS_KEY]: [metaUserId] }).in("platform", platforms).select("id"),
+  ]
+  if (chatPlatforms.length > 0) {
+    results.push(await table().delete().eq("platform_user_id", metaUserId).in("platform", chatPlatforms).select("id"))
+  }
+
+  const failed = results.find((r) => r.error)
+  if (failed?.error) throw new Error(`social_connections delete failed: ${failed.error.message}`)
+  return new Set(results.flatMap((r) => (r.data ?? []).map((row) => row.id))).size
 }
 
 function readSignedRequest(body: unknown): string | null {
@@ -121,11 +173,14 @@ function readSignedRequest(body: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null
 }
 
-function statusPage(state: "deleted" | "unknown"): string {
-  const message =
-    state === "deleted"
-      ? "Your Facebook and Instagram connections have been deleted from Nodaro."
-      : "We could not find a deletion request matching this confirmation code."
+const STATUS_MESSAGES: Readonly<Record<DeletionOutcome | "unknown", string>> = {
+  deleted: "Your Facebook and Instagram connections have been deleted from Nodaro.",
+  none: "Your deletion request was received. Nodaro held no Facebook or Instagram connection for this account, so there was nothing to delete.",
+  unknown: "We could not find a deletion request matching this confirmation code.",
+}
+
+function statusPage(state: DeletionOutcome | "unknown"): string {
+  const message = STATUS_MESSAGES[state]
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -152,10 +207,16 @@ export async function metaCallbackRoutes(app: FastifyInstance) {
 
     try {
       const deleted = await deleteMetaConnections(parsed.metaUserId)
-      req.log.info({ deleted }, "[meta] data deletion request fulfilled")
+      const outcome: DeletionOutcome = deleted > 0 ? "deleted" : "none"
+      if (outcome === "none") {
+        req.log.warn({ deleted }, "[meta] data deletion request matched no connection")
+      } else {
+        req.log.info({ deleted }, "[meta] data deletion request fulfilled")
+      }
 
-      // Mint the code only AFTER the delete succeeds, so a code always means done.
-      const code = issueConfirmationCode(parsed.metaUserId, parsed.appSecret, Date.now())
+      // Mint the code only AFTER the delete succeeds, so a code always means
+      // the request was handled; it records whether anything was deleted.
+      const code = issueConfirmationCode(parsed.metaUserId, parsed.appSecret, Date.now(), outcome)
       return {
         url: `${appBaseUrl()}/v1/social/meta/data-deletion/status?code=${encodeURIComponent(code)}`,
         confirmation_code: code,
@@ -192,7 +253,14 @@ export async function metaCallbackRoutes(app: FastifyInstance) {
   // Meta links the user to. Public by design: the code is the capability.
   app.get("/v1/social/meta/data-deletion/status", async (req, reply) => {
     const { code } = req.query as { code?: string }
-    const valid = Boolean(code) && configuredMetaAppSecrets().some((s) => verifyConfirmationCode(code!, s))
-    return reply.status(valid ? 200 : 404).type("text/html; charset=utf-8").send(statusPage(valid ? "deleted" : "unknown"))
+    const outcome = code
+      ? (configuredMetaAppSecrets()
+          .map((s) => confirmationOutcome(code, s))
+          .find((o): o is DeletionOutcome => o !== null) ?? null)
+      : null
+    return reply
+      .status(outcome ? 200 : 404)
+      .type("text/html; charset=utf-8")
+      .send(statusPage(outcome ?? "unknown"))
   })
 }

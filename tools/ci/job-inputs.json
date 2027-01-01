@@ -1600,6 +1600,7 @@
         "backend/src/services/social/execute-publish.ts",
         "backend/src/services/social/first-comment.ts",
         "backend/src/services/social/link-preview.ts",
+        "backend/src/services/social/meta-user-ids.ts",
         "backend/src/services/social/oauth.ts",
         "backend/src/services/social/photo-fit.ts",
         "backend/src/services/social/photo-limits.ts",

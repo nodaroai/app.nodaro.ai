@@ -1,6 +1,7 @@
 import { autoreplyFacebookReady } from "../../lib/autoreply-facebook-column.js"
 import { supabase } from "../../lib/supabase.js"
 import { TOKEN_COLUMNS, type TokenBearingConnection } from "../social/connection-token.js"
+import { withMetaUserIds } from "../social/meta-user-ids.js"
 import { AUTOREPLY_PLATFORM } from "./config.js"
 import { eventAccountId, type AutoreplyEvent } from "./delivery.js"
 import { monthStart } from "./limits.js"
@@ -70,6 +71,33 @@ export async function ownedConnection(userId: string, connectionId: string): Pro
     .maybeSingle()
   if (error) throw new Error(`connection could not be read: ${error.message}`)
   return (data as unknown as AutoreplyConnection | null) ?? null
+}
+
+/**
+ * Keep the Meta user ids a later login of this person named (the Facebook Page
+ * login) with their connection, so Meta's data deletion callback finds it by
+ * them too (services/social/meta-user-ids.ts). Nothing is written when every
+ * id is already kept.
+ */
+export async function recordMetaUserIds(userId: string, connectionId: string, ids: readonly string[]): Promise<void> {
+  if (ids.length === 0) return
+  const { data, error } = await supabase
+    .from("social_connections")
+    .select("metadata")
+    .eq("id", connectionId)
+    .eq("user_id", userId)
+    .maybeSingle()
+  if (error) throw new Error(`connection could not be read: ${error.message}`)
+  if (!data) return
+  const current = ((data as { metadata?: unknown }).metadata ?? {}) as Record<string, unknown>
+  const next = withMetaUserIds(current, ids)
+  if (next === current) return
+  const { error: updateError } = await supabase
+    .from("social_connections")
+    .update({ metadata: next })
+    .eq("id", connectionId)
+    .eq("user_id", userId)
+  if (updateError) throw new Error(`connection could not be updated: ${updateError.message}`)
 }
 
 export async function rulesForConnection(connectionId: string, activeOnly: boolean): Promise<Rule[]> {

@@ -2,12 +2,14 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 
 const graph = vi.hoisted(() => ({ listManagedPages: vi.fn(), subscribePageWebhooks: vi.fn() }))
 const pageStore = vi.hoisted(() => ({ savePage: vi.fn() }))
-const store = vi.hoisted(() => ({ ownedConnections: vi.fn() }))
+const store = vi.hoisted(() => ({ ownedConnections: vi.fn(), recordMetaUserIds: vi.fn() }))
+const unified = vi.hoisted(() => ({ fetchLoginUserIds: vi.fn() }))
 const ready = vi.hoisted(() => ({ value: true }))
 
 vi.mock("../page-graph.js", () => graph)
 vi.mock("../page-store.js", () => pageStore)
 vi.mock("../store.js", () => store)
+vi.mock("../../social/platforms/instagram-unified.js", () => unified)
 vi.mock("../../../lib/autoreply-facebook-column.js", () => ({ autoreplyFacebookReady: () => ready.value }))
 
 import { connectFacebookPages, NO_PAGE_SHARED_MSG } from "../pages-connect.js"
@@ -24,6 +26,8 @@ beforeEach(() => {
     { id: "conn-2", platform_user_id: "ig-2" },
   ])
   graph.subscribePageWebhooks.mockResolvedValue(undefined)
+  unified.fetchLoginUserIds.mockResolvedValue([])
+  store.recordMetaUserIds.mockResolvedValue(undefined)
 })
 
 describe("connectFacebookPages", () => {
@@ -63,6 +67,31 @@ describe("connectFacebookPages", () => {
     graph.listManagedPages.mockResolvedValue([{ id: "p1", name: "Shop", instagramId: "ig-1" }])
     await expect(connectFacebookPages("user-1", { accessToken: "sys" })).rejects.toThrow(/did not give Nodaro access/)
     expect(pageStore.savePage).not.toHaveBeenCalled()
+  })
+
+  it("keeps the person this login names with each account a Page was linked to", async () => {
+    graph.listManagedPages.mockResolvedValue([
+      { id: "p1", name: "Shop", accessToken: "pt1", instagramId: "ig-1" },
+      { id: "p2", name: "Brand", accessToken: "pt2", instagramId: "ig-2" },
+    ])
+    unified.fetchLoginUserIds.mockResolvedValue(["person-asid-7"])
+    await connectFacebookPages("user-1", { accessToken: "sys" })
+    expect(unified.fetchLoginUserIds).toHaveBeenCalledWith("sys")
+    expect(store.recordMetaUserIds).toHaveBeenCalledWith("user-1", "conn-1", ["person-asid-7"])
+    expect(store.recordMetaUserIds).toHaveBeenCalledWith("user-1", "conn-2", ["person-asid-7"])
+  })
+
+  it("never fails the Page connect over keeping the person", async () => {
+    graph.listManagedPages.mockResolvedValue([{ id: "p1", name: "Shop", accessToken: "pt1", instagramId: "ig-1" }])
+    unified.fetchLoginUserIds.mockResolvedValue(["person-asid-7"])
+    store.recordMetaUserIds.mockRejectedValue(new Error("db down"))
+    expect(await connectFacebookPages("user-1", { accessToken: "sys" })).toEqual({ label: "Shop" })
+  })
+
+  it("writes nothing when the login names no one", async () => {
+    graph.listManagedPages.mockResolvedValue([{ id: "p1", name: "Shop", accessToken: "pt1", instagramId: "ig-1" }])
+    await connectFacebookPages("user-1", { accessToken: "sys" })
+    expect(store.recordMetaUserIds).not.toHaveBeenCalled()
   })
 
   it("refuses until the migration is in the database", async () => {

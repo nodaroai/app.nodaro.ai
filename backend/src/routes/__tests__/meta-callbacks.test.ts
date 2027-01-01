@@ -4,16 +4,18 @@ import Fastify, { type FastifyInstance } from "fastify"
 import formbody from "@fastify/formbody"
 
 // ---- mocks -----------------------------------------------------------------
+type DeleteCall = { table: string; eq?: [string, unknown]; in?: [string, unknown]; contains?: [string, unknown] }
 /** Every `.delete()` chain the route built, in order. */
-let deleteCalls: ReadonlyArray<{ table: string; eq?: [string, unknown]; in?: [string, unknown] }> = []
-let deletedRows: ReadonlyArray<{ id: string }> = []
+let deleteCalls: ReadonlyArray<DeleteCall> = []
+/** The rows each delete removes; by default only the root_internal_id match finds one. */
+let rowsFor: (call: DeleteCall) => ReadonlyArray<{ id: string }> = () => []
 let deleteError: { message: string } | null = null
 
 vi.mock("../../lib/supabase.js", () => ({
   supabase: {
     from: (table: string) => ({
       delete: () => {
-        const captured: { table: string; eq?: [string, unknown]; in?: [string, unknown] } = { table }
+        const captured: DeleteCall = { table }
         const chain = {
           eq(col: string, val: unknown) {
             captured.eq = [col, val]
@@ -23,9 +25,13 @@ vi.mock("../../lib/supabase.js", () => ({
             captured.in = [col, vals]
             return chain
           },
+          contains(col: string, val: unknown) {
+            captured.contains = [col, val]
+            return chain
+          },
           select() {
             deleteCalls = [...deleteCalls, captured]
-            return { data: deleteError ? null : deletedRows, error: deleteError }
+            return { data: deleteError ? null : rowsFor(captured), error: deleteError }
           },
         }
         return chain
@@ -34,7 +40,7 @@ vi.mock("../../lib/supabase.js", () => ({
   },
 }))
 
-import { metaCallbackRoutes, issueConfirmationCode } from "../meta-callbacks.js"
+import { metaCallbackRoutes, issueConfirmationCode, confirmationOutcome } from "../meta-callbacks.js"
 
 // ---- helpers ---------------------------------------------------------------
 const SECRET = "meta-app-secret-fixture" // gitleaks:allow — fake fixture
@@ -67,7 +73,7 @@ beforeEach(async () => {
   // suite controls exactly which apps are "configured".
   delete process.env.NODARO_CHAT_APP_SECRET
   deleteCalls = []
-  deletedRows = [{ id: "conn-1" }]
+  rowsFor = (call) => (call.eq?.[0] === "root_internal_id" ? [{ id: "conn-1" }] : [])
   deleteError = null
 
   app = Fastify({ logger: false })
@@ -96,10 +102,65 @@ describe("POST /v1/social/meta/data-deletion", () => {
     expect(body.url).toContain("/v1/social/meta/data-deletion/status?code=")
     expect(body.url).toContain(encodeURIComponent(body.confirmation_code))
 
-    expect(deleteCalls).toHaveLength(1)
-    expect(deleteCalls[0]!.table).toBe("social_connections")
-    // Matched on the person (root_internal_id), never the Page/IG id.
+    expect(deleteCalls).toHaveLength(3)
+    expect(deleteCalls.every((c) => c.table === "social_connections")).toBe(true)
+    // Matched on the person (root_internal_id) first.
     expect(deleteCalls[0]!.eq).toEqual(["root_internal_id", "fb-user-1"])
+  })
+
+  it("also finds a Nodaro Chat connection by the login's user ids kept in metadata", async () => {
+    // Nodaro Chat's root_internal_id is the business's system user, not the
+    // person Meta names; the ids the login's token named are kept in metadata.
+    rowsFor = (call) => (call.contains ? [{ id: "chat-conn-1" }, { id: "chat-conn-2" }] : [])
+
+    const r = await app.inject({ method: "POST", url: "/v1/social/meta/data-deletion", ...form(VALID()) })
+
+    expect(r.statusCode).toBe(200)
+    const byMetadata = deleteCalls.find((c) => c.contains)!
+    expect(byMetadata.contains).toEqual(["metadata", { meta_user_ids: ["fb-user-1"] }])
+    expect((byMetadata.in as [string, string[]])[1]).toEqual(expect.arrayContaining(["facebook", "instagram", "instagram-standalone"]))
+    const code = (r.json() as { confirmation_code: string }).confirmation_code
+    expect(confirmationOutcome(code, SECRET)).toBe("deleted")
+  })
+
+  it("matches an Instagram account id only against Nodaro Chat connections, never a Page id", async () => {
+    await app.inject({ method: "POST", url: "/v1/social/meta/data-deletion", ...form(VALID()) })
+
+    const byAccount = deleteCalls.find((c) => c.eq?.[0] === "platform_user_id")!
+    expect(byAccount.eq).toEqual(["platform_user_id", "fb-user-1"])
+    const [, platforms] = byAccount.in as [string, string[]]
+    expect(platforms).toContain("instagram-standalone")
+    // The Facebook-chained providers keep a Page / IG-business id there.
+    expect(platforms).not.toContain("facebook")
+    expect(platforms).not.toContain("instagram")
+  })
+
+  it("counts a connection matched two ways once", async () => {
+    rowsFor = () => [{ id: "same-conn" }]
+
+    const r = await app.inject({ method: "POST", url: "/v1/social/meta/data-deletion", ...form(VALID()) })
+
+    expect(r.statusCode).toBe(200)
+    expect(confirmationOutcome((r.json() as { confirmation_code: string }).confirmation_code, SECRET)).toBe("deleted")
+  })
+
+  it("still answers Meta when nothing matched, but never claims a deletion", async () => {
+    rowsFor = () => []
+
+    const r = await app.inject({ method: "POST", url: "/v1/social/meta/data-deletion", ...form(VALID()) })
+
+    expect(r.statusCode).toBe(200)
+    const body = r.json() as { url: string; confirmation_code: string }
+    expect(body.url).toContain("/v1/social/meta/data-deletion/status?code=")
+    expect(confirmationOutcome(body.confirmation_code, SECRET)).toBe("none")
+
+    const page = await app.inject({
+      method: "GET",
+      url: `/v1/social/meta/data-deletion/status?code=${encodeURIComponent(body.confirmation_code)}`,
+    })
+    expect(page.statusCode).toBe(200)
+    expect(page.body).toContain("nothing to delete")
+    expect(page.body).not.toContain("have been deleted")
   })
 
   it("scopes the delete to Meta-backed platforms, derived from the registry", async () => {
@@ -253,6 +314,27 @@ describe("GET /v1/social/meta/data-deletion/status", () => {
     expect(r.statusCode).toBe(200)
     expect(r.headers["content-type"]).toContain("text/html")
     expect(r.body).toContain("have been deleted")
+  })
+
+  it("says nothing was held for a code that records no match", async () => {
+    const code = issueConfirmationCode("fb-user-1", SECRET, 1_700_000_000_000, "none")
+
+    const r = await app.inject({
+      method: "GET",
+      url: `/v1/social/meta/data-deletion/status?code=${encodeURIComponent(code)}`,
+    })
+
+    expect(r.statusCode).toBe(200)
+    expect(r.body).toContain("nothing to delete")
+  })
+
+  it("reads a code issued before outcomes were recorded as a completed deletion", () => {
+    const body = "fb-user-1.1700000000000"
+    const sig = createHmac("sha256", SECRET).update(body).digest("hex").slice(0, 24)
+    const legacy = `${Buffer.from(body, "utf8").toString("base64url")}.${sig}`
+
+    expect(confirmationOutcome(legacy, SECRET)).toBe("deleted")
+    expect(confirmationOutcome(legacy, "wrong-secret")).toBeNull()
   })
 
   it("404s a code minted with someone else's secret", async () => {

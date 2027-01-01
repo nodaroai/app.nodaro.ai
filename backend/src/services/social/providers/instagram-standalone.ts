@@ -1,9 +1,11 @@
 import { instagramUnifiedPublisher } from "../platforms/instagram.js"
 import {
+  fetchLoginUserIds,
   fetchSystemUserId,
   listAssignedInstagramAccounts,
   subscribeInstagramWebhooks,
 } from "../platforms/instagram-unified.js"
+import { withMetaUserIds } from "../meta-user-ids.js"
 import { facebookPagesLogin } from "./instagram-standalone-pages.js"
 import { META_PHOTO_MAX_BYTES } from "../photo-limits.js"
 import type { AccountChoice, PlatformUserInfo, SocialProvider } from "./types.js"
@@ -46,15 +48,18 @@ async function listChoices(accessToken: string): Promise<AccountChoice[]> {
 }
 
 async function finalizeChoice(accessToken: string, accountId: string): Promise<PlatformUserInfo> {
-  const account = (await listAssignedInstagramAccounts(accessToken)).find((a) => a.id === accountId)
+  const [accounts, loginUserIds] = await Promise.all([listAssignedInstagramAccounts(accessToken), fetchLoginUserIds(accessToken)])
+  const account = accounts.find((a) => a.id === accountId)
   if (!account) throw new Error("The chosen Instagram account is no longer available.")
   return {
     id: account.id,
     username: `@${account.username}`,
     ...(account.avatarUrl ? { avatarUrl: account.avatarUrl } : {}),
-    // Same key the Facebook-chained provider writes, so the shared publisher
-    // reads one field however the account was connected.
-    metadata: { instagram_user_id: account.id, login: "unified" },
+    // `instagram_user_id`: the key the Facebook-chained provider writes, so the
+    // shared publisher reads one field however the account was connected.
+    // `meta_user_ids`: the person behind the login, for Meta's data deletion
+    // callback (root_internal_id holds the business's system user here).
+    metadata: withMetaUserIds({ instagram_user_id: account.id, login: "unified" }, loginUserIds),
   }
 }
 

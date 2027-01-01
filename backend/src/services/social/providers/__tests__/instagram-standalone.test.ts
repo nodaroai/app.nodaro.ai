@@ -40,6 +40,58 @@ describe("instagram-standalone (Unified Login)", () => {
     await expect(provider.finalizeAccount!("tok", "ig-9")).rejects.toThrow(/no longer available/)
   })
 
+  describe("the person behind the login, for Meta's data deletion callback", () => {
+    const saved: Record<string, string | undefined> = {}
+    beforeEach(() => {
+      saved.id = process.env.NODARO_CHAT_APP_ID
+      saved.secret = process.env.NODARO_CHAT_APP_SECRET
+      process.env.NODARO_CHAT_APP_ID = "chat-app-id"
+      process.env.NODARO_CHAT_APP_SECRET = "chat-app-secret-fixture" // gitleaks:allow — fake fixture
+    })
+    afterEach(() => {
+      if (saved.id === undefined) delete process.env.NODARO_CHAT_APP_ID
+      else process.env.NODARO_CHAT_APP_ID = saved.id
+      if (saved.secret === undefined) delete process.env.NODARO_CHAT_APP_SECRET
+      else process.env.NODARO_CHAT_APP_SECRET = saved.secret
+    })
+
+    it("keeps the user id debug_token names for the login's token", async () => {
+      fetchMock.mockImplementation(async (url: string) =>
+        url.includes("debug_token")
+          ? okJson({ data: { app_id: "chat-app-id", is_valid: true, user_id: "person-asid-7" } })
+          : okJson({ data: [{ id: "ig-2", username: "brand" }] }),
+      )
+      const info = await provider.finalizeAccount!("tok", "ig-2")
+      expect(info.metadata).toEqual({ instagram_user_id: "ig-2", login: "unified", meta_user_ids: ["person-asid-7"] })
+
+      const debugCall = fetchMock.mock.calls.find((c) => String(c[0]).includes("debug_token"))!
+      expect(String(debugCall[0])).toBe("https://graph.facebook.com/v25.0/debug_token?input_token=tok")
+      // Asked with the app's own token, in the header, never in the URL.
+      expect((debugCall[1] as RequestInit).headers).toEqual({ Authorization: "Bearer chat-app-id|chat-app-secret-fixture" })
+    })
+
+    it("still connects when debug_token is refused or names no one", async () => {
+      fetchMock.mockImplementation(async (url: string) =>
+        url.includes("debug_token")
+          ? new Response(JSON.stringify({ error: { message: "nope" } }), { status: 400 })
+          : okJson({ data: [{ id: "ig-2", username: "brand" }] }),
+      )
+      expect((await provider.finalizeAccount!("tok", "ig-2")).metadata).toEqual({ instagram_user_id: "ig-2", login: "unified" })
+
+      fetchMock.mockImplementation(async (url: string) =>
+        url.includes("debug_token") ? okJson({ data: { is_valid: false, user_id: "x" } }) : okJson({ data: [{ id: "ig-2", username: "brand" }] }),
+      )
+      expect((await provider.finalizeAccount!("tok", "ig-2")).metadata).toEqual({ instagram_user_id: "ig-2", login: "unified" })
+    })
+
+    it("does not call debug_token when the app is not configured", async () => {
+      delete process.env.NODARO_CHAT_APP_SECRET
+      fetchMock.mockResolvedValue(okJson({ data: [{ id: "ig-2", username: "brand" }] }))
+      await provider.finalizeAccount!("tok", "ig-2")
+      expect(fetchMock.mock.calls.some((c) => String(c[0]).includes("debug_token"))).toBe(false)
+    })
+  })
+
   it("subscribes the account to the webhook fields after it connects", async () => {
     fetchMock.mockResolvedValue(okJson({ success: true }))
     await provider.onConnected!("tok", { id: "ig-2" })

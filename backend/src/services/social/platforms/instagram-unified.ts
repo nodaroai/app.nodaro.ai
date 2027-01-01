@@ -87,3 +87,33 @@ export async function subscribeInstagramWebhooks(igUserId: string, accessToken: 
     throw new Error(`Instagram webhooks could not be subscribed: ${graphMessage(body, `HTTP ${res.status}`)}`)
   }
 }
+
+/**
+ * The Meta user ids the login's token names, for the data deletion callback.
+ *
+ * Meta signs a deletion (or deauthorize) request with the app-scoped id of the
+ * PERSON who logged in, while `/me` on this token is the business's system
+ * user (kept as `root_internal_id`, to group one login's accounts). So the
+ * token is also read with `debug_token`, under this app's own app token, and
+ * the `user_id` it names is kept with the connection (metadata
+ * `meta_user_ids`); routes/meta-callbacks.ts matches a request against it.
+ *
+ * Best effort and never throws: an empty list when the app is not configured
+ * or Meta refuses, and the connect goes on.
+ */
+export async function fetchLoginUserIds(accessToken: string): Promise<string[]> {
+  const appId = process.env.NODARO_CHAT_APP_ID
+  const appSecret = process.env.NODARO_CHAT_APP_SECRET
+  if (!appId || !appSecret) return []
+  try {
+    const res = await fetch(`${UNIFIED_GRAPH}/debug_token?input_token=${encodeURIComponent(accessToken)}`, {
+      headers: { Authorization: `Bearer ${appId}|${appSecret}` },
+    })
+    if (!res.ok) return []
+    const data = ((await readJson(res)) as { data?: { user_id?: unknown; is_valid?: unknown } } | null)?.data
+    if (!data || data.is_valid === false) return []
+    return typeof data.user_id === "string" && data.user_id.length > 0 ? [data.user_id] : []
+  } catch {
+    return []
+  }
+}
