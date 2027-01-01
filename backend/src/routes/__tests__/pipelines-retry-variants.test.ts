@@ -3,6 +3,7 @@ import Fastify from "fastify"
 
 // ---------------------------------------------------------------------------
 // Mocks — covers POST /v1/pipelines/:id/entities/:entity_id/retry-variants
+// and /retry-scene-plan (the door of it; its work is in scene-plan-retry.test.ts)
 // ---------------------------------------------------------------------------
 
 vi.mock("../../lib/config.js", () => ({
@@ -36,6 +37,13 @@ vi.mock("../../ee/pipelines/entity-approval.js", () => ({
   rejectEntity: vi.fn(async () => ({ ok: true })),
 }))
 
+vi.mock("../../ee/pipelines/scene-plan-retry.js", () => ({
+  retryFailedScenePlan: vi.fn(async (_db: unknown, _p: string, _e: string, start: () => Promise<void>) => {
+    await start()
+    return { ok: true }
+  }),
+}))
+
 vi.mock("../../ee/pipelines/events.js", () => ({
   pipelineEvents: {
     publish: vi.fn(),
@@ -65,7 +73,7 @@ vi.mock("../../lib/supabase.js", () => {
   const ENTITY_LOCATION_ID = "00000000-0000-0000-0000-000000000a03"
   const USER_ID = "user-1"
 
-  const pipelines = new Map<string, { id: string; user_id: string }>()
+  const pipelines = new Map<string, { id: string; user_id: string; status?: string }>()
   pipelines.set(PIPELINE_ID, { id: PIPELINE_ID, user_id: USER_ID })
   pipelines.set(PIPELINE_OTHER, { id: PIPELINE_OTHER, user_id: "other-user" })
 
@@ -181,6 +189,7 @@ vi.mock("../../lib/supabase.js", () => {
 
 import { pipelinesRoutes } from "../pipelines.js"
 import { enqueuePipelineRun } from "../../ee/pipelines/queue.js"
+import { retryFailedScenePlan } from "../../ee/pipelines/scene-plan-retry.js"
 import * as supabaseMod from "../../lib/supabase.js"
 
 const TEST_USER_ID = "user-1"
@@ -192,6 +201,7 @@ const ENTITY_LOCATION_ID = "00000000-0000-0000-0000-000000000a03"
 
 const testState = (supabaseMod as unknown as {
   __test: {
+    pipelines: Map<string, { status?: string }>
     entities: Map<string, FakeEntity>
     variants: FakeVariant[]
   }
@@ -314,5 +324,38 @@ describe("POST /v1/pipelines/:id/entities/:entity_id/retry-variants", () => {
     expect(res.json().error.code).toBe("entity_not_approved")
     expect(enqueuePipelineRun).not.toHaveBeenCalled()
     await app.close()
+  })
+})
+
+describe("POST /v1/pipelines/:id/entities/:entity_id/retry-scene-plan", () => {
+  const press = async (pipelineId: string) => {
+    const app = await makeApp()
+    const res = await app.inject({ method: "POST", url: `/v1/pipelines/${pipelineId}/entities/${ENTITY_FAILED_ID}/retry-scene-plan` })
+    await app.close()
+    return res
+  }
+
+  it("retries the scene and starts the film's next drive", async () => {
+    const res = await press(PIPELINE_ID)
+    expect(res.statusCode).toBe(200)
+    expect(enqueuePipelineRun).toHaveBeenCalledExactlyOnceWith({ pipelineId: PIPELINE_ID, userId: TEST_USER_ID, reason: "stage_advance" })
+  })
+
+  it("answers the retry's own refusal", async () => {
+    vi.mocked(retryFailedScenePlan).mockResolvedValueOnce({ ok: false, status: 409, code: "entity_not_failed" })
+    const res = await press(PIPELINE_ID)
+    expect(res.statusCode).toBe(409)
+    expect(res.json().error.code).toBe("entity_not_failed")
+  })
+
+  it("touches neither another person's film nor one that has ended", async () => {
+    expect((await press(PIPELINE_OTHER)).statusCode).toBe(404)
+    const film = testState.pipelines.get(PIPELINE_ID)!
+    film.status = "cancelled"
+    const res = await press(PIPELINE_ID)
+    delete film.status
+    expect(res.statusCode).toBe(409)
+    expect(res.json().error.code).toBe("pipeline_terminal")
+    expect(retryFailedScenePlan).not.toHaveBeenCalled()
   })
 })

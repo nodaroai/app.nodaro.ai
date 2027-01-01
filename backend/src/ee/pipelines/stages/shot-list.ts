@@ -13,6 +13,7 @@ import { runShotListCritic, type ShotListCriticVerdict } from "../llms/shot-list
 import { settledWithLimit } from "../../../lib/settled-with-limit.js"
 import { ownedSceneNodeData } from "../../../lib/pipeline-asset-ownership.js"
 import { sceneFromDirectorPlan } from "../llms/scene-director-plan.js"
+import { scenePlanErrorCode, withoutPlanError } from "../scene-plan-retry.js"
 import {
   resolveEntityKeysToIds,
   setEntityDepends,
@@ -277,6 +278,22 @@ async function runOneScene(args: RunOneSceneArgs): Promise<void> {
     (metadata.scene_index as number | undefined) ??
     parseInt(entity.entity_key.replace("scene_", ""), 10)
 
+  // A failed scene keeps why, and waits for the person's retry (scene-plan-retry.ts).
+  const failScene = async (what: string, err: unknown): Promise<void> => {
+    await supabase
+      .from("pipeline_entities")
+      .update({ status: "failed", metadata: { ...metadata, plan_error: scenePlanErrorCode(err) } })
+      .eq("id", entity.id)
+    pipelineEvents.publish({
+      type: "scene:status",
+      pipelineId,
+      sceneEntityId: entity.id,
+      sceneIndex,
+      status: "failed",
+    })
+    console.error(`[shot-list] ${what} for ${entity.entity_key}:`, err)
+  }
+
   let sceneNodeData: SceneNodeData | undefined
   let criticVerdict: ShotListCriticVerdict | undefined
   let retries = 0
@@ -316,29 +333,22 @@ async function runOneScene(args: RunOneSceneArgs): Promise<void> {
         { forWrite: true },
       )
     } catch (err) {
-      await supabase
-        .from("pipeline_entities")
-        .update({ status: "failed" })
-        .eq("id", entity.id)
-      pipelineEvents.publish({
-        type: "scene:status",
-        pipelineId,
-        sceneEntityId: entity.id,
-        sceneIndex,
-        status: "failed",
-      })
-      console.error(`[shot-list] Scene Director failed for ${entity.entity_key}:`, err)
-      return
+      return failScene("Scene Director failed", err)
     }
 
-    criticVerdict = await runShotListCritic({
-      supabase,
-      pipelineId,
-      stageId,
-      sceneId: entity.id,
-      userId,
-      sceneNodeData,
-    })
+    try {
+      criticVerdict = await runShotListCritic({
+        supabase,
+        pipelineId,
+        stageId,
+        sceneId: entity.id,
+        userId,
+        sceneNodeData,
+      })
+    } catch (err) {
+      // Left to escape, this would keep the scene in 'generating' with nobody working on it.
+      return failScene("Shot-list critic failed", err)
+    }
 
     const hasBlocking = criticVerdict.issues.some((i) => i.severity === "blocking")
     if (criticVerdict.verdict === "pass" || !hasBlocking) break
@@ -352,13 +362,7 @@ async function runOneScene(args: RunOneSceneArgs): Promise<void> {
     }
   }
 
-  if (!sceneNodeData) {
-    await supabase
-      .from("pipeline_entities")
-      .update({ status: "failed" })
-      .eq("id", entity.id)
-    return
-  }
+  if (!sceneNodeData) return failScene("No plan", new Error("the planning loop ended without a scene"))
 
   // Resolve scene's character/location/object refs into pipeline_entities.ids
   // and record the dependency tree BEFORE flipping to awaiting_approval. Stage
@@ -380,28 +384,14 @@ async function runOneScene(args: RunOneSceneArgs): Promise<void> {
     .update({
       status: "awaiting_approval",
       metadata: {
-        ...(entity.metadata ?? {}),
+        ...withoutPlanError(metadata),
         shot_ids: sceneNodeData.shots.map((s) => s.shot_id),
         scene_node_data: sceneNodeData,
         shot_list_critic: criticVerdict,
       },
     })
     .eq("id", entity.id)
-  if (persistErr) {
-    await supabase
-      .from("pipeline_entities")
-      .update({ status: "failed" })
-      .eq("id", entity.id)
-    pipelineEvents.publish({
-      type: "scene:status",
-      pipelineId,
-      sceneEntityId: entity.id,
-      sceneIndex,
-      status: "failed",
-    })
-    console.error(`[shot-list] Persisting scene ${entity.entity_key} failed:`, persistErr)
-    return
-  }
+  if (persistErr) return failScene("Persisting the plan failed", persistErr)
 
   // Phase 1B.4 (D1): SceneNode → awaiting_approval. No-op when no canvas node
   // exists yet (Phase 1B.1: SceneNodes materialize on user approve).

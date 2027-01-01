@@ -2773,6 +2773,39 @@ export async function pipelinesRoutes(app: FastifyInstance) {
     },
   )
 
+  // ── POST /v1/pipelines/:id/entities/:entity_id/retry-scene-plan ──────────
+  // Plans a scene again whose shot plan failed (Stage 5). The film waits at
+  // that scene, and nothing else restarts it. Scenes already planned are kept.
+  app.post<{ Params: { id: string; entity_id: string } }>(
+    "/v1/pipelines/:id/entities/:entity_id/retry-scene-plan",
+    async (req, reply) => {
+      if (!gateEdition(reply)) return
+      if (!gateScope(req, reply, "pipelines:approve")) return
+      const userId = gateAuth(req, reply)
+      if (!userId) return
+
+      const { data: pipeline } = await supabase
+        .from("pipelines")
+        .select("user_id, status")
+        .eq("id", req.params.id)
+        .maybeSingle()
+      if (!pipeline || pipeline.user_id !== userId) {
+        return reply.status(404).send({ error: { code: "not_found" } })
+      }
+      if (["completed", "failed", "cancelled", "forked"].includes(pipeline.status)) {
+        return reply.status(409).send({ error: { code: "pipeline_terminal", status: pipeline.status } })
+      }
+
+      const { retryFailedScenePlan } = await import("../ee/pipelines/scene-plan-retry.js")
+      const { enqueuePipelineRun } = await import("../ee/pipelines/queue.js")
+      const result = await retryFailedScenePlan(supabase, req.params.id, req.params.entity_id, () =>
+        enqueuePipelineRun({ pipelineId: req.params.id, userId, reason: "stage_advance" }),
+      )
+      if (!result.ok) return reply.status(result.status).send({ error: { code: result.code } })
+      return reply.send({ ok: true })
+    },
+  )
+
   // ── POST /v1/pipelines/:id/shots/:scene_id/:shot_id/skip-video-critic-failure ─
   // Phase 1D.2c-b-ii §9 (J1) — Skip button on the per-shot video-critic surface.
   //
@@ -2975,9 +3008,9 @@ export async function pipelinesRoutes(app: FastifyInstance) {
   // Phase 1C.2 task L1. The user approves a mid-Stage-7 sub-gate
   // (dialogue_recheck / silent_cut_preview). Clears `current_sub_gate` from
   // the stage output, flips stage status back to 'running', and re-enqueues
-  // the orchestrator so the chain resumes from where it paused. The
-  // `sub_step_completed` flag for that sub-step is already set by the SUT
-  // before the pause, so the resumed handler skips past it.
+  // the orchestrator so the chain resumes from where it paused. The approval
+  // also completes the step that paused (sub-gate-steps.ts), so the resumed
+  // handler goes past it.
   app.post<{
     Params: { id: string; gate: string }
   }>(
@@ -3024,9 +3057,8 @@ export async function pipelinesRoutes(app: FastifyInstance) {
         return reply.status(404).send({ error: { code: "not_found" } })
       }
 
-      // Strip current_sub_gate from output (delete the key).
-      const nextOutput: Record<string, unknown> = { ...output }
-      delete nextOutput.current_sub_gate
+      const { outputAfterApproval } = await import("../ee/pipelines/sub-gate-steps.js")
+      const nextOutput = outputAfterApproval(output, gate)
       const resumedAt = new Date().toISOString()
       const { error: updateErr } = await supabase
         .from("pipeline_stages")

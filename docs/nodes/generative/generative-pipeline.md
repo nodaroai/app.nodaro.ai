@@ -49,6 +49,8 @@ mode-selection prompt.
 
 **Programmatic activation** forces `mode='auto'` (no human-in-the-loop possible from an upstream-node trigger).
 
+**A scene whose shots could not be planned:** the film waits at that scene and keeps the others. The film page and the pipeline panel show the reason with a **Retry** button, in every mode; Retry plans only that scene again. A description the planner writes too long is shortened to fit and does not fail the scene. A spoken line is never shortened.
+
 **Recovery from auto-mode failures:** failed pipelines surface a critic-failure banner in the pipeline panel and the existing "Re-run from here" branch buttons (1D.3) let you create a new pipeline from a prior approved stage. Switching mid-flight to manual is available via the Switch-to-Manual button on running auto/guided pipelines (not on failed pipelines — use Branch instead).
 
 ### Guided Mode — Script-stage chat
@@ -418,7 +420,7 @@ Stage 8 is now a pure approval gate. Auto mode flips `pipelines.status='complete
 | `POST` | `/v1/pipelines/:id/sub-gates/dialogue_recheck/approve` | `pipelines:approve` |
 | `POST` | `/v1/pipelines/:id/sub-gates/dialogue_recheck/reject` | `pipelines:approve` |
 
-Approve clears `pipeline_stages.output.current_sub_gate`, flips stage status back to `running`, and re-enqueues `drivePipeline`. Reject marks the stage failed with `failure_reason='sub_gate_rejected:<gate>'`, cascades the pipeline to `failed`, and refunds unspent credits. Proper branch-from-stage integration on reject lands in Phase 1D.
+Approve clears `pipeline_stages.output.current_sub_gate`, marks the step that paused as done in `sub_step_completed`, flips stage status back to `running`, and re-enqueues `drivePipeline`. Reject marks the stage failed with `failure_reason='sub_gate_rejected:<gate>'`, cascades the pipeline to `failed`, and refunds unspent credits. Proper branch-from-stage integration on reject lands in Phase 1D.
 
 ## Scene View Modes
 

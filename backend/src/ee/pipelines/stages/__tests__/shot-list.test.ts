@@ -622,8 +622,19 @@ describe("runShotListStage", () => {
     const entities = (supabase as never as { _entities: Map<string, Record<string, unknown>> })._entities
     for (const e of entities.values()) {
       expect(e.status).toBe("failed")
+      // Why, for the person who is offered the retry.
+      expect(e.metadata).toMatchObject({ plan_error: "failed" })
     }
     expect(runShotListCritic).not.toHaveBeenCalled()
+  })
+
+  it("marks a scene failed, not forever 'generating', when the critic throws", async () => {
+    vi.mocked(runSceneDirector).mockResolvedValue(fakeSceneNodeData(1) as never)
+    vi.mocked(runShotListCritic).mockRejectedValue(new Error("api down"))
+    const supabase = makeSupabase()
+    await runShotListStage({ supabase, pipelineId: "p1", userId: "u1", userTier: "pro" })
+    const entities = (supabase as never as { _entities: Map<string, Record<string, unknown>> })._entities
+    expect([...entities.values()].map((e) => e.status)).toEqual(["failed", "failed", "failed"])
   })
 
   describe("the Director plans; it never names an asset (round 3 review, decided 2026-10-07)", () => {

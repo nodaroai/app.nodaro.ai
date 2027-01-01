@@ -3,6 +3,7 @@ import { PIPELINE_ACCEPTED_IMAGE_MODELS, type ShowrunnerPlan } from "@nodaro/sha
 import { modelsForInputMode, VIDEO_MODEL_CAPS, type SceneInputMode } from "@nodaro/shared/models"
 import { callLLM } from "./call-llm.js"
 import { SceneDirectorPlanSchema, type SceneDirectorPlan } from "./scene-director-plan.js"
+import { fitPlanTexts } from "./scene-director-fit.js"
 import { pipelineEvents } from "../events.js"
 import { getPipelinePrompt, PIPELINE_PROMPT_KEYS } from "./prompt-registry.js"
 
@@ -188,6 +189,8 @@ Return a SceneNodeData via the emit tool.`
     systemPrompt,
     userPrompt,
     schema: SceneDirectorPlanSchema,
+    // A description past its limit is shortened, not a reason to lose the scene.
+    preprocess: fitPlanTexts,
     maxRetries: 1,
   })
 

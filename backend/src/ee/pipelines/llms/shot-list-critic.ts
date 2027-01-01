@@ -3,6 +3,7 @@ import { z } from "zod"
 import { videoModelCapsOf } from "@nodaro/shared/models"
 import type { SceneNodeData, ShotSpec } from "@nodaro/shared/pipeline"
 import { callLLM } from "./call-llm.js"
+import { planOfScene } from "./scene-director-plan.js"
 import { getPipelinePrompt, PIPELINE_PROMPT_KEYS } from "./prompt-registry.js"
 
 export const ShotListCriticIssueSchema = z.object({
@@ -219,7 +220,7 @@ export async function runShotListCritic(args: RunShotListCriticArgs): Promise<Sh
   const systemPrompt = getPipelinePrompt(PIPELINE_PROMPT_KEYS.shotListCritic)
   const userPrompt = `SCENE NODE DATA:
 \`\`\`json
-${JSON.stringify(args.sceneNodeData, null, 2)}
+${JSON.stringify(planOfScene(args.sceneNodeData), null, 2)}
 \`\`\`
 
 Validate and respond as JSON.`

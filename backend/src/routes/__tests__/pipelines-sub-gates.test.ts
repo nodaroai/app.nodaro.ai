@@ -304,6 +304,11 @@ describe("POST /v1/pipelines/:id/sub-gates/:gate/approve", () => {
     expect(body.ok).toBe(true)
     expect(body.gate).toBe("silent_cut_preview")
     expect(typeof body.resumed_at).toBe("string")
+    // The approval completes the step that paused; left open, the resumed stage would run it again.
+    const { _state } = (await import("../../lib/supabase.js")) as never as { _state: { stages: Map<string, { output: unknown }> } }
+    const saved = _state.stages.get("stage-7")!.output as Record<string, unknown>
+    expect(saved.sub_step_completed).toEqual({ dialogue_recheck: true, silent_cut: true })
+    expect(saved).not.toHaveProperty("current_sub_gate")
     expect(enqueuePipelineRun).toHaveBeenCalledWith(
       expect.objectContaining({
         pipelineId: PIPELINE_ID,
