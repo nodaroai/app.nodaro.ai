@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest"
+import { scaledTimeout } from "../../../../../tools/vitest/ci-limits.mjs"
 import { readFileSync } from "fs"
 import { execSync } from "child_process"
 import path from "path"
@@ -47,7 +48,7 @@ const EFFECTIVE_SITES: Array<{ file: string; mustContain: string[] }> = [
   { file: "ee/concurrency-lanes/plan-sizes.ts", mustContain: ["effectiveTierOf", "lifetime_topup_credits"] },
 ]
 
-describe("payg tier-read guard", () => {
+describe("payg tier-read guard", { timeout: scaledTimeout(30_000) }, () => {
   it("the old private resolveTier helper stays deleted", () => {
     const credits = read("ee/billing/credits.ts")
     expect(credits).not.toMatch(/function resolveTier\(/)

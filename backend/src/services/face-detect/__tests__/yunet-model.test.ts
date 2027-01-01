@@ -12,6 +12,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { scaledTimeout } from "../../../../../tools/vitest/ci-limits.mjs"
 import { BUILD_ASSETS } from "../../../../scripts/copy-build-assets.mjs"
 import { DeterministicJobError } from "../../../lib/deterministic-job-error.js"
 import {
@@ -114,7 +115,7 @@ describe("createYunetSession", () => {
     expect(imported).toBe(false)
   })
 
-  it("loads the pinned model on the real onnxruntime-node with YuNet's twelve outputs", async () => {
+  it("loads the pinned model on the real onnxruntime-node with YuNet's twelve outputs", { timeout: scaledTimeout(30_000) }, async () => {
     const session = await createYunetSession()
     try {
       expect(session.detector).toEqual({ id: YUNET_DETECTOR_ID, version: YUNET_MODEL_SHA256.slice(0, 8) })

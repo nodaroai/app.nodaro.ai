@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
+import { scaledTimeout } from "../../../../../tools/vitest/ci-limits.mjs"
 
 // buildApp imports the loader as `./lib/overlay/load.js`, which resolves to the
 // same module id as `@/lib/overlay/load.js` — vitest keys mocks by the resolved
@@ -16,7 +17,7 @@ beforeEach(() => {
 // buildApp boots the whole Fastify app (~3 s alone, longer under a full-suite
 // load); the default 5 s budget made this file the suite's one load-dependent
 // flake, so it carries its own.
-describe("buildApp overlay wiring", { timeout: 30_000 }, () => {
+describe("buildApp overlay wiring", { timeout: scaledTimeout(30_000) }, () => {
   it("calls loadOverlay exactly once during boot", async () => {
     const { buildApp } = await import("@/app.js")
     const app = await buildApp()

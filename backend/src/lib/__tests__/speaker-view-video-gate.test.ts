@@ -8,6 +8,7 @@
  * fact. Edit-driven Speaker View is not behind it.
  */
 import { describe, it, expect } from "vitest"
+import { scaledTimeout } from "../../../../tools/vitest/ci-limits.mjs"
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 import {
@@ -82,7 +83,7 @@ function* sourceFiles(dir: string): Generator<string> {
   }
 }
 
-describe("the video-mode gate has one definition", () => {
+describe("the video-mode gate has one definition", { timeout: scaledTimeout(30_000) }, () => {
   const files = SRC_ROOTS.flatMap((root) => {
     try {
       return [...sourceFiles(join(REPO_ROOT, root))]
@@ -132,7 +133,7 @@ const MIXED_SURFACES = [
 ]
 const ASKS = /speakerViewVideoModeLive|speakerViewVideoModeRefusal/
 
-describe("every video-mode surface asks the one predicate (R15)", () => {
+describe("every video-mode surface asks the one predicate (R15)", { timeout: scaledTimeout(30_000) }, () => {
   it.each(VIDEO_ONLY_SURFACES)("%s asks it and never reads SPEAKER_VIEW_PRICED alone", (rel) => {
     const src = readFileSync(join(REPO_ROOT, rel), "utf8")
     expect(src).toMatch(ASKS)

@@ -51,6 +51,7 @@ import { dirname, join, normalize, posix, relative, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import ts from "typescript"
 import { describe, expect, it } from "vitest"
+import { scaledTimeout } from "../../../../tools/vitest/ci-limits.mjs"
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "..", "..")
 
@@ -340,7 +341,7 @@ function scanFile(file: string, source: string): { findings: Finding[]; streamSi
   return { findings, streamSites, heartbeatCalls }
 }
 
-describe("every streamed LLM call runs inside the heartbeat", () => {
+describe("every streamed LLM call runs inside the heartbeat", { timeout: scaledTimeout(30_000) }, () => {
   const files = walk(SRC)
     .map((f) => relative(SRC, f).split(sep).join("/"))
     .map((f) => ({ file: f, ...scanFile(f, readFileSync(join(SRC, f), "utf8")) }))
@@ -641,7 +642,7 @@ function pluginTextCall(source: string, member: string): { calls: number; unwatc
   return { calls: calls.length, unwatched: calls.filter((c) => !watched(c)).map((c) => lineIn(sf, c)) }
 }
 
-describe("every supplier call goes through the door", () => {
+describe("every supplier call goes through the door", { timeout: scaledTimeout(30_000) }, () => {
   const sources = walk(SRC).map((p) => ({ file: relative(SRC, p).split(sep).join("/"), source: readFileSync(p, "utf8") }))
   const sourceOf = (file: string) => sources.find((s) => s.file === file)?.source ?? ""
 
@@ -770,7 +771,7 @@ describe("every supplier call goes through the door", () => {
  * through `switchToHeartbeatKind` — and every other file that names the kind
  * only reads it. A new file naming it fails here until its reason is listed.
  */
-describe("only the heartbeat writes the watched kind", () => {
+describe("only the heartbeat writes the watched kind", { timeout: scaledTimeout(30_000) }, () => {
   const sources = walk(SRC).map((p) => ({ file: relative(SRC, p).split(sep).join("/"), source: readFileSync(p, "utf8") }))
   const NAMES_THE_KIND = /\bHEARTBEAT_SYNC_KIND\b|["'`]anthropic-sync-heartbeat["'`]/
   const WRITES_THE_KIND = /provider_kind\s*:\s*(?:HEARTBEAT_SYNC_KIND\b|["'`]anthropic-sync-heartbeat["'`])/g
